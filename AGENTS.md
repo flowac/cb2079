@@ -25,12 +25,19 @@ Read only the doc(s) relevant to your task before planning, auditing, or editing
   - Author ArchiveXL 1.29.0 quest pins as `gameJournalQuestMultiMapPin` with a registered `GlobalNodeIDPathRegistry` reference and direct world coordinates in `offset` (working around `Extension.cpp:247`).
   - All `tools/*.ps1` scripts MUST be strictly 7-bit ASCII (zero bytes `> 0x7F`) and Windows PowerShell 5.1-compatible (`Set-StrictMode -Version Latest`, no PS 7+ syntax).
 
-## 2. Multi-Agent Timeshare Rules (`cp_broker`)
+## 2. Multi-Agent Timeshare Rules (`tools/cp_lock.ps1` & `%LOCALAPPDATA%\cp_broker`)
 
-- **Isolated Worktrees**: Parallel agents working on the same repo MUST use separate `git worktree add` directories so per-worktree lock `workspace:<hash>` does not serialize independent edits.
-- **Always Use `cp_lock.ps1` with Finite Timeouts**: Every agent invocation of `cp_lock.ps1 run` or `cp_lock.ps1 hold` MUST pass a finite `-AcquireTimeoutSeconds` (e.g. `120`–`600`) and `-MaxRunSeconds` for `run` jobs.
-- **No Nested Lock-Upgrade / Self-Deadlock**: Never invoke `cp_lock.ps1 run` targeting the same worktree or overlapping locks while already holding a daemon `cp_lock.ps1 hold` lease in an ancestor or peer process.
-- **Immutable Vanilla Cache for Offline Verify**: Offline REDscript verification MUST compile against `%LOCALAPPDATA%\cp_broker\vanilla_251_cache\`, never mutating or writing into `<GameDir>`.
+All sibling repos (`cb2076`, `cb2078`, `cb2079`) coordinate through the **single shared host broker** at `%LOCALAPPDATA%\cp_broker\` (`tools/cp_lock.ps1` in this repo and `../cb2078/tools/cp_lock.ps1` lock the exact same OS-kernel files):
+
+- **Isolated Worktrees & Unique Temp Dirs**: Parallel agents working on the same repo MUST use separate `git worktree add` directories so per-worktree lock `workspace:<hash>` does not serialize independent edits. All offline verify/build scripts MUST use unique per-process temp directories (`%TEMP%\cb2079_<name>_<pid>_<guid>`) so parallel runs never collide.
+- **Always Wrap Live Game Tests & Exclusive Host Jobs**: Every live GITL test (`run_live_tests.ps1 -LaunchGame` / `run_targeted_tests.ps1 -RunLive`), deployment, Blender MCP session, or GPU/TTS job MUST run through `tools/cp_lock.ps1` with finite `-AcquireTimeoutSeconds` and `-MaxRunSeconds`:
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 run `
+    -LockProfile gitl_live_test -Worktree "<Worktree>" -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 `
+    -Command powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,.\tools\run_targeted_tests.ps1,-RunLive
+  ```
+- **No Nested Lock-Upgrade / Self-Deadlock**: Never invoke `cp_lock.ps1 run` targeting the same worktree or overlapping locks while already holding a daemon `cp_lock.ps1 hold` lease in an ancestor or peer process. Nested `cp_lock.ps1 run` calls inside an active `run` lease automatically skip already-held resources via `CP_LOCK_HELD_RESOURCES` and exit `2` if they attempt to acquire any lock outside the parent lease.
+- **Immutable Vanilla Cache for Offline Verify**: Offline REDscript verification MUST compile against `%LOCALAPPDATA%\cp_broker\vanilla_251_cache\` (initialized/verified via `tools/init_vanilla_cache.ps1`), never mutating or writing into `<GameDir>`.
 - **Human Priority**: Respect `HUMAN_PAUSE` (exit `20`) and unmanaged `Cyberpunk2077.exe` processes (exit `21`). Never kill a game process that is not recorded in `%LOCALAPPDATA%\cp_broker\state\managed_game.json` with matching `(pid, start_time_utc_ticks)`.
 
 ## 3. Global Save-Journal Producer Contract (`active_save_journal.json`)

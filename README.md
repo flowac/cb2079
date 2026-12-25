@@ -17,6 +17,10 @@ Modding workspace, REDengine (Patch 2.51) engineering learnings, and portable An
 | `docs/TIMESHARE_ARCHITECTURE.md` | OS-kernel multi-agent timeshare & resource-broker architecture (`%LOCALAPPDATA%\cp_broker`). |
 | `docs/BLENDER_CHAR_STEERING.md` | Blender MCP + WolvenKit CP2077 character, outfit, ragdoll stress-test, and packing steering rules. |
 | `docs/VOICE_TTS_LEARNINGS.md` | Offline Qwen3-TTS VoiceDesign and FFmpeg Wwise voice mastering learnings. |
+| `tools/cp_lock.ps1` | OS-kernel (`FileShare.None` + Win32 Job Object) FIFO resource lock broker, pre-acquire reconciler, and lease runner sharing `%LOCALAPPDATA%\cp_broker`. |
+| `tools/deploy_to_gamedir.ps1` | Guarded, content-hashed mod deployment helper for `<GameDir>` with stale-archive cleanup and CET state preservation. |
+| `tools/init_vanilla_cache.ps1` | Populates and verifies the immutable `%LOCALAPPDATA%\cp_broker\vanilla_251_cache` for offline REDscript compilation. |
+| `tools/test_cp_lock.ps1` | Self-contained, sandboxed offline test suite for `cp_lock.ps1`, `deploy_to_gamedir.ps1`, and `init_vanilla_cache.ps1`. |
 | `rules/AGENTS.md` | Global task routing rules for domain skills and `/pi` Swarm pipeline. |
 | `agents/*.md` | Swarm stage agent role specs (`ingest`, `plan`, `red-team`, `author`, `verify`). |
 | `skills/cp2077-blender-char/` | End-to-end Blender MCP + WolvenKit CP2077 character, hair, outfit, UV baking, and exoskeleton authoring skill. |
@@ -24,6 +28,26 @@ Modding workspace, REDengine (Patch 2.51) engineering learnings, and portable An
 | `skills/audio-engineering/` | Diagnostic-first audio restoration, mixing, mastering, and DJ mix skill (`SKILL.md` + `references/audio-playbooks.md`). |
 | `skills/git-identity-scrub/` | Non-squashing Git author/committer identity and privacy leak audit/scrub skill. |
 | `skills/macos-disk-sweep/` | Read-only macOS disk audit and guided cleanup skill. |
+
+## Shared Host Timeshare (`tools/cp_lock.ps1`)
+
+`tools/cp_lock.ps1` shares `%LOCALAPPDATA%\cp_broker` with sibling repos (`cb2076`, `cb2078`, `cb2079`) to serialize exclusive Windows host resources (`workspace:<hash>`, `desktop_ui`, `blender_mcp`, `game_runtime`, `gpu_exclusive`, `wolvenkit_export`, `git_backup_mirror`).
+
+```powershell
+# Inspect live broker status (holders, queue, pause flag, managed game, save journal)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 status -Json
+
+# Wrap any live game test through the shared host lock broker
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 run `
+  -LockProfile gitl_live_test -Worktree "<Worktree>" -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 `
+  -Command powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,.\tools\run_targeted_tests.ps1,-RunLive
+
+# Verify the shared immutable Patch 2.51 vanilla cache (read-only)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\init_vanilla_cache.ps1 -VerifyOnly
+
+# Run the isolated offline self-test suite (strictly inside %TEMP%\cb2079_test_*)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\test_cp_lock.ps1
+```
 
 ## Documentation
 
