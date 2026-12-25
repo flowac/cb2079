@@ -1,0 +1,26 @@
+# Local tooling & generated reference caches
+tools/WolvenKit/
+tools/WolvenKit.Console/
+tools/refs/
+tools/test_saves/
+tools/test_results/
+tools/cet_dev_harness/gitl_*.json
+tools/cet_dev_harness/live_debug.txt
+
+# Secrets & credentials
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.secret
+*.cred
+
+# Archives, logs, temp & OS metadata
+*.zip
+*.log
+*.tmp
+*.bak
+Thumbs.db
+.DS_Store
