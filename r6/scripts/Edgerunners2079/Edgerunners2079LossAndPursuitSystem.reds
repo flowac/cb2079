@@ -149,12 +149,15 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
     }
 
     public func TriggerPermanentLoss(veh: ref<VehicleObject>, isImpound: Bool) -> Void {
+        if this.m_bustInProgress {
+            return;
+        }
         let gi: GameInstance = this.GetGameInstance();
         let player: ref<PlayerPuppet> = GetPlayer(gi);
         if !IsDefined(veh) || Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
             return;
         }
-        if IsDefined(player) && Cb2079QuestExemptions.GetSceneTier(player) > 1 {
+        if IsDefined(player) && Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
             return;
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
@@ -305,6 +308,11 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         let rot: EulerAngles;
         GameInstance.GetTeleportationFacility(gi).Teleport(player, dropPos, rot);
 
+        let blSys: ref<Edgerunners2079BlacklistSystem> = Edgerunners2079BlacklistSystem.Get(gi);
+        if IsDefined(blSys) && blSys.IsRaceActive() {
+            blSys.AbortRaceForVehicleLoss(true);
+        }
+
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
         if IsDefined(stateSys) && impoundedSlot >= 0 {
             // Deduct NCPD fine (up to 1500 eddies)
@@ -407,6 +415,12 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
             }
             return false;
         }
+        if !stateSys.IsSlotLostOrImpounded(slot) && stateSys.IsSlotUnlockedOwned(slot) {
+            if IsDefined(hudSys) {
+                hudSys.ShowBanner("BEATER ALREADY OWNED IN GARAGE");
+            }
+            return false;
+        }
         let cost: Int32 = this.GetBeaterRebuyCost(slot);
         if !stateSys.TrySpendMoney(cost) {
             if IsDefined(hudSys) {
@@ -440,6 +454,12 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         if stateSys.CountActiveOwnedSlots() > 0 {
             if IsDefined(hudSys) {
                 hudSys.ShowBanner("LOANER UNAVAILABLE - YOU ALREADY OWN AN ACTIVE CAR");
+            }
+            return false;
+        }
+        if Cb2079Facts.IsCooldownActive(gi, Cb2079Facts.LoanerCdDay(), Cb2079Facts.LoanerCdSec()) {
+            if IsDefined(hudSys) {
+                hudSys.ShowBanner("LOANER COOLDOWN ACTIVE - WAIT BEFORE RE-CLAIMING");
             }
             return false;
         }

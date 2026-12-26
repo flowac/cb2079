@@ -18,6 +18,31 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_tickRunning: Bool;
     private let m_tickCount: Int32;
     private let m_lastSimTime: Float;
+    private let m_subTickAccum: Float;
+    private let m_tickCallback: ref<Cb2079DrivingTickCallback>;
+
+    // Cached sibling system handles & vehicle/slot state snapshot (invalidated on EntityID or StateRevision change)
+    private let m_stateSys: wref<Edgerunners2079StateSystem>;
+    private let m_lossSys: wref<Edgerunners2079LossAndPursuitSystem>;
+    private let m_blSys: wref<Edgerunners2079BlacklistSystem>;
+    private let m_hudSys: wref<Edgerunners2079HudSystem>;
+    private let m_aiSys: wref<Edgerunners2079AiDriftSystem>;
+    private let m_garageSys: wref<Edgerunners2079GarageTuningSystem>;
+
+    private let m_cachedVehId: EntityID;
+    private let m_cachedStateRev: Int32;
+    private let m_cachedSlot: Int32;
+    private let m_cachedMass: Float;
+    private let m_cachedEng: Int32;
+    private let m_cachedTrn: Int32;
+    private let m_cachedNos: Int32;
+    private let m_cachedSus: Int32;
+    private let m_cachedBrk: Int32;
+    private let m_cachedTuneDrift: Int32;
+    private let m_cachedTuneNos: Int32;
+    private let m_cachedTuneAero: Int32;
+    private let m_cachedBodykit: Int32;
+    private let m_cachedDriftMode: Bool;
 
     // Carbon Drift scoring & Nitrous state
     private let m_activeDriftScore: Float;
@@ -49,6 +74,27 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func OnAttach() -> Void {
         this.m_driftMultiplier = 1.0;
         this.m_nitrousCharge = 50.0;
+        this.m_cachedStateRev = -1;
+        this.m_cachedSlot = -1;
+        this.m_cachedMass = 1200.0;
+        this.CacheSiblingSystems();
+    }
+
+    private func CacheSiblingSystems() -> Void {
+        let gi: GameInstance = this.GetGameInstance();
+        this.m_stateSys = Edgerunners2079StateSystem.Get(gi);
+        this.m_lossSys = Edgerunners2079LossAndPursuitSystem.Get(gi);
+        this.m_blSys = Edgerunners2079BlacklistSystem.Get(gi);
+        this.m_hudSys = Edgerunners2079HudSystem.Get(gi);
+        this.m_aiSys = Edgerunners2079AiDriftSystem.Get(gi);
+        this.m_garageSys = Edgerunners2079GarageTuningSystem.Get(gi);
+    }
+
+    private func InvalidateVehicleCache() -> Void {
+        let zeroId: EntityID;
+        this.m_cachedVehId = zeroId;
+        this.m_cachedStateRev = -1;
+        this.m_cachedSlot = -1;
     }
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
@@ -56,6 +102,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.UnregisterDrivingInput();
         this.StopNosPurge();
         this.SetNosExhaustLightState(null, false);
+        this.InvalidateVehicleCache();
+        this.CacheSiblingSystems();
         this.m_activeDriftScore = 0.0;
         this.m_driftMultiplier = 1.0;
         this.m_driftAngleDeg = 0.0;
@@ -66,11 +114,13 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieActive = false;
         this.m_nosWheelieVehicle = null;
         this.m_nosWheelieImpulseCount = 0;
+        this.m_subTickAccum = 0.0;
         this.EnsureTickLoopStarted();
     }
 
     public func OnDetach() -> Void {
         this.StopTickLoop();
+        this.m_tickCallback = null;
         this.m_inputListeningPlayer = null;
         this.m_nosExhaustVehicle = null;
         this.m_nosPurgeVehicle = null;
@@ -104,6 +154,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
+        let actName: CName = ListenerAction.GetName(action);
+        if !Equals(actName, n"LeanFB") && !Equals(actName, n"VehicleHorn") {
+            return false;
+        }
         let gi: GameInstance = this.GetGameInstance();
         let player: ref<PlayerPuppet> = GetPlayer(gi);
         if !IsDefined(player) || Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
@@ -113,7 +167,6 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if !IsDefined(veh) || !veh.IsPlayerDriver() {
             return false;
         }
-        let actName: CName = ListenerAction.GetName(action);
         if player.PlayerLastUsedKBM() {
             if Equals(actName, n"LeanFB") {
                 let val: Float = ListenerAction.GetValue(action);
@@ -155,10 +208,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     private func ScheduleNextTick(gen: Int32) -> Void {
-        let cb: ref<Cb2079DrivingTickCallback> = new Cb2079DrivingTickCallback();
-        cb.system = this;
-        cb.generation = gen;
-        this.m_tickDelayId = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(cb, 0.04, false);
+        if !IsDefined(this.m_tickCallback) {
+            this.m_tickCallback = new Cb2079DrivingTickCallback();
+            this.m_tickCallback.system = this;
+        }
+        this.m_tickCallback.generation = gen;
+        this.m_tickDelayId = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(this.m_tickCallback, 0.04, false);
     }
 
     public func GetActiveDriftScore() -> Int32 { return Cast<Int32>(this.m_activeDriftScore); }
@@ -296,6 +351,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             return;
         }
         if IsDefined(veh) && veh.IsAttached() {
+            // Edge-trigger: skip redundant FindComponentByName + SetColor/SetFlickerParams if already active on same vehicle
+            if IsDefined(this.m_nosExhaustVehicle) && Equals(this.m_nosExhaustVehicle, veh) {
+                return;
+            }
             let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
             if IsDefined(vc) {
                 vc.Cb2079SetNosExhaustLight(true);
@@ -444,7 +503,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             clampedDv.Y *= scale;
             clampedDv.Z *= scale;
         }
-        let mass: Float = ClampF(veh.GetTotalMass(), 650.0, 2600.0);
+        let mass: Float = (veh.GetEntityID() == this.m_cachedVehId && this.m_cachedMass > 100.0)
+            ? this.m_cachedMass
+            : ClampF(veh.GetTotalMass(), 650.0, 2600.0);
         let impulseVec: Vector4;
         impulseVec.X = clampedDv.X * mass;
         impulseVec.Y = clampedDv.Y * mass;
@@ -473,32 +534,68 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_tickCount += 1;
 
         let player: ref<PlayerPuppet> = GetPlayer(gi);
-        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
-        let blSys: ref<Edgerunners2079BlacklistSystem> = Edgerunners2079BlacklistSystem.Get(gi);
-        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
+        let stateSys: ref<Edgerunners2079StateSystem> = this.m_stateSys;
+        if !IsDefined(stateSys) { stateSys = Edgerunners2079StateSystem.Get(gi); this.m_stateSys = stateSys; }
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = this.m_lossSys;
+        if !IsDefined(lossSys) { lossSys = Edgerunners2079LossAndPursuitSystem.Get(gi); this.m_lossSys = lossSys; }
+        let blSys: ref<Edgerunners2079BlacklistSystem> = this.m_blSys;
+        if !IsDefined(blSys) { blSys = Edgerunners2079BlacklistSystem.Get(gi); this.m_blSys = blSys; }
+        let hudSys: ref<Edgerunners2079HudSystem> = this.m_hudSys;
+        if !IsDefined(hudSys) { hudSys = Edgerunners2079HudSystem.Get(gi); this.m_hudSys = hudSys; }
+        let aiSys: ref<Edgerunners2079AiDriftSystem> = this.m_aiSys;
+        if !IsDefined(aiSys) { aiSys = Edgerunners2079AiDriftSystem.Get(gi); this.m_aiSys = aiSys; }
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = this.m_garageSys;
+        if !IsDefined(garageSys) { garageSys = Edgerunners2079GarageTuningSystem.Get(gi); this.m_garageSys = garageSys; }
 
-        if IsDefined(player) && !Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
-            let veh: ref<VehicleObject> = player.GetMountedVehicle();
-            if IsDefined(veh) && veh.IsPlayerDriver() {
-                let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
-                this.StepVehiclePhysicsAndDrift(veh, slot, stateSys, hudSys, dt);
-                if (this.m_tickCount % 6) == 0 && IsDefined(lossSys) {
-                    lossSys.OnDrivingSubTick(player, veh, dt * 6.0);
+        let veh: ref<VehicleObject> = IsDefined(player) ? player.GetMountedVehicle() : null;
+        if IsDefined(veh) && veh.IsPlayerDriver() {
+            if !Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
+                let vehId: EntityID = veh.GetEntityID();
+                let curRev: Int32 = IsDefined(stateSys) ? stateSys.GetStateRevision() : 0;
+                if vehId != this.m_cachedVehId || curRev != this.m_cachedStateRev {
+                    this.m_cachedVehId = vehId;
+                    this.m_cachedStateRev = curRev;
+                    this.m_cachedMass = ClampF(veh.GetTotalMass(), 650.0, 2600.0);
+                    this.m_cachedSlot = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
+                    this.m_cachedDriftMode = IsDefined(stateSys) && stateSys.IsDriftMode();
+                    if this.m_cachedSlot >= 0 && IsDefined(stateSys) {
+                        this.m_cachedEng = stateSys.GetSlotModularPart(this.m_cachedSlot, 0);
+                        this.m_cachedTrn = stateSys.GetSlotModularPart(this.m_cachedSlot, 1);
+                        this.m_cachedNos = stateSys.GetSlotModularPart(this.m_cachedSlot, 2);
+                        this.m_cachedSus = stateSys.GetSlotModularPart(this.m_cachedSlot, 3);
+                        this.m_cachedBrk = stateSys.GetSlotModularPart(this.m_cachedSlot, 4);
+                        this.m_cachedTuneDrift = stateSys.GetSlotHandlingSlider(this.m_cachedSlot, 0);
+                        this.m_cachedTuneNos = stateSys.GetSlotHandlingSlider(this.m_cachedSlot, 1);
+                        this.m_cachedTuneAero = stateSys.GetSlotHandlingSlider(this.m_cachedSlot, 2);
+                        this.m_cachedBodykit = stateSys.GetSlotBodykit(this.m_cachedSlot);
+                    } else {
+                        this.m_cachedEng = 0; this.m_cachedTrn = 0; this.m_cachedNos = 0;
+                        this.m_cachedSus = 0; this.m_cachedBrk = 0;
+                        this.m_cachedTuneDrift = 0; this.m_cachedTuneNos = 0; this.m_cachedTuneAero = 0;
+                        this.m_cachedBodykit = 0;
+                    }
                 }
-                if IsDefined(blSys) {
+                this.StepVehiclePhysicsAndDrift(veh, this.m_cachedSlot, stateSys, lossSys, blSys, hudSys, garageSys, dt);
+                this.m_subTickAccum += dt;
+                if (this.m_tickCount % 6) == 0 {
+                    if IsDefined(lossSys) {
+                        lossSys.OnDrivingSubTick(player, veh, this.m_subTickAccum);
+                    }
+                    this.m_subTickAccum = 0.0;
+                }
+                if IsDefined(blSys) && blSys.IsRaceActive() {
                     blSys.OnDrivingTick(player, veh, dt);
                 }
-            } else {
-                this.m_isDrifting = false;
-                this.m_driftAngleDeg = 0.0;
-                if IsDefined(hudSys) {
-                    hudSys.UpdateTelemetry(false, false, 0, 1.0, 0.0, this.m_nitrousCharge, 0.0, "");
-                }
+            }
+        } else {
+            this.m_subTickAccum = 0.0;
+            this.m_isDrifting = false;
+            this.m_driftAngleDeg = 0.0;
+            if IsDefined(hudSys) && hudSys.IsOverlayVisible() {
+                hudSys.UpdateTelemetry(false, false, 0, 1.0, 0.0, this.m_nitrousCharge, 0.0, "");
             }
         }
-        let aiSys: ref<Edgerunners2079AiDriftSystem> = Edgerunners2079AiDriftSystem.Get(gi);
-        if IsDefined(aiSys) {
+        if IsDefined(aiSys) && aiSys.IsRivalActive() {
             aiSys.OnDrivingTick(dt);
         }
 
@@ -548,18 +645,21 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         veh: ref<VehicleObject>,
         slot: Int32,
         stateSys: ref<Edgerunners2079StateSystem>,
+        lossSys: ref<Edgerunners2079LossAndPursuitSystem>,
+        blSys: ref<Edgerunners2079BlacklistSystem>,
         hudSys: ref<Edgerunners2079HudSystem>,
+        garageSys: ref<Edgerunners2079GarageTuningSystem>,
         dt: Float
     ) -> Void {
-        let engLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 0) : 0;
-        let trnLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 1) : 0;
-        let nosLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 2) : 0;
-        let susLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 3) : 0;
-        let brkLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 4) : 0;
+        let engLvl: Int32 = this.m_cachedEng;
+        let trnLvl: Int32 = this.m_cachedTrn;
+        let nosLvl: Int32 = this.m_cachedNos;
+        let susLvl: Int32 = this.m_cachedSus;
+        let brkLvl: Int32 = this.m_cachedBrk;
 
-        let tDrift: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotHandlingSlider(slot, 0) : 0;
-        let tNos: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotHandlingSlider(slot, 1) : 0;
-        let tAero: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotHandlingSlider(slot, 2) : 0;
+        let tDrift: Int32 = this.m_cachedTuneDrift;
+        let tNos: Int32 = this.m_cachedTuneNos;
+        let tAero: Int32 = this.m_cachedTuneAero;
 
         let maxNos: Float = 100.0 + Cast<Float>(nosLvl) * 33.34;
         let nosRegenMult: Float = 1.0 + Cast<Float>(nosLvl) * 0.25;
@@ -578,6 +678,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let vel: Vector4 = veh.GetLinearVelocity();
         let speed: Float = Vector4.Length2D(vel);
         this.m_currentVehicleSpeed = speed;
+        if this.m_cachedBodykit == 5 && speed > 0.8 && IsDefined(garageSys) && !garageSys.IsSpinnerLoopRunning() {
+            garageSys.EnsureSpinnerLoopForVehicle(veh);
+        }
         let fwd: Vector4 = veh.GetWorldForward();
         let right: Vector4 = veh.GetWorldRight();
 
@@ -587,7 +690,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let absSlipDeg: Float = AbsF(Rad2Deg(slipRad));
         this.m_driftAngleDeg = absSlipDeg;
 
-        let driftMode: Bool = IsDefined(stateSys) && stateSys.IsDriftMode();
+        let driftMode: Bool = this.m_cachedDriftMode;
 
         if grounded {
             if driftMode {
@@ -678,10 +781,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         }
 
         if IsDefined(hudSys) {
-            let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(this.GetGameInstance());
-            let blSys: ref<Edgerunners2079BlacklistSystem> = Edgerunners2079BlacklistSystem.Get(this.GetGameInstance());
             let bustedProg: Float = IsDefined(lossSys) ? lossSys.GetBustedProgress() : 0.0;
-            let raceStatus: String = IsDefined(blSys) ? blSys.GetHudStatusLine() : "";
+            let raceStatus: String = (IsDefined(blSys) && blSys.IsRaceActive()) ? blSys.GetHudStatusLine() : "";
             hudSys.UpdateTelemetry(
                 true,
                 driftMode,

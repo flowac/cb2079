@@ -18,6 +18,13 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     private let m_lastBustedText: String;
     private let m_lastRaceText: String;
     private let m_lastBanner: String;
+    private let m_hasRenderedTelemetry: Bool;
+    private let m_lastDriftMode: Bool;
+    private let m_lastDriftScore: Int32;
+    private let m_lastMultTenths: Int32;
+    private let m_lastSlipInt: Int32;
+    private let m_lastNosInt: Int32;
+    private let m_lastBustPct: Int32;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079HudSystem> {
         let sc: ref<ScriptableSystemsContainer> = GameInstance.GetScriptableSystemsContainer(gi);
@@ -48,6 +55,8 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         this.m_nitrousText = null;
         this.m_bustedText = null;
         this.m_raceText = null;
+        this.m_overlayVisible = false;
+        this.m_hasRenderedTelemetry = false;
     }
 
     public func ShowBanner(messageText: String) -> Void {
@@ -128,6 +137,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
 
         parentRoot.AddChildWidget(canvas);
         this.m_overlayRoot = canvas;
+        this.m_hasRenderedTelemetry = false;
     }
 
     private func CreateHudLine(parent: ref<inkCanvas>, name: CName, yOffset: Float, fontSize: Int32, color: HDRColor) -> ref<inkText> {
@@ -157,6 +167,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     }
 
     public func IsOverlayAttached() -> Bool { return IsDefined(this.m_overlayRoot); }
+    public func HasStableRoot() -> Bool { return this.m_rootHops > 0 && IsDefined(this.m_overlayRoot); }
     public func GetRootHops() -> Int32 { return this.m_rootHops; }
     public func GetHudDebugInfo() -> String {
         return "calls=" + IntToString(this.m_regCalls)
@@ -184,40 +195,61 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         bustedProg: Float,
         raceStatus: String
     ) -> Void {
-        this.m_overlayVisible = inVehicle;
-        this.m_lastModeText = isDriftMode ? "[2079] CARBON DRIFT" : "[2079] APEX GRIP";
-        this.m_lastDriftText = driftScore > 0 ? ("DRIFT " + IntToString(driftScore) + "  x" + FloatToStringPrec(driftMult, 1) + "  (" + IntToString(Cast<Int32>(slipDeg)) + " deg)") : "";
-        this.m_lastNitrousText = "NOS: " + IntToString(Cast<Int32>(nitrousPct)) + "%";
-        this.m_lastBustedText = bustedProg > 0.01 ? ("BUSTED: " + IntToString(Cast<Int32>(bustedProg * 100.0)) + "%") : "";
-        this.m_lastRaceText = raceStatus;
-
+        if !inVehicle && !this.m_overlayVisible {
+            return;
+        }
         let root: ref<inkCanvas> = this.m_overlayRoot;
+        let visChanged: Bool = (inVehicle != this.m_overlayVisible) || !this.m_hasRenderedTelemetry;
+        this.m_overlayVisible = inVehicle;
+        if !inVehicle {
+            if IsDefined(root) {
+                root.SetVisible(false);
+            }
+            return;
+        }
         if !IsDefined(root) {
             return;
         }
-        root.SetVisible(inVehicle);
-        if !inVehicle {
-            return;
+        if visChanged {
+            root.SetVisible(true);
         }
-        let modeW: ref<inkText> = this.m_modeText;
-        if IsDefined(modeW) {
-            modeW.SetText(this.m_lastModeText);
+
+        let multTenths: Int32 = Cast<Int32>((driftMult * 10.0) + 0.5);
+        let slipInt: Int32 = Cast<Int32>(slipDeg);
+        let nosInt: Int32 = Cast<Int32>(nitrousPct);
+        let bustPct: Int32 = bustedProg > 0.01 ? Cast<Int32>(bustedProg * 100.0) : 0;
+
+        if visChanged || isDriftMode != this.m_lastDriftMode {
+            this.m_lastDriftMode = isDriftMode;
+            this.m_lastModeText = isDriftMode ? "[2079] CARBON DRIFT" : "[2079] APEX GRIP";
+            let modeW: ref<inkText> = this.m_modeText;
+            if IsDefined(modeW) { modeW.SetText(this.m_lastModeText); }
         }
-        let driftW: ref<inkText> = this.m_driftText;
-        if IsDefined(driftW) {
-            driftW.SetText(this.m_lastDriftText);
+        if visChanged || driftScore != this.m_lastDriftScore || multTenths != this.m_lastMultTenths || slipInt != this.m_lastSlipInt {
+            this.m_lastDriftScore = driftScore;
+            this.m_lastMultTenths = multTenths;
+            this.m_lastSlipInt = slipInt;
+            this.m_lastDriftText = driftScore > 0 ? ("DRIFT " + IntToString(driftScore) + "  x" + FloatToStringPrec(driftMult, 1) + "  (" + IntToString(slipInt) + " deg)") : "";
+            let driftW: ref<inkText> = this.m_driftText;
+            if IsDefined(driftW) { driftW.SetText(this.m_lastDriftText); }
         }
-        let nosW: ref<inkText> = this.m_nitrousText;
-        if IsDefined(nosW) {
-            nosW.SetText(this.m_lastNitrousText);
+        if visChanged || nosInt != this.m_lastNosInt {
+            this.m_lastNosInt = nosInt;
+            this.m_lastNitrousText = "NOS: " + IntToString(nosInt) + "%";
+            let nosW: ref<inkText> = this.m_nitrousText;
+            if IsDefined(nosW) { nosW.SetText(this.m_lastNitrousText); }
         }
-        let bustW: ref<inkText> = this.m_bustedText;
-        if IsDefined(bustW) {
-            bustW.SetText(this.m_lastBustedText);
+        if visChanged || bustPct != this.m_lastBustPct {
+            this.m_lastBustPct = bustPct;
+            this.m_lastBustedText = bustPct > 0 ? ("BUSTED: " + IntToString(bustPct) + "%") : "";
+            let bustW: ref<inkText> = this.m_bustedText;
+            if IsDefined(bustW) { bustW.SetText(this.m_lastBustedText); }
         }
-        let raceW: ref<inkText> = this.m_raceText;
-        if IsDefined(raceW) {
-            raceW.SetText(this.m_lastRaceText);
+        if visChanged || NotEquals(raceStatus, this.m_lastRaceText) {
+            this.m_lastRaceText = raceStatus;
+            let raceW: ref<inkText> = this.m_raceText;
+            if IsDefined(raceW) { raceW.SetText(this.m_lastRaceText); }
         }
+        this.m_hasRenderedTelemetry = true;
     }
 }

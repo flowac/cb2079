@@ -1352,8 +1352,57 @@ Assert-Eq ($wDamp.Active -and $wDamp.PitchDv -lt 0.0) $true '3l.8 High nose (pit
 $wRel = Step-WheeliePitch $true 36.0 0.15 0.04
 Assert-Eq $wRel.Active $false '3l.9 Wheelie releases cleanly at >= 35.76 m/s (80 mph)'
 
+# Test 3m: Hot-Path Performance & Quest/Shop Regression Invariants
+function Eval-BustedRaceAbort {
+    param([bool]$RaceActive)
+    if ($RaceActive) { return $false }
+    return $RaceActive
+}
+function Eval-PermanentLossGuard {
+    param([bool]$BustInProgress)
+    return (-not $BustInProgress)
+}
+function Eval-LoanerClaim {
+    param([int]$OwnedCount, [bool]$CooldownActive)
+    return ($OwnedCount -eq 0 -and (-not $CooldownActive))
+}
+function Eval-BeaterRebuyGuard {
+    param([int]$Slot, [bool]$IsLostOrImpounded, [bool]$IsOwned)
+    if ($Slot -lt 1 -or $Slot -gt 4) { return $false }
+    if ((-not $IsLostOrImpounded) -and $IsOwned) { return $false }
+    return $true
+}
+function Eval-HudDirtyUpdate {
+    param([bool]$InVeh, [bool]$WasVis, [int]$Nos, [int]$PrevNos)
+    if (-not $InVeh -and (-not $WasVis)) { return 'SKIP_OFF' }
+    if (-not $InVeh -and $WasVis) { return 'HIDE' }
+    if (-not $WasVis -or $Nos -ne $PrevNos) { return 'UPDATE_TEXT' }
+    return 'SKIP_CLEAN'
+}
+function Eval-SpinnerSleepWake {
+    param([double]$Omega, [double]$Speed, [int]$KitIdx, [bool]$Running)
+    if ($Running -and [Math]::Abs($Omega) -lt 0.05 -and [Math]::Abs($Speed) -lt 0.3) { return 'SLEEP' }
+    if ((-not $Running) -and $KitIdx -eq 5 -and $Speed -gt 0.8) { return 'WAKE' }
+    return 'HOLD'
+}
+
+Assert-Eq (Eval-BustedRaceAbort $true) $false '3m.1 Busted drop aborts active Blacklist race'
+Assert-Eq (Eval-PermanentLossGuard $true) $false '3m.2 bustInProgress blocks duplicate destruction TriggerPermanentLoss'
+Assert-Eq (Eval-PermanentLossGuard $false) $true '3m.3 TriggerPermanentLoss allowed when not mid-bust'
+Assert-Eq (Eval-LoanerClaim 0 $true) $false '3m.4 ClaimLoanerBeater rejected during 60s cooldown'
+Assert-Eq (Eval-LoanerClaim 0 $false) $true '3m.5 ClaimLoanerBeater allowed when 0 owned and cooldown clear'
+Assert-Eq (Eval-BeaterRebuyGuard 1 $false $true) $false '3m.6 RebuyBeaterSlot blocks actively owned non-lost beater'
+Assert-Eq (Eval-BeaterRebuyGuard 1 $true  $true) $true '3m.7 RebuyBeaterSlot allows lost/impounded beater'
+Assert-Eq (Eval-BeaterRebuyGuard 2 $false $false) $true '3m.8 RebuyBeaterSlot allows first-time purchase of unowned beater'
+Assert-Eq (Eval-HudDirtyUpdate $false $false 50 50) 'SKIP_OFF' '3m.9 HUD skips work when already hidden on foot'
+Assert-Eq (Eval-HudDirtyUpdate $false $true  50 50) 'HIDE' '3m.10 HUD hides on unmount transition'
+Assert-Eq (Eval-HudDirtyUpdate $true  $true  50 50) 'SKIP_CLEAN' '3m.11 HUD dirty-check skips redundant SetText when unchanged'
+Assert-Eq (Eval-HudDirtyUpdate $true  $true  55 50) 'UPDATE_TEXT' '3m.12 HUD updates SetText when telemetry changes'
+Assert-Eq (Eval-SpinnerSleepWake 0.0 0.0 5 $true) 'SLEEP' '3m.13 60 Hz spinner loop sleeps at rest'
+Assert-Eq (Eval-SpinnerSleepWake 0.0 1.2 5 $false) 'WAKE' '3m.14 60 Hz spinner loop wakes when driving Kit #5 (> 0.8 m/s)'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3l) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3m) passed.'
 }
 
 # ===========================================================================

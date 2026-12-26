@@ -34,6 +34,11 @@ public class Cb2079SpinnerTickCallback extends DelayCallback {
 }
 
 @addMethod(VehicleComponent)
+public func Cb2079GetSpinnerComponent(compName: CName) -> wref<IPlacedComponent> {
+    return this.FindComponentByName(compName) as IPlacedComponent;
+}
+
+@addMethod(VehicleComponent)
 public func Cb2079HasSpinnerComponents() -> Bool {
     if IsDefined(this.FindComponentByName(n"cb2079_spinner_fl") as IPlacedComponent) { return true; }
     if IsDefined(this.FindComponentByName(n"cb2079_spinner_fr") as IPlacedComponent) { return true; }
@@ -180,8 +185,15 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     private let m_ecuTargetVehicle: wref<VehicleObject>;
     private let m_lastAttachedVehicle: wref<VehicleObject>;
 
-    // 60 Hz free-spinning flywheel spinner state
+    // 60 Hz free-spinning flywheel spinner state (with cached component refs & reusable callback)
     private let m_spinnerVehicle: wref<VehicleObject>;
+    private let m_spinnerVehComp: wref<VehicleComponent>;
+    private let m_spinnerFL: wref<IPlacedComponent>;
+    private let m_spinnerFR: wref<IPlacedComponent>;
+    private let m_spinnerBL: wref<IPlacedComponent>;
+    private let m_spinnerBR: wref<IPlacedComponent>;
+    private let m_spinnerCompsBound: Bool;
+    private let m_spinnerCallback: ref<Cb2079SpinnerTickCallback>;
     private let m_spinnerTickGen: Int32;
     private let m_spinnerTickDelayId: DelayID;
     private let m_spinnerTickRunning: Bool;
@@ -191,6 +203,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     private let m_spinnerOmega: Float;
     private let m_spinnerAngleRad: Float;
     private let m_spinnerCumulativeRad: Float;
+    private let m_spinnerLastAppliedAngle: Float;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageTuningSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageTuningSystem") as Edgerunners2079GarageTuningSystem;
@@ -216,10 +229,20 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func GetSpinnerOmega() -> Float { return this.m_spinnerOmega; }
     public func IsSpinnerLoopRunning() -> Bool { return this.m_spinnerTickRunning; }
 
+    private func InvalidateSpinnerComponentCache() -> Void {
+        this.m_spinnerVehComp = null;
+        this.m_spinnerFL = null;
+        this.m_spinnerFR = null;
+        this.m_spinnerBL = null;
+        this.m_spinnerBR = null;
+        this.m_spinnerCompsBound = false;
+    }
+
     public func StopSpinnerTickLoop() -> Void {
         this.m_spinnerTickGen += 1;
         this.m_spinnerTickRunning = false;
         this.m_spinnerVehicle = null;
+        this.InvalidateSpinnerComponentCache();
         this.m_spinnerMissingTicks = 0;
         let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(this.GetGameInstance());
         if IsDefined(ds) {
@@ -239,17 +262,22 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     }
 
     private func ScheduleNextSpinnerTick(gen: Int32) -> Void {
-        let cb: ref<Cb2079SpinnerTickCallback> = new Cb2079SpinnerTickCallback();
-        cb.system = this;
-        cb.generation = gen;
-        this.m_spinnerTickDelayId = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(cb, 0.016, false);
+        if !IsDefined(this.m_spinnerCallback) {
+            this.m_spinnerCallback = new Cb2079SpinnerTickCallback();
+            this.m_spinnerCallback.system = this;
+        }
+        this.m_spinnerCallback.generation = gen;
+        this.m_spinnerTickDelayId = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(this.m_spinnerCallback, 0.016, false);
     }
 
     public func EnsureSpinnerLoopForVehicle(veh: ref<VehicleObject>) -> Void {
         if !IsDefined(veh) || !veh.IsAttached() {
             return;
         }
-        this.m_spinnerVehicle = veh;
+        if !Equals(this.m_spinnerVehicle, veh) {
+            this.InvalidateSpinnerComponentCache();
+            this.m_spinnerVehicle = veh;
+        }
         this.m_spinnerMissingTicks = 0;
         this.EnsureSpinnerTickLoopStarted();
     }
@@ -258,17 +286,64 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(veh) || !veh.IsAttached() {
             return false;
         }
+        this.InvalidateSpinnerComponentCache();
         this.m_spinnerVehicle = veh;
         this.m_spinnerMissingTicks = 0;
         this.m_spinnerTickCount = 0;
         this.m_spinnerAngleRad = 0.0;
         this.m_spinnerCumulativeRad = 0.0;
+        this.m_spinnerLastAppliedAngle = -999.0;
         this.m_spinnerOmega = ClampF(initOmega, -45.0, 45.0);
         this.EnsureSpinnerTickLoopStarted();
         return true;
     }
 
-    private func StepSpinnerPhysics(dt: Float, signedFwdSpeed: Float) -> Void {
+    private func BindSpinnerComponents(veh: ref<VehicleObject>) -> Int32 {
+        let vc: ref<VehicleComponent> = this.m_spinnerVehComp;
+        if !IsDefined(vc) {
+            vc = veh.GetVehicleComponent();
+            this.m_spinnerVehComp = vc;
+        }
+        if !IsDefined(vc) {
+            return 0;
+        }
+        this.m_spinnerFL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_fl");
+        this.m_spinnerFR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_fr");
+        this.m_spinnerBL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_bl");
+        this.m_spinnerBR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_br");
+        let count: Int32 = 0;
+        if IsDefined(this.m_spinnerFL) { count += 1; }
+        if IsDefined(this.m_spinnerFR) { count += 1; }
+        if IsDefined(this.m_spinnerBL) { count += 1; }
+        if IsDefined(this.m_spinnerBR) { count += 1; }
+        this.m_spinnerCompsBound = count > 0;
+        return count;
+    }
+
+    private func ApplyCachedSpinnerAngle(angleRad: Float) -> Int32 {
+        let halfAng: Float = angleRad * 0.5;
+        let s: Float = SinF(halfAng);
+        let c: Float = CosF(halfAng);
+
+        let qL: Quaternion;
+        qL.i = -s; qL.j = 0.0; qL.k = 0.0; qL.r = c;
+
+        let qR: Quaternion;
+        qR.i = 0.0; qR.j = s; qR.k = c; qR.r = 0.0;
+
+        let applied: Int32 = 0;
+        let fl: ref<IPlacedComponent> = this.m_spinnerFL;
+        if IsDefined(fl) { fl.SetLocalOrientation(qL); applied += 1; }
+        let bl: ref<IPlacedComponent> = this.m_spinnerBL;
+        if IsDefined(bl) { bl.SetLocalOrientation(qL); applied += 1; }
+        let fr: ref<IPlacedComponent> = this.m_spinnerFR;
+        if IsDefined(fr) { fr.SetLocalOrientation(qR); applied += 1; }
+        let br: ref<IPlacedComponent> = this.m_spinnerBR;
+        if IsDefined(br) { br.SetLocalOrientation(qR); applied += 1; }
+        return applied;
+    }
+
+    private func StepSpinnerPhysics(dt: Float, signedFwdSpeed: Float) -> Float {
         let targetOmega: Float = ClampF(signedFwdSpeed / 0.32, -45.0, 45.0);
         if AbsF(signedFwdSpeed) <= 0.8 || (this.m_spinnerOmega * targetOmega >= 0.0 && AbsF(this.m_spinnerOmega) > AbsF(targetOmega)) {
             // Freewheel coast-down with low bearing drag (~5-7s glide at stoplights)
@@ -289,6 +364,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         } else if this.m_spinnerAngleRad < -twoPi {
             this.m_spinnerAngleRad += twoPi;
         }
+        return dAngle;
     }
 
     public func OnSpinnerTick(gen: Int32) -> Void {
@@ -310,21 +386,38 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let fwd: Vector4 = veh.GetWorldForward();
         let signedFwdSpeed: Float = vel.X * fwd.X + vel.Y * fwd.Y;
 
-        this.StepSpinnerPhysics(dt, signedFwdSpeed);
+        let dAngle: Float = this.StepSpinnerPhysics(dt, signedFwdSpeed);
 
-        let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
-        let applied: Int32 = IsDefined(vc) ? vc.Cb2079ApplySpinnerAngle(this.m_spinnerAngleRad) : 0;
-        if applied <= 0 {
-            this.m_spinnerMissingTicks += 1;
-            if this.m_spinnerMissingTicks >= 60 {
-                this.StopSpinnerTickLoop();
+        if !this.m_spinnerCompsBound {
+            if this.BindSpinnerComponents(veh) <= 0 {
+                this.m_spinnerMissingTicks += 1;
+                if this.m_spinnerMissingTicks >= 60 {
+                    this.StopSpinnerTickLoop();
+                    return;
+                }
+                this.ScheduleNextSpinnerTick(gen);
                 return;
             }
-        } else {
             this.m_spinnerMissingTicks = 0;
         }
 
-        if !veh.IsPlayerDriver() && AbsF(this.m_spinnerOmega) < 0.05 && AbsF(signedFwdSpeed) < 0.5 {
+        if AbsF(dAngle) >= 0.0005 || AbsF(this.m_spinnerAngleRad - this.m_spinnerLastAppliedAngle) >= 0.0005 {
+            let applied: Int32 = this.ApplyCachedSpinnerAngle(this.m_spinnerAngleRad);
+            if applied <= 0 {
+                this.InvalidateSpinnerComponentCache();
+                this.m_spinnerMissingTicks += 1;
+                if this.m_spinnerMissingTicks >= 60 {
+                    this.StopSpinnerTickLoop();
+                    return;
+                }
+            } else {
+                this.m_spinnerMissingTicks = 0;
+                this.m_spinnerLastAppliedAngle = this.m_spinnerAngleRad;
+            }
+        }
+
+        // Sleep when parked at rest (auto-wakes via DriftPhysicsSystem when speed > 0.8 m/s on Kit #5)
+        if AbsF(this.m_spinnerOmega) < 0.05 && AbsF(signedFwdSpeed) < 0.3 {
             this.StopSpinnerTickLoop();
             return;
         }
@@ -391,10 +484,6 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 }
             }
             this.ApplyPersistedSlotCustomizations(veh);
-            let vcSpin: ref<VehicleComponent> = veh.GetVehicleComponent();
-            if IsDefined(vcSpin) && vcSpin.Cb2079HasSpinnerComponents() {
-                this.EnsureSpinnerLoopForVehicle(veh);
-            }
         }
     }
 
@@ -404,15 +493,6 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             return null;
         }
         return player.GetMountedVehicle();
-    }
-
-    public func GetUpgradeCostForNextTier(currentTier: Int32) -> Int32 {
-        switch currentTier {
-            case 0: return 5000;
-            case 1: return 14000;
-            case 2: return 28000;
-            default: return 0;
-        }
     }
 
     // Legacy Pit-Stop shortcut: routes cleanly through modular part upgrades (no hardcoded SlotArmor=3 or desync)
@@ -726,6 +806,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             }
         }
         if NotEquals(appName, n"default") {
+            if Equals(this.m_spinnerVehicle, veh) {
+                this.InvalidateSpinnerComponentCache();
+            }
             veh.ScheduleAppearanceChange(appName);
             if kitIdx == 5 {
                 this.EnsureSpinnerLoopForVehicle(veh);
@@ -757,27 +840,12 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
     }
 
-    public func SetSlotStancePreset(slot: Int32, stance: Int32) -> Bool {
+    private func SwapSlotVehicleRecord(slot: Int32, nextRec: String, bannerOnUnmounted: String) -> Void {
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 1 || slot > 4 || stateSys.IsSlotLostOrImpounded(slot) {
-            return false;
+        if !IsDefined(stateSys) {
+            return;
         }
-        let clamped: Int32 = Clamp(stance, 0, 2);
-        stateSys.SetFact(Cb2079Facts.SlotStance(slot), clamped);
-
-        // Auto-pair camber with ride-height stance: Slammed -> >=2, Lifted -> 1, Stock -> 0
-        let curCamber: Int32 = stateSys.GetSlotCamber(slot);
-        let pairedCamber: Int32 = 0;
-        if clamped == 1 {
-            pairedCamber = curCamber >= 2 ? curCamber : 2;
-        } else if clamped == 2 {
-            pairedCamber = 1;
-        }
-        stateSys.SetFact(Cb2079Facts.SlotCamber(slot), pairedCamber);
-
-        let curTier: Int32 = stateSys.GetSlotTier(slot);
-        let nextRec: String = stateSys.GetRecordStringForSlotTierAndStance(slot, curTier, clamped);
         let mountedVeh: ref<VehicleObject> = this.GetActivePlayerVehicle();
         let isMountedInSlot: Bool = IsDefined(mountedVeh) && stateSys.GetSlotForRecord(mountedVeh.GetRecordID()) == slot;
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
@@ -806,14 +874,41 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             if IsDefined(vs2) {
                 vs2.EnablePlayerVehicle(nextRec, true, false);
             }
-            if IsDefined(liveVeh) {
-                this.ApplyCamberToVehicle(liveVeh, pairedCamber);
+            if IsDefined(liveVeh) && NotEquals(bannerOnUnmounted, "") {
                 let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
                 if IsDefined(hudSys) {
-                    hudSys.ShowBanner("STANCE: " + this.GetStanceDisplayName(clamped) + " - RE-SUMMON FOR RIDE HEIGHT");
+                    hudSys.ShowBanner(bannerOnUnmounted);
                 }
             }
         }
+    }
+
+    public func SetSlotStancePreset(slot: Int32, stance: Int32) -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if !IsDefined(stateSys) || slot < 1 || slot > 4 || stateSys.IsSlotLostOrImpounded(slot) {
+            return false;
+        }
+        let clamped: Int32 = Clamp(stance, 0, 2);
+        stateSys.SetFact(Cb2079Facts.SlotStance(slot), clamped);
+
+        // Auto-pair camber with ride-height stance: Slammed -> >=2, Lifted -> 1, Stock -> 0
+        let curCamber: Int32 = stateSys.GetSlotCamber(slot);
+        let pairedCamber: Int32 = 0;
+        if clamped == 1 {
+            pairedCamber = curCamber >= 2 ? curCamber : 2;
+        } else if clamped == 2 {
+            pairedCamber = 1;
+        }
+        stateSys.SetFact(Cb2079Facts.SlotCamber(slot), pairedCamber);
+
+        let curTier: Int32 = stateSys.GetSlotTier(slot);
+        let nextRec: String = stateSys.GetRecordStringForSlotTierAndStance(slot, curTier, clamped);
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if IsDefined(liveVeh) {
+            this.ApplyCamberToVehicle(liveVeh, pairedCamber);
+        }
+        this.SwapSlotVehicleRecord(slot, nextRec, "STANCE: " + this.GetStanceDisplayName(clamped) + " - RE-SUMMON FOR RIDE HEIGHT");
         return true;
     }
 
@@ -825,34 +920,30 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(veh) || !IsDefined(stateSys) {
             return false;
         }
-        if Cb2079Facts.IsCooldownActive(gi, Cb2079Facts.ResprayCdDay(), Cb2079Facts.ResprayCdSec()) {
-            if IsDefined(hudSys) { hudSys.ShowBanner("RESPRAY COOLDOWN ACTIVE"); }
-            return false;
-        }
-        let prevSys: ref<PreventionSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"PreventionSystem") as PreventionSystem;
-        if IsDefined(prevSys) && prevSys.Cb2079HasActiveViewers() {
-            if IsDefined(hudSys) { hudSys.ShowBanner("BREAK NCPD LINE OF SIGHT BEFORE RESPRAY"); }
-            return false;
-        }
-        if !stateSys.TrySpendMoney(1000) {
-            if IsDefined(hudSys) { hudSys.ShowBanner("NEED 1000 E$ FOR HEAT-DROP RESPRAY"); }
-            return false;
-        }
         let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
         if slot >= 0 {
-            let nextPaint: Int32 = (stateSys.GetFact(Cb2079Facts.SlotPaint(slot)) + 1) % 6;
-            stateSys.SetFact(Cb2079Facts.SlotPaint(slot), nextPaint);
-            this.ApplyPaintPresetToVehicle(veh, nextPaint);
+            let ok: Bool = this.ExecuteResprayHeatDropForSlot(slot);
+            if IsDefined(hudSys) {
+                if ok {
+                    hudSys.ShowBanner("RESPRAY COMPLETE - NCPD HEAT CLEARED (-1000 E$)");
+                } else if Cb2079Facts.IsCooldownActive(gi, Cb2079Facts.ResprayCdDay(), Cb2079Facts.ResprayCdSec()) {
+                    hudSys.ShowBanner("RESPRAY COOLDOWN ACTIVE");
+                } else {
+                    let prevSys: ref<PreventionSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"PreventionSystem") as PreventionSystem;
+                    if IsDefined(prevSys) && prevSys.Cb2079HasActiveViewers() {
+                        hudSys.ShowBanner("BREAK NCPD LINE OF SIGHT BEFORE RESPRAY");
+                    } else {
+                        hudSys.ShowBanner("NEED 1000 E$ FOR HEAT-DROP RESPRAY");
+                    }
+                }
+            }
+            return ok;
         }
-        Cb2079Facts.SetCooldownSeconds(gi, Cb2079Facts.ResprayCdDay(), Cb2079Facts.ResprayCdSec(), 300);
-        if IsDefined(prevSys) {
-            let deesc: ref<PreventionForceDeescalateRequest> = new PreventionForceDeescalateRequest();
-            deesc.fakeBlinkingDuration = 0.0;
-            deesc.telemetryInfo = "Cb2079Respray";
-            prevSys.QueueRequest(deesc);
+        let okDirect: Bool = this.ExecuteResprayHeatDropDirect(veh, 1);
+        if IsDefined(hudSys) && okDirect {
+            hudSys.ShowBanner("RESPRAY COMPLETE - NCPD HEAT CLEARED (-1000 E$)");
         }
-        if IsDefined(hudSys) { hudSys.ShowBanner("RESPRAY COMPLETE - NCPD HEAT CLEARED (-1000 E$)"); }
-        return true;
+        return okDirect;
     }
 
     public func ApplyPaintPresetToVehicle(veh: ref<VehicleObject>, paintIdx: Int32) -> Void {
@@ -932,6 +1023,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if IsDefined(poolsSys) {
             poolsSys.RequestSettingStatPoolMaxValue(Cast<StatsObjectID>(eid), gamedataStatPoolType.Health, veh);
         }
+        while ArraySize(this.m_armorAppliedEntities) >= 64 {
+            ArrayErase(this.m_armorAppliedEntities, 0);
+        }
         ArrayPush(this.m_armorAppliedEntities, eid);
     }
 
@@ -974,8 +1068,6 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         stateSys.SetSlotModularPart(slot, catId, curLvl + 1);
 
-        let mountedVeh: ref<VehicleObject> = this.GetActivePlayerVehicle();
-        let isMountedInSlot: Bool = IsDefined(mountedVeh) && stateSys.GetSlotForRecord(mountedVeh.GetRecordID()) == slot;
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
 
         // Auto-promote beater TweakXL tier (Slots 1..4) from modular sum
@@ -985,38 +1077,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             if derivedTier > curTier {
                 stateSys.SetFact(Cb2079Facts.SlotTier(slot), derivedTier);
                 let nextRec: String = stateSys.GetRecordStringForSlotTierAndStance(slot, derivedTier, stateSys.GetSlotStance(slot));
-                if isMountedInSlot {
-                    let player: ref<PlayerPuppet> = GetPlayer(gi);
-                    if IsDefined(player) && mountedVeh.IsPlayerMounted() {
-                        mountedVeh.ForceBrakesUntilStoppedOrFor(1.0);
-                        let ws: ref<WorkspotGameSystem> = GameInstance.GetWorkspotSystem(gi);
-                        if IsDefined(ws) {
-                            let zeroPos: Vector4;
-                            let identQuat: Quaternion;
-                            identQuat.r = 1.0;
-                            ws.UnmountFromVehicle(mountedVeh, player, true, zeroPos, identQuat, n"seat_front_left");
-                        }
-                    }
-                    stateSys.RevokeAllRecordsForSlot(slot);
-                    let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
-                    if IsDefined(vs) {
-                        vs.EnablePlayerVehicle(nextRec, true, false);
-                        vs.SpawnPlayerVehicle(gamedataVehicleType.Car, TDBID.Create(nextRec), false);
-                    }
-                } else {
-                    // Unmounted swap (Apartment desk or standing at open hood): revoke old tier & enable new tier silently
-                    stateSys.RevokeAllRecordsForSlot(slot);
-                    let vs2: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
-                    if IsDefined(vs2) {
-                        vs2.EnablePlayerVehicle(nextRec, true, false);
-                    }
-                    if IsDefined(liveVeh) {
-                        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
-                        if IsDefined(hudSys) {
-                            hudSys.ShowBanner("TIER T" + IntToString(derivedTier) + " UNLOCKED - RE-SUMMON FOR NEW CHASSIS SPEC");
-                        }
-                    }
-                }
+                this.SwapSlotVehicleRecord(slot, nextRec, "TIER T" + IntToString(derivedTier) + " UNLOCKED - RE-SUMMON FOR NEW CHASSIS SPEC");
             }
         }
         if IsDefined(liveVeh) && catId == 5 {
@@ -1486,6 +1547,13 @@ protected cb func OnVehicleLightSetupEvent(evt: ref<VehicleLightSetupEvent>) -> 
 @wrapMethod(VehicleObject)
 protected cb func OnGameAttached() -> Bool {
     let ret: Bool = wrappedMethod();
+    if this.IsCrowdVehicle() {
+        return ret;
+    }
+    let ps: ref<VehicleComponentPS> = this.GetVehiclePS();
+    if !this.IsPlayerVehicle() && (!IsDefined(ps) || !ps.GetIsPlayerVehicle()) {
+        return ret;
+    }
     let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGame());
     if IsDefined(garageSys) {
         let req: ref<Cb2079VehicleAttachRequest> = new Cb2079VehicleAttachRequest();

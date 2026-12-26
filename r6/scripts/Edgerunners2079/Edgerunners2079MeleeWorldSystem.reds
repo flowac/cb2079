@@ -4,11 +4,12 @@ public class Cb2079NpcConvertDelayCallback extends DelayCallback {
     public let system: wref<Edgerunners2079MeleeWorldSystem>;
     public let npc: wref<NPCPuppet>;
     public let entityId: EntityID;
+    public let generation: Int32;
 
     public func Call() -> Void {
         let sys: ref<Edgerunners2079MeleeWorldSystem> = this.system;
         if IsDefined(sys) {
-            sys.ExecuteDeferredNpcConversion(this.npc, this.entityId);
+            sys.ExecuteDeferredNpcConversion(this.npc, this.entityId, this.generation);
         }
     }
 }
@@ -16,16 +17,16 @@ public class Cb2079NpcConvertDelayCallback extends DelayCallback {
 public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
     private let m_pendingNpcs: array<EntityID>;
     private let m_convertedNpcs: array<EntityID>;
-    private let m_activeDelays: array<DelayID>;
+    private let m_delayGen: Int32;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079MeleeWorldSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079MeleeWorldSystem") as Edgerunners2079MeleeWorldSystem;
     }
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
+        this.m_delayGen += 1;
         ArrayClear(this.m_pendingNpcs);
         ArrayClear(this.m_convertedNpcs);
-        ArrayClear(this.m_activeDelays);
         let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
         if IsDefined(player) {
             this.StripPlayerAmmoOneShot(player);
@@ -33,15 +34,7 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
     }
 
     public func OnDetach() -> Void {
-        let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(this.GetGameInstance());
-        if IsDefined(ds) {
-            let i: Int32 = 0;
-            while i < ArraySize(this.m_activeDelays) {
-                ds.CancelDelay(this.m_activeDelays[i]);
-                i += 1;
-            }
-        }
-        ArrayClear(this.m_activeDelays);
+        this.m_delayGen += 1;
         ArrayClear(this.m_pendingNpcs);
         ArrayClear(this.m_convertedNpcs);
     }
@@ -92,16 +85,22 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
         if Cb2079QuestExemptions.IsExemptNpc(npc) {
             return;
         }
+        while ArraySize(this.m_pendingNpcs) >= 256 {
+            ArrayErase(this.m_pendingNpcs, 0);
+        }
         ArrayPush(this.m_pendingNpcs, eid);
         let cb: ref<Cb2079NpcConvertDelayCallback> = new Cb2079NpcConvertDelayCallback();
         cb.system = this;
         cb.npc = npc;
         cb.entityId = eid;
-        let did: DelayID = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(cb, 0.35, false);
-        ArrayPush(this.m_activeDelays, did);
+        cb.generation = this.m_delayGen;
+        GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(cb, 0.35, false);
     }
 
-    public func ExecuteDeferredNpcConversion(npcRef: wref<NPCPuppet>, entityId: EntityID) -> Void {
+    public func ExecuteDeferredNpcConversion(npcRef: wref<NPCPuppet>, entityId: EntityID, gen: Int32) -> Void {
+        if gen != this.m_delayGen {
+            return;
+        }
         ArrayRemove(this.m_pendingNpcs, entityId);
         let npc: ref<NPCPuppet> = npcRef;
         if !IsDefined(npc) || !npc.IsAttached() || npc.IsDead() {
@@ -137,6 +136,9 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
             ts.AddItemToSlot(npc, t"AttachmentSlots.WeaponRight", meleeId);
         }
         if !ArrayContains(this.m_convertedNpcs, entityId) {
+            while ArraySize(this.m_convertedNpcs) >= 256 {
+                ArrayErase(this.m_convertedNpcs, 0);
+            }
             ArrayPush(this.m_convertedNpcs, entityId);
         }
     }
@@ -168,7 +170,7 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
     public func GetPendingNpcCount() -> Int32 { return ArraySize(this.m_pendingNpcs); }
     public func GetConvertedNpcCount() -> Int32 { return ArraySize(this.m_convertedNpcs); }
     public func IsNpcConverted(entityId: EntityID) -> Bool { return ArrayContains(this.m_convertedNpcs, entityId); }
-    public func GetActiveDelayCount() -> Int32 { return ArraySize(this.m_activeDelays); }
+    public func GetActiveDelayCount() -> Int32 { return 0; }
 
     public func GetPlayerTotalAmmoCount() -> Int32 {
         let gi: GameInstance = this.GetGameInstance();

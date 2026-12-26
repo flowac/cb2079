@@ -244,8 +244,14 @@ public class Cb2079QuestExemptions {
 }
 
 public class Edgerunners2079StateSystem extends ScriptableSystem {
+    private let m_stateRevision: Int32;
+
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079StateSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079StateSystem") as Edgerunners2079StateSystem;
+    }
+
+    public func GetStateRevision() -> Int32 {
+        return this.m_stateRevision;
     }
 
     public func OnAttach() -> Void {
@@ -253,6 +259,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
+        this.m_stateRevision += 1;
         this.EnsureInitialized();
         this.ReconcileGarageSlots();
     }
@@ -282,6 +289,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     public func SetFact(factName: CName, value: Int32) -> Void {
         GameInstance.GetQuestsSystem(this.GetGameInstance()).SetFact(factName, value);
+        this.m_stateRevision += 1;
     }
 
     public func IsDriftMode() -> Bool {
@@ -806,24 +814,51 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         }
     }
 
+    public static func SlotBit(slot: Int32) -> Int32 {
+        switch slot {
+            case 0: return 1;
+            case 1: return 2;
+            case 2: return 4;
+            case 3: return 8;
+            case 4: return 16;
+            case 5: return 32;
+            case 6: return 64;
+            case 7: return 128;
+            case 8: return 256;
+            case 9: return 512;
+            case 10: return 1024;
+            case 11: return 2048;
+            case 12: return 4096;
+            case 13: return 8192;
+            case 14: return 16384;
+            default: return 0;
+        }
+    }
+
+    public func GetUnlockedSlotMask() -> Int32 {
+        let gi: GameInstance = this.GetGameInstance();
+        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+        if !IsDefined(vs) {
+            return 0;
+        }
+        let unlocked: array<PlayerVehicle>;
+        vs.GetPlayerUnlockedVehicles(unlocked);
+        let mask: Int32 = 0;
+        let i: Int32 = 0;
+        while i < ArraySize(unlocked) {
+            let s: Int32 = this.GetSlotForRecord(unlocked[i].recordID);
+            if s >= 0 && s <= 14 && !this.IsSlotLostOrImpounded(s) {
+                mask = mask | Edgerunners2079StateSystem.SlotBit(s);
+            }
+            i += 1;
+        }
+        return mask;
+    }
+
     public func IsSlotUnlockedOwned(slot: Int32) -> Bool {
         if slot < 0 || slot > 14 || this.IsSlotLostOrImpounded(slot) {
             return false;
         }
-        let gi: GameInstance = this.GetGameInstance();
-        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
-        if !IsDefined(vs) {
-            return false;
-        }
-        let unlocked: array<PlayerVehicle>;
-        vs.GetPlayerUnlockedVehicles(unlocked);
-        let i: Int32 = 0;
-        while i < ArraySize(unlocked) {
-            if this.GetSlotForRecord(unlocked[i].recordID) == slot {
-                return true;
-            }
-            i += 1;
-        }
-        return false;
+        return (this.GetUnlockedSlotMask() & Edgerunners2079StateSystem.SlotBit(slot)) != 0;
     }
 }

@@ -50,10 +50,14 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     public func UnregisterPopupsManager(mgr: ref<PopupsManager>) -> Void {
         if Equals(this.m_popupsManager, mgr) {
             this.m_popupsManager = null;
+            this.m_ecuLaptopOpen = false;
+            this.m_ecuVehicle = null;
+            this.m_ecuSlot = -1;
+            let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGameInstance());
+            if IsDefined(garageSys) {
+                garageSys.ClearEcuTargetVehicle();
+            }
         }
-        this.m_ecuLaptopOpen = false;
-        this.m_ecuVehicle = null;
-        this.m_ecuSlot = -1;
     }
 
     public func HasPopupsManager() -> Bool {

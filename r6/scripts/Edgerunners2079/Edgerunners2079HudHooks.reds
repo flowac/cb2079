@@ -85,7 +85,7 @@ protected cb func OnUpdateHealthBarVisibility() -> Bool {
     }
     if IsDefined(playerObj) {
         let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(playerObj.GetGame());
-        if IsDefined(hudSys) {
+        if IsDefined(hudSys) && !hudSys.HasStableRoot() {
             hudSys.RegisterHudRootCandidate(this.GetRootCompoundWidget());
         }
     }
@@ -129,7 +129,7 @@ private func UpdateTrackerData() -> Void {
     }
     if IsDefined(player) {
         let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(player.GetGame());
-        if IsDefined(hudSys) {
+        if IsDefined(hudSys) && !hudSys.HasStableRoot() {
             hudSys.RegisterHudRootCandidate(this.GetRootCompoundWidget());
         }
     }

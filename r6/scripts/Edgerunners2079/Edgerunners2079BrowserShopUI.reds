@@ -261,22 +261,24 @@ private func Cb2079RenderShopPage() -> Void {
     this.Cb2079AddButton(root, "[BLACKLIST & RE-BUY]", 808.0, 56.0, 224.0, 36.0, this.m_cb2079SelectedTab == 2 ? activeBg : panelBg, white, 2, 2, 0);
     this.Cb2079AddButton(root, "[HANDLING TUNING]", 1042.0, 56.0, 214.0, 36.0, this.m_cb2079SelectedTab == 3 ? activeBg : panelBg, white, 2, 3, 0);
 
-    // Left Rail: Garage Roster (Slots 0..4 + active/defeated Trophies 5..14)
+    // Left Rail: Garage Roster (Slots 0..4 + active/defeated Trophies 5..14; 1 single snapshot mask, fits all 15 slots above y=526)
     this.Cb2079AddText(root, "GARAGE ROSTER (SLOTS 0-14)", 24.0, 62.0, 20, yellow);
-    let slotY: Float = 96.0;
+    let unlockedMask: Int32 = stateSys.GetUnlockedSlotMask();
+    let slotY: Float = 94.0;
     let s: Int32 = 0;
     while s <= 14 {
-        let showSlot: Bool = (s <= 4) || stateSys.IsSlotUnlockedOwned(s) || stateSys.IsSlotLostOrImpounded(s);
-        if showSlot && slotY < 510.0 {
+        let isOwned: Bool = (unlockedMask & Edgerunners2079StateSystem.SlotBit(s)) != 0;
+        let showSlot: Bool = (s <= 4) || isOwned || stateSys.IsSlotLostOrImpounded(s);
+        if showSlot && slotY < 515.0 {
             let statusTag: String = "OWNED";
             if stateSys.IsSlotImpounded(s) { statusTag = "IMPOUND"; }
             else if stateSys.IsSlotLost(s) { statusTag = "TOTALED"; }
-            else if !stateSys.IsSlotUnlockedOwned(s) { statusTag = "LOCKED"; }
+            else if !isOwned { statusTag = "LOCKED"; }
             let tierStr: String = (s >= 1 && s <= 4) ? (" T" + IntToString(stateSys.GetSlotTier(s))) : "";
             let rowLabel: String = "[" + IntToString(s) + "] " + stateSys.GetSlotDisplayName(s) + tierStr + " (" + statusTag + ")";
             let rBg: HDRColor = (s == this.m_cb2079SelectedSlot) ? activeBg : panelBg;
-            this.Cb2079AddButton(root, rowLabel, 24.0, slotY, 336.0, 30.0, rBg, white, 1, s, 0);
-            slotY += 34.0;
+            this.Cb2079AddButton(root, rowLabel, 24.0, slotY, 336.0, 24.0, rBg, white, 1, s, 0);
+            slotY += 27.0;
         }
         s += 1;
     }

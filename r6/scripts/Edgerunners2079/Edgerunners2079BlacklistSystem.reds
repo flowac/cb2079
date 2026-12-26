@@ -21,6 +21,7 @@ public class Cb2079BlacklistBoss {
 
 public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
     private let m_roster: array<ref<Cb2079BlacklistBoss>>;
+    private let m_activeBoss: ref<Cb2079BlacklistBoss>;
     private let m_raceActive: Bool;
     private let m_awaitingStartGate: Bool;
     private let m_activeBossRank: Int32;
@@ -30,6 +31,12 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
     private let m_heatSpikeFired: Bool;
     private let m_mappinId: NewMappinID;
     private let m_hasMappin: Bool;
+    private let m_cachedHudStatus: String;
+    private let m_lastHudGate: Bool;
+    private let m_lastHudCp: Int32;
+    private let m_lastHudRem: Int32;
+    private let m_lastHudDrift: Int32;
+    private let m_lastHudDist: Int32;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079BlacklistSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079BlacklistSystem") as Edgerunners2079BlacklistSystem;
@@ -69,6 +76,7 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
 
     private func ClearRaceState() -> Void {
         this.ClearMappin();
+        this.m_activeBoss = null;
         this.m_raceActive = false;
         this.m_awaitingStartGate = false;
         this.m_activeBossRank = 0;
@@ -76,6 +84,11 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         this.m_checkpointIdx = 0;
         this.m_elapsedSec = 0.0;
         this.m_heatSpikeFired = false;
+        this.m_cachedHudStatus = "";
+        this.m_lastHudCp = -1;
+        this.m_lastHudRem = -1;
+        this.m_lastHudDrift = -1;
+        this.m_lastHudDist = -1;
     }
 
     private func MakePt(x: Float, y: Float, z: Float) -> Vector4 {
@@ -225,6 +238,12 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
     }
 
     public func GetBossByRank(rank: Int32) -> ref<Cb2079BlacklistBoss> {
+        if ArraySize(this.m_roster) == 10 && rank >= 1 && rank <= 10 {
+            let direct: ref<Cb2079BlacklistBoss> = this.m_roster[10 - rank];
+            if IsDefined(direct) && direct.rank == rank {
+                return direct;
+            }
+        }
         let i: Int32 = 0;
         while i < ArraySize(this.m_roster) {
             if this.m_roster[i].rank == rank {
@@ -273,8 +292,8 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
             return false;
         }
         let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
-        if slot < 0 {
-            if IsDefined(hudSys) { hudSys.ShowBanner("PINK-SLIP RACES REQUIRE A REGISTERED SLOT VEHICLE"); }
+        if slot < 0 || stateSys.IsSlotLostOrImpounded(slot) {
+            if IsDefined(hudSys) { hudSys.ShowBanner("PINK-SLIP RACES REQUIRE AN ACTIVE REGISTERED SLOT VEHICLE"); }
             return false;
         }
         let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
@@ -287,6 +306,7 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         }
 
         this.ClearRaceState();
+        this.m_activeBoss = boss;
         this.m_raceActive = true;
         this.m_awaitingStartGate = true;
         this.m_activeBossRank = rank;
@@ -362,23 +382,43 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         if !this.m_raceActive {
             return "";
         }
-        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(this.m_activeBossRank);
+        let boss: ref<Cb2079BlacklistBoss> = this.m_activeBoss;
+        if !IsDefined(boss) {
+            boss = this.GetBossByRank(this.m_activeBossRank);
+            this.m_activeBoss = boss;
+        }
         if !IsDefined(boss) {
             return "";
         }
         if this.m_awaitingStartGate {
             let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
             let distM: Int32 = IsDefined(player) ? Cast<Int32>(Vector4.Distance2D(player.GetWorldPosition(), boss.checkpoints[0])) : 0;
-            return "BL #" + IntToString(boss.rank) + " " + boss.name + " | DRIVE TO START LINE (" + IntToString(distM) + "m)";
+            if Equals(this.m_cachedHudStatus, "") || !this.m_lastHudGate || distM != this.m_lastHudDist {
+                this.m_lastHudGate = true;
+                this.m_lastHudDist = distM;
+                this.m_cachedHudStatus = "BL #" + IntToString(boss.rank) + " " + boss.name + " | DRIVE TO START LINE (" + IntToString(distM) + "m)";
+            }
+            return this.m_cachedHudStatus;
         }
         let rem: Int32 = Max(0, Cast<Int32>(boss.targetTimeSec - this.m_elapsedSec));
-        let cpStr: String = IntToString(this.m_checkpointIdx + 1) + "/" + IntToString(ArraySize(boss.checkpoints));
+        let curDrift: Int32 = 0;
         if boss.targetDriftScore > 0 {
             let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(this.GetGameInstance());
-            let curDrift: Int32 = IsDefined(driftSys) ? driftSys.GetRaceSessionDriftScore() : 0;
-            return "BL #" + IntToString(boss.rank) + " " + boss.name + " | CP " + cpStr + " | " + IntToString(rem) + "s | DRIFT " + IntToString(curDrift) + "/" + IntToString(boss.targetDriftScore);
+            curDrift = IsDefined(driftSys) ? driftSys.GetRaceSessionDriftScore() : 0;
         }
-        return "BL #" + IntToString(boss.rank) + " " + boss.name + " | CP " + cpStr + " | TIME LEFT: " + IntToString(rem) + "s";
+        if Equals(this.m_cachedHudStatus, "") || this.m_lastHudGate || this.m_checkpointIdx != this.m_lastHudCp || rem != this.m_lastHudRem || curDrift != this.m_lastHudDrift {
+            this.m_lastHudGate = false;
+            this.m_lastHudCp = this.m_checkpointIdx;
+            this.m_lastHudRem = rem;
+            this.m_lastHudDrift = curDrift;
+            let cpStr: String = IntToString(this.m_checkpointIdx + 1) + "/" + IntToString(ArraySize(boss.checkpoints));
+            if boss.targetDriftScore > 0 {
+                this.m_cachedHudStatus = "BL #" + IntToString(boss.rank) + " " + boss.name + " | CP " + cpStr + " | " + IntToString(rem) + "s | DRIFT " + IntToString(curDrift) + "/" + IntToString(boss.targetDriftScore);
+            } else {
+                this.m_cachedHudStatus = "BL #" + IntToString(boss.rank) + " " + boss.name + " | CP " + cpStr + " | TIME LEFT: " + IntToString(rem) + "s";
+            }
+        }
+        return this.m_cachedHudStatus;
     }
 
     public func TeleportToRaceStartForTest() -> Bool {
@@ -406,7 +446,11 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         if !this.m_raceActive || !IsDefined(veh) {
             return;
         }
-        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(this.m_activeBossRank);
+        let boss: ref<Cb2079BlacklistBoss> = this.m_activeBoss;
+        if !IsDefined(boss) {
+            boss = this.GetBossByRank(this.m_activeBossRank);
+            this.m_activeBoss = boss;
+        }
         if !IsDefined(boss) {
             this.ClearRaceState();
             return;
