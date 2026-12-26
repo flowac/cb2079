@@ -510,13 +510,13 @@ function Scenarios.build(name, helpers, params)
                         return "abort", "CloseEcuLaptop did not reset IsEcuLaptopOpen"
                     end
 
-                    -- 3b. Verify custom MaiMai widebody presets (0..4) wired to Edgerunners2079_CarMods.archive
-                    if garageSys:GetBodykitMaxIndex(1) ~= 4 or garageSys:GetBodykitDisplayName(1, 2) ~= "TOUGE WIDEBODY TE37" then
-                        return "abort", "MaiMai custom bodykit mapping invalid: max=" .. tostring(garageSys:GetBodykitMaxIndex(1)) .. " name=" .. tostring(garageSys:GetBodykitDisplayName(1, 2))
+                    -- 3b. Verify custom MaiMai widebody & spinner presets (0..5) wired to Edgerunners2079_CarMods.archive
+                    if garageSys:GetBodykitMaxIndex(1) ~= 5 or garageSys:GetBodykitDisplayName(1, 2) ~= "TOUGE WIDEBODY TE37" or garageSys:GetBodykitDisplayName(1, 5) ~= "DUB SPINNER" then
+                        return "abort", "MaiMai custom bodykit mapping invalid: max=" .. tostring(garageSys:GetBodykitMaxIndex(1)) .. " name2=" .. tostring(garageSys:GetBodykitDisplayName(1, 2)) .. " name5=" .. tostring(garageSys:GetBodykitDisplayName(1, 5))
                     end
-                    garageSys:SetSlotBodykitPreset(1, 4)
-                    if stateSys:GetSlotBodykit(1) ~= 4 then
-                        return "abort", "SetSlotBodykitPreset(1, 4) did not persist custom MaiMai kit #4"
+                    garageSys:SetSlotBodykitPreset(1, 5)
+                    if stateSys:GetSlotBodykit(1) ~= 5 then
+                        return "abort", "SetSlotBodykitPreset(1, 5) did not persist custom MaiMai kit #5"
                     end
 
                     -- 3c. Verify Ride-Height Stance TweakDB flats (Slammed -55mm / Lifted +110mm) & auto-paired camber
@@ -560,11 +560,11 @@ function Scenarios.build(name, helpers, params)
                         return "abort", "Missing StateSystem or GarageTuningSystem"
                     end
 
-                    -- Verify GetBodykitMaxIndex(0..4) == 4 and trophy slot 5 == 3
+                    -- Verify GetBodykitMaxIndex(0..4) == 5 and trophy slot 5 == 3
                     for slot = 0, 4 do
                         local maxIdx = garageSys:GetBodykitMaxIndex(slot)
-                        if maxIdx ~= 4 then
-                            return "abort", string.format("Expected GetBodykitMaxIndex(%d) == 4, got %d", slot, maxIdx)
+                        if maxIdx ~= 5 then
+                            return "abort", string.format("Expected GetBodykitMaxIndex(%d) == 5, got %d", slot, maxIdx)
                         end
                     end
                     if garageSys:GetBodykitMaxIndex(5) ~= 3 then
@@ -572,23 +572,23 @@ function Scenarios.build(name, helpers, params)
                     end
 
                     local expectedNames = {
-                        [1] = { "STREET DUCKTAIL", "TOUGE WIDEBODY TE37", "TUNER GT 10-SPOKE", "CYBER TURBOFAN" },
-                        [2] = { "RALLY GROUP-B FLARES", "TARMAC GT WING", "STREET MESH SPEC", "CYBER TURBOFAN" },
-                        [3] = { "INTERCEPTOR LOUVERS", "MUSCLE WIDEBODY", "PURSUIT GT WING", "CYBER TURBOFAN" },
-                        [4] = { "ROCKET DUCKTAIL", "TOUGE TE37 WIDEBODY", "DRIFT TUNER GT", "CYBER TURBOFAN" }
+                        [1] = { "STREET DUCKTAIL", "TOUGE WIDEBODY TE37", "TUNER GT 10-SPOKE", "CYBER TURBOFAN", "DUB SPINNER" },
+                        [2] = { "RALLY GROUP-B FLARES", "TARMAC GT WING", "STREET MESH SPEC", "CYBER TURBOFAN", "CYBER SPINNER" },
+                        [3] = { "INTERCEPTOR LOUVERS", "MUSCLE WIDEBODY", "PURSUIT GT WING", "CYBER TURBOFAN", "DUB SPINNER" },
+                        [4] = { "ROCKET DUCKTAIL", "TOUGE TE37 WIDEBODY", "DRIFT TUNER GT", "CYBER TURBOFAN", "CYBER SPINNER" }
                     }
 
                     for slot = 1, 4 do
-                        for kitIdx = 1, 4 do
+                        for kitIdx = 1, 5 do
                             local actual = garageSys:GetBodykitDisplayName(slot, kitIdx)
                             local want = expectedNames[slot][kitIdx]
                             if actual ~= want then
                                 return "abort", string.format("Slot %d kit %d display mismatch: expected '%s' got '%s'", slot, kitIdx, want, tostring(actual))
                             end
                         end
-                        garageSys:SetSlotBodykitPreset(slot, 4)
-                        if stateSys:GetSlotBodykit(slot) ~= 4 then
-                            return "abort", string.format("SetSlotBodykitPreset(%d, 4) did not persist", slot)
+                        garageSys:SetSlotBodykitPreset(slot, 5)
+                        if stateSys:GetSlotBodykit(slot) ~= 5 then
+                            return "abort", string.format("SetSlotBodykitPreset(%d, 5) did not persist", slot)
                         end
                         stateSys:ResetSlotCustomFacts(slot)
                         if stateSys:GetSlotBodykit(slot) ~= 0 then
@@ -1077,6 +1077,140 @@ function Scenarios.build(name, helpers, params)
                 end
             })
         end
+
+        -- Kit #5 Free-Spinning Spinner Showcase + Live 60 Hz Flywheel Coast Verification
+        table.insert(steps, {
+            name = "spawn_maimai_spinner",
+            timeoutSec = 10.0,
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                if not garageSys or not stateSys then
+                    return "abort", "Missing GarageTuningSystem or StateSystem"
+                end
+                if not ctx.data.spawned_maimai_spinner then
+                    ctx.data.spawned_maimai_spinner = true
+                    if not garageSys:SpawnBeaterForShowcase(1) then
+                        return "abort", "SpawnBeaterForShowcase(1) failed for spinner demo"
+                    end
+                    return "wait"
+                end
+                local v = garageSys:GetLastAttachedVehicle()
+                if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                    ctx.data.activeShowcaseVeh = v
+                    return "done", "maimai attached for Kit #5 DUB SPINNER"
+                end
+                return "wait"
+            end
+        })
+        table.insert(steps, {
+            name = "stage_maimai_dub_spinner",
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local v = ctx.data.activeShowcaseVeh
+                if not v or not garageSys:StageShowcaseVehicle(v, 1, 5, 5.2, 140.0) then
+                    return "abort", "StageShowcaseVehicle failed for MaiMai DUB SPINNER"
+                end
+                return "done", "maimai DUB SPINNER staged"
+            end
+        })
+        table.insert(steps, helpers.waitDelayStep("wait_maimai_spinner_stream", 1.5))
+        table.insert(steps, helpers.requestScreenshotStep(name, "maimai_dub_spinner_front34"))
+        table.insert(steps, {
+            name = "verify_maimai_spinner_60hz_coast",
+            timeoutSec = 5.0,
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local v = ctx.data.activeShowcaseVeh
+                if not v or not garageSys then
+                    return "abort", "Missing vehicle or GarageTuningSystem for spinner coast test"
+                end
+                if not ctx.data.spinnerCoastStarted then
+                    local vc = v:GetVehicleComponent()
+                    if not vc or not vc:Cb2079HasSpinnerComponents() then
+                        return "abort", "MaiMai Kit #5 missing cb2079_spinner_{fl,fr,bl,br} components!"
+                    end
+                    if not garageSys:TriggerSpinnerCoastForTest(v, 18.0) then
+                        return "abort", "TriggerSpinnerCoastForTest(v, 18.0) returned false"
+                    end
+                    ctx.data.spinnerCoastStarted = true
+                    return "wait"
+                end
+                if ctx.stepElapsed < 0.6 then
+                    return "wait"
+                end
+                local ticks = garageSys:GetSpinnerTickCount()
+                local cumRad = garageSys:GetSpinnerCumulativeRad()
+                local omega = garageSys:GetSpinnerOmega()
+                if ticks < 15 or cumRad <= 1.0 or omega <= 5.0 or omega >= 18.0 then
+                    return "abort", string.format("Spinner 60Hz coast out of range: ticks=%d cumRad=%.2f omega=%.2f", ticks, cumRad, omega)
+                end
+                return "done", string.format("spinner 60Hz coast OK: ticks=%d cumRad=%.2f omega=%.2f", ticks, cumRad, omega)
+            end
+        })
+        table.insert(steps, helpers.requestScreenshotStep(name, "maimai_dub_spinner_rotated"))
+        table.insert(steps, {
+            name = "despawn_maimai_spinner",
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                if garageSys then
+                    garageSys:StopSpinnerTickLoop()
+                    garageSys:DespawnShowcaseVehicle(1)
+                end
+                ctx.data.activeShowcaseVeh = nil
+                return "done", "maimai spinner despawned"
+            end
+        })
+
+        table.insert(steps, {
+            name = "spawn_galena_spinner",
+            timeoutSec = 10.0,
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                if not garageSys or not stateSys then
+                    return "abort", "Missing GarageTuningSystem or StateSystem"
+                end
+                if not ctx.data.spawned_galena_spinner then
+                    ctx.data.spawned_galena_spinner = true
+                    if not garageSys:SpawnBeaterForShowcase(2) then
+                        return "abort", "SpawnBeaterForShowcase(2) failed for spinner demo"
+                    end
+                    return "wait"
+                end
+                local v = garageSys:GetLastAttachedVehicle()
+                if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 2 then
+                    ctx.data.activeShowcaseVeh = v
+                    return "done", "galena attached for Kit #5 CYBER SPINNER"
+                end
+                return "wait"
+            end
+        })
+        table.insert(steps, {
+            name = "stage_galena_cyber_spinner",
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local v = ctx.data.activeShowcaseVeh
+                if not v or not garageSys:StageShowcaseVehicle(v, 2, 5, 5.8, 140.0) then
+                    return "abort", "StageShowcaseVehicle failed for Galena CYBER SPINNER"
+                end
+                return "done", "galena CYBER SPINNER staged"
+            end
+        })
+        table.insert(steps, helpers.waitDelayStep("wait_galena_spinner_stream", 1.5))
+        table.insert(steps, helpers.requestScreenshotStep(name, "galena_cyber_spinner_front34"))
+        table.insert(steps, {
+            name = "despawn_galena_spinner",
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                if garageSys then
+                    garageSys:StopSpinnerTickLoop()
+                    garageSys:DespawnShowcaseVehicle(2)
+                end
+                ctx.data.activeShowcaseVeh = nil
+                return "done", "galena spinner despawned"
+            end
+        })
 
         return steps
     end

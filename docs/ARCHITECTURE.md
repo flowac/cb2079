@@ -90,6 +90,7 @@ Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
 
 ### Non-Fact Component & TweakXL Identifiers
 - `cb2079_ecu_laptop` — Reserved `VehicleComponent` child mesh CName toggled on `OnOpenHood` / `OnCloseHood` / mount (`Edgerunners2079HoodEcu.reds`) for the Blender/ArchiveXL 3D engine-bay laptop prop.
+- `cb2079_spinner_fl`, `cb2079_spinner_fr`, `cb2079_spinner_bl`, `cb2079_spinner_br` — Free-spinning two-piece wheel spinner child mesh CNames on `brake_{front,back}_{left,right}` driven at 60 Hz (`0.016s`) by the flywheel controller in `Edgerunners2079GarageTuningSystem.reds`.
 - `cb2079_ai_rival` — Unsavable attitude group CName assigned to Approach C AI drift rival drivers (`Edgerunners2079AiDriftSystem.reds`) to isolate them from NCPD combat/hostility.
 - `Interactions.Cb2079OpenEcuHood` (`Choice2`) & `Interactions.Cb2079OpenEcuTrunk` (`Choice3`) — Zero-overlap TweakXL interaction choices (`cb2079_ecu_interactions.yaml`) for the Engine-Bay ECU Tuning Laptop (`Edgerunners2079EcuLaptopUI.reds`).
 
@@ -108,27 +109,31 @@ Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
 Any future dev-only CET 1.39 GITL harness (`tools/cet_dev_harness/`) MUST pair foreground-guarded `VK_SPACE` ("Press Space to Continue") pulses with `EngagementScreenGameController` / `InitialLoadingScreenLogicController` observers to dismiss loading screens and complete save loads cleanly before readiness checks pass.
 
 ## 8. Custom Car Visual Mod Appearances (`Edgerunners2079_CarMods.archive` + `.xl`)
-All 4 core beater chassis (`slot 0..4`) expose 4 custom `.app` appearances (`GetBodykitMaxIndex(0..4) == 4`, `0 = STOCK`, `1..4 = custom`) wired into `Edgerunners2079GarageTuningSystem.ApplyBodykitToVehicle()` and `GetBodykitDisplayName()`:
+All 4 core beater chassis (`slot 0..4`) expose 5 custom `.app` appearances (`GetBodykitMaxIndex(0..4) == 5`, `0 = STOCK`, `1..5 = custom`, 20 total) wired into `Edgerunners2079GarageTuningSystem.ApplyBodykitToVehicle()` and `GetBodykitDisplayName()`:
 - **MaiMai P126 (`slot 0` / `slot 1`)**:
   - `1`: `cb2079_maimai_street_ducktail` (`STREET DUCKTAIL`)
   - `2`: `cb2079_maimai_touge_te37` (`TOUGE WIDEBODY TE37`)
   - `3`: `cb2079_maimai_tuner_gt` (`TUNER GT 10-SPOKE`)
   - `4`: `cb2079_maimai_cyber_turbo` (`CYBER TURBOFAN`)
+  - `5`: `cb2079_maimai_dub_spinner` (`DUB SPINNER`)
 - **Thorton Galena G240 (`slot 2`)**:
   - `1`: `cb2079_galena_rally_groupb` (`RALLY GROUP-B FLARES`)
   - `2`: `cb2079_galena_tarmac_gt` (`TARMAC GT WING`)
   - `3`: `cb2079_galena_street_mesh` (`STREET MESH SPEC`)
   - `4`: `cb2079_galena_cyber_turbo` (`CYBER TURBOFAN`)
+  - `5`: `cb2079_galena_cyber_spinner` (`CYBER SPINNER`)
 - **Archer Hella EC-D (`slot 3`)**:
   - `1`: `cb2079_hella_interceptor` (`INTERCEPTOR LOUVERS`)
   - `2`: `cb2079_hella_muscle_wide` (`MUSCLE WIDEBODY`)
   - `3`: `cb2079_hella_pursuit_gt` (`PURSUIT GT WING`)
   - `4`: `cb2079_hella_cyber_turbo` (`CYBER TURBOFAN`)
+  - `5`: `cb2079_hella_dub_spinner` (`DUB SPINNER`)
 - **Mizutani Hozuki (`slot 4`)**:
   - `1`: `cb2079_hozuki_rocket_ducktail` (`ROCKET DUCKTAIL`)
   - `2`: `cb2079_hozuki_touge_te37` (`TOUGE TE37 WIDEBODY`)
   - `3`: `cb2079_hozuki_drift_tuner` (`DRIFT TUNER GT`)
   - `4`: `cb2079_hozuki_cyber_turbo` (`CYBER TURBOFAN`)
+  - `5`: `cb2079_hozuki_cyber_spinner` (`CYBER SPINNER`)
 
 ## 9. Approach C AI Opponent Drift Prototype (`Edgerunners2079AiDriftSystem`)
 - **TweakXL Handling (`cb2079_carbon_drift.yaml`)**: `Cb2079.RotationLimiter_AI_Drift` (`driftExceededAngle: 44.0`), `Cb2079.WheelSetup_AI_FrontGrip` (`frictionMulLateral: 1.25`), `Cb2079.WheelSetup_AI_RearDrift` (`frictionMulLateral: 0.68`, `tireLateralSlipEffectsMul: 2.8`, `tireLongitudinalSlipEffectsMul: 2.0`), `Cb2079.WheelDrivingSetup_AI_RWD`, and `Cb2079.DriveModel_AI_Drift`.

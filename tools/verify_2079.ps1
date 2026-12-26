@@ -566,23 +566,31 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
     }
     $nonFactCNames = @(
         'cb2079_ecu_laptop',
+        'cb2079_spinner_fl',
+        'cb2079_spinner_fr',
+        'cb2079_spinner_bl',
+        'cb2079_spinner_br',
         'cb2079_ai_rival',
         'cb2079_maimai_street_ducktail',
         'cb2079_maimai_touge_te37',
         'cb2079_maimai_tuner_gt',
         'cb2079_maimai_cyber_turbo',
+        'cb2079_maimai_dub_spinner',
         'cb2079_galena_rally_groupb',
         'cb2079_galena_tarmac_gt',
         'cb2079_galena_street_mesh',
         'cb2079_galena_cyber_turbo',
+        'cb2079_galena_cyber_spinner',
         'cb2079_hella_interceptor',
         'cb2079_hella_muscle_wide',
         'cb2079_hella_pursuit_gt',
         'cb2079_hella_cyber_turbo',
+        'cb2079_hella_dub_spinner',
         'cb2079_hozuki_rocket_ducktail',
         'cb2079_hozuki_touge_te37',
         'cb2079_hozuki_drift_tuner',
-        'cb2079_hozuki_cyber_turbo'
+        'cb2079_hozuki_cyber_turbo',
+        'cb2079_hozuki_cyber_spinner'
     )
     foreach ($fName in $usedFacts) {
         if ($nonFactCNames -contains $fName) {
@@ -991,10 +999,10 @@ foreach ($k in @($ecuSliderFacts.Keys)) { $ecuSliderFacts[$k] = 0 }
 $sliderSum = 0; foreach ($v in $ecuSliderFacts.Values) { $sliderSum += [Math]::Abs($v) }
 Assert-Eq $sliderSum 0 '3g.13 ResetSlotCustomFacts zeroes all 3 handling slider facts'
 
-# Test 3h: 4-Slot Custom Bodykit Max-Index & AI Rear-Axle Corner Kicker / Counter-Stabilizer Math
+# Test 3h: 5-Kit Custom Bodykit Max-Index & AI Rear-Axle Corner Kicker / Counter-Stabilizer Math
 function Get-BodykitMaxIdx {
     param([int]$Slot)
-    if ($Slot -ge 0 -and $Slot -le 4) { return 4 }
+    if ($Slot -ge 0 -and $Slot -le 4) { return 5 }
     return 3
 }
 function Clamp-BodykitIdx {
@@ -1002,12 +1010,12 @@ function Clamp-BodykitIdx {
     $mx = Get-BodykitMaxIdx $Slot
     return [Math]::Max(0, [Math]::Min($mx, $Idx))
 }
-Assert-Eq (Get-BodykitMaxIdx 0) 4 '3h.1 Slot 0 (Loaner MaiMai) max bodykit index is 4'
-Assert-Eq (Get-BodykitMaxIdx 2) 4 '3h.2 Slot 2 (Galena) max bodykit index is 4'
-Assert-Eq (Get-BodykitMaxIdx 3) 4 '3h.3 Slot 3 (Hella) max bodykit index is 4'
-Assert-Eq (Get-BodykitMaxIdx 4) 4 '3h.4 Slot 4 (Hozuki) max bodykit index is 4'
+Assert-Eq (Get-BodykitMaxIdx 0) 5 '3h.1 Slot 0 (Loaner MaiMai) max bodykit index is 5'
+Assert-Eq (Get-BodykitMaxIdx 2) 5 '3h.2 Slot 2 (Galena) max bodykit index is 5'
+Assert-Eq (Get-BodykitMaxIdx 3) 5 '3h.3 Slot 3 (Hella) max bodykit index is 5'
+Assert-Eq (Get-BodykitMaxIdx 4) 5 '3h.4 Slot 4 (Hozuki) max bodykit index is 5'
 Assert-Eq (Get-BodykitMaxIdx 5) 3 '3h.5 Slot 5 (Trophy) max bodykit index stays 3'
-Assert-Eq (Clamp-BodykitIdx 2 9) 4 '3h.6 Slot 2 bodykit clamps high bound to 4'
+Assert-Eq (Clamp-BodykitIdx 2 9) 5 '3h.6 Slot 2 bodykit clamps high bound to 5'
 Assert-Eq (Clamp-BodykitIdx 5 4) 3 '3h.7 Slot 5 bodykit clamps high bound to 3'
 
 function Step-AiDriftImpulse {
@@ -1200,8 +1208,57 @@ $stanceFacts = @{ stance = 2; camber = 1 }
 foreach ($k in @($stanceFacts.Keys)) { $stanceFacts[$k] = 0 }
 Assert-Eq ($stanceFacts.stance + $stanceFacts.camber) 0 '3i.11 ResetSlotCustomFacts zeroes stance and camber facts'
 
+# Test 3j: 60 Hz Spinner Flywheel Physics & Left/Right Forward-Roll Quaternions
+function Step-SpinnerFlywheel {
+    param([double]$Omega, [double]$Dt, [double]$SignedFwdSpeed)
+    $target = [Math]::Max(-45.0, [Math]::Min(45.0, $SignedFwdSpeed / 0.32))
+    if ([Math]::Abs($SignedFwdSpeed) -le 0.8 -or (($Omega * $target) -ge 0.0 -and [Math]::Abs($Omega) -gt [Math]::Abs($target))) {
+        $nextOmega = $Omega * [Math]::Max(0.0, 1.0 - 0.55 * $Dt)
+        if ([Math]::Abs($nextOmega) -lt 0.08) { $nextOmega = 0.0 }
+        return $nextOmega
+    }
+    return $Omega + ($target - $Omega) * [Math]::Max(0.0, [Math]::Min(1.0, $Dt * 3.8))
+}
+
+function Get-SpinnerQuats {
+    param([double]$AngleRad)
+    $s = [Math]::Sin($AngleRad * 0.5)
+    $c = [Math]::Cos($AngleRad * 0.5)
+    return @{
+        QL = @{ i = -$s; j = 0.0; k = 0.0; r = $c }
+        QR = @{ i = 0.0; j = $s;  k = $c;  r = 0.0 }
+    }
+}
+
+$spUp = Step-SpinnerFlywheel 0.0 0.016 12.0
+Assert-Eq ($spUp -gt 0.0 -and $spUp -lt 37.5) $true '3j.1 Forward roll spins flywheel up smoothly with bearing lag'
+
+$spRev = Step-SpinnerFlywheel 0.0 0.016 -8.0
+Assert-Eq ($spRev -lt 0.0) $true '3j.2 Reversing spins flywheel backwards'
+
+$spCoast = Step-SpinnerFlywheel 18.0 0.016 0.0
+Assert-Eq ($spCoast -gt 17.5 -and $spCoast -lt 18.0) $true '3j.3 Stopped car coasts down slowly with 0.55/s drag'
+
+$spBrake = Step-SpinnerFlywheel 25.0 0.016 4.0
+Assert-Eq ($spBrake -gt 24.5 -and $spBrake -lt 25.0) $true '3j.4 Heavy braking keeps flywheel freewheeling faster than tire speed'
+
+$spSnap = Step-SpinnerFlywheel 0.07 0.016 0.0
+Assert-Eq $spSnap 0.0 '3j.5 Slow flywheel snaps cleanly to 0.0 below 0.08 rad/s'
+
+$spCap = Step-SpinnerFlywheel 44.5 0.5 60.0
+Assert-Eq ($spCap -le 45.0001) $true '3j.6 Flywheel respects 45.0 rad/s cap'
+
+$q0 = Get-SpinnerQuats 0.0
+Assert-Eq ([Math]::Abs($q0.QL.r - 1.0) -lt 0.0001 -and [Math]::Abs($q0.QR.k - 1.0) -lt 0.0001) $true '3j.7 Angle 0 gives identity on left and 180 deg Z on right'
+
+$qPos = Get-SpinnerQuats 1.2
+$normL = [Math]::Sqrt($qPos.QL.i * $qPos.QL.i + $qPos.QL.r * $qPos.QL.r)
+$normR = [Math]::Sqrt($qPos.QR.j * $qPos.QR.j + $qPos.QR.k * $qPos.QR.k)
+Assert-Eq ([Math]::Abs($normL - 1.0) -lt 0.0001 -and [Math]::Abs($normR - 1.0) -lt 0.0001) $true '3j.8 Left and right spinner quaternions remain unit-length'
+Assert-Eq ($qPos.QL.i -lt 0.0 -and $qPos.QR.j -gt 0.0) $true '3j.9 Forward roll uses qL.i < 0 and qR.j > 0'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3i) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3j) passed.'
 }
 
 # ===========================================================================
