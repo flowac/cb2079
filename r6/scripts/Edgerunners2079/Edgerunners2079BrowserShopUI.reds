@@ -5,7 +5,7 @@ module Edgerunners2079
 // Resolves GameInstance strictly via this.GetOwnerGameObject().GetGame().
 
 public class Cb2079ShopActionData extends inkUserData {
-    public let actionType: Int32; // 1=SelectSlot, 2=SelectTab, 3=UpgradePart, 4=SetPaint, 5=CycleLightCh, 6=CycleCamber, 7=CycleBodykit, 8=Repair, 9=Respray, 10=RebuySlot, 11=ClaimLoaner
+    public let actionType: Int32; // 1=SelectSlot, 2=SelectTab, 3=UpgradePart, 4=SetPaint, 5=CycleLightCh, 6=CycleCamber, 7=CycleBodykit, 8=Repair, 9=Respray, 10=RebuySlot, 11=ClaimLoaner, 12=AdjustSlider, 13=ResetSliders
     public let paramA: Int32;
     public let paramB: Int32;
 }
@@ -20,7 +20,7 @@ private let m_cb2079ShopRoot: wref<inkCanvas>;
 private let m_cb2079SelectedSlot: Int32;
 
 @addField(BrowserController)
-private let m_cb2079SelectedTab: Int32; // 0=Performance, 1=Visuals, 2=Blacklist/Rebuy
+private let m_cb2079SelectedTab: Int32; // 0=Performance, 1=Visuals, 2=Blacklist/Rebuy, 3=Handling Tuning
 
 @addField(BrowserController)
 private let m_cb2079ToastMsg: String;
@@ -116,6 +116,72 @@ private func Cb2079AddStatBar(parent: ref<inkCompoundWidget>, label: String, val
 }
 
 @addMethod(BrowserController)
+private func Cb2079AddSliderRow(
+    parent: ref<inkCompoundWidget>,
+    title: String,
+    leftLabel: String,
+    rightLabel: String,
+    readout: String,
+    sliderId: Int32,
+    val: Int32,
+    x: Float,
+    y: Float
+) -> Void {
+    let cyan: HDRColor = this.Cb2079MakeColor(0.05, 0.90, 1.0, 1.0);
+    let yellow: HDRColor = this.Cb2079MakeColor(0.98, 0.82, 0.12, 1.0);
+    let white: HDRColor = this.Cb2079MakeColor(0.95, 0.96, 0.98, 1.0);
+    let muted: HDRColor = this.Cb2079MakeColor(0.65, 0.72, 0.80, 1.0);
+    let btnBg: HDRColor = this.Cb2079MakeColor(0.18, 0.22, 0.30, 1.0);
+
+    let signStr: String = val > 0 ? ("+" + IntToString(val)) : IntToString(val);
+    this.Cb2079AddText(parent, title + "  [" + signStr + "]", x, y, 20, yellow);
+    this.Cb2079AddText(parent, readout, x + 310.0, y + 2.0, 16, cyan);
+
+    this.Cb2079AddButton(parent, "[-]", x, y + 32.0, 54.0, 36.0, btnBg, white, 12, sliderId, -1);
+
+    let trackX: Float = x + 66.0;
+    let trackW: Float = 480.0;
+    let trackY: Float = y + 42.0;
+
+    let track: ref<inkRectangle> = new inkRectangle();
+    track.SetSize(this.Cb2079MakeVec2(trackW, 14.0));
+    track.SetMargin(this.Cb2079MakeMargin(trackX, trackY, 0.0, 0.0));
+    track.SetAnchor(inkEAnchor.TopLeft);
+    track.SetTintColor(this.Cb2079MakeColor(0.12, 0.14, 0.18, 1.0));
+    track.SetInteractive(false);
+    track.Reparent(parent);
+
+    let centerX: Float = trackX + (trackW * 0.5);
+    let tick: ref<inkRectangle> = new inkRectangle();
+    tick.SetSize(this.Cb2079MakeVec2(4.0, 22.0));
+    tick.SetMargin(this.Cb2079MakeMargin(centerX - 2.0, trackY - 4.0, 0.0, 0.0));
+    tick.SetAnchor(inkEAnchor.TopLeft);
+    tick.SetTintColor(white);
+    tick.SetInteractive(false);
+    tick.Reparent(parent);
+
+    let clamped: Int32 = Clamp(val, -5, 5);
+    if clamped != 0 {
+        let halfW: Float = trackW * 0.5;
+        let magW: Float = (Cast<Float>(Abs(clamped)) / 5.0) * halfW;
+        let fillX: Float = clamped > 0 ? centerX : (centerX - magW);
+        let fill: ref<inkRectangle> = new inkRectangle();
+        fill.SetSize(this.Cb2079MakeVec2(magW, 14.0));
+        fill.SetMargin(this.Cb2079MakeMargin(fillX, trackY, 0.0, 0.0));
+        fill.SetAnchor(inkEAnchor.TopLeft);
+        fill.SetTintColor(clamped > 0 ? cyan : yellow);
+        fill.SetInteractive(false);
+        fill.Reparent(parent);
+    }
+
+    this.Cb2079AddButton(parent, "[+]", trackX + trackW + 12.0, y + 32.0, 54.0, 36.0, btnBg, white, 12, sliderId, 1);
+
+    this.Cb2079AddText(parent, leftLabel, trackX, y + 72.0, 14, muted);
+    this.Cb2079AddText(parent, "STOCK (0)", centerX - 34.0, y + 72.0, 14, muted);
+    this.Cb2079AddText(parent, rightLabel, trackX + trackW - 140.0, y + 72.0, 14, muted);
+}
+
+@addMethod(BrowserController)
 private func Cb2079StageLabel(lvl: Int32) -> String {
     switch lvl {
         case 1: return "STREET [1/3]";
@@ -189,10 +255,11 @@ private func Cb2079RenderShopPage() -> Void {
     this.Cb2079AddText(root, "NETdir://2079garage.nc // MODULAR TUNER & VISUAL STUDIO", 24.0, 16.0, 26, cyan);
     this.Cb2079AddText(root, "EDDIES: " + IntToString(stateSys.GetPlayerMoney()) + " E$", 960.0, 18.0, 24, yellow);
 
-    // Top Sub-Tabs
-    this.Cb2079AddButton(root, "[PERFORMANCE]", 380.0, 56.0, 220.0, 36.0, this.m_cb2079SelectedTab == 0 ? activeBg : panelBg, white, 2, 0, 0);
-    this.Cb2079AddButton(root, "[VISUALS & STANCE]", 610.0, 56.0, 240.0, 36.0, this.m_cb2079SelectedTab == 1 ? activeBg : panelBg, white, 2, 1, 0);
-    this.Cb2079AddButton(root, "[BLACKLIST & RE-BUY]", 860.0, 56.0, 250.0, 36.0, this.m_cb2079SelectedTab == 2 ? activeBg : panelBg, white, 2, 2, 0);
+    // Top Sub-Tabs (4 tabs fitting cleanly within 380..1250)
+    this.Cb2079AddButton(root, "[PERFORMANCE]", 380.0, 56.0, 196.0, 36.0, this.m_cb2079SelectedTab == 0 ? activeBg : panelBg, white, 2, 0, 0);
+    this.Cb2079AddButton(root, "[VISUALS & STANCE]", 586.0, 56.0, 212.0, 36.0, this.m_cb2079SelectedTab == 1 ? activeBg : panelBg, white, 2, 1, 0);
+    this.Cb2079AddButton(root, "[BLACKLIST & RE-BUY]", 808.0, 56.0, 224.0, 36.0, this.m_cb2079SelectedTab == 2 ? activeBg : panelBg, white, 2, 2, 0);
+    this.Cb2079AddButton(root, "[HANDLING TUNING]", 1042.0, 56.0, 214.0, 36.0, this.m_cb2079SelectedTab == 3 ? activeBg : panelBg, white, 2, 3, 0);
 
     // Left Rail: Garage Roster (Slots 0..4 + active/defeated Trophies 5..14)
     this.Cb2079AddText(root, "GARAGE ROSTER (SLOTS 0-14)", 24.0, 62.0, 20, yellow);
@@ -258,7 +325,7 @@ private func Cb2079RenderShopPage() -> Void {
 
         this.Cb2079AddButton(root, "REPAIR BODYWORK (750 E$)", 380.0, 490.0, 340.0, 40.0, activeBg, white, 8, sel, 0);
         this.Cb2079AddButton(root, "HEAT-DROP RESPRAY (1000 E$)", 740.0, 490.0, 340.0, 40.0, activeBg, yellow, 9, sel, 0);
-    } else {
+    } else if this.m_cb2079SelectedTab == 2 {
         this.Cb2079AddText(root, "BLACKLIST LADDER (#10 ROZAR -> #1 YORINOBU)", 380.0, 108.0, 20, yellow);
         if IsDefined(blSys) {
             let r: Int32 = 10;
@@ -278,6 +345,31 @@ private func Cb2079RenderShopPage() -> Void {
         this.Cb2079AddButton(root, "RE-BUY HELLA (8000 E$)", 840.0, 514.0, 220.0, 36.0, btnBg, white, 10, 3, 0);
         this.Cb2079AddButton(root, "RE-BUY HOZUKI (11000 E$)", 380.0, 560.0, 240.0, 36.0, btnBg, white, 10, 4, 0);
         this.Cb2079AddButton(root, "CLAIM LOANER MAIMAI (0 E$)", 640.0, 560.0, 300.0, 36.0, activeBg, yellow, 11, 0, 0);
+    } else if this.m_cb2079SelectedTab == 3 {
+        this.Cb2079AddText(root, stateSys.GetSlotDisplayName(sel) + "  |  ECU HANDLING SLIDERS (SYNCED WITH ENGINE-BAY LAPTOP)", 380.0, 108.0, 19, yellow);
+        let tDrift: Int32 = stateSys.GetSlotHandlingSlider(sel, 0);
+        let tNos: Int32 = stateSys.GetSlotHandlingSlider(sel, 1);
+        let tAero: Int32 = stateSys.GetSlotHandlingSlider(sel, 2);
+
+        let engLvl: Int32 = stateSys.GetSlotModularPart(sel, 0);
+        let trnLvl: Int32 = stateSys.GetSlotModularPart(sel, 1);
+
+        let carryPct: Int32 = Cast<Int32>(((1.0 + Cast<Float>(trnLvl) * 0.15) * (1.0 + Cast<Float>(tDrift) * 0.08)) * 100.0);
+        let slipCeil: Int32 = 62 + tDrift * 2;
+        let nosPwrPct: Int32 = Cast<Int32>((1.0 + Cast<Float>(tNos) * 0.07) * 100.0);
+        let nosBurnTenths: Int32 = Cast<Int32>((20.0 / (1.0 + Cast<Float>(tNos) * 0.08)) + 0.5);
+        let aeroPct: Int32 = Cast<Int32>((1.0 + Cast<Float>(tAero) * 0.10) * 100.0);
+        let topSpdKmh: Int32 = Cast<Int32>((58.0 + Cast<Float>(engLvl) * 6.0 - Cast<Float>(tAero) * 1.2) * 3.6);
+
+        let driftReadout: String = "CARRY " + IntToString(carryPct) + "% | CEIL " + IntToString(slipCeil) + " DEG";
+        let nosReadout: String = "THRUST " + IntToString(nosPwrPct) + "% | BURN " + IntToString(nosBurnTenths / 10) + "." + IntToString(nosBurnTenths % 10) + "S";
+        let aeroReadout: String = "AERO " + IntToString(aeroPct) + "% | CAP " + IntToString(topSpdKmh) + " KM/H";
+
+        this.Cb2079AddSliderRow(root, "DRIFT BALANCE", "TIGHT / GRIP", "LOOSE / ANGLE", driftReadout, 0, tDrift, 380.0, 152.0);
+        this.Cb2079AddSliderRow(root, "NITROUS BALANCE", "LONG BURN", "MAX THRUST", nosReadout, 1, tNos, 380.0, 278.0);
+        this.Cb2079AddSliderRow(root, "AERO DOWNFORCE", "LOW DRAG / TOP", "HIGH DOWNFORCE", aeroReadout, 2, tAero, 380.0, 404.0);
+
+        this.Cb2079AddButton(root, "[RESET HANDLING TO STOCK (0 / 0 / 0)]", 380.0, 540.0, 380.0, 40.0, btnBg, yellow, 13, sel, 0);
     }
 
     // Footer Toast
@@ -377,6 +469,18 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
                 this.m_cb2079ToastMsg = "LOANER MAIMAI DELIVERED (0 E$)!";
             } else {
                 this.m_cb2079ToastMsg = "LOANER UNAVAILABLE (YOU ALREADY OWN AN ACTIVE CAR)";
+            }
+            break;
+        case 12:
+            if IsDefined(stateSys) {
+                let newVal: Int32 = stateSys.AdjustSlotHandlingSlider(this.m_cb2079SelectedSlot, data.paramA, data.paramB);
+                this.m_cb2079ToastMsg = "HANDLING SLIDER #" + IntToString(data.paramA) + " SET TO " + (newVal > 0 ? ("+" + IntToString(newVal)) : IntToString(newVal));
+            }
+            break;
+        case 13:
+            if IsDefined(stateSys) {
+                stateSys.ResetSlotHandlingSliders(data.paramA);
+                this.m_cb2079ToastMsg = "SLOT " + IntToString(data.paramA) + " HANDLING SLIDERS RESET TO STOCK (0/0/0)";
             }
             break;
         default:

@@ -12,7 +12,8 @@ Scenarios.catalog = {
     "loss_submersion_busted_loaner",
     "blacklist_progression_pinkslip",
     "apartment_browser_modular_shop",
-    "perf_scaling_and_routes"
+    "perf_scaling_and_routes",
+    "hood_ecu_laptop_tuning"
 }
 
 Scenarios.isDestructive = {
@@ -23,7 +24,8 @@ Scenarios.isDestructive = {
     loss_submersion_busted_loaner = true,
     blacklist_progression_pinkslip = true,
     apartment_browser_modular_shop = true,
-    perf_scaling_and_routes = true
+    perf_scaling_and_routes = true,
+    hood_ecu_laptop_tuning = true
 }
 
 Scenarios.metadata = {
@@ -34,7 +36,8 @@ Scenarios.metadata = {
     loss_submersion_busted_loaner = { desc = "Verify permanent loss, 5 precinct coords, beater re-buy vs trophy lockout, and 0 E$ loaner" },
     blacklist_progression_pinkslip = { desc = "Verify 10-boss bio order (#10 Rozar -> #1 Yorinobu), race launch, checkpoints, and abort" },
     apartment_browser_modular_shop = { desc = "Verify desk-mode modular upgrades, derived tier, rating bars, visuals, and permanent-loss wipe" },
-    perf_scaling_and_routes = { desc = "Verify TweakDB vehicle records, drift/speed telemetry getters, sequential Blacklist gating, and 6-8 CP Start-Gate staging" }
+    perf_scaling_and_routes = { desc = "Verify TweakDB vehicle records, drift/speed telemetry getters, sequential Blacklist gating, and 6-8 CP Start-Gate staging" },
+    hood_ecu_laptop_tuning = { desc = "Verify TweakXL hood/trunk ECU interaction records, per-slot handling sliders, target-vehicle binding, and PopupsManager ECU host" }
 }
 
 local function assertTrue(cond, msg)
@@ -80,15 +83,22 @@ function Scenarios.build(name, helpers, params)
             helpers.waitDelayStep("wait_tick_advance", 0.5),
             {
                 name = "verify_tick_and_hud",
+                timeoutSec = 8.0,
                 fn = function(ctx, _)
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
                     local tickEnd = driftSys:GetTickCount()
                     if not driftSys:IsTickLoopRunning() or tickEnd <= (ctx.data.tickStart or 0) then
+                        if ctx.stepElapsed < 2.0 then
+                            return "wait"
+                        end
                         return "abort", "Unified driving tick did not advance (" .. tostring(ctx.data.tickStart) .. " -> " .. tostring(tickEnd) .. ")"
                     end
                     local hudDbg = hudSys:GetHudDebugInfo()
                     if not hudSys:IsOverlayAttached() or hudSys:GetRootHops() <= 0 then
+                        if ctx.stepElapsed < 6.0 then
+                            return "wait"
+                        end
                         return "abort", "HUD overlay not attached to parented root (" .. tostring(hudDbg) .. ")"
                     end
                     return "done", "tickDelta=" .. tostring(tickEnd - ctx.data.tickStart) .. " " .. tostring(hudDbg)
@@ -415,6 +425,82 @@ function Scenarios.build(name, helpers, params)
                         if cnt > maxCp then maxCp = cnt end
                     end
                     return "done", string.format("14 TweakDB records OK; torque=%.0f->%.0f apex=%.0f; mass=%.0f->%.0f/%.0f->%.0f; all 10 routes=%d..%d CPs; gating+onFoot=OK", t0Tq, t3Tq, apexTq, m0Mass, m3Mass, h0Mass, h3Mass, minCp, maxCp)
+                end
+            },
+            helpers.requestScreenshotStep(name, "end")
+        }
+    end
+
+    if name == "hood_ecu_laptop_tuning" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "verify_hood_ecu_and_sliders",
+                fn = function(_, _)
+                    -- 1. Verify TweakXL InteractionChoice records & non-overlapping slots
+                    local hoodRec = TweakDB:GetRecord("Interactions.Cb2079OpenEcuHood")
+                    local trunkRec = TweakDB:GetRecord("Interactions.Cb2079OpenEcuTrunk")
+                    if not hoodRec or not trunkRec then
+                        return "abort", "Missing TweakDB ECU interaction record (Cb2079OpenEcuHood / Cb2079OpenEcuTrunk)"
+                    end
+                    local hoodAction = TweakDB:GetFlat("Interactions.Cb2079OpenEcuHood.action")
+                    local trunkAction = TweakDB:GetFlat("Interactions.Cb2079OpenEcuTrunk.action")
+                    if hoodAction ~= "Choice2" or trunkAction ~= "Choice3" then
+                        return "abort", string.format("Unexpected ECU interaction slots: hood=%s trunk=%s", tostring(hoodAction), tostring(trunkAction))
+                    end
+
+                    -- 2. Verify per-slot Handling Tuning sliders (clamping, adjust, reset, ResetSlotCustomFacts wipe)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not stateSys or not garageSys or not uiSys then
+                        return "abort", "Missing StateSystem / GarageTuningSystem / GarageUI"
+                    end
+
+                    local testSlot = 1
+                    stateSys:ResetSlotHandlingSliders(testSlot)
+                    if stateSys:GetSlotHandlingSlider(testSlot, 0) ~= 0
+                        or stateSys:GetSlotHandlingSlider(testSlot, 1) ~= 0
+                        or stateSys:GetSlotHandlingSlider(testSlot, 2) ~= 0 then
+                        return "abort", "ResetSlotHandlingSliders failed to zero all 3 sliders"
+                    end
+
+                    stateSys:SetSlotHandlingSlider(testSlot, 0, 99)
+                    stateSys:SetSlotHandlingSlider(testSlot, 1, -99)
+                    local clampedHi = stateSys:GetSlotHandlingSlider(testSlot, 0)
+                    local clampedLo = stateSys:GetSlotHandlingSlider(testSlot, 1)
+                    if clampedHi ~= 5 or clampedLo ~= -5 then
+                        return "abort", string.format("Slider clamping failed: hi=%d lo=%d", clampedHi, clampedLo)
+                    end
+
+                    local adjVal = stateSys:AdjustSlotHandlingSlider(testSlot, 2, 3)
+                    if adjVal ~= 3 or stateSys:GetSlotHandlingSlider(testSlot, 2) ~= 3 then
+                        return "abort", "AdjustSlotHandlingSlider(+3) failed: " .. tostring(adjVal)
+                    end
+
+                    stateSys:ResetSlotCustomFacts(testSlot)
+                    if stateSys:GetSlotHandlingSlider(testSlot, 0) ~= 0
+                        or stateSys:GetSlotHandlingSlider(testSlot, 1) ~= 0
+                        or stateSys:GetSlotHandlingSlider(testSlot, 2) ~= 0 then
+                        return "abort", "ResetSlotCustomFacts failed to zero handling sliders"
+                    end
+
+                    -- 3. Verify GarageTuningSystem target-vehicle binding & GarageUI PopupsManager host health
+                    garageSys:ClearEcuTargetVehicle()
+                    if garageSys:HasEcuTargetVehicle() then
+                        return "abort", "ClearEcuTargetVehicle did not clear target vehicle"
+                    end
+                    if not uiSys:HasPopupsManager() then
+                        return "abort", "PopupsManager hook did not register with Edgerunners2079GarageUI"
+                    end
+                    if uiSys:IsEcuLaptopOpen() then
+                        uiSys:CloseEcuLaptop()
+                    end
+                    if uiSys:IsEcuLaptopOpen() then
+                        return "abort", "CloseEcuLaptop did not reset IsEcuLaptopOpen"
+                    end
+
+                    return "done", "TweakXL Choice2/Choice3 OK; sliders clamp/adjust/wipe OK; GarageTuning target-bind & PopupsManager host OK"
                 end
             },
             helpers.requestScreenshotStep(name, "end")

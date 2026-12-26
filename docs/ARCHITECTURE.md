@@ -83,6 +83,13 @@ Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
 - `cb2079_s0_susp` .. `cb2079_s14_susp` — Modular Suspension/Tires level (`0..3`)
 - `cb2079_s0_brakes` .. `cb2079_s14_brakes` — Modular Brakes/Weight level (`0..3`)
 - `cb2079_s0_armor` .. `cb2079_s14_armor` — Modular Pursuit Armor level (`0..3`: `1.0x..2.3x` HP & `5.0s..8.5s` BUSTED threshold)
+- `cb2079_s0_tune_drift` .. `cb2079_s14_tune_drift` — ECU Drift Balance slider (`-5..+5`, `0 = Stock neutral`; Tight/Grip <-> Loose/Angle)
+- `cb2079_s0_tune_nos` .. `cb2079_s14_tune_nos` — ECU Nitrous Balance slider (`-5..+5`, `0 = Stock neutral`; Duration <-> Power)
+- `cb2079_s0_tune_aero` .. `cb2079_s14_tune_aero` — ECU Aero Downforce slider (`-5..+5`, `0 = Stock neutral`; Low-Drag Top Speed <-> High Downforce)
+
+### Non-Fact Component & TweakXL Identifiers
+- `cb2079_ecu_laptop` — Reserved `VehicleComponent` child mesh CName toggled on `OnOpenHood` / `OnCloseHood` / mount (`Edgerunners2079HoodEcu.reds`) for the future Blender/ArchiveXL 3D engine-bay laptop prop.
+- `Interactions.Cb2079OpenEcuHood` (`Choice2`) & `Interactions.Cb2079OpenEcuTrunk` (`Choice3`) — Zero-overlap TweakXL interaction choices (`cb2079_ecu_interactions.yaml`) for the Engine-Bay ECU Tuning Laptop (`Edgerunners2079EcuLaptopUI.reds`).
 
 ## 6. UIInteractions Hub IDs (`207901..207999`) & Apartment Browser (`NETdir://2079garage.nc`)
 

@@ -1,0 +1,17 @@
+# Cyberpunk 2079: Engine-Bay ECU Laptop Interaction Choices (Patch 2.51)
+# Zero-overlap input slots:
+#   - Hood layer:  OpenHood/CloseHood = Choice1_Hold, Cb2079OpenEcuHood = Choice2
+#   - Trunk layer: PlayerTrunk/DumpBody = Choice1, OpenTrunk/CloseTrunk = Choice1_Hold,
+#                  TakeBody = Choice2, Cb2079OpenEcuTrunk = Choice3
+
+Interactions.Cb2079OpenEcuHood:
+  $base: Interactions.OpenHood
+  name: Cb2079OpenEcuHood
+  caption: "LocKey#23293"
+  action: Choice2
+
+Interactions.Cb2079OpenEcuTrunk:
+  $base: Interactions.OpenTrunk
+  name: Cb2079OpenEcuTrunk
+  caption: "LocKey#23293"
+  action: Choice3

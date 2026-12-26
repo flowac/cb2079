@@ -112,32 +112,42 @@ public static class Cb2079WindowCaptureV2 {
     private const uint INPUT_KEYBOARD = 1;
     private const uint KEYEVENTF_SCANCODE = 0x0008;
     private const uint KEYEVENTF_KEYUP = 0x0002;
+    private const ushort VK_SPACE = 0x20;
     private const ushort SCAN_SPACE = 0x39;
 
-    // Strictly foreground-guarded VK_SPACE pulse (scancode 0x39).
+    // Strictly foreground-guarded VK_SPACE pulse (wVk 0x20 + scancode 0x39) with focus retry and 50ms hold.
     // Returns false and sends ZERO input if hWnd is null or not the active foreground window.
     public static bool SendSpacePulse(IntPtr hWnd, bool tryActivate) {
         if (hWnd == IntPtr.Zero) return false;
         if (tryActivate) {
-            if (IsIconic(hWnd)) ShowWindow(hWnd, 9);
+            ShowWindow(hWnd, 9); // SW_RESTORE
             SetForegroundWindow(hWnd);
+            System.Threading.Thread.Sleep(50);
+            if (GetForegroundWindow() != hWnd) {
+                ShowWindow(hWnd, 9);
+                SetForegroundWindow(hWnd);
+                System.Threading.Thread.Sleep(50);
+            }
         }
         if (GetForegroundWindow() != hWnd) {
             return false;
         }
-        INPUT[] inputs = new INPUT[2];
-        inputs[0].type = INPUT_KEYBOARD;
-        inputs[0].u.ki.wVk = 0;
-        inputs[0].u.ki.wScan = SCAN_SPACE;
-        inputs[0].u.ki.dwFlags = KEYEVENTF_SCANCODE;
+        INPUT[] down = new INPUT[1];
+        down[0].type = INPUT_KEYBOARD;
+        down[0].u.ki.wVk = VK_SPACE;
+        down[0].u.ki.wScan = SCAN_SPACE;
+        down[0].u.ki.dwFlags = KEYEVENTF_SCANCODE;
 
-        inputs[1].type = INPUT_KEYBOARD;
-        inputs[1].u.ki.wVk = 0;
-        inputs[1].u.ki.wScan = SCAN_SPACE;
-        inputs[1].u.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+        INPUT[] up = new INPUT[1];
+        up[0].type = INPUT_KEYBOARD;
+        up[0].u.ki.wVk = VK_SPACE;
+        up[0].u.ki.wScan = SCAN_SPACE;
+        up[0].u.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
 
-        uint sent = SendInput(2, inputs, Marshal.SizeOf(typeof(INPUT)));
-        return sent == 2;
+        uint s1 = SendInput(1, down, Marshal.SizeOf(typeof(INPUT)));
+        System.Threading.Thread.Sleep(50);
+        uint s2 = SendInput(1, up, Marshal.SizeOf(typeof(INPUT)));
+        return (s1 == 1 && s2 == 1);
     }
 
     // 8x8 (64-pixel) black-frame check: returns true if all 64 sampled pixels have R<10 && G<10 && B<10
@@ -576,10 +586,12 @@ function Invoke-CetRpc {
         [int]$RpcTimeoutSec = 60,
         [System.Diagnostics.Process]$GameProc = $null,
         [switch]$RequireProcessAlive,
-        [string]$ScreenshotOutDir = ''
+        [string]$ScreenshotOutDir = '',
+        [switch]$AllowLoadingSkipPulse
     )
     $cmdPath    = Join-Path $CetModDir 'gitl_cmd.json'
     $resPath    = Join-Path $CetModDir 'gitl_result.json'
+    $readyPath  = Join-Path $CetModDir 'gitl_ready.json'
     $ssReqPath  = Join-Path $CetModDir 'gitl_screenshot_req.json'
     $ssAckPath  = Join-Path $CetModDir 'gitl_screenshot_ack.json'
 
@@ -588,10 +600,36 @@ function Invoke-CetRpc {
     if ([System.IO.File]::Exists($resPath)) { [System.IO.File]::Delete($resPath) }
     Write-JsonAtomicHost -DstPath $cmdPath -Obj $Payload
 
+    $lastSpaceUtc = [DateTime]::MinValue
     $deadline = [DateTime]::UtcNow.AddSeconds($RpcTimeoutSec)
     while ([DateTime]::UtcNow -lt $deadline) {
         if ($RequireProcessAlive -and ($null -eq $GameProc -or $GameProc.HasExited)) {
             throw "Game process exited while awaiting RPC response for action '$($Payload['action'])'."
+        }
+        # Hands-free Press-Space-to-Continue dismissal during save loads / loading screens (throttled >= 1.5s)
+        if ($AllowLoadingSkipPulse -and $null -ne $GameProc -and -not $GameProc.HasExited -and ([DateTime]::UtcNow - $lastSpaceUtc).TotalSeconds -ge 1.5) {
+            if ([System.IO.File]::Exists($readyPath)) {
+                try {
+                    $hb = Get-Content -Path $readyPath -Raw | ConvertFrom-Json
+                    $simAdv = [bool](Get-JsonProp $hb 'simAdvancing' $false)
+                    $onMenu = [bool](Get-JsonProp $hb 'onMainMenu' $false)
+                    $preGame = [bool](Get-JsonProp $hb 'isPreGame' $false)
+                    $needsSpace = (-not $simAdv) -and (-not $onMenu) -and (
+                        [bool](Get-JsonProp $hb 'inEngagement' $false) -or
+                        [bool](Get-JsonProp $hb 'inInitUser' $false) -or
+                        [bool](Get-JsonProp $hb 'loadingSkipReady' $false) -or
+                        [bool](Get-JsonProp $hb 'inInitialLoading' $false) -or
+                        (-not $preGame)
+                    )
+                    if ($needsSpace) {
+                        $GameProc.Refresh()
+                        if ($GameProc.MainWindowHandle -ne [IntPtr]::Zero) {
+                            $null = [Cb2079WindowCaptureV2]::SendSpacePulse($GameProc.MainWindowHandle, $true)
+                            $lastSpaceUtc = [DateTime]::UtcNow
+                        }
+                    }
+                } catch {}
+            }
         }
         # Handle Lua screenshot handshake if requested
         if ([System.IO.File]::Exists($ssReqPath)) {
@@ -815,7 +853,7 @@ try {
 
     if ($LaunchGame) {
         $exePath = Join-Path (Join-Path (Join-Path $GameFull 'bin') 'x64') 'Cyberpunk2077.exe'
-        $gameProc = Start-Process -FilePath $exePath -PassThru
+        $gameProc = Start-Process -FilePath $exePath -ArgumentList @('-skipStartScreen', '--launcher-skip') -PassThru
         Write-JsonAtomicHost -DstPath $ManagedGamePath -Obj ([ordered]@{
             pid                  = $gameProc.Id
             start_time_utc_ticks = $gameProc.StartTime.ToUniversalTime().Ticks
@@ -827,20 +865,47 @@ try {
 
     # Wait for gitl_ready.json heartbeat with foreground-guarded VK_SPACE dismissal during engagement/loading
     $readyPath = Join-Path $CetModDir 'gitl_ready.json'
-    $bootDeadline = [DateTime]::UtcNow.AddSeconds(180)
+    $bootStartUtc = [DateTime]::UtcNow
+    $lastBootSpaceUtc = [DateTime]::MinValue
+    $bootDeadline = $bootStartUtc.AddSeconds(180)
     $readyOk = $false
     while ([DateTime]::UtcNow -lt $bootDeadline) {
         if ($null -ne $gameProc -and $gameProc.HasExited) { throw 'Cyberpunk2077.exe exited during boot.' }
         if ([System.IO.File]::Exists($readyPath)) {
-            $hb = Get-Content -Path $readyPath -Raw | ConvertFrom-Json
-            if ([bool](Get-JsonProp $hb 'inEngagement' $false) -or [bool](Get-JsonProp $hb 'loadingSkipReady' $false)) {
-                if ($null -ne $gameProc -and $gameProc.MainWindowHandle -ne [IntPtr]::Zero) {
-                    $null = [Cb2079WindowCaptureV2]::SendSpacePulse($gameProc.MainWindowHandle, $true)
+            try {
+                $hb = Get-Content -Path $readyPath -Raw | ConvertFrom-Json
+                $simAdv = [bool](Get-JsonProp $hb 'simAdvancing' $false)
+                $onMenu = [bool](Get-JsonProp $hb 'onMainMenu' $false)
+                $preGame = [bool](Get-JsonProp $hb 'isPreGame' $false)
+                $needsSpace = (-not $simAdv) -and (-not $onMenu) -and (
+                    [bool](Get-JsonProp $hb 'inEngagement' $false) -or
+                    [bool](Get-JsonProp $hb 'inInitUser' $false) -or
+                    [bool](Get-JsonProp $hb 'loadingSkipReady' $false) -or
+                    [bool](Get-JsonProp $hb 'inInitialLoading' $false) -or
+                    (-not $preGame) -or
+                    (([DateTime]::UtcNow - $bootStartUtc).TotalSeconds -ge 8.0)
+                )
+                if ($needsSpace -and ([DateTime]::UtcNow - $lastBootSpaceUtc).TotalSeconds -ge 1.5) {
+                    if ($null -ne $gameProc) {
+                        $gameProc.Refresh()
+                        if ($gameProc.MainWindowHandle -ne [IntPtr]::Zero) {
+                            $null = [Cb2079WindowCaptureV2]::SendSpacePulse($gameProc.MainWindowHandle, $true)
+                            $lastBootSpaceUtc = [DateTime]::UtcNow
+                        }
+                    }
                 }
-            }
-            if ([bool](Get-JsonProp $hb 'ready' $false) -and ([bool](Get-JsonProp $hb 'onMainMenu' $false) -or [bool](Get-JsonProp $hb 'simAdvancing' $false))) {
-                $readyOk = $true
-                break
+                if ([bool](Get-JsonProp $hb 'ready' $false) -and ($onMenu -or $simAdv)) {
+                    $readyOk = $true
+                    break
+                }
+            } catch {}
+        } elseif (([DateTime]::UtcNow - $bootStartUtc).TotalSeconds -ge 8.0 -and ([DateTime]::UtcNow - $lastBootSpaceUtc).TotalSeconds -ge 2.0) {
+            if ($null -ne $gameProc) {
+                $gameProc.Refresh()
+                if ($gameProc.MainWindowHandle -ne [IntPtr]::Zero) {
+                    $null = [Cb2079WindowCaptureV2]::SendSpacePulse($gameProc.MainWindowHandle, $true)
+                    $lastBootSpaceUtc = [DateTime]::UtcNow
+                }
             }
         }
         Start-Sleep -Milliseconds 500
@@ -848,7 +913,7 @@ try {
     if (-not $readyOk) { throw 'Timed out waiting for Edgerunners2079Dev gitl_ready.json.' }
 
     if ($null -ne $stagedJournal) {
-        $loadRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'load_save'; saveName = $stagedJournal.stagedSlotName; timeoutSec = 120 } -RpcTimeoutSec 130 -GameProc $gameProc -RequireProcessAlive
+        $loadRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'load_save'; saveName = $stagedJournal.stagedSlotName; timeoutSec = 120 } -RpcTimeoutSec 130 -GameProc $gameProc -RequireProcessAlive -AllowLoadingSkipPulse
         if (-not [bool](Get-JsonProp $loadRes 'ok' $false)) {
             throw ("load_save failed: " + (Get-JsonProp $loadRes 'message' ''))
         }

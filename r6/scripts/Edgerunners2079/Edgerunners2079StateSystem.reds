@@ -103,6 +103,18 @@ public class Cb2079Facts {
         return StringToName("cb2079_s" + IntToString(slot) + "_light_utility");
     }
 
+    public static func SlotTuneDrift(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_tune_drift");
+    }
+
+    public static func SlotTuneNos(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_tune_nos");
+    }
+
+    public static func SlotTuneAero(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_tune_aero");
+    }
+
     public static func IsCooldownActive(gi: GameInstance, dayFact: CName, secFact: CName) -> Bool {
         let qs: ref<QuestsSystem> = GameInstance.GetQuestsSystem(gi);
         let expDay: Int32 = qs.GetFact(dayFact);
@@ -420,6 +432,9 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotNitrous(slot), 0);
         this.SetFact(Cb2079Facts.SlotSusp(slot), 0);
         this.SetFact(Cb2079Facts.SlotBrakes(slot), 0);
+        this.SetFact(Cb2079Facts.SlotTuneDrift(slot), 0);
+        this.SetFact(Cb2079Facts.SlotTuneNos(slot), 0);
+        this.SetFact(Cb2079Facts.SlotTuneAero(slot), 0);
     }
 
     public func RevokeAllRecordsForSlot(slot: Int32) -> Void {
@@ -655,6 +670,42 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             case 3: this.SetFact(Cb2079Facts.SlotLightUtility(slot), p); break;
             default: break;
         }
+    }
+
+    // Per-slot ECU Handling Tuning sliders (sliderId: 0=Drift Balance, 1=Nitrous Balance, 2=Aero Downforce; range -5..+5, 0=neutral stock)
+    public func GetSlotHandlingSlider(slot: Int32, sliderId: Int32) -> Int32 {
+        if slot < 0 || slot > 14 { return 0; }
+        switch sliderId {
+            case 0: return Clamp(this.GetFact(Cb2079Facts.SlotTuneDrift(slot)), -5, 5);
+            case 1: return Clamp(this.GetFact(Cb2079Facts.SlotTuneNos(slot)), -5, 5);
+            case 2: return Clamp(this.GetFact(Cb2079Facts.SlotTuneAero(slot)), -5, 5);
+            default: return 0;
+        }
+    }
+
+    public func SetSlotHandlingSlider(slot: Int32, sliderId: Int32, val: Int32) -> Void {
+        if slot < 0 || slot > 14 { return; }
+        let clamped: Int32 = Clamp(val, -5, 5);
+        switch sliderId {
+            case 0: this.SetFact(Cb2079Facts.SlotTuneDrift(slot), clamped); break;
+            case 1: this.SetFact(Cb2079Facts.SlotTuneNos(slot), clamped); break;
+            case 2: this.SetFact(Cb2079Facts.SlotTuneAero(slot), clamped); break;
+            default: break;
+        }
+    }
+
+    public func AdjustSlotHandlingSlider(slot: Int32, sliderId: Int32, delta: Int32) -> Int32 {
+        if slot < 0 || slot > 14 || sliderId < 0 || sliderId > 2 { return 0; }
+        let nextVal: Int32 = Clamp(this.GetSlotHandlingSlider(slot, sliderId) + delta, -5, 5);
+        this.SetSlotHandlingSlider(slot, sliderId, nextVal);
+        return nextVal;
+    }
+
+    public func ResetSlotHandlingSliders(slot: Int32) -> Void {
+        if slot < 0 || slot > 14 { return; }
+        this.SetFact(Cb2079Facts.SlotTuneDrift(slot), 0);
+        this.SetFact(Cb2079Facts.SlotTuneNos(slot), 0);
+        this.SetFact(Cb2079Facts.SlotTuneAero(slot), 0);
     }
 
     // Derive beater chassis tier (0..3) from sum of the 6 modular levels (0..18)

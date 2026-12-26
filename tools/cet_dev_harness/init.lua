@@ -681,7 +681,15 @@ registerForEvent("onUpdate", function(rawDt)
             rpc.lastSimStamp = simNow
             rpc.simAdvancingTicks = rpc.simAdvancingTicks + 1
             if rpc.simAdvancingTicks >= 3 then
+                local wasStale = (not rpc.simAdvancing) or rpc.inInitialLoading or rpc.loadingSkipReady or rpc.inEngagement or rpc.inInitUser
                 rpc.simAdvancing = true
+                if wasStale then
+                    rpc.inInitialLoading = false
+                    rpc.loadingSkipReady = false
+                    rpc.inEngagement = false
+                    rpc.inInitUser = false
+                    writeHeartbeat()
+                end
             end
         end
     end

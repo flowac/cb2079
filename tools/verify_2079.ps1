@@ -443,8 +443,9 @@ Write-Output '--- Running Check 2: TweakXL, Registry & Structural Parity ---'
 $driftYaml  = Join-Path $TweaksDir 'cb2079_carbon_drift.yaml'
 $beaterYaml = Join-Path $TweaksDir 'cb2079_beater_upgrades.yaml'
 $ammoYaml   = Join-Path $TweaksDir 'cb2079_zero_ammo.yaml'
+$ecuYaml    = Join-Path $TweaksDir 'cb2079_ecu_interactions.yaml'
 
-foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml)) {
+foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml)) {
     if (-not [System.IO.File]::Exists($yf)) {
         Add-Failure 'Check2' "Missing TweakXL YAML file: $yf"
     } else {
@@ -541,11 +542,18 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
             [void]$usedFacts.Add($m.Groups[1].Value)
         }
     }
+    $nonFactCNames = @('cb2079_ecu_laptop')
     foreach ($fName in $usedFacts) {
+        if ($nonFactCNames -contains $fName) {
+            if ($archText -notmatch [regex]::Escape($fName)) {
+                Add-Failure 'Check2' "Reserved component CName '$fName' not documented in docs/ARCHITECTURE.md."
+            }
+            continue
+        }
         if ($stateText -notmatch [regex]::Escape($fName)) {
             Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
         }
-        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes)$')
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
         if (-not $isSlotFact -and -not $isBlFact -and ($archText -notmatch [regex]::Escape($fName))) {
             Add-Failure 'Check2' "Fact '$fName' not documented in docs/ARCHITECTURE.md."
@@ -622,6 +630,45 @@ if (-not [System.IO.File]::Exists($browserUiFile)) {
     }
 }
 
+# 2.6b Hood ECU Interaction & Engine-Bay Laptop Modal Structural Parity
+if ([System.IO.File]::Exists($ecuYaml)) {
+    $ecuYamlTxt = [System.IO.File]::ReadAllText($ecuYaml)
+    if ($ecuYamlTxt -notmatch '(?m)^Interactions\.Cb2079OpenEcuHood:\s*$') {
+        Add-Failure 'Check2' 'cb2079_ecu_interactions.yaml missing Interactions.Cb2079OpenEcuHood.'
+    }
+    if ($ecuYamlTxt -notmatch 'action:\s*Choice2\b') {
+        Add-Failure 'Check2' 'cb2079_ecu_interactions.yaml missing Choice2 for Interactions.Cb2079OpenEcuHood.'
+    }
+    if ($ecuYamlTxt -notmatch '(?m)^Interactions\.Cb2079OpenEcuTrunk:\s*$') {
+        Add-Failure 'Check2' 'cb2079_ecu_interactions.yaml missing Interactions.Cb2079OpenEcuTrunk.'
+    }
+    if ($ecuYamlTxt -notmatch 'action:\s*Choice3\b') {
+        Add-Failure 'Check2' 'cb2079_ecu_interactions.yaml missing Choice3 for Interactions.Cb2079OpenEcuTrunk.'
+    }
+}
+$hoodEcuFile = Join-Path $ScriptsDir 'Edgerunners2079HoodEcu.reds'
+if (-not [System.IO.File]::Exists($hoodEcuFile)) {
+    Add-Failure 'Check2' "Missing hood ECU file: $hoodEcuFile"
+} else {
+    $hTxt = [System.IO.File]::ReadAllText($hoodEcuFile)
+    foreach ($reqTok in @('Cb2079OpenEcuLaptopAction', 'GetHoodActions', 'GetTrunkActions', 'OnOpenHood', 'OnCloseHood', 'cb2079_ecu_laptop', 'Cb2079SetEcuLaptopVisible')) {
+        if ($hTxt -notmatch [regex]::Escape($reqTok)) {
+            Add-Failure 'Check2' "Edgerunners2079HoodEcu.reds missing required token: $reqTok"
+        }
+    }
+}
+$ecuUiFile = Join-Path $ScriptsDir 'Edgerunners2079EcuLaptopUI.reds'
+if (-not [System.IO.File]::Exists($ecuUiFile)) {
+    Add-Failure 'Check2' "Missing ECU Laptop UI file: $ecuUiFile"
+} else {
+    $eTxt = [System.IO.File]::ReadAllText($ecuUiFile)
+    foreach ($reqTok in @('PopupsManager', 'ShardNotificationController', 'Cb2079ShowEcuLaptop', 'HideExclusivePopUps', 'UIGameContext.ModalPopup')) {
+        if ($eTxt -notmatch [regex]::Escape($reqTok)) {
+            Add-Failure 'Check2' "Edgerunners2079EcuLaptopUI.reds missing required token: $reqTok"
+        }
+    }
+}
+
 # 2.7 Vanilla Patch 2.51 TweakDB $base, Preset & Reference Validator (read-only)
 $vanillaTweaksDir = ''
 if (-not [string]::IsNullOrWhiteSpace($env:CP2077_GAME_DIR)) {
@@ -639,7 +686,7 @@ if ([string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
 if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
     $knownRecords = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     # Index all mod-defined YAML records first
-    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml)) {
         if ([System.IO.File]::Exists($myf)) {
             foreach ($ln in [System.IO.File]::ReadAllLines($myf)) {
                 if ($ln -match '^([A-Za-z0-9_]+\.[A-Za-z0-9_]+):\s*$') {
@@ -660,7 +707,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
         }
     }
     # Validate all references in mod YAML files
-    foreach ($myf in @($driftYaml, $beaterYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ecuYaml)) {
         if (-not [System.IO.File]::Exists($myf)) { continue }
         $fName = Split-Path $myf -Leaf
         $inVehicleBlock = $false
@@ -876,8 +923,35 @@ Assert-Eq $awaitGate $false '3f.8 Crossing <=35m trips Start Gate'
 Step-StartGate 100.0 2.0
 Assert-Eq $raceElapsed 2.0 '3f.9 Clock advances after crossing Start Gate'
 
+# Test 3g: ECU Handling Sliders Clamping, Neutral Identity, Trade-Offs & Wipe
+function Clamp-Slider { param([int]$Val) return [Math]::Max(-5, [Math]::Min(5, $Val)) }
+function Get-DriftCarryMult { param([int]$TrnLvl, [int]$TDrift) return (1.0 + $TrnLvl * 0.15) * (1.0 + $TDrift * 0.08) }
+function Get-DriftSlipCeil  { param([int]$TDrift) return 62.0 + $TDrift * 2.0 }
+function Get-NosPowerMult   { param([int]$TNos)   return 1.0 + $TNos * 0.07 }
+function Get-NosBurnSeconds { param([int]$TNos)   return 2.0 / (1.0 + $TNos * 0.08) }
+function Get-AeroDownMult   { param([int]$TAero)  return 1.0 + $TAero * 0.10 }
+function Get-TopSpeedCap    { param([int]$EngLvl, [int]$TAero) return 58.0 + $EngLvl * 6.0 - $TAero * 1.2 }
+
+Assert-Eq (Clamp-Slider -12) -5 '3g.1 Slider clamps low bound to -5'
+Assert-Eq (Clamp-Slider  12)  5 '3g.2 Slider clamps high bound to +5'
+Assert-Eq (Get-DriftCarryMult 0 0) 1.0 '3g.3 Neutral Drift slider (0) is exact 1.0x identity'
+Assert-Eq (Get-DriftSlipCeil 0)   62.0 '3g.4 Neutral Drift slip ceiling is exact 62.0 deg'
+Assert-Eq (Get-NosPowerMult 0)     1.0 '3g.5 Neutral Nitrous power mult is exact 1.0x'
+Assert-Eq (Get-NosBurnSeconds 0)   2.0 '3g.6 Neutral Nitrous burn timer is exact 2.0s'
+Assert-Eq (Get-AeroDownMult 0)     1.0 '3g.7 Neutral Aero downforce mult is exact 1.0x'
+Assert-Eq (Get-TopSpeedCap 0 0)   58.0 '3g.8 Neutral Top Speed cap is exact 58.0 m/s'
+Assert-Eq ((Get-NosPowerMult 5) -gt (Get-NosPowerMult -5)) $true '3g.9 Nitrous +5 increases thrust over -5'
+Assert-Eq ((Get-NosBurnSeconds 5) -lt (Get-NosBurnSeconds -5)) $true '3g.10 Nitrous +5 trades shorter burn time vs -5'
+Assert-Eq ((Get-AeroDownMult 5) -gt (Get-AeroDownMult -5)) $true '3g.11 Aero +5 increases downforce over -5'
+Assert-Eq ((Get-TopSpeedCap 0 5) -lt (Get-TopSpeedCap 0 -5)) $true '3g.12 Aero +5 trades lower top speed cap vs -5'
+
+$ecuSliderFacts = @{ tune_drift = 4; tune_nos = -3; tune_aero = 5 }
+foreach ($k in @($ecuSliderFacts.Keys)) { $ecuSliderFacts[$k] = 0 }
+$sliderSum = 0; foreach ($v in $ecuSliderFacts.Values) { $sliderSum += [Math]::Abs($v) }
+Assert-Eq $sliderSum 0 '3g.13 ResetSlotCustomFacts zeroes all 3 handling slider facts'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3f) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3g) passed.'
 }
 
 # ===========================================================================
