@@ -27,12 +27,15 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     private let m_ecuLaptopOpen: Bool;
     private let m_ecuVehicle: wref<VehicleObject>;
     private let m_ecuSlot: Int32;
+    private let m_ecuAutoOpenDelayId: DelayID;
+    private let m_ecuAutoOpenGen: Int32;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageUI> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageUI") as Edgerunners2079GarageUI;
     }
 
     public func OnDetach() -> Void {
+        this.CancelPendingAutoOpenEcu();
         this.m_hubOpen = false;
         this.m_activeHubId = 0;
         this.m_selectedIdx = 0;
@@ -41,6 +44,33 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         this.m_ecuLaptopOpen = false;
         this.m_ecuVehicle = null;
         this.m_ecuSlot = -1;
+    }
+
+    public func GetAutoOpenEcuGen() -> Int32 {
+        return this.m_ecuAutoOpenGen;
+    }
+
+    public func CancelPendingAutoOpenEcu() -> Void {
+        this.m_ecuAutoOpenGen += 1;
+        let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(this.GetGameInstance());
+        if IsDefined(ds) {
+            ds.CancelDelay(this.m_ecuAutoOpenDelayId);
+        }
+    }
+
+    public func ScheduleAutoOpenEcu(veh: ref<VehicleObject>) -> Void {
+        this.CancelPendingAutoOpenEcu();
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return;
+        }
+        let cb: ref<Cb2079AutoOpenEcuCallback> = new Cb2079AutoOpenEcuCallback();
+        cb.uiSys = this;
+        cb.vehicle = veh;
+        cb.generation = this.m_ecuAutoOpenGen;
+        let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(this.GetGameInstance());
+        if IsDefined(ds) {
+            this.m_ecuAutoOpenDelayId = ds.DelayCallback(cb, 0.65, false);
+        }
     }
 
     public func RegisterPopupsManager(mgr: ref<PopupsManager>) -> Void {
@@ -214,6 +244,19 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         }
     }
 
+    public func BuildActiveDialogChoiceHubs() -> DialogChoiceHubs {
+        let hubsData: DialogChoiceHubs;
+        if this.m_hubOpen && this.m_activeHubId >= 207901 && this.m_activeHubId <= 207999 {
+            let hubData: ListChoiceHubData;
+            hubData.id = this.m_activeHubId;
+            hubData.activityState = EVisualizerActivityState.Active;
+            hubData.title = this.GetHubTitle(this.m_activeHubId);
+            hubData.choices = this.BuildChoicesForHub(this.m_activeHubId);
+            ArrayPush(hubsData.choiceHubs, hubData);
+        }
+        return hubsData;
+    }
+
     // Authoritative DialogChoiceHubs (207901..207999): writes ActiveChoiceHubID & SelectedIndex BEFORE DialogChoiceHubs
     public func OpenPitStopHub(hubId: Int32) -> Void {
         let gi: GameInstance = this.GetGameInstance();
@@ -373,7 +416,7 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
 }
 
 // Protect injected 207901..207999 hubs from native DialogVisualizerLogic wipes.
-// Co-existence: only intercepts empty incoming wipes while cb2079's own hub (207901..207999) is actively open.
+// Co-existence (proven Patch 2.51 pattern): re-inject active hub into value and pass through to wrappedMethod.
 @wrapMethod(InteractionUIBase)
 protected cb func OnDialogsData(value: Variant) -> Bool {
     let player: ref<GameObject> = this.GetPlayerControlledObject();
@@ -382,11 +425,48 @@ protected cb func OnDialogsData(value: Variant) -> Bool {
         if IsDefined(uiSys) && uiSys.IsHubOpen() {
             let incoming: DialogChoiceHubs = FromVariant<DialogChoiceHubs>(value);
             if ArraySize(incoming.choiceHubs) == 0 {
-                return false;
+                let customHubs: DialogChoiceHubs = uiSys.BuildActiveDialogChoiceHubs();
+                value = ToVariant(customHubs);
             }
         }
     }
     return wrappedMethod(value);
+}
+
+@wrapMethod(dialogWidgetGameController)
+protected cb func OnDialogsActivateHub(activeHubId: Int32) -> Bool {
+    if activeHubId <= 0 {
+        let player: ref<GameObject> = this.GetPlayerControlledObject();
+        if IsDefined(player) {
+            let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(player.GetGame());
+            if IsDefined(uiSys) && uiSys.IsHubOpen() {
+                let customId: Int32 = uiSys.GetActiveHubId();
+                let hubCount: Int32 = ArraySize(this.m_data.choiceHubs);
+                if hubCount == 0 || (hubCount == 1 && this.m_data.choiceHubs[0].id == customId) {
+                    activeHubId = customId;
+                }
+            }
+        }
+    }
+    return wrappedMethod(activeHubId);
+}
+
+@wrapMethod(dialogWidgetGameController)
+protected cb func OnDialogsSelectIndex(index: Int32) -> Bool {
+    if index < 0 {
+        let player: ref<GameObject> = this.GetPlayerControlledObject();
+        if IsDefined(player) {
+            let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(player.GetGame());
+            if IsDefined(uiSys) && uiSys.IsHubOpen() {
+                let customId: Int32 = uiSys.GetActiveHubId();
+                let hubCount: Int32 = ArraySize(this.m_data.choiceHubs);
+                if hubCount == 0 || (hubCount == 1 && this.m_data.choiceHubs[0].id == customId) {
+                    index = uiSys.GetSelectedIndex();
+                }
+            }
+        }
+    }
+    return wrappedMethod(index);
 }
 
 // Secondary Safe-House Computer OS "2079 GARAGE" Tab (scoped strictly to V's 5 Night City apartments; co-exists with sibling mods)

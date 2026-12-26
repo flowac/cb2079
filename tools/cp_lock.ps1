@@ -49,6 +49,7 @@ param(
     [int]$AcquireTimeoutSeconds = 0,
     [int]$PollMs = 500,
     [int]$MinVramMiB = -1,
+    [int]$KeepBackupZips = 8,
 
     [string[]]$Skip = @(),
 
@@ -142,6 +143,10 @@ public static class CpLockNative
     public const uint FILE_SHARE_WRITE = 0x00000002;
     public const uint OPEN_EXISTING = 3;
     public const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
+    public const int JobObjectAssociateCompletionPortInformation = 7;
+    public const uint JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO = 4;
+    public const int SM_CXSCREEN = 0;
+    public const int SM_CYSCREEN = 1;
     public const uint HANDLE_FLAG_INHERIT = 0x00000001;
     public const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
     public const int JobObjectExtendedLimitInformation = 9;
@@ -223,6 +228,13 @@ public static class CpLockNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct JOBOBJECT_ASSOCIATE_COMPLETION_PORT
+    {
+        public IntPtr CompletionKey;
+        public IntPtr CompletionPort;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct SECURITY_ATTRIBUTES
     {
         public int nLength;
@@ -267,6 +279,15 @@ public static class CpLockNative
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetInformationJobObject(IntPtr hJob, int JobObjectInfoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInfo, uint cbJobObjectInfoLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool SetInformationJobObject(IntPtr hJob, int JobObjectInfoClass, ref JOBOBJECT_ASSOCIATE_COMPLETION_PORT lpJobObjectInfo, uint cbJobObjectInfoLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr CreateIoCompletionPort(IntPtr FileHandle, IntPtr ExistingCompletionPort, UIntPtr CompletionKey, uint NumberOfConcurrentThreads);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetQueuedCompletionStatus(IntPtr CompletionPort, out uint lpNumberOfBytesTransferred, out UIntPtr lpCompletionKey, out IntPtr lpOverlapped, uint dwMilliseconds);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
@@ -317,6 +338,9 @@ public static class CpLockNative
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int nIndex);
 
     [DllImport("user32.dll")]
     public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
@@ -513,6 +537,7 @@ public static class CpLockNative
         PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
         IntPtr invalid = new IntPtr(-1);
         IntPtr hNul = invalid;
+        IntPtr hIocp = IntPtr.Zero;
         try
         {
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
@@ -521,6 +546,15 @@ public static class CpLockNative
             if (!SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, ref jeli, size))
             {
                 throw new InvalidOperationException("SetInformationJobObject failed: " + Marshal.GetLastWin32Error());
+            }
+
+            hIocp = CreateIoCompletionPort(invalid, IntPtr.Zero, UIntPtr.Zero, 1);
+            if (hIocp != IntPtr.Zero)
+            {
+                JOBOBJECT_ASSOCIATE_COMPLETION_PORT assoc = new JOBOBJECT_ASSOCIATE_COMPLETION_PORT();
+                assoc.CompletionKey = hJob;
+                assoc.CompletionPort = hIocp;
+                SetInformationJobObject(hJob, JobObjectAssociateCompletionPortInformation, ref assoc, (uint)Marshal.SizeOf(typeof(JOBOBJECT_ASSOCIATE_COMPLETION_PORT)));
             }
 
             IntPtr hIn = GetStdHandle(STD_INPUT_HANDLE);
@@ -579,20 +613,52 @@ public static class CpLockNative
 
             uint waitMs = maxRunSeconds > 0 ? (uint)Math.Min((long)maxRunSeconds * 1000L, (long)int.MaxValue) : INFINITE;
             uint waitRes = WaitForSingleObject(pi.hProcess, waitMs);
+            int finalRc = 1;
             if (waitRes == WAIT_TIMEOUT)
             {
                 TerminateJobObject(hJob, 124);
                 WaitForSingleObject(pi.hProcess, 5000);
-                return 124;
+                finalRc = 124;
+            }
+            else
+            {
+                uint exitCode = 1;
+                GetExitCodeProcess(pi.hProcess, out exitCode);
+                finalRc = unchecked((int)exitCode);
             }
 
-            uint exitCode = 1;
-            GetExitCodeProcess(pi.hProcess, out exitCode);
-            return unchecked((int)exitCode);
+            // Drain IOCP for JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO so grandchild trees are 100% reaped before releasing locks
+            if (hIocp != IntPtr.Zero)
+            {
+                Stopwatch drainSw = Stopwatch.StartNew();
+                bool zeroActive = false;
+                while (drainSw.ElapsedMilliseconds < 5000)
+                {
+                    uint remainingMs = (uint)Math.Max(50, 5000 - drainSw.ElapsedMilliseconds);
+                    uint msgId;
+                    UIntPtr compKey;
+                    IntPtr overlapped;
+                    if (!GetQueuedCompletionStatus(hIocp, out msgId, out compKey, out overlapped, remainingMs))
+                    {
+                        break;
+                    }
+                    if (msgId == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO)
+                    {
+                        zeroActive = true;
+                        break;
+                    }
+                }
+                if (!zeroActive)
+                {
+                    TerminateJobObject(hJob, 1);
+                }
+            }
+            return finalRc;
         }
         finally
         {
             if (hNul != IntPtr.Zero && hNul != invalid) CloseHandle(hNul);
+            if (hIocp != IntPtr.Zero) CloseHandle(hIocp);
             if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
             if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
             if (hJob != IntPtr.Zero) CloseHandle(hJob);
@@ -1071,7 +1137,7 @@ function Invoke-SaveJournalReplay {
         if ([System.IO.Directory]::Exists($normExpected)) {
             $saveDirs = Get-ChildItem -LiteralPath $normExpected -Directory -ErrorAction SilentlyContinue
             foreach ($sd in $saveDirs) {
-                if ($sd.Name -match '^(AutoSave|QuickSave|EndGameSave)-') {
+                if ($sd.Name -match '^(AutoSave|QuickSave|PointOfNoReturnSave|EndGameSave)-\d+$') {
                     if (-not $preExistingSet.Contains($sd.Name)) {
                         if ($runStartTicks -le 0 -or $sd.LastWriteTimeUtc.Ticks -ge $runStartTicks) {
                             Remove-Item -LiteralPath $sd.FullName -Recurse -Force
@@ -1095,9 +1161,18 @@ function Invoke-SaveJournalReplay {
             }
         }
 
-        # Step 4: Remove journal once replay is complete
+        # Step 4: Remove journal once replay is complete and prune old backup zips safely
         if ([System.IO.File]::Exists($JournalPath)) {
             [System.IO.File]::Delete($JournalPath)
+        }
+        if ($KeepBackupZips -gt 0) {
+            $bakDir = Join-Path ([System.IO.Path]::GetDirectoryName($JournalPath)) 'backups'
+            if ([System.IO.Directory]::Exists($bakDir)) {
+                $zips = @(Get-ChildItem -LiteralPath $bakDir -Filter '*.zip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending)
+                for ($zi = $KeepBackupZips; $zi -lt $zips.Count; $zi++) {
+                    try { [System.IO.File]::Delete($zips[$zi].FullName) } catch {}
+                }
+            }
         }
         return 0
     } finally {
@@ -1150,8 +1225,11 @@ function Invoke-PreAcquireReconcile {
             }
         }
 
+        $hadManagedFile = [System.IO.File]::Exists($ManagedGamePath)
         if ($matchedManaged.Count -gt 0) {
             [void][CpLockNative]::TerminateExactProcess($managedPid, $managedTicks, 5000)
+        }
+        if ($hadManagedFile) {
             if ($GameProcessName -ieq 'Cyberpunk2077') {
                 foreach ($repName in @('REDEngineErrorReporter', 'CrashReporter')) {
                     $reps = @(Get-Process -Name $repName -ErrorAction SilentlyContinue)
@@ -1163,8 +1241,6 @@ function Invoke-PreAcquireReconcile {
             if ([System.IO.File]::Exists($ManagedGamePath)) {
                 [System.IO.File]::Delete($ManagedGamePath)
             }
-        } elseif ([System.IO.File]::Exists($ManagedGamePath)) {
-            [System.IO.File]::Delete($ManagedGamePath)
         }
 
         # Confirm 0 running game procs before save replay
@@ -1181,7 +1257,7 @@ function Invoke-PreAcquireReconcile {
 
         # Clean stale CET RPC files only (preserve db.sqlite3, live_debug.txt, config.json, *.log)
         if (-not [string]::IsNullOrWhiteSpace($CetHarnessDir) -and [System.IO.Directory]::Exists($CetHarnessDir)) {
-            foreach ($rpcFile in @('gitl_cmd.json', 'gitl_result.json', 'gitl_screenshot_req.json', 'gitl_screenshot_ack.json')) {
+            foreach ($rpcFile in @('gitl_cmd.json', 'gitl_result.json', 'gitl_req.json', 'gitl_res.json', 'gitl_screenshot_req.json', 'gitl_screenshot_ack.json', 'gitl_input_req.json', 'gitl_input_ack.json')) {
                 $fp = Join-Path $CetHarnessDir $rpcFile
                 if ([System.IO.File]::Exists($fp)) {
                     [System.IO.File]::Delete($fp)
@@ -1224,18 +1300,22 @@ function Invoke-PreAcquireReconcile {
         }
         try {
             Add-Type -AssemblyName System.Drawing
-            $bmp = New-Object System.Drawing.Bitmap(8, 8)
+            $scrW = [Math]::Max(64, [CpLockNative]::GetSystemMetrics([CpLockNative]::SM_CXSCREEN))
+            $scrH = [Math]::Max(64, [CpLockNative]::GetSystemMetrics([CpLockNative]::SM_CYSCREEN))
+            $bmp = New-Object System.Drawing.Bitmap($scrW, $scrH)
             try {
                 $g = [System.Drawing.Graphics]::FromImage($bmp)
                 try {
-                    $g.CopyFromScreen(0, 0, 0, 0, (New-Object System.Drawing.Size(8, 8)))
+                    $g.CopyFromScreen(0, 0, 0, 0, (New-Object System.Drawing.Size($scrW, $scrH)))
                 } finally {
                     $g.Dispose()
                 }
                 $nonBlack = $false
-                for ($x = 0; $x -lt 8 -and -not $nonBlack; $x++) {
-                    for ($y = 0; $y -lt 8; $y++) {
-                        $px = $bmp.GetPixel($x, $y)
+                for ($gx = 0; $gx -lt 8 -and -not $nonBlack; $gx++) {
+                    $pxX = [Math]::Min($scrW - 1, [int](($gx + 0.5) * $scrW / 8.0))
+                    for ($gy = 0; $gy -lt 8; $gy++) {
+                        $pxY = [Math]::Min($scrH - 1, [int](($gy + 0.5) * $scrH / 8.0))
+                        $px = $bmp.GetPixel($pxX, $pxY)
                         if ($px.R -ge 10 -or $px.G -ge 10 -or $px.B -ge 10) {
                             $nonBlack = $true
                             break
@@ -1243,7 +1323,7 @@ function Invoke-PreAcquireReconcile {
                     }
                 }
                 if (-not $nonBlack) {
-                    [Console]::Error.WriteLine("Desktop probe failed: captured 8x8 screen sample is all black.")
+                    [Console]::Error.WriteLine("Desktop probe failed: full-screen 8x8 grid sample is all black.")
                     return 23
                 }
             } finally {
@@ -1294,14 +1374,12 @@ Ensure-BrokerDirs
 $WorktreeFull = Normalize-PathKey $Worktree
 
 if ($Verb -eq 'reconcile') {
-    $recProfile = $(if ([string]::IsNullOrWhiteSpace($LockProfile)) { 'gitl_live_test' } else { $LockProfile })
-    $recResources = Resolve-ProfileResources -ProfileName $recProfile -WorktreeFull $WorktreeFull
-    if ($null -eq $recResources) {
-        [Console]::Error.WriteLine("Invalid -LockProfile '$recProfile'.")
-        exit 2
+    if ([string]::IsNullOrWhiteSpace($LockProfile)) {
+        $LockProfile = 'gitl_live_test'
     }
-    $rc = Invoke-PreAcquireReconcile -Resources $recResources -ProfileName $recProfile
-    exit $rc
+    if ($AcquireTimeoutSeconds -le 0) {
+        $AcquireTimeoutSeconds = 5
+    }
 }
 
 if ([string]::IsNullOrWhiteSpace($LockProfile)) {
@@ -1409,6 +1487,7 @@ try {
                     [void][long]::TryParse($parts[2], [ref]$otherTicks)
                 }
                 $lv = [CpLockNative]::CheckProcessLiveness($otherPid, $otherTicks)
+                # Alive and AliveAccessDenied are BOTH treated as live (never prune another user/elevated live ticket)
                 if ($lv -eq 'Dead' -or $lv -eq 'Reused') {
                     try { [System.IO.File]::Delete($tf) } catch {}
                     continue
@@ -1427,6 +1506,13 @@ try {
                 }
 
                 if ($null -ne $stream) {
+                    # Record stream in $HeldLocks BEFORE writing holder sidecar so any write exception still closes $stream in finally
+                    [void]$HeldLocks.Add(@{
+                        Resource   = $res
+                        Sanitized  = $san
+                        Stream     = $stream
+                        HolderPath = $holderPath
+                    })
                     $holderObj = [ordered]@{
                         profile        = $LockProfile
                         worktree       = $WorktreeFull
@@ -1436,12 +1522,6 @@ try {
                         cmd_summary    = $cmdSummary
                     }
                     Write-AtomicTextFile -Path $holderPath -Content ($holderObj | ConvertTo-Json -Depth 4)
-                    [void]$HeldLocks.Add(@{
-                        Resource   = $res
-                        Sanitized  = $san
-                        Stream     = $stream
-                        HolderPath = $holderPath
-                    })
                     try { [System.IO.File]::Delete($ticketPath) } catch {}
                     [void]$ActiveTickets.Remove($ticketPath)
                     $acquiredThis = $true
@@ -1458,14 +1538,20 @@ try {
     }
 
     if ($ExitCode -eq 0) {
-        $recRc = Invoke-PreAcquireReconcile -Resources $TargetResources -ProfileName $LockProfile
-        if ($recRc -ne 0) {
-            $ExitCode = $recRc
+        # Skip pre-acquire reconcile on nested 'run' when all locks are already held by parent lease
+        $skipNestedReconcile = ($Verb -eq 'run' -and $ResourcesToAcquire.Count -eq 0)
+        if (-not $skipNestedReconcile) {
+            $recRc = Invoke-PreAcquireReconcile -Resources $TargetResources -ProfileName $LockProfile
+            if ($recRc -ne 0) {
+                $ExitCode = $recRc
+            }
         }
     }
 
     if ($ExitCode -eq 0) {
-        if ($Verb -eq 'hold') {
+        if ($Verb -eq 'reconcile') {
+            $ExitCode = 0
+        } elseif ($Verb -eq 'hold') {
             [Console]::Out.WriteLine('LEASE_ACQUIRED')
             [Console]::Out.Flush()
             while ($true) {

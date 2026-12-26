@@ -26,9 +26,15 @@ public class Cb2079OpenEcuLaptopAction extends ActionBool {
 }
 
 public class Cb2079AutoOpenEcuCallback extends DelayCallback {
+    public let uiSys: wref<Edgerunners2079GarageUI>;
     public let vehicle: wref<VehicleObject>;
+    public let generation: Int32;
 
     public func Call() -> Void {
+        let ui: ref<Edgerunners2079GarageUI> = this.uiSys;
+        if !IsDefined(ui) || this.generation != ui.GetAutoOpenEcuGen() {
+            return;
+        }
         let veh: ref<VehicleObject> = this.vehicle;
         if !IsDefined(veh) || !veh.IsAttached() {
             return;
@@ -49,9 +55,8 @@ public class Cb2079AutoOpenEcuCallback extends DelayCallback {
         if dist > 6.5 {
             return;
         }
-        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
-        if IsDefined(uiSys) && !uiSys.IsEcuLaptopOpen() {
-            uiSys.OpenEcuLaptopForVehicle(veh);
+        if !ui.IsEcuLaptopOpen() {
+            ui.OpenEcuLaptopForVehicle(veh);
         }
     }
 }
@@ -129,34 +134,26 @@ public func GetTrunkActions(actions: script_ref<array<ref<DeviceAction>>>, const
     }
 }
 
-// Suppress vanilla security-area ALARM when popping the hood of a player-owned vehicle
-@replaceMethod(VehicleComponentPS)
+// Suppress vanilla security-area ALARM when popping the hood of a player-owned vehicle (non-destructive @wrapMethod)
+@wrapMethod(VehicleComponentPS)
 public func OnOpenHood(evt: ref<VehicleOpenHood>) -> EntityNotificationType {
-    this.SetDoorState(EVehicleDoor.hood, VehicleDoorState.Open, false);
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
-    if IsDefined(evt) && IsDefined(evt.GetExecutor()) && IsDefined(owner)
-        && !owner.IsCrowdVehicle() && !this.GetIsPlayerVehicle() && !owner.IsPlayerVehicle() {
-        let link: ref<VehicleDeviceLinkPS> = owner.GetDeviceLink();
-        if IsDefined(link) {
-            link.TriggerSecuritySystemNotification(owner.GetWorldPosition(), evt.GetExecutor(), ESecurityNotificationType.ALARM);
-        }
+    if IsDefined(owner) && (this.GetIsPlayerVehicle() || owner.IsPlayerVehicle()) {
+        this.SetDoorState(EVehicleDoor.hood, VehicleDoorState.Open, false);
+        return EntityNotificationType.SendThisEventToEntity;
     }
-    return EntityNotificationType.SendThisEventToEntity;
+    return wrappedMethod(evt);
 }
 
-// Suppress vanilla security-area DEESCALATE when closing the hood of a player-owned vehicle
-@replaceMethod(VehicleComponentPS)
+// Suppress vanilla security-area DEESCALATE when closing the hood of a player-owned vehicle (non-destructive @wrapMethod)
+@wrapMethod(VehicleComponentPS)
 public func OnCloseHood(evt: ref<VehicleCloseHood>) -> EntityNotificationType {
-    this.SetDoorState(EVehicleDoor.hood, VehicleDoorState.Closed, false);
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
-    if IsDefined(evt) && IsDefined(evt.GetExecutor()) && IsDefined(owner)
-        && !owner.IsCrowdVehicle() && !this.GetIsPlayerVehicle() && !owner.IsPlayerVehicle() {
-        let link: ref<VehicleDeviceLinkPS> = owner.GetDeviceLink();
-        if IsDefined(link) {
-            link.TriggerSecuritySystemNotification(owner.GetWorldPosition(), evt.GetExecutor(), ESecurityNotificationType.DEESCALATE);
-        }
+    if IsDefined(owner) && (this.GetIsPlayerVehicle() || owner.IsPlayerVehicle()) {
+        this.SetDoorState(EVehicleDoor.hood, VehicleDoorState.Closed, false);
+        return EntityNotificationType.SendThisEventToEntity;
     }
-    return EntityNotificationType.SendThisEventToEntity;
+    return wrappedMethod(evt);
 }
 
 // Clean hook ready for future Blender/ArchiveXL 3D engine-bay laptop mesh component ("cb2079_ecu_laptop")
@@ -179,9 +176,10 @@ protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
         let isPlayerCar: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
         if isPlayerCar && !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
             this.Cb2079SetEcuLaptopVisible(true);
-            let cb: ref<Cb2079AutoOpenEcuCallback> = new Cb2079AutoOpenEcuCallback();
-            cb.vehicle = veh;
-            GameInstance.GetDelaySystem(veh.GetGame()).DelayCallback(cb, 0.65, false);
+            let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(veh.GetGame());
+            if IsDefined(uiSys) {
+                uiSys.ScheduleAutoOpenEcu(veh);
+            }
         }
     }
     return ret;
@@ -194,8 +192,11 @@ protected cb func OnCloseHood(evt: ref<VehicleCloseHood>) -> Bool {
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) {
         let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(veh.GetGame());
-        if IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() && Equals(uiSys.GetEcuLaptopVehicle(), veh) {
-            uiSys.CloseEcuLaptop();
+        if IsDefined(uiSys) {
+            uiSys.CancelPendingAutoOpenEcu();
+            if uiSys.IsEcuLaptopOpen() && Equals(uiSys.GetEcuLaptopVehicle(), veh) {
+                uiSys.CloseEcuLaptop();
+            }
         }
     }
     return ret;
@@ -207,6 +208,10 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) && veh.IsPlayerDriver() {
         this.Cb2079SetEcuLaptopVisible(false);
+        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(veh.GetGame());
+        if IsDefined(uiSys) {
+            uiSys.CancelPendingAutoOpenEcu();
+        }
     }
     return ret;
 }

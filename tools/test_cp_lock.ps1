@@ -801,6 +801,78 @@ Start-Sleep -Seconds 60
         Assert-Equal $rDefSrc.ExitCode 0 "deploy_to_gamedir.ps1 omitted -SourceDir failed: $($rDefSrc.Stderr)"
         Assert-True ($rDefSrc.Stdout -match 'DEPLOY_DRYRUN') "Expected DEPLOY_DRYRUN with default SourceDir, got: $($rDefSrc.Stdout)"
     }
+
+    # -----------------------------------------------------------------------
+    # Test 12: reconcile locking, nested run skip-reconcile, IOCP drain, deploy stale-file detection
+    # -----------------------------------------------------------------------
+    Run-TestCase 'Test 12: reconcile lock, nested skip-reconcile, IOCP drain, deploy stale check' {
+        $wt12 = Assert-InSandbox (Join-Path $SandboxRoot 't12_wt')
+        $br12 = Assert-InSandbox (Join-Path $SandboxRoot 't12_broker')
+        $src12 = Assert-InSandbox (Join-Path $SandboxRoot 't12_src')
+        $gd12 = Assert-InSandbox (Join-Path $SandboxRoot 't12_gd')
+        foreach ($d in @($wt12, $br12, $src12, $gd12, (Join-Path $src12 'r6\scripts\Edgerunners2079'))) {
+            [System.IO.Directory]::CreateDirectory($d) | Out-Null
+        }
+
+        # 12a. reconcile must fail closed (exit 22) when target lock is held
+        $holder = Start-TrackedPs -ArgList @(
+            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $CpLockPs1,
+            'hold', '-LockProfile', 'offline_verify', '-Worktree', $wt12, '-BrokerRoot', $br12, '-PollMs', '50'
+        ) -RedirectStdout
+        try {
+            $leaseLine = $holder.StandardOutput.ReadLine()
+            Assert-Equal $leaseLine 'LEASE_ACQUIRED' 'Holder did not acquire lease for Test 12a'
+            $rRecBlocked = Invoke-PsSync -ScriptPath $CpLockPs1 -ArgList @(
+                'reconcile', '-LockProfile', 'offline_verify', '-Worktree', $wt12, '-BrokerRoot', $br12,
+                '-AcquireTimeoutSeconds', '1', '-PollMs', '50'
+            )
+            Assert-Equal $rRecBlocked.ExitCode 22 "reconcile should exit 22 while lock is held, got $($rRecBlocked.ExitCode)"
+        } finally {
+            if ($null -ne $holder -and -not $holder.HasExited) {
+                try { $holder.Kill() } catch {}
+                try { [void]$holder.WaitForExit(3000) } catch {}
+            }
+        }
+
+        # 12b. nested run inside active parent lease skips Invoke-PreAcquireReconcile
+        $nestedCmd = @('powershell.exe', '-NoProfile', '-NonInteractive', '-Command', 'Write-Output NESTED_OK; exit 0')
+        $nestedB64 = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $nestedCmd -Compress)))
+        $outerCmd = @(
+            'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $CpLockPs1,
+            'run', '-LockProfile', 'offline_verify', '-Worktree', $wt12, '-BrokerRoot', $br12,
+            '-CommandBase64', $nestedB64
+        )
+        $outerB64 = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $outerCmd -Compress)))
+        $rNest = Invoke-PsSync -ScriptPath $CpLockPs1 -ArgList @(
+            'run', '-LockProfile', 'offline_verify', '-Worktree', $wt12, '-BrokerRoot', $br12,
+            '-AcquireTimeoutSeconds', '10', '-MaxRunSeconds', '15',
+            '-CommandBase64', $outerB64
+        )
+        Assert-Equal $rNest.ExitCode 0 "Nested run failed: $($rNest.Stderr)"
+        Assert-True ($rNest.Stdout -match 'NESTED_OK') "Expected NESTED_OK from nested run, got: $($rNest.Stdout)"
+
+        # 12c. IOCP grandchild drain: child spawns short-lived grandchild and exits immediately -> cp_lock exits cleanly
+        $gcTokens = @('powershell.exe', '-NoProfile', '-NonInteractive', '-Command', "Start-Process -FilePath cmd.exe -ArgumentList '/c ping -n 2 127.0.0.1 >nul' -WindowStyle Hidden; Write-Output PARENT_DONE; exit 0")
+        $gcB64 = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $gcTokens -Compress)))
+        $rGc = Invoke-PsSync -ScriptPath $CpLockPs1 -ArgList @(
+            'run', '-LockProfile', 'offline_verify', '-Worktree', $wt12, '-BrokerRoot', $br12,
+            '-AcquireTimeoutSeconds', '10', '-MaxRunSeconds', '15',
+            '-CommandBase64', $gcB64
+        )
+        Assert-Equal $rGc.ExitCode 0 "IOCP grandchild drain test failed: $($rGc.Stderr)"
+        Assert-True ($rGc.Stdout -match 'PARENT_DONE') 'Expected PARENT_DONE from IOCP test'
+
+        # 12d. deploy_to_gamedir.ps1 detects stale extra script file and redeploys instead of DEPLOY_SKIPPED
+        [System.IO.File]::WriteAllText((Join-Path $src12 'r6\scripts\Edgerunners2079\Core.reds'), '// core')
+        $rD1 = Invoke-PsSync -ScriptPath $DeployPs1 -ArgList @('-SourceDir', $src12, '-GameDir', $gd12, '-GameProcessName', 'MockCyberpunk2077')
+        Assert-Equal $rD1.ExitCode 0 "t12 deploy 1 failed: $($rD1.Stderr)"
+        $staleFile = Join-Path $gd12 'r6\scripts\Edgerunners2079\StaleExtra.reds'
+        [System.IO.File]::WriteAllText($staleFile, '// stale')
+        $rD2 = Invoke-PsSync -ScriptPath $DeployPs1 -ArgList @('-SourceDir', $src12, '-GameDir', $gd12, '-GameProcessName', 'MockCyberpunk2077')
+        Assert-Equal $rD2.ExitCode 0 "t12 deploy 2 failed: $($rD2.Stderr)"
+        Assert-True ($rD2.Stdout -match 'DEPLOY_OK') "Expected DEPLOY_OK when stale file present, got: $($rD2.Stdout)"
+        Assert-True (-not [System.IO.File]::Exists($staleFile)) 'Stale extra script must be removed by robocopy /MIR'
+    }
 } finally {
     foreach ($p in @($TrackedProcs)) {
         try {

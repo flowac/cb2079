@@ -40,7 +40,14 @@ if ($Files.Count -gt 0) {
     $gitOut = @(& git -C $RepoRoot status --porcelain 2>$null)
     foreach ($line in $gitOut) {
         if ($line.Length -ge 4) {
-            $p = $line.Substring(3).Trim().Replace('\', '/')
+            $p = $line.Substring(3).Trim()
+            if ($p -match '^.+ -> (.+)$') {
+                $p = $Matches[1].Trim()
+            }
+            if ($p.Length -ge 2 -and $p.StartsWith('"') -and $p.EndsWith('"')) {
+                $p = $p.Substring(1, $p.Length - 2).Replace('\"', '"').Replace('\\', '\')
+            }
+            $p = $p.Replace('\', '/')
             if (-not [string]::IsNullOrWhiteSpace($p)) {
                 [void]$changedFiles.Add($p)
             }
@@ -151,8 +158,39 @@ if ($RunLive -or $DryRun) {
     $childTokens = @('powershell.exe') + $innerArgs
     $innerCmdDisplay = Format-CliDisplay -Tokens $childTokens
 
+    $cetHarnessArg = if ($gameArg -eq '<GameDir>') {
+        '<GameDir>\bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2079Dev'
+    } else {
+        Join-Path $gameArg 'bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2079Dev'
+    }
+
+    # Only skip cp_lock.ps1 if active parent lease is in the same broker AND holds ALL 4 gitl_live_test resources
+    $hasAllGitlLocks = $false
     $heldLocks = [string]$env:CP_LOCK_HELD_RESOURCES
-    if ([string]::IsNullOrWhiteSpace($heldLocks)) {
+    $heldBroker = [string]$env:CP_LOCK_BROKER_ROOT
+    $expectedBroker = [System.IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'cp_broker')).TrimEnd('\', '/')
+    if (-not [string]::IsNullOrWhiteSpace($heldLocks) -and -not [string]::IsNullOrWhiteSpace($heldBroker)) {
+        $normHeldBroker = [System.IO.Path]::GetFullPath($heldBroker).TrimEnd('\', '/')
+        if ($normHeldBroker.Equals($expectedBroker, [StringComparison]::OrdinalIgnoreCase)) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $wtBytes = [System.Text.Encoding]::UTF8.GetBytes($RepoRoot.TrimEnd('\', '/').ToLowerInvariant())
+                $wtHash = ([System.BitConverter]::ToString($sha.ComputeHash($wtBytes))).Replace('-', '').ToLowerInvariant().Substring(0, 16)
+            } finally {
+                $sha.Dispose()
+            }
+            $heldSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+            foreach ($tok in ($heldLocks -split ',')) {
+                if (-not [string]::IsNullOrWhiteSpace($tok)) { [void]$heldSet.Add($tok.Trim()) }
+            }
+            $wtKey = "workspace:$wtHash"
+            if ($heldSet.Contains($wtKey) -and $heldSet.Contains('desktop_ui') -and $heldSet.Contains('game_runtime') -and $heldSet.Contains('gpu_exclusive')) {
+                $hasAllGitlLocks = $true
+            }
+        }
+    }
+
+    if (-not $hasAllGitlLocks) {
         $childJson = ConvertTo-Json -InputObject $childTokens -Compress
         $childB64  = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($childJson))
         $liveCmdArgs = @(
@@ -165,6 +203,7 @@ if ($RunLive -or $DryRun) {
             '-Worktree', $RepoRoot,
             '-GameDir', $gameArg,
             '-SavedGamesDir', $savedGamesArg,
+            '-CetHarnessDir', $cetHarnessArg,
             '-AcquireTimeoutSeconds', '600',
             '-MaxRunSeconds', '900',
             '-CommandBase64', $childB64

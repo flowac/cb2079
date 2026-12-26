@@ -348,31 +348,43 @@ if (-not $Force -and [System.IO.File]::Exists($markerPath)) {
         $prevHash = [string](Get-JsonProp $existingMarker 'content_sha256' '')
         $prevMod  = [string](Get-JsonProp $existingMarker 'mod_folder_name' '')
         if ($prevHash.Equals($contentHash, [StringComparison]::OrdinalIgnoreCase) -and $prevMod.Equals($ModFolderName, [StringComparison]::OrdinalIgnoreCase)) {
-            $payloadIntact = $true
-            if ([System.IO.Directory]::Exists($SrcScriptsDir) -and (@(Get-ChildItem -LiteralPath $SrcScriptsDir -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) -and (-not [System.IO.Directory]::Exists($DstScriptsDir))) {
-                $payloadIntact = $false
-            }
-            if ($payloadIntact -and [System.IO.Directory]::Exists($SrcTweaksDir) -and (@(Get-ChildItem -LiteralPath $SrcTweaksDir -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) -and (-not [System.IO.Directory]::Exists($DstTweaksDir))) {
-                $payloadIntact = $false
-            }
-            if ($payloadIntact) {
-                foreach ($af in $allowlistedArchives) {
-                    if (-not [System.IO.File]::Exists((Join-Path $DstArchiveDir $af.Name))) {
-                        $payloadIntact = $false
-                        break
+            $dstManifest = New-Object System.Collections.ArrayList
+            foreach ($pair in @(
+                @{ Src = $SrcScriptsDir; Dst = $DstScriptsDir; Tag = "scripts/$ModFolderName" },
+                @{ Src = $SrcTweaksDir;  Dst = $DstTweaksDir;  Tag = "tweaks/$ModFolderName" }
+            )) {
+                if ([System.IO.Directory]::Exists($pair.Dst)) {
+                    $dstPrefix = (Normalize-FullDir $pair.Dst) + '\'
+                    $dFiles = @(Get-ChildItem -LiteralPath $pair.Dst -Recurse -File -ErrorAction SilentlyContinue | Sort-Object FullName)
+                    foreach ($df in $dFiles) {
+                        $rel = $df.FullName.Substring($dstPrefix.Length).Replace('\', '/')
+                        $h = Get-FileSha256Hex $df.FullName
+                        [void]$dstManifest.Add(("{0}/{1}:{2}" -f $pair.Tag, $rel, $h))
                     }
                 }
             }
-            if ($payloadIntact) {
-                foreach ($cfPath in $cetFilesToCopy) {
-                    $cfName = [System.IO.Path]::GetFileName($cfPath)
-                    if (-not [System.IO.File]::Exists((Join-Path $DstCetDir $cfName))) {
-                        $payloadIntact = $false
-                        break
+            if ([System.IO.Directory]::Exists($DstArchiveDir)) {
+                $dstArch = @(Get-ChildItem -LiteralPath $DstArchiveDir -Filter ($ArchivePrefix + '*.archive') -File -ErrorAction SilentlyContinue)
+                $dstXls  = @(Get-ChildItem -LiteralPath $DstArchiveDir -Filter ($ArchivePrefix + '*.xl') -File -ErrorAction SilentlyContinue)
+                foreach ($daf in ($dstArch + $dstXls)) {
+                    if ($null -ne $daf) {
+                        $h = Get-FileSha256Hex $daf.FullName
+                        [void]$dstManifest.Add(("archive/{0}:{1}" -f $daf.Name.ToLowerInvariant(), $h))
                     }
                 }
             }
-            if ($payloadIntact) {
+            foreach ($cfPath in $cetFilesToCopy) {
+                $cfName = [System.IO.Path]::GetFileName($cfPath)
+                $dstCf = Join-Path $DstCetDir $cfName
+                if ([System.IO.File]::Exists($dstCf)) {
+                    $h = Get-FileSha256Hex $dstCf
+                    [void]$dstManifest.Add(("cet/{0}:{1}" -f $cfName, $h))
+                }
+            }
+            $dstArr = @($dstManifest)
+            [Array]::Sort($dstArr, [StringComparer]::Ordinal)
+            $dstHash = Get-StringSha256Hex ($dstArr -join "`n")
+            if ($dstHash.Equals($contentHash, [StringComparison]::OrdinalIgnoreCase)) {
                 Write-Output "DEPLOY_SKIPPED content_sha256=$contentHash copies=0"
                 exit 0
             }
@@ -383,6 +395,11 @@ if (-not $Force -and [System.IO.File]::Exists($markerPath)) {
 if ($DryRun) {
     Write-Output "DEPLOY_DRYRUN content_sha256=$contentHash archives=$($allowlistedArchives.Count) cet_files=$($cetFilesToCopy.Count)"
     exit 0
+}
+
+# Invalidate existing marker BEFORE mutating <GameDir> so an aborted deploy never leaves a stale valid marker
+if ([System.IO.File]::Exists($markerPath)) {
+    [System.IO.File]::Delete($markerPath)
 }
 
 # ---------------------------------------------------------------------------

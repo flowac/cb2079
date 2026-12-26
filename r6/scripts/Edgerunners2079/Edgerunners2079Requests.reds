@@ -6,6 +6,10 @@ public class Cb2079NpcMeleeConvertRequest extends ScriptableSystemRequest {
     public let entityId: EntityID;
 }
 
+public class Cb2079NpcDeathCleanupRequest extends ScriptableSystemRequest {
+    public let entityId: EntityID;
+}
+
 public class Cb2079VehicleAttachRequest extends ScriptableSystemRequest {
     public let vehicle: wref<VehicleObject>;
     public let recordId: TweakDBID;

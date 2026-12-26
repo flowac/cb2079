@@ -70,6 +70,12 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
         ArrayRemove(this.m_convertedNpcs, entityId);
     }
 
+    private func OnCb2079NpcDeathCleanupRequest(request: ref<Cb2079NpcDeathCleanupRequest>) -> Void {
+        if IsDefined(request) {
+            this.ClearNpcTracking(request.entityId);
+        }
+    }
+
     private func OnCb2079NpcMeleeConvertRequest(request: ref<Cb2079NpcMeleeConvertRequest>) -> Void {
         if !IsDefined(request) {
             return;
@@ -276,7 +282,9 @@ protected cb func OnDeath(evt: ref<gameDeathEvent>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     let sys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(this.GetGame());
     if IsDefined(sys) {
-        sys.ClearNpcTracking(this.GetEntityID());
+        let req: ref<Cb2079NpcDeathCleanupRequest> = new Cb2079NpcDeathCleanupRequest();
+        req.entityId = this.GetEntityID();
+        sys.QueueRequest(req);
     }
     return ret;
 }

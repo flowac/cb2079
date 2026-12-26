@@ -174,6 +174,71 @@ public class Cb2079QuestExemptions {
         return false;
     }
 
+    public static func IsExemptSiblingModNpc(recId: TweakDBID) -> Bool {
+        // Explicit compile-time TDBIDs for sibling Edgerunners 2076 & 2078 NPCs (release-build safe)
+        if recId == t"Character.Edgerunners2076_David"
+            || recId == t"Character.Edgerunners2076_Falco"
+            || recId == t"Character.Edgerunners2076_Faraday"
+            || recId == t"Character.Edgerunners2076_H10BoxingBot"
+            || recId == t"Character.Edgerunners2076_Kiwi"
+            || recId == t"Character.Edgerunners2076_Lucy"
+            || recId == t"Character.Edgerunners2076_LucyNetWatch_Handgun"
+            || recId == t"Character.Edgerunners2076_LucyNetWatch_Rifle"
+            || recId == t"Character.Edgerunners2076_Maine"
+            || recId == t"Character.Edgerunners2076_MaineMaxTac_GunnerMb"
+            || recId == t"Character.Edgerunners2076_MaineMaxTac_MeleeMa"
+            || recId == t"Character.Edgerunners2076_MaineMaxTac_RifleMa"
+            || recId == t"Character.Edgerunners2076_MaineMaxTac_RifleWa"
+            || recId == t"Character.Edgerunners2076_MaineMaxTac_ShotgunMa"
+            || recId == t"Character.Edgerunners2076_MaineMaxTac_SniperWa"
+            || recId == t"Character.Edgerunners2076_MaxTac_Gunner"
+            || recId == t"Character.Edgerunners2076_MaxTac_Melee"
+            || recId == t"Character.Edgerunners2076_MaxTac_Rifle"
+            || recId == t"Character.Edgerunners2076_MaxTac_Sniper"
+            || recId == t"Character.Edgerunners2076_MikoshiHeavy_HMG"
+            || recId == t"Character.Edgerunners2076_MikoshiHeavy_Terminator"
+            || recId == t"Character.Edgerunners2076_MikoshiMech_Minotaur"
+            || recId == t"Character.Edgerunners2076_MikoshiNetrunner_Ma"
+            || recId == t"Character.Edgerunners2076_MikoshiNetrunner_Wa"
+            || recId == t"Character.Edgerunners2076_MikoshiNinja_Katana"
+            || recId == t"Character.Edgerunners2076_MikoshiNinja_Mantis"
+            || recId == t"Character.Edgerunners2076_Mitch"
+            || recId == t"Character.Edgerunners2076_NetWatch_Handgun"
+            || recId == t"Character.Edgerunners2076_NetWatch_Netrunner"
+            || recId == t"Character.Edgerunners2076_NetWatch_Rifle"
+            || recId == t"Character.Edgerunners2076_NetWatch_Shotgun"
+            || recId == t"Character.Edgerunners2076_Ozob"
+            || recId == t"Character.Edgerunners2076_Panam"
+            || recId == t"Character.Edgerunners2076_Rebecca"
+            || recId == t"Character.Edgerunners2076_Rogue"
+            || recId == t"Character.Edgerunners2076_TraumaGuard"
+            || recId == t"Character.Edgerunners2076_TraumaMedic"
+            || recId == t"Character.Edgerunners2076_Weyland"
+            || recId == t"Character.Edgerunners2076_Wraith_Rifle"
+            || recId == t"Character.Edgerunners2076_Wraith_SMG"
+            || recId == t"Character.Edgerunners2078_Arasaka_Elite"
+            || recId == t"Character.Edgerunners2078_Arasaka_Guard"
+            || recId == t"Character.Edgerunners2078_FlatheadProxy"
+            || recId == t"Character.Edgerunners2078_Hanako"
+            || recId == t"Character.Edgerunners2078_Judy"
+            || recId == t"Character.Edgerunners2078_Kiwi"
+            || recId == t"Character.Edgerunners2078_Lucy"
+            || recId == t"Character.Edgerunners2078_Maelstrom_Grunt_MA"
+            || recId == t"Character.Edgerunners2078_Maelstrom_Grunt_WA"
+            || recId == t"Character.Edgerunners2078_Meredith"
+            || recId == t"Character.Edgerunners2078_Militech_Escort"
+            || recId == t"Character.Edgerunners2078_Rebecca"
+            || recId == t"Character.Edgerunners2078_Royce"
+            || recId == t"Character.Edgerunners2078_Takemura"
+            || recId == t"Character.Edgerunners2078_Warmup_Grunt_MA"
+            || recId == t"Character.Edgerunners2078_Warmup_Grunt_WA"
+            || recId == t"Character.Edgerunners2078_WeakKing"
+            || recId == t"Character.Edgerunners2078_Yorinobu" {
+            return true;
+        }
+        return false;
+    }
+
     public static func IsExemptNpc(npc: ref<NPCPuppet>) -> Bool {
         if !IsDefined(npc) {
             return true;
@@ -182,6 +247,9 @@ public class Cb2079QuestExemptions {
             return true;
         }
         if npc.IsQuest() {
+            return true;
+        }
+        if Cb2079QuestExemptions.IsExemptSiblingModNpc(npc.GetRecordID()) {
             return true;
         }
         return false;
