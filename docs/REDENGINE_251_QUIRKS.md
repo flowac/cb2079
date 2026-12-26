@@ -144,9 +144,16 @@ Reusable Cyberpunk 2077 Patch 2.51 engineering reference covering REDscript 1.0.
    - **Scaling Beyond 24 Voice Slots Without Audioware or `eventsmetadata.json` Edits:** There is no 24-slot engine ceiling:
      - **Option A — Single-Event `CAkSwitchCntr` / RTPC Multiplexer (Unlimited Slots):** Repoint 1 verified dead vanilla `CAkEvent` to a tail-appended `CAkSwitchCntr` (HIRC type `6`) switched via a vanilla `GameParameter` (RTPC) or `SwitchGroup` (`AudioSystem.Parameter(...)` / `AudioSystem.Switch(...)`) right before firing — scales to hundreds/thousands of `.wem` IDs at `+54 B` per `CAkSound` (validate with a 2-slot GITL probe first on Patch 2.51 Wwise v150).
      - **Option B — Dead Vanilla `CAkEvent` Pool Expansion (Zero-Risk Fallback):** Harvest additional verified dead E3/temp/dev/cut `CAkEvent`s in the target bank, neutering all unshared extra actions on multi-action events to an unused sentinel ID (`+54 B` per `CAkSound`).
-   - **CRITICAL Multi-Mod Co-Installation Rule (`cb2076` + `cb2078` + `cb2079`):**
-     - `cb2076` overrides `cp_music.bnk` (`Edgerunners2076_Audio.archive`) and owns `CAkSound`/`.wem` IDs `207600001..207600061` + sentinel `207699999u`. `cb2078` reserves `207800001..` + sentinel `207899999u` on a non-`cp_music.bnk` bank.
-     - **NEVER override `cp_music.bnk` in `cb2079`** (or any `.bnk` already owned by `cb2076`/`cb2078`). Use a **disjoint always-loaded vanilla `.bnk`**, a **disjoint `.wem`/`CAkSound` ID range** (`207900001..` + sentinel `207999999u`), and **disjoint dead vanilla `CAkEvent` names**.
+   - **CRITICAL Multi-Mod Co-Installation Allocation Table (`cb2076` + `cb2078` + `cb2079`):**
+     All three mods MUST stay strictly disjoint on `.bnk` override, `CAkSound`/`.wem` IDs, neuter sentinel ID, `DialogChoiceHubs` IDs, and repointed dead vanilla `CAkEvent`s (verified against `audio_2_soundbanks.archive`):
+
+     | Mod | Exclusive `.bnk` Override | `CAkSound` / `.wem` ID Range | Neuter Sentinel ID | `DialogChoiceHubs` IDs | Voice Archive Naming |
+     | :--- | :--- | :--- | :--- | :--- | :--- |
+     | `cb2076` | `base\sound\soundbanks\cp_music.bnk` | `207600001u .. 207699998u` | `207699999u` | `207601..207699` | `Edgerunners2076_Voices_<Pack>.archive` |
+     | `cb2078` | `base\sound\soundbanks\sfx_container.bnk` | `207800001u .. 207899998u` | `207899999u` | `207801..207899` | `Edgerunners2078_Voices_<Pack>.archive` |
+     | `cb2079` | `base\sound\soundbanks\radio.bnk` | `207900001u .. 207999998u` | `207999999u` | `207901..207999` | `Edgerunners2079_Voices_<Pack>.archive` |
+
+     **NEVER override `cp_music.bnk` or `sfx_container.bnk` in `cb2079`**, never reuse another mod's `.wem`/`CAkSound`/sentinel IDs, and only repoint dead vanilla `CAkEvent`s that live inside `radio.bnk` (verify via `HIRC` scan before patching).
 7. **WolvenKit.CLI Best Practices**:
    - Set `DOTNET_ROOT=%LOCALAPPDATA%\Microsoft\dotnet`.
    - Always unbundle to `$env:TEMP` (read-only against `<GameDir>`).
