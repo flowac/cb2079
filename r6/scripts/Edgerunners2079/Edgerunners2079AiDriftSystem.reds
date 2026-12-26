@@ -97,6 +97,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
 
     // CET-safe instance getters (no enum args/returns)
     public func IsRivalActive() -> Bool { return this.m_rivalActive; }
+    public func GetRivalVehicle() -> ref<VehicleObject> { return this.m_rivalVehicle; }
     public func IsRivalSpawnPending() -> Bool { return this.m_pendingSpawnActive; }
     public func GetPendingSpawnReqId() -> Uint32 { return this.m_pendingSpawnReqId; }
     public func GetRivalSpeed() -> Float { return this.m_rivalSpeed; }

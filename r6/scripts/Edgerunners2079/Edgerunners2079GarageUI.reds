@@ -335,6 +335,41 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
             this.ClosePitStopHub();
         }
     }
+
+    public static func IsPositionInPlayerApartment(pos: Vector4) -> Bool {
+        // Exact 5-apartment cylinder anchors (18.0m 2D radius, 6.5m half-height Z):
+        // H10, Corpo Plaza, The Glen, Northside, Japantown
+        let a: Vector4;
+        a.W = 1.0;
+
+        a.X = -1382.20; a.Y = 1270.59; a.Z = 123.06;
+        if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+        a.X = -1606.57; a.Y = 359.04; a.Z = 49.42;
+        if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+        a.X = -1525.41; a.Y = -969.75; a.Z = 87.37;
+        if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+        a.X = -1504.78; a.Y = 2228.61; a.Z = 22.27;
+        if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+        a.X = -784.79; a.Y = 978.12; a.Z = 28.21;
+        if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+        return false;
+    }
+
+    public func IsCurrentPlayerInApartment() -> Bool {
+        let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
+        return IsDefined(player) && Edgerunners2079GarageUI.IsPositionInPlayerApartment(player.GetWorldPosition());
+    }
+
+    public func CheckApartmentCylinder(x: Float, y: Float, z: Float) -> Bool {
+        let p: Vector4;
+        p.X = x; p.Y = y; p.Z = z; p.W = 1.0;
+        return Edgerunners2079GarageUI.IsPositionInPlayerApartment(p);
+    }
 }
 
 // Protect injected 207901..207999 hubs from native DialogVisualizerLogic wipes.
@@ -357,27 +392,7 @@ protected cb func OnDialogsData(value: Variant) -> Bool {
 // Secondary Safe-House Computer OS "2079 GARAGE" Tab (scoped strictly to V's 5 Night City apartments; co-exists with sibling mods)
 @addMethod(ComputerControllerPS)
 private func Cb2079IsPlayerInApartment(pos: Vector4) -> Bool {
-    // Exact 5-apartment cylinder anchors (18.0m 2D radius, 6.5m half-height Z):
-    // H10, Corpo Plaza, The Glen, Northside, Japantown
-    let a: Vector4;
-    a.W = 1.0;
-
-    a.X = -1382.20; a.Y = 1270.59; a.Z = 123.06;
-    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
-
-    a.X = -1606.57; a.Y = 359.04; a.Z = 49.42;
-    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
-
-    a.X = -1525.41; a.Y = -969.75; a.Z = 87.37;
-    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
-
-    a.X = -1504.78; a.Y = 2228.61; a.Z = 22.27;
-    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
-
-    a.X = -784.79; a.Y = 978.12; a.Z = 28.21;
-    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
-
-    return false;
+    return Edgerunners2079GarageUI.IsPositionInPlayerApartment(pos);
 }
 
 @addMethod(ComputerControllerPS)

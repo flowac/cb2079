@@ -408,6 +408,75 @@ function Scenarios.build(name, helpers, params)
                     return "done", string.format("repaired to %.1f%% HP and despawned cleanly", hpPct)
                 end
             },
+            {
+                name = "spawn_unowned_npc_car_for_hp_diff",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    if not aiSys then
+                        return "abort", "Missing Edgerunners2079AiDriftSystem for unowned HP differential probe"
+                    end
+                    if not ctx.data.unownedSpawnReq then
+                        ctx.data.unownedSpawnReq = true
+                        if not aiSys:StartPrototypeAtPlayerRoad() then
+                            return "abort", "StartPrototypeAtPlayerRoad() failed for unowned HP diff probe"
+                        end
+                        return "wait"
+                    end
+                    if not aiSys:IsRivalActive() then
+                        return "wait"
+                    end
+                    local npcVeh = aiSys:GetRivalVehicle()
+                    if not npcVeh or not npcVeh:IsAttached() then
+                        return "wait"
+                    end
+                    ctx.data.unownedNpcVeh = npcVeh
+                    return "done", "unowned NPC vehicle spawned for differential HP clamp test"
+                end
+            },
+            {
+                name = "damage_unowned_npc_car",
+                fn = function(ctx, _)
+                    local lossSys = helpers.getSystem("Edgerunners2079LossAndPursuitSystem")
+                    local v = ctx.data.unownedNpcVeh
+                    if not v or not lossSys then
+                        return "abort", "Missing unowned NPC vehicle or LossAndPursuitSystem"
+                    end
+                    if lossSys:IsPlayerProtectedVehicle(v) then
+                        return "abort", "Unowned unoccupied NPC vehicle falsely flagged as IsPlayerProtectedVehicle!"
+                    end
+                    if lossSys:HasVehicleHpClamp(v) then
+                        return "abort", "Unowned unoccupied NPC vehicle should NOT have cb2079_hp_clamp!"
+                    end
+                    if lossSys:ApplyVehicleHpClamp(v) then
+                        return "abort", "ApplyVehicleHpClamp should return false on unowned unoccupied NPC vehicle!"
+                    end
+                    lossSys:ApplyTestDamageToVehicle(v, 999.0)
+                    return "done", "unowned NPC vehicle confirmed unprotected and blasted with 999% damage"
+                end
+            },
+            helpers.waitDelayStep("wait_unowned_npc_boom", 0.8),
+            {
+                name = "assert_unowned_npc_car_not_clamped_and_despawn",
+                fn = function(ctx, _)
+                    local lossSys = helpers.getSystem("Edgerunners2079LossAndPursuitSystem")
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    local v = ctx.data.unownedNpcVeh
+                    if not v or not lossSys then
+                        return "abort", "Missing unowned NPC vehicle or LossAndPursuitSystem"
+                    end
+                    local hpPct = lossSys:GetVehicleHealthPercent(v)
+                    local isDest = v:IsDestroyed()
+                    if aiSys then
+                        aiSys:StopAndDespawnRival()
+                    end
+                    ctx.data.unownedNpcVeh = nil
+                    if (not isDest) and hpPct >= 5.0 then
+                        return "abort", string.format("Unowned NPC vehicle was wrongly clamped! hpPct=%.2f isDest=%s", hpPct, tostring(isDest))
+                    end
+                    return "done", string.format("unowned NPC vehicle exploded/dropped normally (hpPct=%.2f isDest=%s) and despawned", hpPct, tostring(isDest))
+                end
+            },
             helpers.requestScreenshotStep(name, "end")
         }
     end
@@ -508,6 +577,41 @@ function Scenarios.build(name, helpers, params)
                         return "abort", "ResetSlotCustomFacts failed to wipe modular/visual facts"
                     end
                     return "done", "desk modular upgrades, auto-tier, ratings, BUSTED armor, visuals, and wipe verified"
+                end
+            },
+            {
+                name = "verify_apartment_computer_scoping",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local player = Game.GetPlayer()
+                    if not uiSys or not player then
+                        return "abort", "Missing Edgerunners2079GarageUI or player"
+                    end
+                    -- Street / Afterlife must be outside all 5 apartments
+                    if uiSys:IsCurrentPlayerInApartment() then
+                        return "abort", "Expected Afterlife/street position to be OUTSIDE apartment cylinders"
+                    end
+                    -- All 5 V apartments (H10, Corpo Plaza, The Glen, Northside, Japantown) must match
+                    local apts = {
+                        { -1382.20, 1270.59, 123.06, "H10" },
+                        { -1606.57,  359.04,  49.42, "CorpoPlaza" },
+                        { -1525.41, -969.75,  87.37, "TheGlen" },
+                        { -1504.78, 2228.61,  22.27, "Northside" },
+                        {  -784.79,  978.12,  28.21, "Japantown" }
+                    }
+                    for _, a in ipairs(apts) do
+                        if not uiSys:CheckApartmentCylinder(a[1], a[2], a[3]) then
+                            return "abort", "Apartment cylinder failed for " .. a[4]
+                        end
+                    end
+                    -- Reject 25m outside radius and +12m vertical floor above H10
+                    if uiSys:CheckApartmentCylinder(-1357.20, 1270.59, 123.06) then
+                        return "abort", "Expected 25m outside H10 radius to be rejected"
+                    end
+                    if uiSys:CheckApartmentCylinder(-1382.20, 1270.59, 135.06) then
+                        return "abort", "Expected +12m above H10 Z-cylinder to be rejected"
+                    end
+                    return "done", "all 5 V apartment cylinders accepted and street/radius/Z boundaries rejected"
                 end
             },
             helpers.requestScreenshotStep(name, "end")
