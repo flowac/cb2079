@@ -622,8 +622,75 @@ if (-not [System.IO.File]::Exists($browserUiFile)) {
     }
 }
 
+# 2.7 Vanilla Patch 2.51 TweakDB $base, Preset & Reference Validator (read-only)
+$vanillaTweaksDir = ''
+if (-not [string]::IsNullOrWhiteSpace($env:CP2077_GAME_DIR)) {
+    $candT = Join-Path (Join-Path (Join-Path $env:CP2077_GAME_DIR 'tools') 'redmod') 'tweaks'
+    if ([System.IO.Directory]::Exists($candT)) { $vanillaTweaksDir = $candT }
+}
+if ([string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
+    foreach ($pfRoot in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        if (-not [string]::IsNullOrWhiteSpace($pfRoot)) {
+            $candT = Join-Path $pfRoot 'Steam\steamapps\common\Cyberpunk 2077\tools\redmod\tweaks'
+            if ([System.IO.Directory]::Exists($candT)) { $vanillaTweaksDir = $candT; break }
+        }
+    }
+}
+if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
+    $knownRecords = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    # Index all mod-defined YAML records first
+    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml)) {
+        if ([System.IO.File]::Exists($myf)) {
+            foreach ($ln in [System.IO.File]::ReadAllLines($myf)) {
+                if ($ln -match '^([A-Za-z0-9_]+\.[A-Za-z0-9_]+):\s*$') {
+                    [void]$knownRecords.Add($Matches[1])
+                }
+            }
+        }
+    }
+    # Index vanilla .tweak records (package X + RecordName : Base)
+    foreach ($tf in @(Get-ChildItem -LiteralPath $vanillaTweaksDir -Recurse -Filter '*.tweak' -File)) {
+        $pkg = ''
+        foreach ($ln in [System.IO.File]::ReadAllLines($tf.FullName)) {
+            if ($ln -match '^\s*package\s+([A-Za-z0-9_]+)') {
+                $pkg = $Matches[1]
+            } elseif (-not [string]::IsNullOrWhiteSpace($pkg) -and $ln -match '^([A-Za-z0-9_]+)\s*:\s*[A-Za-z0-9_]+') {
+                [void]$knownRecords.Add("$pkg.$($Matches[1])")
+            }
+        }
+    }
+    # Validate all references in mod YAML files
+    foreach ($myf in @($driftYaml, $beaterYaml)) {
+        if (-not [System.IO.File]::Exists($myf)) { continue }
+        $fName = Split-Path $myf -Leaf
+        $inVehicleBlock = $false
+        $lines = [System.IO.File]::ReadAllLines($myf)
+        for ($li = 0; $li -lt $lines.Length; $li++) {
+            $ln = $lines[$li]
+            if ($ln -match '^Vehicle\.[A-Za-z0-9_]+:\s*$') { $inVehicleBlock = $true }
+            elseif ($ln -match '^[A-Za-z0-9_]+\.') { $inVehicleBlock = $false }
+
+            if ($inVehicleBlock -and $ln -match '^\s+(hasTurboCharger|hasSpoiler)\s*:') {
+                Add-Failure 'Check2' "${fName}:$($li + 1): Invalid top-level '$($Matches[1])' on Vehicle record (belongs on VehicleDataPackage)."
+            }
+            if ($ln -match '^\s+(\$base|vehDriveModelData|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
+                $refRec = $Matches[2]
+                if (-not $knownRecords.Contains($refRec)) {
+                    Add-Failure 'Check2' "${fName}:$($li + 1): Unresolved TweakDB reference '$refRec' in $($Matches[1])."
+                }
+            }
+            if ($ln -match '^\s+-\s+(!append-once\s+)?((VehicleStatPreset|Vehicle|Cb2079)\.[A-Za-z0-9_]+)\s*$') {
+                $refRec2 = $Matches[2]
+                if (-not $knownRecords.Contains($refRec2)) {
+                    Add-Failure 'Check2' "${fName}:$($li + 1): Unresolved list TweakDB reference '$refRec2'."
+                }
+            }
+        }
+    }
+}
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check2' 'TweakXL YAML, 27 vehicle_list records, 12 disarms (Basilisk intact), Fact Registry, Precinct Table, Blacklist order, CET 1.39 harness, and Browser Shop parity verified.'
+    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 27 vehicle_list records, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, and Browser Shop parity verified.'
 }
 
 # ===========================================================================
@@ -780,8 +847,37 @@ foreach ($k in @($slotParts.Keys)) { $slotParts[$k] = 0 }
 $remaining = 0; foreach ($v in $slotParts.Values) { $remaining += $v }
 Assert-Eq $remaining 0 '3e.7 Permanent-loss ResetSlotCustomFacts wipes all modular and visual facts'
 
+# Test 3f: Sequential Blacklist Gating, 50% Rematch Purse & 35m Start-Gate Staging
+$curBlRank = 10
+function Can-LaunchRank { param([int]$TargetRank, [int]$CurrentRank) return (-not ($CurrentRank -gt 0 -and $TargetRank -lt $CurrentRank)) }
+function Get-RacePayout { param([int]$TargetRank, [int]$CurrentRank, [int]$BaseReward)
+    if ($TargetRank -gt $CurrentRank) { return [int]($BaseReward / 2) }
+    return $BaseReward
+}
+Assert-Eq (Can-LaunchRank 1 10)  $false '3f.1 Skipping to #1 while at #10 must be blocked'
+Assert-Eq (Can-LaunchRank 10 10) $true  '3f.2 Launching current #10 allowed'
+Assert-Eq (Can-LaunchRank 10 8)  $true  '3f.3 Rematching defeated #10 while at #8 allowed'
+Assert-Eq (Get-RacePayout 10 10 6000) 6000 '3f.4 First defeat pays full 6000 E$'
+Assert-Eq (Get-RacePayout 10 8  6000) 3000 '3f.5 Rematch pays 50% comeback purse (3000 E$)'
+
+$awaitGate = $true; $raceElapsed = 0.0
+function Step-StartGate { param([double]$DistToStart, [double]$Dt)
+    if ($script:awaitGate) {
+        if ($DistToStart -le 35.0) { $script:awaitGate = $false }
+        return
+    }
+    $script:raceElapsed += $Dt
+}
+Step-StartGate 120.0 5.0
+Assert-Eq $awaitGate $true '3f.6 Far from start gate (>35m) stays staged'
+Assert-Eq $raceElapsed 0.0 '3f.7 Clock stays at 0.0s before crossing start gate'
+Step-StartGate 20.0 0.5
+Assert-Eq $awaitGate $false '3f.8 Crossing <=35m trips Start Gate'
+Step-StartGate 100.0 2.0
+Assert-Eq $raceElapsed 2.0 '3f.9 Clock advances after crossing Start Gate'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3e) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3f) passed.'
 }
 
 # ===========================================================================

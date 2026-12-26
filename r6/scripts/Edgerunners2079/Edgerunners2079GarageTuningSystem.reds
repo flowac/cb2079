@@ -82,6 +82,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
     }
 
+    // Legacy Pit-Stop shortcut: routes cleanly through modular part upgrades (no hardcoded SlotArmor=3 or desync)
     public func UpgradeCurrentBeaterTier() -> Bool {
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
@@ -96,46 +97,31 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             if IsDefined(hudSys) { hudSys.ShowBanner("ONLY CORE BEATERS (SLOTS 1-4) HAVE TIER UPGRADES"); }
             return false;
         }
-        let curTier: Int32 = stateSys.GetFact(Cb2079Facts.SlotTier(slot));
-        if curTier >= 3 {
-            if IsDefined(hudSys) { hudSys.ShowBanner("ALREADY AT BLACKLIST APEX TIER 3"); }
+        let bestCat: Int32 = -1;
+        let bestLvl: Int32 = 3;
+        let cat: Int32 = 0;
+        while cat < 5 {
+            let lv: Int32 = stateSys.GetSlotModularPart(slot, cat);
+            if lv < bestLvl {
+                bestLvl = lv;
+                bestCat = cat;
+            }
+            cat += 1;
+        }
+        if bestCat < 0 {
+            if IsDefined(hudSys) { hudSys.ShowBanner("ALL PERFORMANCE MODS MAXED AT SUPERPRO!"); }
             return false;
         }
-        let cost: Int32 = this.GetUpgradeCostForNextTier(curTier);
-        if !stateSys.TrySpendMoney(cost) {
-            if IsDefined(hudSys) { hudSys.ShowBanner("NEED " + IntToString(cost) + " E$ FOR TIER " + IntToString(curTier + 1)); }
-            return false;
-        }
-
-        let nextTier: Int32 = curTier + 1;
-        stateSys.SetFact(Cb2079Facts.SlotTier(slot), nextTier);
-        if nextTier == 3 {
-            stateSys.SetFact(Cb2079Facts.SlotArmor(slot), 3);
-        }
-
-        // Clean unmount before revoking old beater chassis, then enable & spawn upgraded tier record
-        let player: ref<PlayerPuppet> = GetPlayer(gi);
-        if IsDefined(player) && veh.IsPlayerMounted() {
-            veh.ForceBrakesUntilStoppedOrFor(1.0);
-            let ws: ref<WorkspotGameSystem> = GameInstance.GetWorkspotSystem(gi);
-            if IsDefined(ws) {
-                let zeroPos: Vector4;
-                let identQuat: Quaternion;
-                identQuat.r = 1.0;
-                ws.UnmountFromVehicle(veh, player, true, zeroPos, identQuat, n"seat_front_left");
+        let ok: Bool = this.UpgradeSlotModularPart(slot, bestCat);
+        if IsDefined(hudSys) {
+            if ok {
+                hudSys.ShowBanner("UPGRADED " + stateSys.GetSlotDisplayName(slot) + " (TIER T" + IntToString(stateSys.GetSlotTier(slot)) + ")");
+            } else {
+                let need: Int32 = this.GetModularUpgradeCost(bestCat, bestLvl);
+                hudSys.ShowBanner("NEED " + IntToString(need) + " E$ FOR NEXT MODULAR UPGRADE");
             }
         }
-        stateSys.RevokeAllRecordsForSlot(slot);
-        let nextRec: String = stateSys.GetRecordStringForSlotAndTier(slot, nextTier);
-        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
-        if IsDefined(vs) {
-            vs.EnablePlayerVehicle(nextRec, true, false);
-            vs.SpawnPlayerVehicle(gamedataVehicleType.Car, TDBID.Create(nextRec), false);
-        }
-        if IsDefined(hudSys) {
-            hudSys.ShowBanner("UPGRADED " + stateSys.GetSlotDisplayName(slot) + " TO TIER " + IntToString(nextTier));
-        }
-        return true;
+        return ok;
     }
 
     public func RepairCurrentVehicleBodywork() -> Bool {
@@ -682,9 +668,15 @@ protected cb func OnVehicleLightSetupEvent(evt: ref<VehicleLightSetupEvent>) -> 
             if IsDefined(stateSys) {
                 let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
                 if slot >= 0 {
-                    let lightPreset: Int32 = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot));
-                    if lightPreset > 0 {
-                        garageSys.ApplyLightPresetToVehicle(veh, lightPreset);
+                    let legacyLight: Int32 = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot));
+                    let ch: Int32 = 0;
+                    while ch < 4 {
+                        let chPreset: Int32 = stateSys.GetSlotLightChannel(slot, ch);
+                        let effective: Int32 = chPreset > 0 ? chPreset : legacyLight;
+                        if effective > 0 {
+                            garageSys.ApplyLightChannelToVehicle(veh, ch, effective);
+                        }
+                        ch += 1;
                     }
                 }
             }

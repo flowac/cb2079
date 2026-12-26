@@ -22,6 +22,7 @@ public class Cb2079BlacklistBoss {
 public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
     private let m_roster: array<ref<Cb2079BlacklistBoss>>;
     private let m_raceActive: Bool;
+    private let m_awaitingStartGate: Bool;
     private let m_activeBossRank: Int32;
     private let m_activeSlot: Int32;
     private let m_checkpointIdx: Int32;
@@ -52,6 +53,10 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         return this.m_raceActive;
     }
 
+    public func IsAwaitingStartGate() -> Bool {
+        return this.m_raceActive && this.m_awaitingStartGate;
+    }
+
     private func ClearMappin() -> Void {
         if this.m_hasMappin {
             let ms: ref<MappinSystem> = GameInstance.GetMappinSystem(this.GetGameInstance());
@@ -65,6 +70,7 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
     private func ClearRaceState() -> Void {
         this.ClearMappin();
         this.m_raceActive = false;
+        this.m_awaitingStartGate = false;
         this.m_activeBossRank = 0;
         this.m_activeSlot = -1;
         this.m_checkpointIdx = 0;
@@ -81,116 +87,140 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
     private func BuildRoster() -> Void {
         ArrayClear(this.m_roster);
 
-        // #10 Rozar — Watson/Kabuki Street Sprint
+        // #10 Rozar — Watson wat_nid -> wat_lch -> wat_kab coastal/industrial loop (~2.1 km, ~24 m/s pace)
         let b10: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b10.rank = 10; b10.name = "Rozar"; b10.discipline = Cb2079RaceDiscipline.GripRun;
         b10.trophySlot = 5; b10.wagerEddies = 1500; b10.rewardEddies = 6000;
-        b10.targetTimeSec = 75.0; b10.targetDriftScore = 0; b10.triggersHeatSpike = false;
-        ArrayPush(b10.checkpoints, this.MakePt(-1450.0, 1720.0, 18.0));
-        ArrayPush(b10.checkpoints, this.MakePt(-1280.0, 1510.0, 22.0));
-        ArrayPush(b10.checkpoints, this.MakePt(-1120.0, 1290.0, 24.0));
-        ArrayPush(b10.checkpoints, this.MakePt(-980.0, 1020.0, 20.0));
-        ArrayPush(b10.checkpoints, this.MakePt(-1180.0, 810.0, 19.0));
+        b10.targetTimeSec = 88.0; b10.targetDriftScore = 0; b10.triggersHeatSpike = false;
+        ArrayPush(b10.checkpoints, this.MakePt(-1620.0, 2150.0, 18.0));
+        ArrayPush(b10.checkpoints, this.MakePt(-1480.0, 1860.0, 19.0));
+        ArrayPush(b10.checkpoints, this.MakePt(-1320.0, 1580.0, 22.0));
+        ArrayPush(b10.checkpoints, this.MakePt(-1150.0, 1310.0, 24.0));
+        ArrayPush(b10.checkpoints, this.MakePt(-1010.0, 1020.0, 20.0));
+        ArrayPush(b10.checkpoints, this.MakePt(-1190.0, 820.0, 19.0));
         ArrayPush(this.m_roster, b10);
 
-        // #9 David Martinez — Sandevistan Touge Drift
+        // #9 David Martinez — North Oak wbr_nok upper switchbacks downhill (~2.3 km, 227m -> 110m)
         let b9: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b9.rank = 9; b9.name = "David Martinez"; b9.discipline = Cb2079RaceDiscipline.TougeDrift;
         b9.trophySlot = 6; b9.wagerEddies = 2500; b9.rewardEddies = 9000;
-        b9.targetTimeSec = 85.0; b9.targetDriftScore = 4500; b9.triggersHeatSpike = false;
-        ArrayPush(b9.checkpoints, this.MakePt(-720.0, 1420.0, 32.0));
-        ArrayPush(b9.checkpoints, this.MakePt(-540.0, 1250.0, 44.0));
-        ArrayPush(b9.checkpoints, this.MakePt(-320.0, 1090.0, 56.0));
-        ArrayPush(b9.checkpoints, this.MakePt(-150.0, 910.0, 48.0));
+        b9.targetTimeSec = 92.0; b9.targetDriftScore = 4500; b9.triggersHeatSpike = false;
+        ArrayPush(b9.checkpoints, this.MakePt(210.0, 1460.0, 227.0));
+        ArrayPush(b9.checkpoints, this.MakePt(120.0, 1280.0, 198.0));
+        ArrayPush(b9.checkpoints, this.MakePt(260.0, 1110.0, 172.0));
+        ArrayPush(b9.checkpoints, this.MakePt(410.0, 940.0, 148.0));
+        ArrayPush(b9.checkpoints, this.MakePt(530.0, 770.0, 128.0));
+        ArrayPush(b9.checkpoints, this.MakePt(620.0, 590.0, 110.0));
         ArrayPush(this.m_roster, b9);
 
-        // #8 Ozob Bozo — Chicken Touge Drift
+        // #8 Ozob Bozo — Santo Domingo mq056_santo_domingo_poi industrial descent (~2.5 km)
         let b8: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b8.rank = 8; b8.name = "Ozob Bozo"; b8.discipline = Cb2079RaceDiscipline.TougeDrift;
         b8.trophySlot = 7; b8.wagerEddies = 3500; b8.rewardEddies = 12000;
-        b8.targetTimeSec = 82.0; b8.targetDriftScore = 6000; b8.triggersHeatSpike = false;
-        ArrayPush(b8.checkpoints, this.MakePt(-1650.0, -980.0, 12.0));
-        ArrayPush(b8.checkpoints, this.MakePt(-1480.0, -1240.0, 14.0));
-        ArrayPush(b8.checkpoints, this.MakePt(-1220.0, -1480.0, 16.0));
-        ArrayPush(b8.checkpoints, this.MakePt(-980.0, -1690.0, 12.0));
+        b8.targetTimeSec = 94.0; b8.targetDriftScore = 6000; b8.triggersHeatSpike = false;
+        ArrayPush(b8.checkpoints, this.MakePt(480.0, -1420.0, 38.0));
+        ArrayPush(b8.checkpoints, this.MakePt(180.0, -1560.0, 30.0));
+        ArrayPush(b8.checkpoints, this.MakePt(-140.0, -1680.0, 22.0));
+        ArrayPush(b8.checkpoints, this.MakePt(-460.0, -1790.0, 16.0));
+        ArrayPush(b8.checkpoints, this.MakePt(-780.0, -1880.0, 11.0));
+        ArrayPush(b8.checkpoints, this.MakePt(-1090.0, -1740.0, 9.0));
         ArrayPush(this.m_roster, b8);
 
-        // #7 Rebecca — High-Angle Touge Drift
+        // #7 Rebecca — Badlands canyon descent mq056_badlands_poi (~2.8 km, 205m -> 55m)
         let b7: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b7.rank = 7; b7.name = "Rebecca"; b7.discipline = Cb2079RaceDiscipline.TougeDrift;
         b7.trophySlot = 8; b7.wagerEddies = 4500; b7.rewardEddies = 15000;
-        b7.targetTimeSec = 80.0; b7.targetDriftScore = 8500; b7.triggersHeatSpike = false;
-        ArrayPush(b7.checkpoints, this.MakePt(-650.0, -1720.0, 14.0));
-        ArrayPush(b7.checkpoints, this.MakePt(-420.0, -1520.0, 18.0));
-        ArrayPush(b7.checkpoints, this.MakePt(-190.0, -1280.0, 22.0));
-        ArrayPush(b7.checkpoints, this.MakePt(60.0, -1040.0, 25.0));
+        b7.targetTimeSec = 98.0; b7.targetDriftScore = 8500; b7.triggersHeatSpike = false;
+        ArrayPush(b7.checkpoints, this.MakePt(2480.0, -1180.0, 205.0));
+        ArrayPush(b7.checkpoints, this.MakePt(2180.0, -1040.0, 174.0));
+        ArrayPush(b7.checkpoints, this.MakePt(1890.0, -910.0, 142.0));
+        ArrayPush(b7.checkpoints, this.MakePt(1620.0, -790.0, 110.0));
+        ArrayPush(b7.checkpoints, this.MakePt(1340.0, -680.0, 82.0));
+        ArrayPush(b7.checkpoints, this.MakePt(1040.0, -560.0, 55.0));
         ArrayPush(this.m_roster, b7);
 
-        // #6 Lucy — North Oak Midnight Touge Drift
+        // #6 Lucy — Full North Oak midnight touge wbr_nok crest-to-valley (~3.0 km, 227m -> 78m)
         let b6: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b6.rank = 6; b6.name = "Lucy"; b6.discipline = Cb2079RaceDiscipline.TougeDrift;
         b6.trophySlot = 9; b6.wagerEddies = 6000; b6.rewardEddies = 19000;
-        b6.targetTimeSec = 78.0; b6.targetDriftScore = 11000; b6.triggersHeatSpike = false;
-        ArrayPush(b6.checkpoints, this.MakePt(120.0, 1180.0, 145.0));
-        ArrayPush(b6.checkpoints, this.MakePt(340.0, 960.0, 125.0));
-        ArrayPush(b6.checkpoints, this.MakePt(520.0, 740.0, 98.0));
-        ArrayPush(b6.checkpoints, this.MakePt(680.0, 480.0, 72.0));
+        b6.targetTimeSec = 102.0; b6.targetDriftScore = 11000; b6.triggersHeatSpike = false;
+        ArrayPush(b6.checkpoints, this.MakePt(240.0, 1520.0, 227.0));
+        ArrayPush(b6.checkpoints, this.MakePt(110.0, 1310.0, 195.0));
+        ArrayPush(b6.checkpoints, this.MakePt(290.0, 1080.0, 162.0));
+        ArrayPush(b6.checkpoints, this.MakePt(470.0, 860.0, 134.0));
+        ArrayPush(b6.checkpoints, this.MakePt(610.0, 620.0, 106.0));
+        ArrayPush(b6.checkpoints, this.MakePt(760.0, 380.0, 88.0));
+        ArrayPush(b6.checkpoints, this.MakePt(520.0, 180.0, 78.0));
         ArrayPush(this.m_roster, b6);
 
-        // #5 Kiwi — Urban Night Grip + Mid-Race Heat Spike
+        // #5 Kiwi — City Center mq056_city_center_poi / cct_dtn -> hey_gle night sprint (~2.9 km + Heat spike)
         let b5: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b5.rank = 5; b5.name = "Kiwi"; b5.discipline = Cb2079RaceDiscipline.GripRun;
         b5.trophySlot = 10; b5.wagerEddies = 7500; b5.rewardEddies = 24000;
-        b5.targetTimeSec = 72.0; b5.targetDriftScore = 0; b5.triggersHeatSpike = true;
-        ArrayPush(b5.checkpoints, this.MakePt(-1380.0, 120.0, 18.0));
-        ArrayPush(b5.checkpoints, this.MakePt(-1140.0, -140.0, 16.0));
-        ArrayPush(b5.checkpoints, this.MakePt(-920.0, -420.0, 14.0));
-        ArrayPush(b5.checkpoints, this.MakePt(-680.0, -720.0, 15.0));
+        b5.targetTimeSec = 94.0; b5.targetDriftScore = 0; b5.triggersHeatSpike = true;
+        ArrayPush(b5.checkpoints, this.MakePt(-1680.0, 420.0, 22.0));
+        ArrayPush(b5.checkpoints, this.MakePt(-1440.0, 160.0, 19.0));
+        ArrayPush(b5.checkpoints, this.MakePt(-1220.0, -120.0, 16.0));
+        ArrayPush(b5.checkpoints, this.MakePt(-1010.0, -420.0, 14.0));
+        ArrayPush(b5.checkpoints, this.MakePt(-1240.0, -760.0, 12.0));
+        ArrayPush(b5.checkpoints, this.MakePt(-1520.0, -1040.0, 11.0));
         ArrayPush(this.m_roster, b5);
 
-        // #4 Falco — Badlands-to-City Canyon Grip
+        // #4 Falco — Badlands-to-City highway canyon run (~3.4 km)
         let b4: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b4.rank = 4; b4.name = "Falco"; b4.discipline = Cb2079RaceDiscipline.GripRun;
         b4.trophySlot = 11; b4.wagerEddies = 9000; b4.rewardEddies = 30000;
-        b4.targetTimeSec = 74.0; b4.targetDriftScore = 0; b4.triggersHeatSpike = false;
-        ArrayPush(b4.checkpoints, this.MakePt(1620.0, -760.0, 49.0));
-        ArrayPush(b4.checkpoints, this.MakePt(1280.0, -640.0, 42.0));
-        ArrayPush(b4.checkpoints, this.MakePt(920.0, -520.0, 34.0));
-        ArrayPush(b4.checkpoints, this.MakePt(560.0, -380.0, 26.0));
+        b4.targetTimeSec = 104.0; b4.targetDriftScore = 0; b4.triggersHeatSpike = false;
+        ArrayPush(b4.checkpoints, this.MakePt(2360.0, -1120.0, 190.0));
+        ArrayPush(b4.checkpoints, this.MakePt(1940.0, -920.0, 138.0));
+        ArrayPush(b4.checkpoints, this.MakePt(1520.0, -740.0, 86.0));
+        ArrayPush(b4.checkpoints, this.MakePt(1100.0, -580.0, 48.0));
+        ArrayPush(b4.checkpoints, this.MakePt(680.0, -440.0, 32.0));
+        ArrayPush(b4.checkpoints, this.MakePt(260.0, -340.0, 22.0));
+        ArrayPush(b4.checkpoints, this.MakePt(-160.0, -480.0, 18.0));
         ArrayPush(this.m_roster, b4);
 
-        // #3 Meredith Stout — Highway Heavy Grip & Contact
+        // #3 Meredith Stout — Pacifica pac_cvi -> Heywood highway ram sprint (~3.6 km)
         let b3: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b3.rank = 3; b3.name = "Meredith Stout"; b3.discipline = Cb2079RaceDiscipline.GripRun;
         b3.trophySlot = 12; b3.wagerEddies = 12000; b3.rewardEddies = 38000;
-        b3.targetTimeSec = 70.0; b3.targetDriftScore = 0; b3.triggersHeatSpike = true;
-        ArrayPush(b3.checkpoints, this.MakePt(-1920.0, -420.0, 16.0));
-        ArrayPush(b3.checkpoints, this.MakePt(-1540.0, -210.0, 18.0));
-        ArrayPush(b3.checkpoints, this.MakePt(-1120.0, 40.0, 20.0));
-        ArrayPush(b3.checkpoints, this.MakePt(-680.0, 280.0, 24.0));
+        b3.targetTimeSec = 106.0; b3.targetDriftScore = 0; b3.triggersHeatSpike = true;
+        ArrayPush(b3.checkpoints, this.MakePt(-2120.0, -2420.0, 16.0));
+        ArrayPush(b3.checkpoints, this.MakePt(-1940.0, -1960.0, 16.0));
+        ArrayPush(b3.checkpoints, this.MakePt(-1760.0, -1480.0, 15.0));
+        ArrayPush(b3.checkpoints, this.MakePt(-1560.0, -980.0, 14.0));
+        ArrayPush(b3.checkpoints, this.MakePt(-1340.0, -480.0, 15.0));
+        ArrayPush(b3.checkpoints, this.MakePt(-1080.0, -20.0, 18.0));
+        ArrayPush(b3.checkpoints, this.MakePt(-760.0, 320.0, 24.0));
         ArrayPush(this.m_roster, b3);
 
-        // #2 Hanako Arasaka — Technical Precision Grip
+        // #2 Hanako Arasaka — Charter Hill / North Oak -> City Center precision loop (~3.8 km)
         let b2: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b2.rank = 2; b2.name = "Hanako Arasaka"; b2.discipline = Cb2079RaceDiscipline.GripRun;
         b2.trophySlot = 13; b2.wagerEddies = 15000; b2.rewardEddies = 50000;
-        b2.targetTimeSec = 68.0; b2.targetDriftScore = 0; b2.triggersHeatSpike = false;
-        ArrayPush(b2.checkpoints, this.MakePt(-1520.0, 240.0, 22.0));
-        ArrayPush(b2.checkpoints, this.MakePt(-1220.0, 480.0, 26.0));
-        ArrayPush(b2.checkpoints, this.MakePt(-860.0, 640.0, 30.0));
-        ArrayPush(b2.checkpoints, this.MakePt(-480.0, 420.0, 28.0));
+        b2.targetTimeSec = 108.0; b2.targetDriftScore = 0; b2.triggersHeatSpike = false;
+        ArrayPush(b2.checkpoints, this.MakePt(-280.0, 220.0, 28.0));
+        ArrayPush(b2.checkpoints, this.MakePt(120.0, 560.0, 68.0));
+        ArrayPush(b2.checkpoints, this.MakePt(-220.0, 880.0, 48.0));
+        ArrayPush(b2.checkpoints, this.MakePt(-680.0, 740.0, 32.0));
+        ArrayPush(b2.checkpoints, this.MakePt(-1160.0, 520.0, 26.0));
+        ArrayPush(b2.checkpoints, this.MakePt(-1540.0, 240.0, 22.0));
+        ArrayPush(b2.checkpoints, this.MakePt(-1220.0, -160.0, 18.0));
         ArrayPush(this.m_roster, b2);
 
-        // #1 Yorinobu Arasaka — Dual-Stage City Grip + Canyon Touge Championship
+        // #1 Yorinobu Arasaka — Dual-Stage cct_dtn/hey_gle sprint into wbr_nok canyon finale (~4.2 km, ~36 m/s pace)
         let b1: ref<Cb2079BlacklistBoss> = new Cb2079BlacklistBoss();
         b1.rank = 1; b1.name = "Yorinobu Arasaka"; b1.discipline = Cb2079RaceDiscipline.DualStage;
         b1.trophySlot = 14; b1.wagerEddies = 25000; b1.rewardEddies = 100000;
-        b1.targetTimeSec = 90.0; b1.targetDriftScore = 15000; b1.triggersHeatSpike = true;
-        ArrayPush(b1.checkpoints, this.MakePt(-1420.0, 180.0, 20.0));
-        ArrayPush(b1.checkpoints, this.MakePt(-960.0, 520.0, 28.0));
-        ArrayPush(b1.checkpoints, this.MakePt(-340.0, 860.0, 52.0));
-        ArrayPush(b1.checkpoints, this.MakePt(260.0, 1080.0, 132.0));
-        ArrayPush(b1.checkpoints, this.MakePt(720.0, 540.0, 76.0));
+        b1.targetTimeSec = 118.0; b1.targetDriftScore = 15000; b1.triggersHeatSpike = true;
+        ArrayPush(b1.checkpoints, this.MakePt(-1620.0, -680.0, 14.0));
+        ArrayPush(b1.checkpoints, this.MakePt(-1440.0, -180.0, 18.0));
+        ArrayPush(b1.checkpoints, this.MakePt(-1160.0, 280.0, 24.0));
+        ArrayPush(b1.checkpoints, this.MakePt(-720.0, 640.0, 34.0));
+        ArrayPush(b1.checkpoints, this.MakePt(-220.0, 960.0, 58.0));
+        ArrayPush(b1.checkpoints, this.MakePt(180.0, 1320.0, 182.0));
+        ArrayPush(b1.checkpoints, this.MakePt(460.0, 920.0, 140.0));
+        ArrayPush(b1.checkpoints, this.MakePt(680.0, 480.0, 86.0));
         ArrayPush(this.m_roster, b1);
     }
 
@@ -229,6 +259,14 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         if !IsDefined(stateSys) || !IsDefined(player) {
             return false;
         }
+        // Enforce sequential Blacklist progression (cannot skip ahead of currentRank)
+        let currentRank: Int32 = stateSys.GetBlacklistRank();
+        if currentRank > 0 && rank < currentRank {
+            if IsDefined(hudSys) {
+                hudSys.ShowBanner("LOCKED - DEFEAT #" + IntToString(currentRank) + " FIRST");
+            }
+            return false;
+        }
         let veh: ref<VehicleObject> = player.GetMountedVehicle();
         if !IsDefined(veh) || !veh.IsPlayerDriver() {
             if IsDefined(hudSys) { hudSys.ShowBanner("ENTER A REGISTERED OWNED CAR TO RACE"); }
@@ -250,6 +288,7 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
 
         this.ClearRaceState();
         this.m_raceActive = true;
+        this.m_awaitingStartGate = true;
         this.m_activeBossRank = rank;
         this.m_activeSlot = slot;
         this.m_checkpointIdx = 0;
@@ -261,7 +300,7 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         }
         this.PlaceCheckpointMappin(boss.checkpoints[0]);
         if IsDefined(hudSys) {
-            hudSys.ShowBanner("BLACKLIST #" + IntToString(rank) + " " + boss.name + " - GO! TARGET: " + IntToString(Cast<Int32>(boss.targetTimeSec)) + "s");
+            hudSys.ShowBanner("BLACKLIST #" + IntToString(rank) + " " + boss.name + " - DRIVE TO START LINE");
         }
         return true;
     }
@@ -327,6 +366,11 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         if !IsDefined(boss) {
             return "";
         }
+        if this.m_awaitingStartGate {
+            let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
+            let distM: Int32 = IsDefined(player) ? Cast<Int32>(Vector4.Distance2D(player.GetWorldPosition(), boss.checkpoints[0])) : 0;
+            return "BL #" + IntToString(boss.rank) + " " + boss.name + " | DRIVE TO START LINE (" + IntToString(distM) + "m)";
+        }
         let rem: Int32 = Max(0, Cast<Int32>(boss.targetTimeSec - this.m_elapsedSec));
         let cpStr: String = IntToString(this.m_checkpointIdx + 1) + "/" + IntToString(ArraySize(boss.checkpoints));
         if boss.targetDriftScore > 0 {
@@ -335,6 +379,27 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
             return "BL #" + IntToString(boss.rank) + " " + boss.name + " | CP " + cpStr + " | " + IntToString(rem) + "s | DRIFT " + IntToString(curDrift) + "/" + IntToString(boss.targetDriftScore);
         }
         return "BL #" + IntToString(boss.rank) + " " + boss.name + " | CP " + cpStr + " | TIME LEFT: " + IntToString(rem) + "s";
+    }
+
+    public func TeleportToRaceStartForTest() -> Bool {
+        if !this.m_raceActive {
+            return false;
+        }
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(this.m_activeBossRank);
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(boss) || !IsDefined(player) || ArraySize(boss.checkpoints) == 0 {
+            return false;
+        }
+        let startPos: Vector4 = this.GroundCheckpoint(boss.checkpoints[0]);
+        let rot: EulerAngles;
+        let veh: ref<VehicleObject> = player.GetMountedVehicle();
+        if IsDefined(veh) {
+            GameInstance.GetTeleportationFacility(gi).Teleport(veh, startPos, rot);
+        } else {
+            GameInstance.GetTeleportationFacility(gi).Teleport(player, startPos, rot);
+        }
+        return true;
     }
 
     public func OnDrivingTick(player: ref<PlayerPuppet>, veh: ref<VehicleObject>, dt: Float) -> Void {
@@ -346,6 +411,29 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
             this.ClearRaceState();
             return;
         }
+
+        // Start-Gate staging: timer & drift score stay paused until crossing within 35.0m of checkpoints[0]
+        if this.m_awaitingStartGate {
+            let startDist: Float = Vector4.Distance2D(veh.GetWorldPosition(), boss.checkpoints[0]);
+            if startDist <= 35.0 {
+                this.m_awaitingStartGate = false;
+                this.m_elapsedSec = 0.0;
+                this.m_checkpointIdx = 1;
+                let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(this.GetGameInstance());
+                if IsDefined(driftSys) {
+                    driftSys.ResetRaceSessionDriftScore();
+                }
+                if ArraySize(boss.checkpoints) > 1 {
+                    this.PlaceCheckpointMappin(boss.checkpoints[1]);
+                }
+                let hudSys0: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(this.GetGameInstance());
+                if IsDefined(hudSys0) {
+                    hudSys0.ShowBanner("GO! BLACKLIST #" + IntToString(boss.rank) + " " + boss.name + " - TARGET: " + IntToString(Cast<Int32>(boss.targetTimeSec)) + "s");
+                }
+            }
+            return;
+        }
+
         this.m_elapsedSec += dt;
 
         // Time expired -> forfeit wager only, keep car
@@ -399,23 +487,31 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
             return;
         }
 
-        // WIN: Unlock Pink-Slip Trophy (Slots 5..14), award eddies, advance rank
+        // WIN: First defeat grants full purse + Pink-Slip Trophy; rematch pays 50% purse (no duplicate pink slip)
+        let isRematch: Bool = IsDefined(stateSys) && (stateSys.GetFact(Cb2079Facts.BlacklistDefeatedFact(boss.rank)) > 0 || boss.rank > stateSys.GetBlacklistRank());
+        let payout: Int32 = isRematch ? (boss.rewardEddies / 2) : boss.rewardEddies;
         if IsDefined(stateSys) {
-            stateSys.AwardMoney(boss.rewardEddies);
-            stateSys.SetFact(Cb2079Facts.BlacklistDefeatedFact(boss.rank), 1);
-            if stateSys.GetBlacklistRank() == boss.rank {
-                stateSys.SetFact(Cb2079Facts.BlacklistRank(), boss.rank - 1);
-            }
-            if !stateSys.IsSlotLostOrImpounded(boss.trophySlot) {
-                let trophyRec: String = stateSys.GetRecordStringForSlotAndTier(boss.trophySlot, 0);
-                let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
-                if IsDefined(vs) {
-                    vs.EnablePlayerVehicle(trophyRec, true, false);
+            stateSys.AwardMoney(payout);
+            if !isRematch {
+                stateSys.SetFact(Cb2079Facts.BlacklistDefeatedFact(boss.rank), 1);
+                if stateSys.GetBlacklistRank() == boss.rank {
+                    stateSys.SetFact(Cb2079Facts.BlacklistRank(), boss.rank - 1);
+                }
+                if !stateSys.IsSlotLostOrImpounded(boss.trophySlot) {
+                    let trophyRec: String = stateSys.GetRecordStringForSlotAndTier(boss.trophySlot, 0);
+                    let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+                    if IsDefined(vs) {
+                        vs.EnablePlayerVehicle(trophyRec, true, false);
+                    }
                 }
             }
         }
         if IsDefined(hudSys) {
-            hudSys.ShowBanner("PINK SLIP WON! DEFEATED #" + IntToString(boss.rank) + " " + boss.name + " (+" + IntToString(boss.rewardEddies) + " E$)");
+            if isRematch {
+                hudSys.ShowBanner("REMATCH WON vs #" + IntToString(boss.rank) + " " + boss.name + " (+" + IntToString(payout) + " E$)");
+            } else {
+                hudSys.ShowBanner("PINK SLIP WON! DEFEATED #" + IntToString(boss.rank) + " " + boss.name + " (+" + IntToString(payout) + " E$)");
+            }
         }
     }
 

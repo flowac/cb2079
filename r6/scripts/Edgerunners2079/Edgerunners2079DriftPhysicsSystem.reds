@@ -28,6 +28,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_nitrousCharge: Float;
     private let m_nitrousActiveTimer: Float;
     private let m_raceSessionDriftScore: Float;
+    private let m_currentVehicleSpeed: Float;
+    private let m_lastImpulseMagnitude: Float;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079DriftPhysicsSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079DriftPhysicsSystem") as Edgerunners2079DriftPhysicsSystem;
@@ -90,6 +92,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func GetTickCount() -> Int32 { return this.m_tickCount; }
     public func IsDrifting() -> Bool { return this.m_isDrifting; }
     public func GetNitrousActiveTimer() -> Float { return this.m_nitrousActiveTimer; }
+    public func GetCurrentVehicleSpeed() -> Float { return this.m_currentVehicleSpeed; }
+    public func GetLastImpulseMagnitude() -> Float { return this.m_lastImpulseMagnitude; }
     public func SetNitrousChargeForTest(val: Float) -> Void { this.m_nitrousCharge = ClampF(val, 0.0, 200.0); }
     public func AddRaceSessionDriftScoreForTest(delta: Int32) -> Void { this.m_raceSessionDriftScore += Cast<Float>(delta); }
 
@@ -151,6 +155,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             clampedVec.Y *= scale;
             clampedVec.Z *= scale;
         }
+        this.m_lastImpulseMagnitude = Vector4.Length(clampedVec);
         veh.AddCollisionForce(clampedVec);
     }
 
@@ -215,6 +220,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let grounded: Bool = !veh.IsInAir() && !veh.IsFlippedOver() && (!IsDefined(ps) || !ps.GetIsSubmerged());
         let vel: Vector4 = veh.GetLinearVelocity();
         let speed: Float = Vector4.Length2D(vel);
+        this.m_currentVehicleSpeed = speed;
         let fwd: Vector4 = veh.GetWorldForward();
         let right: Vector4 = veh.GetWorldRight();
 

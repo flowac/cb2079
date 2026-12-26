@@ -1,230 +1,210 @@
-# Cyberpunk 2079: 16 Beater Tiers (4x t0..t3), 1 Loaner, and 10 Blacklist Pink-Slip Trophies
-# All 27 ownable Vehicle.cb2079_* records inherit player-vehicle $base fields and register in Vehicle.vehicle_list.list.
+# Cyberpunk 2079: 16 Differentiated Beater Tiers (4x t0..t3), 1 Loaner, and 10 3-Tier Blacklist Trophies
+# All 27 ownable Vehicle.cb2079_* records use verified Patch 2.51 $base records and register in Vehicle.vehicle_list.list.
 
 # ===========================================================================
 # Slot 0: Anti-Softlock Loaner MaiMai Beater
 # ===========================================================================
 Vehicle.cb2079_loaner_maimai:
   $base: Vehicle.v_standard2_makigai_maimai_player
-  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T0
   vehEngineData: Cb2079.Engine_T0_Stock
   tppCameraParams: Cb2079.Camera_CarbonWide
   isArmoredVehicle: false
 
 # ===========================================================================
-# Slot 1: MaiMai P126 (t0..t3)
+# Slot 1: MaiMai P126 — Featherweight Touge Rocket (t0..t3)
 # ===========================================================================
 Vehicle.cb2079_maimai_t0:
   $base: Vehicle.v_standard2_makigai_maimai_player
-  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T0
   vehEngineData: Cb2079.Engine_T0_Stock
   tppCameraParams: Cb2079.Camera_CarbonWide
 
 Vehicle.cb2079_maimai_t1:
   $base: Vehicle.v_standard2_makigai_maimai_player
-  vehDriveModelData: Cb2079.DriveModel_Street
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T0
   vehEngineData: Cb2079.Engine_T1_Street
   tppCameraParams: Cb2079.Camera_CarbonWide
 
 Vehicle.cb2079_maimai_t2:
   $base: Vehicle.v_standard2_makigai_maimai_player
-  vehDriveModelData: Cb2079.DriveModel_ProTurbo
-  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T3
+  vehEngineData: Cb2079.Engine_T2_Pro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
 
 Vehicle.cb2079_maimai_t3:
   $base: Vehicle.v_standard2_makigai_maimai_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T3
+  vehEngineData: Cb2079.Engine_T3_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
-  hasSpoiler: true
   isArmoredVehicle: true
   statModifierGroups:
-    - !append-once VehicleStatPreset.VeryStrong
+    - !append-once VehicleStatPreset.VeryDurable
 
 # ===========================================================================
-# Slot 2: Thorton Galena G240 (t0..t3)
+# Slot 2: Thorton Galena G240 — AWD Rally Sleeper (t0..t3)
 # ===========================================================================
 Vehicle.cb2079_galena_t0:
   $base: Vehicle.v_standard2_thorton_galena_player
-  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehDriveModelData: Cb2079.DriveModel_Galena_T0
   vehEngineData: Cb2079.Engine_T0_Stock
   tppCameraParams: Cb2079.Camera_CarbonWide
 
 Vehicle.cb2079_galena_t1:
   $base: Vehicle.v_standard2_thorton_galena_player
-  vehDriveModelData: Cb2079.DriveModel_Street
+  vehDriveModelData: Cb2079.DriveModel_Galena_T0
   vehEngineData: Cb2079.Engine_T1_Street
   tppCameraParams: Cb2079.Camera_CarbonWide
 
 Vehicle.cb2079_galena_t2:
   $base: Vehicle.v_standard2_thorton_galena_player
-  vehDriveModelData: Cb2079.DriveModel_ProTurbo
-  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  vehDriveModelData: Cb2079.DriveModel_Galena_T3
+  vehEngineData: Cb2079.Engine_T2_Pro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
 
 Vehicle.cb2079_galena_t3:
   $base: Vehicle.v_standard2_thorton_galena_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_Galena_T3
+  vehEngineData: Cb2079.Engine_T3_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
-  hasSpoiler: true
   isArmoredVehicle: true
   statModifierGroups:
-    - !append-once VehicleStatPreset.VeryStrong
+    - !append-once VehicleStatPreset.VeryDurable
 
 # ===========================================================================
-# Slot 3: Archer Hella EC-D (t0..t3)
+# Slot 3: Archer Hella EC-D — Heavy Pursuit Cruiser (t0..t3)
 # ===========================================================================
 Vehicle.cb2079_hella_t0:
   $base: Vehicle.v_standard2_archer_hella_player
-  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehDriveModelData: Cb2079.DriveModel_Hella_T0
   vehEngineData: Cb2079.Engine_T0_Stock
   tppCameraParams: Cb2079.Camera_CarbonWide
 
 Vehicle.cb2079_hella_t1:
   $base: Vehicle.v_standard2_archer_hella_player
-  vehDriveModelData: Cb2079.DriveModel_Street
+  vehDriveModelData: Cb2079.DriveModel_Hella_T0
   vehEngineData: Cb2079.Engine_T1_Street
   tppCameraParams: Cb2079.Camera_CarbonWide
 
 Vehicle.cb2079_hella_t2:
   $base: Vehicle.v_standard2_archer_hella_player
-  vehDriveModelData: Cb2079.DriveModel_ProTurbo
-  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  vehDriveModelData: Cb2079.DriveModel_Hella_T3
+  vehEngineData: Cb2079.Engine_T2_Pro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
 
 Vehicle.cb2079_hella_t3:
   $base: Vehicle.v_standard2_archer_hella_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_Hella_T3
+  vehEngineData: Cb2079.Engine_T3_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
-  hasSpoiler: true
   isArmoredVehicle: true
   statModifierGroups:
-    - !append-once VehicleStatPreset.VeryStrong
+    - !append-once VehicleStatPreset.VeryDurable
 
 # ===========================================================================
-# Slot 4: Mizutani Hozuki (t0..t3)
+# Slot 4: Mizutani Hozuki — JDM Touge Drift Tuner (t0..t3)
 # ===========================================================================
 Vehicle.cb2079_hozuki_t0:
   $base: Vehicle.v_standard2_mizutani_hozuki_player
-  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T0
   vehEngineData: Cb2079.Engine_T0_Stock
   tppCameraParams: Cb2079.Camera_CarbonWide
 
 Vehicle.cb2079_hozuki_t1:
   $base: Vehicle.v_standard2_mizutani_hozuki_player
-  vehDriveModelData: Cb2079.DriveModel_Street
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T0
   vehEngineData: Cb2079.Engine_T1_Street
   tppCameraParams: Cb2079.Camera_CarbonWide
 
 Vehicle.cb2079_hozuki_t2:
   $base: Vehicle.v_standard2_mizutani_hozuki_player
-  vehDriveModelData: Cb2079.DriveModel_ProTurbo
-  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T3
+  vehEngineData: Cb2079.Engine_T2_Pro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
 
 Vehicle.cb2079_hozuki_t3:
   $base: Vehicle.v_standard2_mizutani_hozuki_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T3
+  vehEngineData: Cb2079.Engine_T3_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
-  hasSpoiler: true
   isArmoredVehicle: true
   statModifierGroups:
-    - !append-once VehicleStatPreset.VeryStrong
+    - !append-once VehicleStatPreset.VeryDurable
 
 # ===========================================================================
-# Slots 5..14: Blacklist Pink-Slip Trophies (#10 Rozar -> #1 Yorinobu)
+# Slots 5..14: Blacklist Pink-Slip Trophies (3-Tier Scaling: Pro / SuperPro / Apex)
 # ===========================================================================
+# Tier 1 Trophies (#10-#8 Pro)
 Vehicle.cb2079_trophy_10_rozar:
   $base: Vehicle.v_sport2_quadra_type66_player
-  vehDriveModelData: Cb2079.DriveModel_ProTurbo
-  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T3
+  vehEngineData: Cb2079.Engine_Trophy_Pro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
-  hasSpoiler: true
 
 Vehicle.cb2079_trophy_09_david:
   $base: Vehicle.v_sport2_mizutani_shion_player
-  vehDriveModelData: Cb2079.DriveModel_ProTurbo
-  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T3
+  vehEngineData: Cb2079.Engine_Trophy_Pro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
 
 Vehicle.cb2079_trophy_08_ozob:
   $base: Vehicle.v_sport2_villefort_alvarado_player
-  vehDriveModelData: Cb2079.DriveModel_ProTurbo
-  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  vehDriveModelData: Cb2079.DriveModel_Hella_T3
+  vehEngineData: Cb2079.Engine_Trophy_Pro
   tppCameraParams: Cb2079.Camera_CarbonWide
   isArmoredVehicle: true
 
+# Tier 2 Trophies (#7-#4 SuperPro)
 Vehicle.cb2079_trophy_07_rebecca:
-  $base: Vehicle.v_sport2_quadra_type66_nomad_ncu_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  $base: Vehicle.v_sport2_quadra_type66_nomad_tribute
+  vehDriveModelData: Cb2079.DriveModel_TrophyApex
+  vehEngineData: Cb2079.Engine_Trophy_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
   weapons: []
   driverCombat: DriverCombatTypes.Disabled
-  hasTurboCharger: true
 
 Vehicle.cb2079_trophy_06_lucy:
-  $base: Vehicle.v_sport2_yaiba_semimaru_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  $base: Vehicle.v_sport1_yaiba_semimaru_player
+  vehDriveModelData: Cb2079.DriveModel_TrophyApex
+  vehEngineData: Cb2079.Engine_Trophy_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
 
 Vehicle.cb2079_trophy_05_kiwi:
   $base: Vehicle.v_sport2_mizutani_shion_base_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_TrophyApex
+  vehEngineData: Cb2079.Engine_Trophy_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
 
 Vehicle.cb2079_trophy_04_falco:
   $base: Vehicle.v_sport2_quadra_type66_gt_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_TrophyApex
+  vehEngineData: Cb2079.Engine_Trophy_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
 
+# Tier 3 Trophies (#3-#1 Apex)
 Vehicle.cb2079_trophy_03_meredith:
   $base: Vehicle.v_sport1_quadra_sport_r7_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_TrophyApex
+  vehEngineData: Cb2079.Engine_Trophy_Apex
   tppCameraParams: Cb2079.Camera_CarbonWide
   isArmoredVehicle: true
   statModifierGroups:
-    - !append-once VehicleStatPreset.VeryStrong
+    - !append-once VehicleStatPreset.VeryDurable
 
 Vehicle.cb2079_trophy_02_hanako:
   $base: Vehicle.v_sport1_rayfield_caliburn_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_TrophyApex
+  vehEngineData: Cb2079.Engine_Trophy_Apex
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
-  hasSpoiler: true
 
 Vehicle.cb2079_trophy_01_yorinobu:
   $base: Vehicle.v_sport1_herrera_outlaw_player
-  vehDriveModelData: Cb2079.DriveModel_ApexAWD
-  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  vehDriveModelData: Cb2079.DriveModel_TrophyApex
+  vehEngineData: Cb2079.Engine_Trophy_Apex
   tppCameraParams: Cb2079.Camera_CarbonWide
-  hasTurboCharger: true
-  hasSpoiler: true
   isArmoredVehicle: true
   statModifierGroups:
-    - !append-once VehicleStatPreset.VeryStrong
+    - !append-once VehicleStatPreset.VeryDurable
 
 # ===========================================================================
 # Register All 27 Ownable Records in Vehicle.vehicle_list.list

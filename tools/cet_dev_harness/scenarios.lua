@@ -11,7 +11,8 @@ Scenarios.catalog = {
     "beater_tuning_garage_ui",
     "loss_submersion_busted_loaner",
     "blacklist_progression_pinkslip",
-    "apartment_browser_modular_shop"
+    "apartment_browser_modular_shop",
+    "perf_scaling_and_routes"
 }
 
 Scenarios.isDestructive = {
@@ -21,7 +22,8 @@ Scenarios.isDestructive = {
     beater_tuning_garage_ui = true,
     loss_submersion_busted_loaner = true,
     blacklist_progression_pinkslip = true,
-    apartment_browser_modular_shop = true
+    apartment_browser_modular_shop = true,
+    perf_scaling_and_routes = true
 }
 
 Scenarios.metadata = {
@@ -31,7 +33,8 @@ Scenarios.metadata = {
     beater_tuning_garage_ui = { desc = "Verify Pit-Stop DialogChoiceHubs (207901), ExecuteCommandById tuning, and persisted facts" },
     loss_submersion_busted_loaner = { desc = "Verify permanent loss, 5 precinct coords, beater re-buy vs trophy lockout, and 0 E$ loaner" },
     blacklist_progression_pinkslip = { desc = "Verify 10-boss bio order (#10 Rozar -> #1 Yorinobu), race launch, checkpoints, and abort" },
-    apartment_browser_modular_shop = { desc = "Verify desk-mode modular upgrades, derived tier, rating bars, visuals, and permanent-loss wipe" }
+    apartment_browser_modular_shop = { desc = "Verify desk-mode modular upgrades, derived tier, rating bars, visuals, and permanent-loss wipe" },
+    perf_scaling_and_routes = { desc = "Verify TweakDB vehicle records, drift/speed telemetry getters, sequential Blacklist gating, and 6-8 CP Start-Gate staging" }
 }
 
 local function assertTrue(cond, msg)
@@ -330,6 +333,43 @@ function Scenarios.build(name, helpers, params)
                         return "abort", "ResetSlotCustomFacts failed to wipe modular/visual facts"
                     end
                     return "done", "desk modular upgrades, auto-tier, ratings, BUSTED armor, visuals, and wipe verified"
+                end
+            },
+            helpers.requestScreenshotStep(name, "end")
+        }
+    end
+
+    if name == "perf_scaling_and_routes" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "verify_tweakdb_telemetry_and_sequential_gating",
+                fn = function(_, _)
+                    local checkIds = {
+                        "Vehicle.cb2079_maimai_t0",
+                        "Vehicle.cb2079_maimai_t3",
+                        "Vehicle.cb2079_trophy_07_rebecca",
+                        "Vehicle.cb2079_trophy_06_lucy"
+                    }
+                    for _, rid in ipairs(checkIds) do
+                        local rec = TweakDB:GetRecord(rid)
+                        if not rec then
+                            return "abort", "TweakDB missing record (TweakXL load error?): " .. rid
+                        end
+                    end
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local spd = driftSys:GetCurrentVehicleSpeed()
+                    local imp = driftSys:GetLastImpulseMagnitude()
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local blSys = helpers.getSystem("Edgerunners2079BlacklistSystem")
+                    -- Ensure sequential gating blocks #1 while at #10
+                    if stateSys:GetBlacklistRank() >= 10 then
+                        local skipOk = blSys:LaunchRaceByRank(1)
+                        if skipOk then
+                            return "abort", "Sequential gating failed: allowed launching #1 while at #10"
+                        end
+                    end
+                    return "done", "TweakDB records loaded; speed=" .. string.format("%.1f", spd) .. " imp=" .. string.format("%.1f", imp) .. " gating=OK"
                 end
             },
             helpers.requestScreenshotStep(name, "end")

@@ -66,6 +66,7 @@ foreach ($f in $changedFiles) {
     }
     if ($f -match 'DriftPhysicsSystem|HudSystem|cb2079_carbon_drift') {
         [void]$scenarioSet.Add('drift_nitrous_hud')
+        [void]$scenarioSet.Add('perf_scaling_and_routes')
     }
     if ($f -match 'GarageTuningSystem|GarageUI|BrowserShopUI|cb2079_beater_upgrades') {
         [void]$scenarioSet.Add('beater_tuning_garage_ui')
@@ -76,6 +77,7 @@ foreach ($f in $changedFiles) {
     }
     if ($f -match 'BlacklistSystem') {
         [void]$scenarioSet.Add('blacklist_progression_pinkslip')
+        [void]$scenarioSet.Add('perf_scaling_and_routes')
     }
 }
 
