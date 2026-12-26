@@ -1042,6 +1042,82 @@ Assert-Eq ($rStabNeg.LatDv -gt 0.0) $true '3h.16 Stabilizer opposes negative vRi
 $rClamp = Step-AiDriftImpulse 120.0 1.0 20.0 45.0 0.25
 Assert-Eq ($rClamp.Mag -le 1.200001) $true '3h.17 Per-tick rear-axle delta-V clamps to <= 1.2 m/s'
 
+function Step-AiRubberBand {
+    param([double]$BehindDist, [double]$AbsSlipDeg, [double]$RivalSpeed, [double]$PlayerSpeed, [double]$Dt)
+    if ($BehindDist -le 20.0 -or $BehindDist -gt 40.0 -or $AbsSlipDeg -ge 22.0) {
+        return @{ Active = $false; Accel = 0.0; Dv = 0.0 }
+    }
+    $cap = [Math]::Max($PlayerSpeed, 16.0) + 12.0
+    if ($RivalSpeed -ge $cap) {
+        return @{ Active = $false; Accel = 0.0; Dv = 0.0 }
+    }
+    $t = [Math]::Max(0.0, [Math]::Min(1.0, ($BehindDist - 20.0) / 20.0))
+    $accel = 2.0 + ($t * 8.5)
+    $dv = [Math]::Min(1.2, [Math]::Max(0.0, $accel * $Dt))
+    return @{ Active = $true; Accel = $accel; Dv = $dv }
+}
+
+function Eval-AiRespawn {
+    param([double]$BehindDist, [double]$StuckTimer, [double]$FlippedTimer, [double]$Cooldown, [double]$GraceTimer)
+    if ($GraceTimer -gt 0.0 -or $Cooldown -gt 0.0) {
+        return @{ Trigger = $false; TargetBehind = 0.0 }
+    }
+    if ($BehindDist -gt 40.0 -or $StuckTimer -ge 3.0 -or $FlippedTimer -ge 1.5) {
+        return @{ Trigger = $true; TargetBehind = 30.0 }
+    }
+    return @{ Trigger = $false; TargetBehind = 0.0 }
+}
+
+$rbOff = Step-AiRubberBand 20.0 5.0 18.0 20.0 0.04
+Assert-Eq $rbOff.Active $false '3h.18 Rubber-band inactive at <= 20m behind'
+
+$rbAhead = Step-AiRubberBand -25.0 5.0 18.0 20.0 0.04
+Assert-Eq $rbAhead.Active $false '3h.19 Rubber-band inactive when rival is ahead of player'
+
+$rbMid = Step-AiRubberBand 28.0 8.0 18.0 20.0 0.04
+Assert-Eq $rbMid.Active $true '3h.20 Rubber-band active at 28m behind and < 22 deg slip'
+Assert-Eq ([Math]::Abs($rbMid.Accel - 5.4) -lt 0.001) $true '3h.21 Rubber-band linear ramp at 28m is 5.4 m/s^2'
+
+$rbMax = Step-AiRubberBand 40.0 5.0 18.0 20.0 0.04
+Assert-Eq ([Math]::Abs($rbMax.Accel - 10.5) -lt 0.001) $true '3h.22 Rubber-band hits 10.5 m/s^2 at 40m behind'
+
+$rbCorner = Step-AiRubberBand 30.0 24.0 18.0 20.0 0.04
+Assert-Eq $rbCorner.Active $false '3h.23 Rubber-band suppressed mid-corner (>= 22 deg slip)'
+
+$rbCap = Step-AiRubberBand 30.0 5.0 34.0 20.0 0.04
+Assert-Eq $rbCap.Active $false '3h.24 Rubber-band respects Max(playerSpeed,16)+12 speed cap'
+
+$rbOver = Step-AiRubberBand 44.0 5.0 18.0 20.0 0.04
+Assert-Eq $rbOver.Active $false '3h.25 Rubber-band defers to respawn beyond 40m behind'
+
+$rsOk = Eval-AiRespawn 40.0 1.0 0.0 0.0 0.0
+Assert-Eq $rsOk.Trigger $false '3h.26 Respawn off at <= 40m behind when not stuck/flipped'
+
+$rsAhead = Eval-AiRespawn -55.0 0.0 0.0 0.0 0.0
+Assert-Eq $rsAhead.Trigger $false '3h.27 Respawn off when rival is 55m ahead of player'
+
+$rsFar = Eval-AiRespawn 46.0 0.0 0.0 0.0 0.0
+Assert-Eq $rsFar.Trigger $true '3h.28 Respawn triggers when > 40m behind player'
+Assert-Eq $rsFar.TargetBehind 30.0 '3h.29 Respawn places rival ~30m behind player'
+
+$rsStuckPre = Eval-AiRespawn 10.0 2.9 0.0 0.0 0.0
+Assert-Eq $rsStuckPre.Trigger $false '3h.30 Stuck timer < 3.0s does not respawn'
+
+$rsStuck = Eval-AiRespawn 10.0 3.0 0.0 0.0 0.0
+Assert-Eq $rsStuck.Trigger $true '3h.31 Stuck timer >= 3.0s triggers respawn'
+
+$rsFlipPre = Eval-AiRespawn 10.0 0.0 1.4 0.0 0.0
+Assert-Eq $rsFlipPre.Trigger $false '3h.32 Flipped timer < 1.5s does not respawn'
+
+$rsFlip = Eval-AiRespawn 10.0 0.0 1.5 0.0 0.0
+Assert-Eq $rsFlip.Trigger $true '3h.33 Flipped timer >= 1.5s triggers respawn'
+
+$rsCd = Eval-AiRespawn 50.0 5.0 3.0 1.0 0.0
+Assert-Eq $rsCd.Trigger $false '3h.34 Respawn cooldown blocks thrashing'
+
+$rsGrace = Eval-AiRespawn 50.0 5.0 3.0 0.0 1.0
+Assert-Eq $rsGrace.Trigger $false '3h.35 Spawn grace window blocks false early respawn'
+
 if ($failures.Count -eq 0) {
     Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3h) passed.'
 }

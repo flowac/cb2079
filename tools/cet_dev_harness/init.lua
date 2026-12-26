@@ -239,6 +239,14 @@ local function buildLiveSnapshot()
             snap.activeBossRank = blSys:GetActiveBossRank()
         end)
     end
+    if aiSys then
+        pcall(function()
+            snap.aiRivalActive = aiSys:IsRivalActive()
+            snap.aiBehindDist = aiSys:GetBehindPlayerDist()
+            snap.aiRbImpulses = aiSys:GetRubberBandImpulseCount()
+            snap.aiRespawns = aiSys:GetRespawnCount()
+        end)
+    end
     return snap
 end
 

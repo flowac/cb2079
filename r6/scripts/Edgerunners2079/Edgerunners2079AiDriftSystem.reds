@@ -24,6 +24,19 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
     private let m_hasPrevHeading: Bool;
     private let m_cmdRefreshAccum: Float;
 
+    // Recovery respawn (>40m behind / stuck / flipped -> ~30m behind) & >20m rubber-band state
+    private let m_behindPlayerDist: Float;
+    private let m_stuckTimer: Float;
+    private let m_flippedTimer: Float;
+    private let m_respawnCooldown: Float;
+    private let m_spawnGraceTimer: Float;
+    private let m_respawnCount: Int32;
+    private let m_rubberBandImpulseCount: Int32;
+    private let m_rbSurgeActive: Bool;
+    private let m_splineActive: Bool;
+    private let m_activeSplineRef: NodeRef;
+    private let m_splineTarget: wref<GameObject>;
+
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079AiDriftSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079AiDriftSystem") as Edgerunners2079AiDriftSystem;
     }
@@ -68,6 +81,16 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         this.m_prevHeadingRad = 0.0;
         this.m_hasPrevHeading = false;
         this.m_cmdRefreshAccum = 0.0;
+        this.m_behindPlayerDist = 0.0;
+        this.m_stuckTimer = 0.0;
+        this.m_flippedTimer = 0.0;
+        this.m_respawnCooldown = 0.0;
+        this.m_spawnGraceTimer = 0.0;
+        this.m_respawnCount = 0;
+        this.m_rubberBandImpulseCount = 0;
+        this.m_rbSurgeActive = false;
+        this.m_splineActive = false;
+        this.m_splineTarget = null;
     }
 
     // CET-safe instance getters (no enum args/returns)
@@ -82,6 +105,10 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
     public func GetStabilizerImpulseCount() -> Int32 { return this.m_stabilizerImpulseCount; }
     public func GetRivalWaypointIndex() -> Int32 { return this.m_waypointIdx; }
     public func GetRivalWaypointCount() -> Int32 { return ArraySize(this.m_waypoints); }
+    public func GetBehindPlayerDist() -> Float { return this.m_behindPlayerDist; }
+    public func GetRubberBandImpulseCount() -> Int32 { return this.m_rubberBandImpulseCount; }
+    public func GetRespawnCount() -> Int32 { return this.m_respawnCount; }
+    public func GetStuckTimer() -> Float { return this.m_stuckTimer; }
 
     public func StopAndDespawnRival() -> Void {
         let gi: GameInstance = this.GetGameInstance();
@@ -253,6 +280,15 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         this.m_stabilizerImpulseCount = 0;
         this.m_hasPrevHeading = false;
         this.m_cmdRefreshAccum = 0.0;
+        this.m_behindPlayerDist = 0.0;
+        this.m_stuckTimer = 0.0;
+        this.m_flippedTimer = 0.0;
+        this.m_respawnCooldown = 0.0;
+        this.m_spawnGraceTimer = 2.0;
+        this.m_respawnCount = 0;
+        this.m_rubberBandImpulseCount = 0;
+        this.m_rbSurgeActive = false;
+        this.m_splineActive = false;
 
         // Ground and orient rival at start waypoint when route has >= 2 points
         if ArraySize(this.m_waypoints) >= 2 {
@@ -300,11 +336,196 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         }
 
         if ArraySize(this.m_waypoints) > 0 {
-            this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], 12.0);
+            this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], 12.0, this.m_targetMaxSpeed);
         }
     }
 
-    private func DispatchDriveToWaypoint(veh: ref<WheeledObject>, wp: Vector4, startSpeed: Float) -> Void {
+    private func ComputePlayerBasis(
+        player: ref<PlayerPuppet>,
+        out refPos: Vector4,
+        out refFwd: Vector4,
+        out playerSpeed: Float
+    ) -> Void {
+        let playerVeh: ref<VehicleObject> = player.GetMountedVehicle();
+        let dirX: Float = 0.0;
+        let dirY: Float = 1.0;
+        if IsDefined(playerVeh) {
+            refPos = playerVeh.GetWorldPosition();
+            let vVel: Vector4 = playerVeh.GetLinearVelocity();
+            playerSpeed = Vector4.Length2D(vVel);
+            if playerSpeed > 1.5 {
+                dirX = vVel.X / playerSpeed;
+                dirY = vVel.Y / playerSpeed;
+            } else {
+                let vf: Vector4 = playerVeh.GetWorldForward();
+                let vfLen: Float = SqrtF(vf.X * vf.X + vf.Y * vf.Y);
+                if vfLen > 0.001 {
+                    dirX = vf.X / vfLen;
+                    dirY = vf.Y / vfLen;
+                }
+            }
+        } else {
+            refPos = player.GetWorldPosition();
+            let pVel: Vector4 = player.GetVelocity();
+            playerSpeed = Vector4.Length2D(pVel);
+            let pf: Vector4 = player.GetWorldForward();
+            let pfLen: Float = SqrtF(pf.X * pf.X + pf.Y * pf.Y);
+            if pfLen > 0.001 {
+                dirX = pf.X / pfLen;
+                dirY = pf.Y / pfLen;
+            }
+        }
+        refFwd.X = dirX;
+        refFwd.Y = dirY;
+        refFwd.Z = 0.0;
+        refFwd.W = 0.0;
+    }
+
+    private func GroundRivalPosTight(gi: GameInstance, candPos: Vector4, fallbackZ: Float) -> Vector4 {
+        let outPos: Vector4 = candPos;
+        outPos.W = 1.0;
+        let sqs: ref<SpatialQueriesSystem> = GameInstance.GetSpatialQueriesSystem(gi);
+        if IsDefined(sqs) {
+            let top: Vector4 = candPos;
+            top.Z += 2.0;
+            let bottom: Vector4 = candPos;
+            bottom.Z -= 3.0;
+            let filter: QueryFilter;
+            QueryFilter.AddGroup(filter, n"Static");
+            QueryFilter.AddGroup(filter, n"Terrain");
+            QueryFilter.AddGroup(filter, n"PlayerBlocker");
+            QueryFilter.AddGroup(filter, n"Collider");
+            let trace: TraceResult;
+            if sqs.SyncRaycastByQueryFilter(top, bottom, filter, trace, false, false) && TraceResult.IsValid(trace) {
+                outPos.X = trace.position.X;
+                outPos.Y = trace.position.Y;
+                outPos.Z = trace.position.Z + 0.35;
+                outPos.W = 1.0;
+                return outPos;
+            }
+        }
+        let prevSpawn: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(gi);
+        if IsDefined(prevSpawn) {
+            let roadInfo: NearestRoadFromPlayerInfo;
+            prevSpawn.GetNearestRoadFromPlayerInfo(roadInfo);
+            if !Vector4.IsXYZZero(roadInfo.point) && Vector4.Distance2D(candPos, roadInfo.point) <= 25.0 {
+                outPos.Z = roadInfo.point.Z + 0.35;
+                return outPos;
+            }
+        }
+        outPos.Z = fallbackZ;
+        return outPos;
+    }
+
+    private func RespawnRivalBehindPlayer(
+        gi: GameInstance,
+        veh: ref<WheeledObject>,
+        refPos: Vector4,
+        refFwd: Vector4,
+        playerSpeed: Float
+    ) -> Void {
+        let candPos: Vector4;
+        candPos.X = refPos.X - refFwd.X * 30.0;
+        candPos.Y = refPos.Y - refFwd.Y * 30.0;
+        candPos.Z = refPos.Z;
+        candPos.W = 1.0;
+
+        let targetPos: Vector4 = this.GroundRivalPosTight(gi, candPos, refPos.Z + 0.4);
+        let rot: EulerAngles;
+        rot.Roll = 0.0;
+        rot.Pitch = 0.0;
+        rot.Yaw = Rad2Deg(AtanF(refFwd.Y, refFwd.X)) - 90.0;
+
+        let tp: ref<TeleportationFacility> = GameInstance.GetTeleportationFacility(gi);
+        if IsDefined(tp) {
+            tp.Teleport(veh, targetPos, rot);
+        }
+        veh.TurnEngineOn(true);
+        veh.PhysicsWakeUp();
+
+        let prevSpawn: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(gi);
+        if IsDefined(prevSpawn) {
+            prevSpawn.InterruptAllActionAndCommands(veh);
+        }
+
+        if this.m_splineActive {
+            this.DispatchSplineRacingCommand(this.m_activeSplineRef, this.m_splineTarget);
+        } else if ArraySize(this.m_waypoints) > 0 && this.m_waypointIdx >= 0 && this.m_waypointIdx < ArraySize(this.m_waypoints) {
+            let rollSpeed: Float = MaxF(playerSpeed * 0.9, 18.0);
+            this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], rollSpeed, this.m_targetMaxSpeed);
+        }
+
+        this.m_stuckTimer = 0.0;
+        this.m_flippedTimer = 0.0;
+        this.m_cmdRefreshAccum = 0.0;
+        this.m_hasPrevHeading = false;
+        this.m_rbSurgeActive = false;
+        this.m_respawnCooldown = 1.5;
+        this.m_respawnCount += 1;
+        this.m_behindPlayerDist = 30.0;
+    }
+
+    // Deterministic GITL test helper: teleports active rival distMeters behind V along -refFwd
+    public func ForceRivalBehindPlayerForTest(distMeters: Float) -> Bool {
+        if !this.m_rivalActive {
+            return false;
+        }
+        let veh: ref<WheeledObject> = this.m_rivalVehicle;
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return false;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return false;
+        }
+
+        let refPos: Vector4;
+        let refFwd: Vector4;
+        let playerSpeed: Float = 0.0;
+        this.ComputePlayerBasis(player, refPos, refFwd, playerSpeed);
+
+        let candPos: Vector4;
+        candPos.X = refPos.X - refFwd.X * distMeters;
+        candPos.Y = refPos.Y - refFwd.Y * distMeters;
+        candPos.Z = refPos.Z;
+        candPos.W = 1.0;
+
+        let targetPos: Vector4 = this.GroundRivalPosTight(gi, candPos, refPos.Z + 0.4);
+        let rot: EulerAngles;
+        rot.Roll = 0.0;
+        rot.Pitch = 0.0;
+        rot.Yaw = Rad2Deg(AtanF(refFwd.Y, refFwd.X)) - 90.0;
+
+        let tp: ref<TeleportationFacility> = GameInstance.GetTeleportationFacility(gi);
+        if IsDefined(tp) {
+            tp.Teleport(veh, targetPos, rot);
+        }
+        veh.TurnEngineOn(true);
+        veh.PhysicsWakeUp();
+
+        let prevSpawn: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(gi);
+        if IsDefined(prevSpawn) {
+            prevSpawn.InterruptAllActionAndCommands(veh);
+        }
+        if this.m_splineActive {
+            this.DispatchSplineRacingCommand(this.m_activeSplineRef, this.m_splineTarget);
+        } else if ArraySize(this.m_waypoints) > 0 && this.m_waypointIdx >= 0 && this.m_waypointIdx < ArraySize(this.m_waypoints) {
+            this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], 14.0, MaxF(this.m_targetMaxSpeed, 28.0));
+        }
+
+        this.m_spawnGraceTimer = 0.0;
+        this.m_respawnCooldown = 0.0;
+        this.m_stuckTimer = 0.0;
+        this.m_flippedTimer = 0.0;
+        this.m_cmdRefreshAccum = 0.0;
+        this.m_rbSurgeActive = false;
+        this.m_hasPrevHeading = false;
+        this.m_behindPlayerDist = distMeters;
+        return true;
+    }
+
+    private func DispatchDriveToWaypoint(veh: ref<WheeledObject>, wp: Vector4, startSpeed: Float, maxSpeedOverride: Float) -> Void {
         if !IsDefined(veh) || !veh.IsAttached() {
             return;
         }
@@ -313,7 +534,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         cmd.needDriver = true;
         cmd.targetPosition = Vector4.Vector4To3(wp);
         cmd.minSpeed = this.m_targetMinSpeed;
-        cmd.maxSpeed = this.m_targetMaxSpeed;
+        cmd.maxSpeed = maxSpeedOverride > 0.0 ? maxSpeedOverride : this.m_targetMaxSpeed;
         cmd.clearTrafficOnPath = true;
         cmd.minimumDistanceToTarget = 12.0;
         cmd.forcedStartSpeed = startSpeed;
@@ -330,6 +551,10 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         if !IsDefined(veh) || !veh.IsAttached() {
             return false;
         }
+        this.m_splineActive = true;
+        this.m_activeSplineRef = splineRef;
+        this.m_splineTarget = rubberBandTarget;
+
         let cmd: ref<AIVehicleRacingCommand> = new AIVehicleRacingCommand();
         cmd.useKinematic = false;
         cmd.needDriver = true;
@@ -341,8 +566,8 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         cmd.rubberBandingBool = IsDefined(rubberBandTarget);
         cmd.rubberBandingTargetRef = rubberBandTarget;
         cmd.rubberBandingTargetForwardOffset = 6.0;
-        cmd.rubberBandingMinDistance = 15.0;
-        cmd.rubberBandingMaxDistance = 52.0;
+        cmd.rubberBandingMinDistance = 20.0;
+        cmd.rubberBandingMaxDistance = 40.0;
         cmd.rubberBandingStopAndWait = false;
         cmd.rubberBandingTeleportToCatchUp = false;
         cmd.rubberBandingStayInFront = false;
@@ -351,6 +576,43 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         evt.command = cmd;
         veh.QueueEvent(evt);
         return true;
+    }
+
+    private func ApplyCoMDeltaV(veh: ref<WheeledObject>, deltaVel: Vector4) -> Void {
+        if !IsDefined(veh) {
+            return;
+        }
+        let mag: Float = Vector4.Length(deltaVel);
+        if mag <= 0.0005 {
+            return;
+        }
+        let maxDeltaV: Float = 1.2;
+        let clampedDv: Vector4 = deltaVel;
+        if mag > maxDeltaV {
+            let scale: Float = maxDeltaV / mag;
+            clampedDv.X *= scale;
+            clampedDv.Y *= scale;
+            clampedDv.Z *= scale;
+        }
+        let mass: Float = ClampF(veh.GetTotalMass(), 800.0, 2400.0);
+        let impulseVec: Vector4;
+        impulseVec.X = clampedDv.X * mass;
+        impulseVec.Y = clampedDv.Y * mass;
+        impulseVec.Z = clampedDv.Z * mass;
+        impulseVec.W = 0.0;
+
+        let pos: Vector4 = veh.GetWorldPosition();
+        let comPos: Vector4;
+        comPos.X = pos.X;
+        comPos.Y = pos.Y;
+        comPos.Z = pos.Z + 0.35;
+        comPos.W = 1.0;
+
+        let evt: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+        evt.radius = 1.5;
+        evt.worldPosition = Vector4.Vector4To3(comPos);
+        evt.worldImpulse = Vector4.Vector4To3(impulseVec);
+        veh.QueueEvent(evt);
     }
 
     private func ApplyRearAxleDeltaV(veh: ref<WheeledObject>, deltaVel: Vector4) -> Void {
@@ -421,6 +683,47 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         }
         this.m_rivalSkidding = veh.IsSkidding(0.15);
 
+        // Player-relative signed behind-distance, stuck/flipped/>40m respawn, and >20m rubber-band prep
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        let hasPlayer: Bool = IsDefined(player) && !Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player);
+        let refPos: Vector4;
+        let refFwd: Vector4;
+        let playerSpeed: Float = 0.0;
+        let behindDist: Float = 0.0;
+
+        if this.m_spawnGraceTimer > 0.0 {
+            this.m_spawnGraceTimer = MaxF(0.0, this.m_spawnGraceTimer - dt);
+        }
+        if this.m_respawnCooldown > 0.0 {
+            this.m_respawnCooldown = MaxF(0.0, this.m_respawnCooldown - dt);
+        }
+
+        if hasPlayer {
+            this.ComputePlayerBasis(player, refPos, refFwd, playerSpeed);
+            behindDist = -((pos.X - refPos.X) * refFwd.X + (pos.Y - refPos.Y) * refFwd.Y);
+            this.m_behindPlayerDist = behindDist;
+
+            if this.m_spawnGraceTimer <= 0.0 {
+                if veh.IsFlippedOver() {
+                    this.m_flippedTimer += dt;
+                } else {
+                    this.m_flippedTimer = 0.0;
+                }
+                if speed < 2.5 {
+                    this.m_stuckTimer += dt;
+                } else {
+                    this.m_stuckTimer = 0.0;
+                }
+
+                if this.m_respawnCooldown <= 0.0
+                    && (behindDist > 40.0 || this.m_stuckTimer >= 3.0 || this.m_flippedTimer >= 1.5) {
+                    this.RespawnRivalBehindPlayer(gi, veh, refPos, refFwd, playerSpeed);
+                    return;
+                }
+            }
+        }
+
         // Advance waypoint when rival enters 24m lookahead radius
         let wpCount: Int32 = ArraySize(this.m_waypoints);
         let cornerCrossZ: Float = 0.0;
@@ -431,12 +734,14 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
             if distToWp <= 24.0 {
                 if this.m_waypointIdx + 1 < wpCount {
                     this.m_waypointIdx += 1;
-                    this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], -1.0);
+                    this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], -1.0, this.m_targetMaxSpeed);
                     this.m_cmdRefreshAccum = 0.0;
+                    this.m_rbSurgeActive = false;
                 } else if this.m_loopWaypoints {
                     this.m_waypointIdx = 0;
-                    this.DispatchDriveToWaypoint(veh, this.m_waypoints[0], -1.0);
+                    this.DispatchDriveToWaypoint(veh, this.m_waypoints[0], -1.0, this.m_targetMaxSpeed);
                     this.m_cmdRefreshAccum = 0.0;
+                    this.m_rbSurgeActive = false;
                 }
             } else {
                 this.m_cmdRefreshAccum += dt;
@@ -444,7 +749,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
                     this.m_cmdRefreshAccum = 0.0;
                     veh.TurnEngineOn(true);
                     veh.PhysicsWakeUp();
-                    this.DispatchDriveToWaypoint(veh, curWp, 10.0);
+                    this.DispatchDriveToWaypoint(veh, curWp, 10.0, this.m_targetMaxSpeed);
                 }
             }
 
@@ -510,6 +815,32 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
                 stabVec.W = 0.0;
                 this.ApplyRearAxleDeltaV(veh, stabVec);
                 this.m_stabilizerImpulseCount += 1;
+            }
+
+            // Two-layer rubber-band CoM catch-up boost (>20m..<=40m behind V, suppressed mid-corner >=22 deg)
+            if hasPlayer && behindDist > 20.0 && behindDist <= 40.0 && absSlipDeg < 22.0 {
+                let catchUpCap: Float = MaxF(playerSpeed, 16.0) + 12.0;
+                if speed < catchUpCap {
+                    let t: Float = ClampF((behindDist - 20.0) / 20.0, 0.0, 1.0);
+                    let accel: Float = 2.0 + t * 8.5;
+                    let dv: Float = ClampF(accel * dt, 0.0, 1.2);
+                    let fLen2D: Float = SqrtF(fwd.X * fwd.X + fwd.Y * fwd.Y);
+                    if fLen2D > 0.001 {
+                        let boostVec: Vector4;
+                        boostVec.X = (fwd.X / fLen2D) * dv;
+                        boostVec.Y = (fwd.Y / fLen2D) * dv;
+                        boostVec.Z = 0.0;
+                        boostVec.W = 0.0;
+                        this.ApplyCoMDeltaV(veh, boostVec);
+                        this.m_rubberBandImpulseCount += 1;
+                    }
+                    if !this.m_rbSurgeActive && !this.m_splineActive && wpCount > 0 && this.m_waypointIdx >= 0 && this.m_waypointIdx < wpCount {
+                        this.m_rbSurgeActive = true;
+                        this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], -1.0, MaxF(this.m_targetMaxSpeed, catchUpCap));
+                    }
+                }
+            } else if behindDist <= 18.0 {
+                this.m_rbSurgeActive = false;
             }
         }
     }

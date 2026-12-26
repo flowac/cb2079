@@ -685,6 +685,70 @@ function Scenarios.build(name, helpers, params)
                     return "done", string.format("active=true spd=%.1f slip=%.1f maxSlip=%.1f skid=%s kicks=%d stabs=%d wp=%d/%d", spd, slip, maxSlip, tostring(skid), kicks, stabs, wpIdx, wpCnt)
                 end
             },
+            {
+                name = "verify_rubber_band_at_28m_behind",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    if not aiSys or not aiSys:IsRivalActive() then
+                        return "abort", "AI rival not active before rubber-band test"
+                    end
+                    if not ctx.data.rbForced then
+                        ctx.data.rbBefore = aiSys:GetRubberBandImpulseCount()
+                        ctx.data.respBeforeRb = aiSys:GetRespawnCount()
+                        local okForce = aiSys:ForceRivalBehindPlayerForTest(28.0)
+                        if not okForce then
+                            return "abort", "ForceRivalBehindPlayerForTest(28.0) returned false"
+                        end
+                        ctx.data.rbForced = true
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.8 then
+                        return "wait"
+                    end
+                    local rbAfter = aiSys:GetRubberBandImpulseCount()
+                    local respAfter = aiSys:GetRespawnCount()
+                    local bDist = aiSys:GetBehindPlayerDist()
+                    if rbAfter <= (ctx.data.rbBefore or 0) then
+                        return "abort", string.format("Expected rubber-band impulses > %d at 28m behind, got %d (behindDist=%.1f)", ctx.data.rbBefore or 0, rbAfter, bDist)
+                    end
+                    if respAfter ~= (ctx.data.respBeforeRb or 0) then
+                        return "abort", string.format("Unexpected respawn during 28m rubber-band test (%d -> %d)", ctx.data.respBeforeRb or 0, respAfter)
+                    end
+                    return "done", string.format("rubberBandImpulses=%d->%d respawns=%d behindDist=%.1fm", ctx.data.rbBefore or 0, rbAfter, respAfter, bDist)
+                end
+            },
+            {
+                name = "verify_respawn_at_46m_behind",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    if not aiSys or not aiSys:IsRivalActive() then
+                        return "abort", "AI rival not active before >40m respawn test"
+                    end
+                    if not ctx.data.respForced then
+                        ctx.data.respBefore = aiSys:GetRespawnCount()
+                        local okForce = aiSys:ForceRivalBehindPlayerForTest(46.0)
+                        if not okForce then
+                            return "abort", "ForceRivalBehindPlayerForTest(46.0) returned false"
+                        end
+                        ctx.data.respForced = true
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.8 then
+                        return "wait"
+                    end
+                    local respAfter = aiSys:GetRespawnCount()
+                    local bDist = aiSys:GetBehindPlayerDist()
+                    if respAfter <= (ctx.data.respBefore or 0) then
+                        return "abort", string.format("Expected respawn count > %d at 46m behind, got %d (behindDist=%.1f)", ctx.data.respBefore or 0, respAfter, bDist)
+                    end
+                    if bDist > 38.0 then
+                        return "abort", string.format("Expected rival brought back near ~30m behind (<=38m), got %.1fm", bDist)
+                    end
+                    return "done", string.format("respawns=%d->%d behindDist=%.1fm", ctx.data.respBefore or 0, respAfter, bDist)
+                end
+            },
             helpers.requestScreenshotStep(name, "pre_cleanup"),
             {
                 name = "cleanup_ai_rival",
