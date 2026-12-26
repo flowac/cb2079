@@ -327,7 +327,7 @@ private func Cb2079RenderShopPage() -> Void {
         this.Cb2079AddButton(root, "HEAD LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 0)), 380.0, 376.0, 340.0, 36.0, btnBg, cyan, 5, sel, 0);
         this.Cb2079AddButton(root, "BRAKE LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 1)), 740.0, 376.0, 340.0, 36.0, btnBg, cyan, 5, sel, 1);
         this.Cb2079AddButton(root, "INTERIOR LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 2)), 380.0, 426.0, 340.0, 36.0, btnBg, cyan, 5, sel, 2);
-        this.Cb2079AddButton(root, "UNDERGLOW / UTILITY: #" + IntToString(stateSys.GetSlotLightChannel(sel, 3)), 740.0, 426.0, 340.0, 36.0, btnBg, cyan, 5, sel, 3);
+        this.Cb2079AddButton(root, "UNDERGLOW: #" + IntToString(stateSys.GetSlotLightChannel(sel, 3)), 740.0, 426.0, 340.0, 36.0, btnBg, cyan, 5, sel, 3);
 
         this.Cb2079AddButton(root, "REPAIR BODYWORK (750 E$)", 380.0, 490.0, 340.0, 40.0, activeBg, white, 8, sel, 0);
         this.Cb2079AddButton(root, "HEAT-DROP RESPRAY (1000 E$)", 740.0, 490.0, 340.0, 40.0, activeBg, yellow, 9, sel, 0);

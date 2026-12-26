@@ -570,6 +570,12 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_spinner_fr',
         'cb2079_spinner_bl',
         'cb2079_spinner_br',
+        'cb2079_underglow_l',
+        'cb2079_underglow_r',
+        'cb2079_underglow_f',
+        'cb2079_underglow_b',
+        'cb2079_nos_light',
+        'cb2079_nos_purge_light',
         'cb2079_ai_rival',
         'cb2079_maimai_street_ducktail',
         'cb2079_maimai_touge_te37',
@@ -1257,8 +1263,97 @@ $normR = [Math]::Sqrt($qPos.QR.j * $qPos.QR.j + $qPos.QR.k * $qPos.QR.k)
 Assert-Eq ([Math]::Abs($normL - 1.0) -lt 0.0001 -and [Math]::Abs($normR - 1.0) -lt 0.0001) $true '3j.8 Left and right spinner quaternions remain unit-length'
 Assert-Eq ($qPos.QL.i -lt 0.0 -and $qPos.QR.j -gt 0.0) $true '3j.9 Forward roll uses qL.i < 0 and qR.j > 0'
 
+# Test 3k: Standstill NOS Purge vs Moving NOS Boost & Channel 3 Neon Underglow
+function Eval-NosTrigger {
+    param([double]$SpeedMps, [double]$Charge, [bool]$PurgeActive)
+    if ($SpeedMps -lt 1.5) {
+        if ($PurgeActive -or $Charge -lt 10.0) {
+            return @{ Mode = 'REJECTED'; NewCharge = $Charge; Thrust = $false; ExhaustLight = $false; PurgeLight = $false; PurgeTimer = 0.0 }
+        }
+        return @{ Mode = 'PURGE'; NewCharge = ($Charge - 10.0); Thrust = $false; ExhaustLight = $false; PurgeLight = $true; PurgeTimer = 1.4 }
+    }
+    if ($Charge -lt 20.0) {
+        return @{ Mode = 'REJECTED'; NewCharge = $Charge; Thrust = $false; ExhaustLight = $false; PurgeLight = $false; PurgeTimer = 0.0 }
+    }
+    return @{ Mode = 'BOOST'; NewCharge = $Charge; Thrust = $true; ExhaustLight = $true; PurgeLight = $false; PurgeTimer = 0.0 }
+}
+function Step-NosPurgeCancel {
+    param([double]$PurgeTimer, [double]$Dt, [double]$SpeedMps)
+    $rem = [Math]::Max(0.0, $PurgeTimer - $Dt)
+    if ($rem -le 0.0 -or $SpeedMps -ge 2.5) { return 0.0 }
+    return $rem
+}
+function Eval-UnderglowChannel {
+    param([int]$ChannelId, [int]$Preset)
+    if ($ChannelId -ne 3) { return 'OTHER_CHANNEL' }
+    if ($Preset -le 0) { return 'UNDERGLOW_OFF' }
+    return 'UNDERGLOW_ON'
+}
+
+$nPurge = Eval-NosTrigger 0.2 25.0 $false
+Assert-Eq $nPurge.Mode 'PURGE' '3k.1 Speed < 1.5 m/s with >= 10 charge triggers standstill NOS purge'
+Assert-Eq $nPurge.NewCharge 15.0 '3k.2 Standstill NOS purge drains 10.0 flat'
+Assert-Eq ($nPurge.Thrust -eq $false -and $nPurge.PurgeLight -eq $true -and $nPurge.ExhaustLight -eq $false) $true '3k.3 Standstill purge applies zero thrust and turns on purge light only'
+
+$nPurgeLow = Eval-NosTrigger 0.0 9.5 $false
+Assert-Eq $nPurgeLow.Mode 'REJECTED' '3k.4 Standstill purge rejected below 10.0 charge'
+
+$nPurgeDup = Eval-NosTrigger 0.0 50.0 $true
+Assert-Eq $nPurgeDup.Mode 'REJECTED' '3k.5 Standstill purge rejected while already purging'
+
+$nBoost = Eval-NosTrigger 18.0 40.0 $false
+Assert-Eq ($nBoost.Mode -eq 'BOOST' -and $nBoost.Thrust -eq $true -and $nBoost.ExhaustLight -eq $true) $true '3k.6 Speed >= 1.5 m/s with >= 20 charge triggers moving NOS boost + exhaust light'
+
+$nBoostLow = Eval-NosTrigger 18.0 15.0 $false
+Assert-Eq $nBoostLow.Mode 'REJECTED' '3k.7 Moving NOS boost rejected below 20.0 charge'
+
+Assert-Eq ([Math]::Abs((Step-NosPurgeCancel 1.4 0.5 0.0) - 0.9) -lt 0.0001) $true '3k.8 Standstill purge ticks down cleanly while parked'
+Assert-Eq (Step-NosPurgeCancel 0.9 0.04 2.6) 0.0 '3k.9 Standstill purge cancels immediately when accelerating >= 2.5 m/s'
+Assert-Eq (Eval-UnderglowChannel 3 0) 'UNDERGLOW_OFF' '3k.10 Channel 3 preset 0 turns underglow OFF'
+Assert-Eq (Eval-UnderglowChannel 3 2) 'UNDERGLOW_ON' '3k.11 Channel 3 preset 1..6 turns underglow ON'
+
+# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Select Muscle Car NOS Wheelie (<40 mph -> 80 mph release)
+function Eval-KbmLeanFbNos {
+    param([double]$AxisVal, [bool]$Latched)
+    if ([Math]::Abs($AxisVal) -gt 0.5 -and (-not $Latched)) { return $true }
+    return $false
+}
+function Eval-WheelieLatch {
+    param([bool]$IsMuscle, [double]$SpeedMps)
+    return ($IsMuscle -and $SpeedMps -ge 1.5 -and $SpeedMps -lt 17.88)
+}
+function Step-WheeliePitch {
+    param([bool]$Active, [double]$SpeedMps, [double]$PitchSin, [double]$Dt)
+    if (-not $Active -or $SpeedMps -ge 35.76) {
+        return @{ Active = $false; PitchDv = 0.0 }
+    }
+    $dv = 0.0
+    if ($PitchSin -lt 0.24) {
+        $dv = [Math]::Min(0.95, [Math]::Max(0.0, (0.26 - $PitchSin) * 14.0 * $Dt))
+    } elseif ($PitchSin -gt 0.28) {
+        $dv = -[Math]::Min(0.85, [Math]::Max(0.0, ($PitchSin - 0.26) * 18.0 * $Dt))
+    }
+    return @{ Active = $true; PitchDv = $dv }
+}
+
+Assert-Eq (Eval-KbmLeanFbNos -1.0 $false) $true '3l.1 Left Ctrl (-1.0) triggers NOS on KBM'
+Assert-Eq (Eval-KbmLeanFbNos  1.0 $false) $true '3l.2 Left Shift (+1.0) triggers NOS on KBM'
+Assert-Eq (Eval-KbmLeanFbNos -1.0 $true)  $false '3l.3 Latched Left Ctrl does not spam NOS'
+Assert-Eq (Eval-WheelieLatch $true  10.0) $true '3l.4 Eligible muscle car latches wheelie at 10 m/s (22 mph < 40 mph)'
+Assert-Eq (Eval-WheelieLatch $true  20.0) $false '3l.5 Eligible muscle car does not latch wheelie at 20 m/s (45 mph >= 40 mph)'
+Assert-Eq (Eval-WheelieLatch $false 10.0) $false '3l.6 Non-muscle compact (MaiMai) rejected for wheelie'
+
+$wLift = Step-WheeliePitch $true 18.0 0.05 0.04
+Assert-Eq ($wLift.Active -and $wLift.PitchDv -gt 0.0) $true '3l.7 Low nose (pitchSin=0.05) applies positive lift couple'
+
+$wDamp = Step-WheeliePitch $true 22.0 0.32 0.04
+Assert-Eq ($wDamp.Active -and $wDamp.PitchDv -lt 0.0) $true '3l.8 High nose (pitchSin=0.32) applies negative anti-flip damper'
+
+$wRel = Step-WheeliePitch $true 36.0 0.15 0.04
+Assert-Eq $wRel.Active $false '3l.9 Wheelie releases cleanly at >= 35.76 m/s (80 mph)'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3j) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3l) passed.'
 }
 
 # ===========================================================================

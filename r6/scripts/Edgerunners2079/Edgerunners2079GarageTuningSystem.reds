@@ -3,13 +3,19 @@ module Edgerunners2079
 public class Cb2079ReapplyCamberCallback extends DelayCallback {
     public let vehicle: wref<VehicleObject>;
     public let camberLevel: Int32;
+    public let underglowPreset: Int32;
 
     public func Call() -> Void {
         let veh: ref<VehicleObject> = this.vehicle;
         if IsDefined(veh) && veh.IsAttached() {
             let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(veh.GetGame());
             if IsDefined(garageSys) {
-                garageSys.ApplyCamberToVehicle(veh, this.camberLevel);
+                if this.camberLevel > 0 {
+                    garageSys.ApplyCamberToVehicle(veh, this.camberLevel);
+                }
+                if this.underglowPreset > 0 {
+                    garageSys.ApplyLightChannelToVehicle(veh, 3, this.underglowPreset);
+                }
             }
         }
     }
@@ -65,6 +71,76 @@ public func Cb2079ApplySpinnerAngle(angleRad: Float) -> Int32 {
     let br: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_br") as IPlacedComponent;
     if IsDefined(br) { br.SetLocalOrientation(qR); applied += 1; }
     return applied;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079ApplyUnderglow(color: Color, enabled: Bool) -> Int32 {
+    let applied: Int32 = 0;
+    let l: wref<gameLightComponent> = this.FindComponentByName(n"cb2079_underglow_l") as gameLightComponent;
+    if IsDefined(l) {
+        if enabled { l.SetColor(color, 0.15); l.SetIntensity(550.0, 0.15); }
+        l.ToggleLight(enabled);
+        applied += 1;
+    }
+    let r: wref<gameLightComponent> = this.FindComponentByName(n"cb2079_underglow_r") as gameLightComponent;
+    if IsDefined(r) {
+        if enabled { r.SetColor(color, 0.15); r.SetIntensity(550.0, 0.15); }
+        r.ToggleLight(enabled);
+        applied += 1;
+    }
+    let f: wref<gameLightComponent> = this.FindComponentByName(n"cb2079_underglow_f") as gameLightComponent;
+    if IsDefined(f) {
+        if enabled { f.SetColor(color, 0.15); f.SetIntensity(550.0, 0.15); }
+        f.ToggleLight(enabled);
+        applied += 1;
+    }
+    let b: wref<gameLightComponent> = this.FindComponentByName(n"cb2079_underglow_b") as gameLightComponent;
+    if IsDefined(b) {
+        if enabled { b.SetColor(color, 0.15); b.SetIntensity(550.0, 0.15); }
+        b.ToggleLight(enabled);
+        applied += 1;
+    }
+    return applied;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetNosExhaustLight(active: Bool) -> Int32 {
+    let l: wref<gameLightComponent> = this.FindComponentByName(n"cb2079_nos_light") as gameLightComponent;
+    if !IsDefined(l) {
+        return 0;
+    }
+    if active {
+        let c: Color;
+        c.Red = Cast<Uint8>(30);
+        c.Green = Cast<Uint8>(180);
+        c.Blue = Cast<Uint8>(255);
+        c.Alpha = Cast<Uint8>(255);
+        l.SetColor(c, 0.05);
+        l.SetIntensity(850.0, 0.05);
+        l.SetFlickerParams(0.45, 0.08, 0.0);
+    }
+    l.ToggleLight(active);
+    return 1;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetNosPurgeLight(active: Bool) -> Int32 {
+    let l: wref<gameLightComponent> = this.FindComponentByName(n"cb2079_nos_purge_light") as gameLightComponent;
+    if !IsDefined(l) {
+        return 0;
+    }
+    if active {
+        let c: Color;
+        c.Red = Cast<Uint8>(140);
+        c.Green = Cast<Uint8>(235);
+        c.Blue = Cast<Uint8>(255);
+        c.Alpha = Cast<Uint8>(255);
+        l.SetColor(c, 0.05);
+        l.SetIntensity(750.0, 0.05);
+        l.SetFlickerParams(0.35, 0.06, 0.0);
+    }
+    l.ToggleLight(active);
+    return 1;
 }
 
 // Real Patch 2.51 CrystalCoat/TwinTone generic RGB application on VehicleComponent
@@ -451,10 +527,23 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         if preset <= 0 {
             acc.ResetLightColor(lType, 0.1);
+            if channelId == 3 {
+                let vcOff: ref<VehicleComponent> = veh.GetVehicleComponent();
+                if IsDefined(vcOff) {
+                    let blackCol: Color;
+                    vcOff.Cb2079ApplyUnderglow(blackCol, false);
+                }
+            }
             return;
         }
         let c: Color = this.MakePresetColor(preset);
         acc.SetLightColor(lType, c, 0.1, true);
+        if channelId == 3 {
+            let vcOn: ref<VehicleComponent> = veh.GetVehicleComponent();
+            if IsDefined(vcOn) {
+                vcOn.Cb2079ApplyUnderglow(c, true);
+            }
+        }
     }
 
     public func ApplyLightPresetToVehicle(veh: ref<VehicleObject>, preset: Int32) -> Void {
@@ -645,10 +734,15 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
             if IsDefined(stateSys) && slot >= 0 && slot <= 14 {
                 let camberLvl: Int32 = stateSys.GetSlotCamber(slot);
-                if camberLvl > 0 {
+                let ugPreset: Int32 = stateSys.GetSlotLightChannel(slot, 3);
+                if ugPreset <= 0 {
+                    ugPreset = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot));
+                }
+                if camberLvl > 0 || ugPreset > 0 {
                     let cb: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
                     cb.vehicle = veh;
                     cb.camberLevel = camberLvl;
+                    cb.underglowPreset = ugPreset;
                     GameInstance.GetDelaySystem(gi).DelayCallback(cb, 0.25, false);
                 }
             }
@@ -1156,6 +1250,13 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             case 3: return "Vehicle.cb2079_hella_t0";
             case 4: return "Vehicle.cb2079_hozuki_t0";
             default: return "";
+        }
+    }
+
+    public func SetShowcaseTime(hour: Int32, minute: Int32) -> Void {
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(this.GetGameInstance());
+        if IsDefined(ts) {
+            ts.SetGameTimeByHMS(Clamp(hour, 0, 23), Clamp(minute, 0, 59), 0);
         }
     }
 

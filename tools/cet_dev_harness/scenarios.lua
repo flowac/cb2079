@@ -16,7 +16,8 @@ Scenarios.catalog = {
     "hood_ecu_laptop_tuning",
     "car_mods_16_appearances_ecu_prop",
     "ai_rival_drift_prototype",
-    "car_mods_visual_showcase"
+    "car_mods_visual_showcase",
+    "neon_underglow_and_nos_purge"
 }
 
 Scenarios.isDestructive = {
@@ -31,7 +32,8 @@ Scenarios.isDestructive = {
     hood_ecu_laptop_tuning = true,
     car_mods_16_appearances_ecu_prop = true,
     ai_rival_drift_prototype = false,
-    car_mods_visual_showcase = true
+    car_mods_visual_showcase = true,
+    neon_underglow_and_nos_purge = true
 }
 
 Scenarios.metadata = {
@@ -44,9 +46,10 @@ Scenarios.metadata = {
     apartment_browser_modular_shop = { desc = "Verify desk-mode modular upgrades, derived tier, rating bars, visuals, and permanent-loss wipe" },
     perf_scaling_and_routes = { desc = "Verify TweakDB vehicle records, drift/speed telemetry getters, sequential Blacklist gating, and 6-8 CP Start-Gate staging" },
     hood_ecu_laptop_tuning = { desc = "Verify TweakXL hood/trunk ECU interaction records, per-slot handling sliders, target-vehicle binding, and PopupsManager ECU host" },
-    car_mods_16_appearances_ecu_prop = { desc = "Verify all 16 custom beater appearances (Slots 0..4), SetSlotBodykitPreset persistence, and live cb2079_ecu_laptop toggle" },
+    car_mods_16_appearances_ecu_prop = { desc = "Verify all 20 custom beater appearances (Slots 0..4), SetSlotBodykitPreset persistence, and live cb2079_ecu_laptop toggle" },
     ai_rival_drift_prototype = { desc = "Verify Approach C AI drift TweakDB flats, 27-ownable vehicle_list integrity, live rival spawn, movement/slip telemetry, and clean despawn" },
-    car_mods_visual_showcase = { desc = "Daylight showcase capturing front 3/4, rear 3/4, and open-hood cb2079_ecu_laptop PNGs across all 4 custom beaters" }
+    car_mods_visual_showcase = { desc = "Daylight showcase capturing front 3/4, rear 3/4, stance, spinner, and open-hood cb2079_ecu_laptop PNGs across all 4 custom beaters" },
+    neon_underglow_and_nos_purge = { desc = "Nighttime (23:30) visual QA for 4-zone RGB neon underglow, standstill NFS U2 NOS purge smoke/glow, and rear NOS exhaust glow" }
 }
 
 local function assertTrue(cond, msg)
@@ -1213,6 +1216,221 @@ function Scenarios.build(name, helpers, params)
         })
 
         return steps
+    end
+
+    if name == "neon_underglow_and_nos_purge" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "prepare_night_stage",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not garageSys or not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage failed"
+                    end
+                    garageSys:SetShowcaseTime(23, 30)
+                    return "done", "nighttime (23:30) open-road stage ready"
+                end
+            },
+            helpers.waitDelayStep("wait_night_settle", 1.0),
+            {
+                name = "spawn_slammed_maimai_night",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.spawnedNight then
+                        ctx.data.spawnedNight = true
+                        if not garageSys:SpawnBeaterStanceForShowcase(1, 1) then
+                            return "abort", "SpawnBeaterStanceForShowcase(1, 1) failed"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                        ctx.data.nightVeh = v
+                        return "done", "slammed MaiMai attached"
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "stage_front_and_enable_underglow",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.nightVeh
+                    if not v or not garageSys:StageShowcaseVehicle(v, 1, 5, 5.2, 140.0) then
+                        return "abort", "StageShowcaseVehicle failed"
+                    end
+                    garageSys:ApplyCamberToVehicle(v, 2)
+                    return "done", "slammed MaiMai DUB SPINNER staged"
+                end
+            },
+            helpers.waitDelayStep("wait_night_app_stream", 1.5),
+            {
+                name = "verify_4_zone_underglow",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.nightVeh
+                    if not v or not garageSys then
+                        return "abort", "Missing vehicle or GarageTuningSystem"
+                    end
+                    garageSys:ApplyLightChannelToVehicle(v, 3, 2)
+                    local vc = v:GetVehicleComponent()
+                    if not vc then
+                        return "abort", "Missing VehicleComponent"
+                    end
+                    local col = garageSys:MakePresetColor(2)
+                    local cnt = vc:Cb2079ApplyUnderglow(col, true)
+                    if cnt ~= 4 then
+                        return "abort", "Expected 4/4 cb2079_underglow_* lights active, got " .. tostring(cnt)
+                    end
+                    return "done", "Hot Magenta neon underglow active (4/4 lights)"
+                end
+            },
+            helpers.waitDelayStep("wait_underglow_settle", 0.4),
+            helpers.requestScreenshotStep(name, "neon_underglow_night_front34"),
+            {
+                name = "verify_standstill_nos_purge",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.nightVeh
+                    if not v or not driftSys then
+                        return "abort", "Missing vehicle or DriftPhysicsSystem"
+                    end
+                    if not ctx.data.purgeStarted then
+                        ctx.data.purgeBefore = driftSys:GetNosPurgeCount()
+                        if not driftSys:TriggerNosPurgeForTest(v) then
+                            return "abort", "TriggerNosPurgeForTest(v) returned false"
+                        end
+                        ctx.data.purgeStarted = true
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.6 then
+                        return "wait"
+                    end
+                    if not driftSys:IsNosPurgeActive() or driftSys:GetNosPurgeCount() <= (ctx.data.purgeBefore or 0) then
+                        return "abort", string.format("NOS purge failed: active=%s count=%d->%d", tostring(driftSys:IsNosPurgeActive()), ctx.data.purgeBefore or 0, driftSys:GetNosPurgeCount())
+                    end
+                    return "done", string.format("standstill NOS purge active (timer=%.2fs count=%d)", driftSys:GetNosPurgeTimer(), driftSys:GetNosPurgeCount())
+                end
+            },
+            helpers.requestScreenshotStep(name, "nos_purge_standstill_smoke"),
+            {
+                name = "stage_rear_and_nos_exhaust_glow",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.nightVeh
+                    if not v or not garageSys or not driftSys then
+                        return "abort", "Missing systems or vehicle"
+                    end
+                    driftSys:StopNosPurge()
+                    if not garageSys:StageShowcaseVehicle(v, 1, 5, 5.2, -45.0) then
+                        return "abort", "Rear 3/4 StageShowcaseVehicle failed"
+                    end
+                    garageSys:ApplyLightChannelToVehicle(v, 3, 1)
+                    if not driftSys:TriggerNosExhaustVisualForTest(v, true) then
+                        return "abort", "TriggerNosExhaustVisualForTest(v, true) failed"
+                    end
+                    local vc = v:GetVehicleComponent()
+                    local nosCnt = vc and vc:Cb2079SetNosExhaustLight(true) or 0
+                    if nosCnt ~= 1 then
+                        return "abort", "Expected cb2079_nos_light active (1/1), got " .. tostring(nosCnt)
+                    end
+                    return "done", "Rear 3/4 Cyber Cyan underglow + electric blue NOS exhaust glow active"
+                end
+            },
+            helpers.waitDelayStep("wait_exhaust_glow_settle", 0.4),
+            helpers.requestScreenshotStep(name, "nos_exhaust_glow_rear34"),
+            {
+                name = "verify_maimai_ineligible_and_swap_to_hella_wheelie",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not driftSys or not stateSys then
+                        return "abort", "Missing systems for wheelie check"
+                    end
+                    if not ctx.data.hellaWheelieSpawned then
+                        local maimai = ctx.data.nightVeh
+                        if maimai then
+                            if driftSys:IsNosWheelieEligible(maimai) then
+                                return "abort", "Compact MaiMai must NOT be NOS wheelie eligible!"
+                            end
+                            driftSys:TriggerNosExhaustVisualForTest(maimai, false)
+                        end
+                        garageSys:StopSpinnerTickLoop()
+                        garageSys:DespawnShowcaseStanceVehicle(1, 1)
+                        ctx.data.nightVeh = nil
+                        ctx.data.hellaWheelieSpawned = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed for Hella wheelie test"
+                        end
+                        return "wait"
+                    end
+                    local h = garageSys:GetLastAttachedVehicle()
+                    if h and stateSys:GetSlotForRecord(h:GetRecordID()) == 3 then
+                        ctx.data.hellaVeh = h
+                        garageSys:StageShowcaseVehicle(h, 3, 1, 5.8, 140.0)
+                        if not driftSys:IsNosWheelieEligible(h) then
+                            return "abort", "Muscle Hella (Slot 3) must be NOS wheelie eligible!"
+                        end
+                        ctx.data.wheelieImpBefore = driftSys:GetNosWheelieImpulseCount()
+                        if not driftSys:TriggerNosWheelieForTest(h) then
+                            return "abort", "TriggerNosWheelieForTest(hella) returned false"
+                        end
+                        return "done", "MaiMai rejected & Hella muscle wheelie latched"
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "verify_hella_wheelie_impulses",
+                timeoutSec = 4.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if not driftSys then
+                        return "abort", "Missing DriftPhysicsSystem"
+                    end
+                    if ctx.stepElapsed < 0.35 then
+                        return "wait"
+                    end
+                    local impAfter = driftSys:GetNosWheelieImpulseCount()
+                    if not driftSys:IsNosWheelieActive() or impAfter <= (ctx.data.wheelieImpBefore or 0) then
+                        return "abort", string.format("Hella wheelie did not fire impulses: active=%s imp=%d->%d", tostring(driftSys:IsNosWheelieActive()), ctx.data.wheelieImpBefore or 0, impAfter)
+                    end
+                    return "done", string.format("Hella wheelie active=true impulses=%d->%d", ctx.data.wheelieImpBefore or 0, impAfter)
+                end
+            },
+            {
+                name = "cleanup_night_showcase",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.nightVeh
+                    if driftSys then
+                        driftSys:StopNosPurge()
+                        driftSys:StopNosWheelie()
+                        if v then driftSys:TriggerNosExhaustVisualForTest(v, false) end
+                    end
+                    if garageSys then
+                        garageSys:StopSpinnerTickLoop()
+                        garageSys:DespawnShowcaseStanceVehicle(1, 1)
+                        garageSys:DespawnShowcaseVehicle(3)
+                        garageSys:SetShowcaseTime(13, 30)
+                    end
+                    ctx.data.nightVeh = nil
+                    ctx.data.hellaVeh = nil
+                    return "done", "night showcase & Hella wheelie cleaned up, daylight restored"
+                end
+            }
+        }
     end
 
     return nil, "Unknown scenario: " .. tostring(name)

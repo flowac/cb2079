@@ -31,6 +31,17 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_currentVehicleSpeed: Float;
     private let m_lastImpulseMagnitude: Float;
 
+    // Direct driving NOS input, exhaust glow & standstill NFS U2 NOS purge state
+    private let m_inputListeningPlayer: wref<PlayerPuppet>;
+    private let m_shiftNosLatched: Bool;
+    private let m_nosExhaustVehicle: wref<VehicleObject>;
+    private let m_nosPurgeVehicle: wref<VehicleObject>;
+    private let m_nosPurgeTimer: Float;
+    private let m_nosPurgeCount: Int32;
+    private let m_nosWheelieActive: Bool;
+    private let m_nosWheelieVehicle: wref<VehicleObject>;
+    private let m_nosWheelieImpulseCount: Int32;
+
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079DriftPhysicsSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079DriftPhysicsSystem") as Edgerunners2079DriftPhysicsSystem;
     }
@@ -42,16 +53,84 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
         this.StopTickLoop();
+        this.UnregisterDrivingInput();
+        this.StopNosPurge();
+        this.SetNosExhaustLightState(null, false);
         this.m_activeDriftScore = 0.0;
         this.m_driftMultiplier = 1.0;
         this.m_driftAngleDeg = 0.0;
         this.m_isDrifting = false;
         this.m_nitrousActiveTimer = 0.0;
+        this.m_shiftNosLatched = false;
+        this.m_nosPurgeCount = 0;
+        this.m_nosWheelieActive = false;
+        this.m_nosWheelieVehicle = null;
+        this.m_nosWheelieImpulseCount = 0;
         this.EnsureTickLoopStarted();
     }
 
     public func OnDetach() -> Void {
         this.StopTickLoop();
+        this.m_inputListeningPlayer = null;
+        this.m_nosExhaustVehicle = null;
+        this.m_nosPurgeVehicle = null;
+        this.m_nosPurgeTimer = 0.0;
+        this.m_shiftNosLatched = false;
+        this.m_nosWheelieActive = false;
+        this.m_nosWheelieVehicle = null;
+    }
+
+    public func RegisterDrivingInput(player: ref<PlayerPuppet>) -> Void {
+        if !IsDefined(player) {
+            return;
+        }
+        if Equals(this.m_inputListeningPlayer, player) {
+            return;
+        }
+        this.UnregisterDrivingInput();
+        player.RegisterInputListener(this, n"LeanFB");
+        player.RegisterInputListener(this, n"VehicleHorn");
+        this.m_inputListeningPlayer = player;
+        this.m_shiftNosLatched = false;
+    }
+
+    public func UnregisterDrivingInput() -> Void {
+        let p: ref<PlayerPuppet> = this.m_inputListeningPlayer;
+        if IsDefined(p) {
+            p.UnregisterInputListener(this);
+        }
+        this.m_inputListeningPlayer = null;
+        this.m_shiftNosLatched = false;
+    }
+
+    protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) || Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
+            return false;
+        }
+        let veh: ref<VehicleObject> = player.GetMountedVehicle();
+        if !IsDefined(veh) || !veh.IsPlayerDriver() {
+            return false;
+        }
+        let actName: CName = ListenerAction.GetName(action);
+        if player.PlayerLastUsedKBM() {
+            if Equals(actName, n"LeanFB") {
+                let val: Float = ListenerAction.GetValue(action);
+                // Accept both Left Shift (+1.0) and Left Ctrl (-1.0) on KBM; latched until neutral
+                if AbsF(val) > 0.5 && !this.m_shiftNosLatched {
+                    this.m_shiftNosLatched = true;
+                    this.TriggerNitrous();
+                } else if AbsF(val) <= 0.2 {
+                    this.m_shiftNosLatched = false;
+                }
+            }
+        } else {
+            if Equals(actName, n"VehicleHorn") && ListenerAction.IsButtonJustPressed(action) {
+                this.TriggerNitrous();
+            }
+        }
+        return false;
     }
 
     public func EnsureTickLoopStarted() -> Void {
@@ -94,8 +173,192 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func GetNitrousActiveTimer() -> Float { return this.m_nitrousActiveTimer; }
     public func GetCurrentVehicleSpeed() -> Float { return this.m_currentVehicleSpeed; }
     public func GetLastImpulseMagnitude() -> Float { return this.m_lastImpulseMagnitude; }
+    public func IsNosPurgeActive() -> Bool { return this.m_nosPurgeTimer > 0.0; }
+    public func GetNosPurgeTimer() -> Float { return this.m_nosPurgeTimer; }
+    public func GetNosPurgeCount() -> Int32 { return this.m_nosPurgeCount; }
+    public func IsNosWheelieActive() -> Bool { return this.m_nosWheelieActive; }
+    public func GetNosWheelieImpulseCount() -> Int32 { return this.m_nosWheelieImpulseCount; }
     public func SetNitrousChargeForTest(val: Float) -> Void { this.m_nitrousCharge = ClampF(val, 0.0, 200.0); }
     public func AddRaceSessionDriftScoreForTest(delta: Int32) -> Void { this.m_raceSessionDriftScore += Cast<Float>(delta); }
+
+    public func IsNosWheelieEligible(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) {
+            return false;
+        }
+        let recId: TweakDBID = veh.GetRecordID();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if IsDefined(stateSys) {
+            let slot: Int32 = stateSys.GetSlotForRecord(recId);
+            // Exclude compact/rally/touge beaters (MaiMai 0/1, Galena 2, Hozuki 4)
+            if slot == 0 || slot == 1 || slot == 2 || slot == 4 {
+                return false;
+            }
+            // Select heavy muscle / drag slots: Hella (3), Type-66 Rozar (5), Alvarado Ozob (7),
+            // Type-66 Hoon Rebecca (8), Type-66 GT Falco (11), Sport R-7 Meredith (12)
+            if slot == 3 || slot == 5 || slot == 7 || slot == 8 || slot == 11 || slot == 12 {
+                return true;
+            }
+        }
+        return recId == t"Vehicle.v_standard2_archer_hella_player"
+            || recId == t"Vehicle.v_sport2_quadra_type66_player"
+            || recId == t"Vehicle.v_sport2_quadra_type66_gt_player"
+            || recId == t"Vehicle.v_sport2_quadra_type66_avenger_player"
+            || recId == t"Vehicle.v_sport2_quadra_type66_nomad_player"
+            || recId == t"Vehicle.v_sport2_quadra_type66_nomad_ncu_player"
+            || recId == t"Vehicle.v_sport2_quadra_type66_nomad_tribute"
+            || recId == t"Vehicle.v_sport2_quadra_type66_02_player"
+            || recId == t"Vehicle.v_sport1_quadra_turbo_player"
+            || recId == t"Vehicle.v_sport1_quadra_turbo_r_player"
+            || recId == t"Vehicle.v_sport1_quadra_sport_r7_player"
+            || recId == t"Vehicle.v_sport1_quadra_sport_r7_mrhands"
+            || recId == t"Vehicle.v_sport2_villefort_alvarado_player"
+            || recId == t"Vehicle.v_sport2_villefort_alvarado_valentinos_player"
+            || recId == t"Vehicle.v_standard3_thorton_mackinaw_player"
+            || recId == t"Vehicle.v_standard3_thorton_mackinaw_ncu_player"
+            || recId == t"Vehicle.v_standard3_thorton_mackinaw_02_player"
+            || recId == t"Vehicle.cb2079_ai_rival_drift"
+            || recId == t"Vehicle.cb2079_ai_rival_prototype";
+    }
+
+    public func StopNosWheelie() -> Void {
+        this.m_nosWheelieActive = false;
+        this.m_nosWheelieVehicle = null;
+    }
+
+    public func TriggerNosWheelieForTest(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() || !this.IsNosWheelieEligible(veh) {
+            return false;
+        }
+        this.m_nitrousCharge = MaxF(this.m_nitrousCharge, 60.0);
+        this.m_nitrousActiveTimer = 1.5;
+        this.m_nosWheelieActive = true;
+        this.m_nosWheelieVehicle = veh;
+        this.EnsureTickLoopStarted();
+        return true;
+    }
+
+    // Pure zero-net-force pitch torque couple (+Z at front axle, -Z at rear axle) so rear tires stay planted
+    private func ApplyWheeliePitchCouple(veh: ref<VehicleObject>, pitchDv: Float) -> Void {
+        if !IsDefined(veh) || AbsF(pitchDv) <= 0.0005 {
+            return;
+        }
+        let mass: Float = ClampF(veh.GetTotalMass(), 900.0, 2600.0);
+        let impZ: Float = pitchDv * mass;
+        let pos: Vector4 = veh.GetWorldPosition();
+        let fwd: Vector4 = veh.GetWorldForward();
+
+        let frontPos: Vector4;
+        frontPos.X = pos.X + fwd.X * 1.55;
+        frontPos.Y = pos.Y + fwd.Y * 1.55;
+        frontPos.Z = pos.Z + 0.35;
+        frontPos.W = 1.0;
+
+        let rearPos: Vector4;
+        rearPos.X = pos.X - fwd.X * 1.55;
+        rearPos.Y = pos.Y - fwd.Y * 1.55;
+        rearPos.Z = pos.Z + 0.35;
+        rearPos.W = 1.0;
+
+        let upImp: Vector4;
+        upImp.X = 0.0; upImp.Y = 0.0; upImp.Z = impZ; upImp.W = 0.0;
+        let dnImp: Vector4;
+        dnImp.X = 0.0; dnImp.Y = 0.0; dnImp.Z = -impZ; dnImp.W = 0.0;
+
+        let evtFront: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+        evtFront.radius = 1.2;
+        evtFront.worldPosition = Vector4.Vector4To3(frontPos);
+        evtFront.worldImpulse = Vector4.Vector4To3(upImp);
+        veh.QueueEvent(evtFront);
+
+        let evtRear: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+        evtRear.radius = 1.2;
+        evtRear.worldPosition = Vector4.Vector4To3(rearPos);
+        evtRear.worldImpulse = Vector4.Vector4To3(dnImp);
+        veh.QueueEvent(evtRear);
+    }
+
+    private func SetNosExhaustLightState(veh: ref<VehicleObject>, active: Bool) -> Void {
+        if !active {
+            let prev: ref<VehicleObject> = this.m_nosExhaustVehicle;
+            if IsDefined(prev) && prev.IsAttached() {
+                let prevVc: ref<VehicleComponent> = prev.GetVehicleComponent();
+                if IsDefined(prevVc) {
+                    prevVc.Cb2079SetNosExhaustLight(false);
+                }
+            }
+            if IsDefined(veh) && veh.IsAttached() && !Equals(veh, prev) {
+                let vcOff: ref<VehicleComponent> = veh.GetVehicleComponent();
+                if IsDefined(vcOff) {
+                    vcOff.Cb2079SetNosExhaustLight(false);
+                }
+            }
+            this.m_nosExhaustVehicle = null;
+            return;
+        }
+        if IsDefined(veh) && veh.IsAttached() {
+            let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+            if IsDefined(vc) {
+                vc.Cb2079SetNosExhaustLight(true);
+            }
+            this.m_nosExhaustVehicle = veh;
+        }
+    }
+
+    public func StopNosPurge() -> Void {
+        let prev: ref<VehicleObject> = this.m_nosPurgeVehicle;
+        if IsDefined(prev) && prev.IsAttached() {
+            GameObjectEffectHelper.BreakEffectLoopEvent(prev, n"cooler_destro_fx");
+            GameObjectEffectHelper.BreakEffectLoopEvent(prev, n"damage_engine_stage1");
+            let vc: ref<VehicleComponent> = prev.GetVehicleComponent();
+            if IsDefined(vc) {
+                vc.Cb2079SetNosPurgeLight(false);
+            }
+        }
+        this.m_nosPurgeVehicle = null;
+        this.m_nosPurgeTimer = 0.0;
+    }
+
+    private func StartNosPurgeOnVehicle(veh: ref<VehicleObject>, bypassCharge: Bool) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return false;
+        }
+        if !bypassCharge && (this.m_nosPurgeTimer > 0.0 || this.m_nitrousCharge < 10.0) {
+            return false;
+        }
+        this.StopNosPurge();
+        if !bypassCharge {
+            this.m_nitrousCharge = MaxF(0.0, this.m_nitrousCharge - 10.0);
+        }
+        this.m_nosPurgeVehicle = veh;
+        this.m_nosPurgeTimer = 1.4;
+        this.m_nosPurgeCount += 1;
+        this.EnsureTickLoopStarted();
+
+        GameObjectEffectHelper.StartEffectEvent(veh, n"cooler_destro_fx", false);
+        GameObjectEffectHelper.StartEffectEvent(veh, n"damage_engine_stage1", false);
+        let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+        if IsDefined(vc) {
+            vc.Cb2079SetNosPurgeLight(true);
+        }
+        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(this.GetGameInstance());
+        if IsDefined(hudSys) {
+            hudSys.ShowBanner("NOS PURGE - VENTING LINE");
+        }
+        return true;
+    }
+
+    public func TriggerNosPurgeForTest(veh: ref<VehicleObject>) -> Bool {
+        return this.StartNosPurgeOnVehicle(veh, true);
+    }
+
+    public func TriggerNosExhaustVisualForTest(veh: ref<VehicleObject>, active: Bool) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            this.SetNosExhaustLightState(null, false);
+            return false;
+        }
+        this.SetNosExhaustLightState(veh, active);
+        return true;
+    }
 
     public func ToggleDriftMode() -> Bool {
         let gi: GameInstance = this.GetGameInstance();
@@ -113,15 +376,35 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     public func TriggerNitrous() -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        let veh: ref<VehicleObject> = IsDefined(player) ? player.GetMountedVehicle() : null;
+        if IsDefined(veh) && veh.IsPlayerDriver() {
+            let speed: Float = Vector4.Length2D(veh.GetLinearVelocity());
+            if speed < 1.5 {
+                return this.StartNosPurgeOnVehicle(veh, false);
+            }
+        }
         if this.m_nitrousCharge < 20.0 {
             return false;
         }
-        let gi: GameInstance = this.GetGameInstance();
+        this.StopNosPurge();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
         let slot: Int32 = IsDefined(stateSys) ? stateSys.GetActivePlayerVehicleSlot() : -1;
         let tNos: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotHandlingSlider(slot, 1) : 0;
         let nosDrainMult: Float = 1.0 + Cast<Float>(tNos) * 0.08;
         this.m_nitrousActiveTimer = 2.0 / nosDrainMult;
+        if IsDefined(veh) && veh.IsPlayerDriver() {
+            this.SetNosExhaustLightState(veh, true);
+            let launchSpeed: Float = Vector4.Length2D(veh.GetLinearVelocity());
+            // Latch drag wheelstand on select muscle cars below 40 mph (17.88 m/s)
+            if launchSpeed >= 1.5 && launchSpeed < 17.88 && !veh.IsFlippedOver() && this.IsNosWheelieEligible(veh) {
+                this.m_nosWheelieActive = true;
+                this.m_nosWheelieVehicle = veh;
+            } else {
+                this.StopNosWheelie();
+            }
+        }
         let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
         if IsDefined(hudSys) {
             hudSys.ShowBanner("NITROUS ENGAGED");
@@ -218,6 +501,46 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if IsDefined(aiSys) {
             aiSys.OnDrivingTick(dt);
         }
+
+        // Tick standstill NOS purge outside player-mounted branch so GITL tests tick down cleanly on foot too
+        if this.m_nosPurgeTimer > 0.0 {
+            this.m_nosPurgeTimer = MaxF(0.0, this.m_nosPurgeTimer - dt);
+            let pVeh: ref<VehicleObject> = this.m_nosPurgeVehicle;
+            if this.m_nosPurgeTimer <= 0.0 || !IsDefined(pVeh) || !pVeh.IsAttached() || Vector4.Length2D(pVeh.GetLinearVelocity()) >= 2.5 {
+                this.StopNosPurge();
+            }
+        }
+
+        // Tick muscle-car NOS wheelstand (<40 mph latch -> releases at 80 mph = 35.76 m/s)
+        if this.m_nosWheelieActive {
+            let wVeh: ref<VehicleObject> = this.m_nosWheelieVehicle;
+            if this.m_nitrousActiveTimer <= 0.0 || !IsDefined(wVeh) || !wVeh.IsAttached() {
+                this.StopNosWheelie();
+            } else {
+                let wPs: ref<VehicleComponentPS> = wVeh.GetVehiclePS();
+                let wSpd: Float = Vector4.Length2D(wVeh.GetLinearVelocity());
+                if wSpd >= 35.76 || wVeh.IsFlippedOver() || (IsDefined(wPs) && wPs.GetIsSubmerged()) {
+                    this.StopNosWheelie();
+                } else {
+                    let wFwd: Vector4 = wVeh.GetWorldForward();
+                    let pitchSin: Float = wFwd.Z;
+                    let pitchDv: Float = 0.0;
+                    if pitchSin < 0.24 {
+                        pitchDv = ClampF((0.26 - pitchSin) * 14.0 * dt, 0.0, 0.95);
+                    } else if pitchSin > 0.28 {
+                        pitchDv = -ClampF((pitchSin - 0.26) * 18.0 * dt, 0.0, 0.85);
+                    }
+                    if AbsF(pitchDv) > 0.0005 {
+                        this.ApplyWheeliePitchCouple(wVeh, pitchDv);
+                        this.m_nosWheelieImpulseCount += 1;
+                    }
+                    // When triggered on foot for GITL tests, tick down m_nitrousActiveTimer so it expires cleanly
+                    if !wVeh.IsPlayerDriver() {
+                        this.m_nitrousActiveTimer = MaxF(0.0, this.m_nitrousActiveTimer - dt);
+                    }
+                }
+            }
+        }
         this.ScheduleNextTick(gen);
     }
 
@@ -305,6 +628,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             if this.m_nitrousActiveTimer > 0.0 && this.m_nitrousCharge > 0.0 {
                 this.m_nitrousActiveTimer = MaxF(0.0, this.m_nitrousActiveTimer - dt);
                 this.m_nitrousCharge = MaxF(0.0, this.m_nitrousCharge - (dt * 28.0 * nosDrainMult));
+                this.SetNosExhaustLightState(veh, true);
                 if speed < topSpeedCap {
                     let nosAccel: Float = (8.5 + Cast<Float>(nosLvl) * 1.8 + Cast<Float>(engLvl) * 0.9) * nosPowerMult;
                     let boostDv: Float = ClampF(nosAccel * dt, 0.0, 1.2);
@@ -315,6 +639,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     boostVec.W = 0.0;
                     this.ApplyVehicleDeltaV(veh, boostVec);
                 }
+                if this.m_nitrousActiveTimer <= 0.0 || this.m_nitrousCharge <= 0.0 {
+                    this.SetNosExhaustLightState(veh, false);
+                }
+            } else if IsDefined(this.m_nosExhaustVehicle) && Equals(this.m_nosExhaustVehicle, veh) {
+                this.SetNosExhaustLightState(veh, false);
             }
         }
 
@@ -384,14 +713,31 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
     let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) && veh.IsPlayerDriver() {
-        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(veh.GetGame());
+        let gi: GameInstance = veh.GetGame();
+        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
         if IsDefined(driftSys) {
             driftSys.EnsureTickLoopStarted();
+            driftSys.RegisterDrivingInput(GetPlayer(gi));
         }
-        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(veh.GetGame());
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
         if IsDefined(garageSys) {
             garageSys.ApplyPersistedSlotCustomizations(veh);
         }
     }
     return ret;
+}
+
+@wrapMethod(VehicleComponent)
+protected cb func OnUnmountingEvent(evt: ref<UnmountingEvent>) -> Bool {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) {
+        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(veh.GetGame());
+        if IsDefined(driftSys) {
+            driftSys.UnregisterDrivingInput();
+            driftSys.StopNosPurge();
+            driftSys.StopNosWheelie();
+            driftSys.TriggerNosExhaustVisualForTest(veh, false);
+        }
+    }
+    return wrappedMethod(evt);
 }

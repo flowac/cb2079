@@ -316,6 +316,85 @@ function New-ClonedCarPartPair {
     return @($c, $ch)
 }
 
+function New-ClonedVehicleLightPair {
+    param(
+        $TemplateComp,
+        $TemplateChunk,
+        [string]$CompName,
+        [string]$LightType,
+        [string]$Cruid,
+        [ref]$NextHandleId,
+        [double[]]$PosMeters,
+        [double]$Radius,
+        [double]$Intensity,
+        [int]$ScaleVolFog,
+        [int[]]$ColorRGB,
+        [double]$FlickerStrength = 0.0,
+        [double]$FlickerPeriod = 0.0
+    )
+    $c = Deep-Clone $TemplateComp
+    $ch = Deep-Clone $TemplateChunk
+    $px = Meters-ToBits $PosMeters[0]
+    $py = Meters-ToBits $PosMeters[1]
+    $pz = Meters-ToBits $PosMeters[2]
+
+    foreach ($o in @($c, $ch)) {
+        $o.name.'$value' = $CompName
+        $o.id = $Cruid
+        Set-JsonProp -Obj $o -Name "isEnabled" -Value 1
+        Set-JsonProp -Obj $o -Name "turnOnByDefault" -Value 0
+        Set-JsonProp -Obj $o -Name "emissiveOnly" -Value 0
+        Set-JsonProp -Obj $o -Name "sceneDiffuse" -Value 1
+        Set-JsonProp -Obj $o -Name "sceneSpecular" -Value 1
+        Set-JsonProp -Obj $o -Name "sceneSpecularScale" -Value 100
+        Set-JsonProp -Obj $o -Name "useInParticles" -Value 1
+        Set-JsonProp -Obj $o -Name "useInTransparents" -Value 1
+        Set-JsonProp -Obj $o -Name "useInFog" -Value 1
+        Set-JsonProp -Obj $o -Name "isDestructible" -Value 0
+        Set-JsonProp -Obj $o -Name "autoHideDistance" -Value 65
+        Set-JsonProp -Obj $o -Name "type" -Value "LT_Point"
+        Set-JsonProp -Obj $o -Name "unit" -Value "LU_Lumen"
+        Set-JsonProp -Obj $o -Name "enableLocalShadows" -Value 0
+        Set-JsonProp -Obj $o -Name "lightType" -Value $LightType
+        Set-JsonProp -Obj $o -Name "radius" -Value $Radius
+        Set-JsonProp -Obj $o -Name "intensity" -Value $Intensity
+        Set-JsonProp -Obj $o -Name "scaleVolFog" -Value $ScaleVolFog
+
+        if ($null -ne $o.PSObject.Properties["color"] -and $null -ne $o.color) {
+            $o.color.Red = [int]$ColorRGB[0]
+            $o.color.Green = [int]$ColorRGB[1]
+            $o.color.Blue = [int]$ColorRGB[2]
+            $o.color.Alpha = 255
+        }
+        if ($null -ne $o.PSObject.Properties["flicker"] -and $null -ne $o.flicker) {
+            Set-JsonProp -Obj $o.flicker -Name "flickerStrength" -Value $FlickerStrength
+            Set-JsonProp -Obj $o.flicker -Name "flickerPeriod" -Value $FlickerPeriod
+            Set-JsonProp -Obj $o.flicker -Name "positionOffset" -Value 0.0
+        }
+
+        $o.localTransform.Position.x.Bits = $px
+        $o.localTransform.Position.y.Bits = $py
+        $o.localTransform.Position.z.Bits = $pz
+        $o.localTransform.Orientation.i = 0
+        $o.localTransform.Orientation.j = 0
+        $o.localTransform.Orientation.k = 0
+        $o.localTransform.Orientation.r = 1
+        if ($null -ne $o.PSObject.Properties["parentTransform"] -and $null -ne $o.parentTransform -and $null -ne $o.parentTransform.PSObject.Properties["Data"] -and $null -ne $o.parentTransform.Data) {
+            $o.parentTransform.Data.bindName.'$value' = "vehicle_slots"
+            $o.parentTransform.Data.slotName.'$value' = "Base"
+        }
+    }
+    if ($null -ne $c.PSObject.Properties["parentTransform"] -and $null -ne $ch.PSObject.Properties["parentTransform"]) {
+        if ($null -ne $c.parentTransform.PSObject.Properties["HandleRefId"] -and $null -ne $ch.parentTransform.PSObject.Properties["HandleId"]) {
+            $NextHandleId.Value++
+            $hid = [string]$NextHandleId.Value
+            $c.parentTransform.HandleRefId = $hid
+            $ch.parentTransform.HandleId = $hid
+        }
+    }
+    return @($c, $ch)
+}
+
 function Build-BeaterCustomAppJson {
     param(
         $FullAppObj,
@@ -332,6 +411,7 @@ function Build-BeaterCustomAppJson {
         [hashtable]$EcuPlacement,
         [string]$EcuCruid,
         [object[]]$CustomParts,
+        [hashtable]$LightLayout = $null,
         $StaticPartTemplateComp = $null,
         $StaticPartTemplateChunk = $null
     )
@@ -353,6 +433,8 @@ function Build-BeaterCustomAppJson {
     $keptChunks = New-Object System.Collections.ArrayList
     $partTemplateComp = $StaticPartTemplateComp
     $partTemplateChunk = $StaticPartTemplateChunk
+    $lightTemplateComp = $null
+    $lightTemplateChunk = $null
     $vcIdx = -1
 
     for ($i = 0; $i -lt $origComps.Count; $i++) {
@@ -369,6 +451,10 @@ function Build-BeaterCustomAppJson {
         if ($null -eq $partTemplateComp -and $ctype -in @("entMeshComponent", "entPhysicalMeshComponent") -and $cname -in $WheelCompNames) {
             $partTemplateComp = Deep-Clone $c
             $partTemplateChunk = Deep-Clone $ch
+        }
+        if ($null -eq $lightTemplateComp -and $ctype -eq "vehicleLightComponent") {
+            $lightTemplateComp = Deep-Clone $c
+            $lightTemplateChunk = Deep-Clone $ch
         }
 
         if ($cname -in $DisableCompNames) {
@@ -427,6 +513,28 @@ function Build-BeaterCustomAppJson {
             -YawDeg $pYaw -ScaleXYZ $pScale -PosBitsOverride $pBits
         [void]$keptComps.Add($pair[0])
         [void]$keptChunks.Add($pair[1])
+    }
+
+    if ($null -ne $LightLayout) {
+        if ($null -eq $lightTemplateComp) { throw "[$TargetAppName] Missing vanilla vehicleLightComponent template." }
+        $baseCruidInt = [int64]$EcuCruid
+        $lightSpecs = @(
+            @{ Name = "cb2079_underglow_l";     Type = "Utility"; Pos = $LightLayout.UnderglowL; Radius = 2.8; Intensity = 550.0; Fog = 25; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 1 },
+            @{ Name = "cb2079_underglow_r";     Type = "Utility"; Pos = $LightLayout.UnderglowR; Radius = 2.8; Intensity = 550.0; Fog = 25; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 2 },
+            @{ Name = "cb2079_underglow_f";     Type = "Utility"; Pos = $LightLayout.UnderglowF; Radius = 2.8; Intensity = 550.0; Fog = 25; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 3 },
+            @{ Name = "cb2079_underglow_b";     Type = "Utility"; Pos = $LightLayout.UnderglowB; Radius = 2.8; Intensity = 550.0; Fog = 25; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 4 },
+            @{ Name = "cb2079_nos_light";       Type = "Default"; Pos = $LightLayout.NosExhaust; Radius = 4.0; Intensity = 850.0; Fog = 45; Color = @(30, 180, 255);  FStr = 0.45; FPer = 0.08; Off = 5 },
+            @{ Name = "cb2079_nos_purge_light"; Type = "Default"; Pos = $LightLayout.NosPurge;   Radius = 3.4; Intensity = 750.0; Fog = 60; Color = @(140, 235, 255); FStr = 0.35; FPer = 0.06; Off = 6 }
+        )
+        foreach ($ls in $lightSpecs) {
+            $lCruid = [string]($baseCruidInt + [int64]$ls.Off)
+            $lPair = New-ClonedVehicleLightPair -TemplateComp $lightTemplateComp -TemplateChunk $lightTemplateChunk `
+                -CompName $ls.Name -LightType $ls.Type -Cruid $lCruid -NextHandleId ([ref]$nextHid) `
+                -PosMeters $ls.Pos -Radius $ls.Radius -Intensity $ls.Intensity -ScaleVolFog $ls.Fog `
+                -ColorRGB $ls.Color -FlickerStrength $ls.FStr -FlickerPeriod $ls.FPer
+            [void]$keptComps.Add($lPair[0])
+            [void]$keptChunks.Add($lPair[1])
+        }
     }
 
     # Zero proxyMesh & parametersBuffer, rebuild CruidDict, resolvedDependencies, and AppearanceVisualController!
@@ -738,6 +846,14 @@ try {
             WidePosBits = 6291
             DisableComps = @()
             EcuPlacement = @{ Pos = @(0.24, -1.04, 0.14); Yaw = 180.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.72,  0.00, -0.30)
+                UnderglowR = @( 0.72,  0.00, -0.30)
+                UnderglowF = @( 0.00,  1.05, -0.30)
+                UnderglowB = @( 0.00, -1.00, -0.30)
+                NosExhaust = @( 0.00, -1.32, -0.24)
+                NosPurge   = @( 0.00,  0.78,  0.42)
+            }
             Specs = @(
                 # Clean GT-wing-only silhouette on touge_te37 (ducktail lives on street_ducktail)
                 @{ Name = "cb2079_maimai_touge_te37";      Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true;  EcuCruid = "920790000000001090"; Parts = @(
@@ -783,6 +899,14 @@ try {
             WidePosBits = -6816
             DisableComps = @("trunk_spoiler")
             EcuPlacement = @{ Pos = @(-0.34, 1.58, 0.02); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.85,  0.00, -0.44)
+                UnderglowR = @( 0.85,  0.00, -0.44)
+                UnderglowF = @( 0.00,  1.85, -0.44)
+                UnderglowB = @( 0.00, -1.85, -0.44)
+                NosExhaust = @( 0.00, -2.28, -0.32)
+                NosPurge   = @( 0.00,  1.35,  0.32)
+            }
             Specs = @(
                 @{ Name = "cb2079_galena_rally_groupb"; Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true;  EcuCruid = "920790000000002090"; Parts = @(
                     @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002001"; Enabled = 1 },
@@ -827,6 +951,14 @@ try {
             WidePosBits = -1966
             DisableComps = @()
             EcuPlacement = @{ Pos = @(-0.44, 1.96, 0.01); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.98,  0.00, -0.52)
+                UnderglowR = @( 0.98,  0.00, -0.52)
+                UnderglowF = @( 0.00,  2.45, -0.52)
+                UnderglowB = @( 0.00, -2.55, -0.52)
+                NosExhaust = @( 0.00, -3.12, -0.42)
+                NosPurge   = @( 0.00,  1.95,  0.38)
+            }
             Specs = @(
                 @{ Name = "cb2079_hella_interceptor"; Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $false; EcuCruid = "920790000000003090"; Parts = @(
                     @{ Name = "cb2079_hella_aero_01_interceptor";   Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_01_interceptor.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000003001"; Enabled = 1 },
@@ -873,6 +1005,14 @@ try {
             WidePosBits = 7209
             DisableComps = @("spoiler_player_01", "wing_a")
             EcuPlacement = @{ Pos = @(-0.36, 1.54, 0.02); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.92,  0.00, -0.48)
+                UnderglowR = @( 0.92,  0.00, -0.48)
+                UnderglowF = @( 0.00,  2.15, -0.48)
+                UnderglowB = @( 0.00, -1.95, -0.48)
+                NosExhaust = @( 0.00, -2.42, -0.36)
+                NosPurge   = @( 0.00,  1.55,  0.34)
+            }
             Specs = @(
                 @{ Name = "cb2079_hozuki_rocket_ducktail"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $true; EcuCruid = "920790000000004090"; Parts = @(
                     @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004001"; Enabled = 1 },
@@ -934,7 +1074,7 @@ try {
                 -WheelCompNames $bc.WheelComps -TireCompNames $bc.TireComps `
                 -WheelScale $bc.WheelScale -WheelPosBits $posBits `
                 -DisableCompNames $bc.DisableComps -EcuPlacement $bc.EcuPlacement -EcuCruid $as.EcuCruid `
-                -CustomParts $as.Parts -StaticPartTemplateComp $sharedPartComp -StaticPartTemplateChunk $sharedPartChunk
+                -CustomParts $as.Parts -LightLayout $bc.LightLayout -StaticPartTemplateComp $sharedPartComp -StaticPartTemplateChunk $sharedPartChunk
             [void]$expectedDepot.Add("$($bc.AppDepotDir)\$($as.Name).app")
         }
         $patchedEntJson = Join-Path $JsonDir ($bc.Key + ".patched.ent.json")
@@ -1076,8 +1216,11 @@ resource:
             }
             $hasEcu = $false
             $foundSpinners = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundLights = New-Object 'System.Collections.Generic.HashSet[string]'
+            $expectedLights = @("cb2079_underglow_l", "cb2079_underglow_r", "cb2079_underglow_f", "cb2079_underglow_b", "cb2079_nos_light", "cb2079_nos_purge_light")
             foreach ($chk in $chunks) {
                 $cn = if ($null -ne $chk.PSObject.Properties["name"] -and $null -ne $chk.name) { [string]$chk.name.'$value' } else { "" }
+                $chkType = [string]$chk.'$type'
                 if ($cn -eq "cb2079_ecu_laptop") {
                     $hasEcu = $true
                     if ([int]$chk.isEnabled -ne 0) { throw "ECU laptop must be isEnabled=0 by default in $($rf.Name)." }
@@ -1086,18 +1229,27 @@ resource:
                     if ([int]$chk.isEnabled -ne 1) { throw "Spinner component $cn must be isEnabled=1 in $($rf.Name)." }
                     [void]$foundSpinners.Add($cn)
                 }
-                if ($cn -match "^(cb2079_|wheel_(fl|fr|bl|br)_02$|wheel_0[12]_(fl|fr|bl|br))") {
+                if ($cn -in $expectedLights) {
+                    if ([int]$chk.emissiveOnly -ne 0 -or [int]$chk.turnOnByDefault -ne 0) {
+                        throw "Light guard fail on $($rf.Name)::${cn} (emissiveOnly=$($chk.emissiveOnly) turnOnByDefault=$($chk.turnOnByDefault))."
+                    }
+                    [void]$foundLights.Add($cn)
+                }
+                if ($chkType -notmatch 'LightComponent' -and $cn -match "^(cb2079_|wheel_(fl|fr|bl|br)_02$|wheel_0[12]_(fl|fr|bl|br))") {
                     if ([string]$chk.LODMode -ne "AlwaysVisible" -or [int]$chk.forceLODLevel -ne 0 -or [int]$chk.autoHideDistance -lt 80) {
                         throw "LOD guard fail on $($rf.Name)::$cn"
                     }
                 }
             }
             if (-not $hasEcu) { throw "Missing cb2079_ecu_laptop component in $($rf.Name)." }
+            if ($foundLights.Count -ne 6) {
+                throw "Light guard fail on $($rf.Name): expected 6 cb2079_* lights, found $($foundLights.Count)/6."
+            }
             if ($rf.Name -match '_spinner\.app$' -and $foundSpinners.Count -ne 4) {
                 throw "Spinner .app $($rf.Name) missing cb2079_spinner_{fl,fr,bl,br} (found $($foundSpinners.Count)/4)."
             }
             $spInfo = if ($rf.Name -match '_spinner\.app$') { " spinners=4/4" } else { "" }
-            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
+            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
         } elseif ($rf.Extension -eq ".ent") {
             $eaCount = @($ro.Data.RootChunk.appearances).Count
             $expC = $entExpectedCounts[$rf.Name]

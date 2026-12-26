@@ -543,7 +543,7 @@ private func Cb2079RenderEcuConsole() -> Void {
         this.Cb2079AddButton(canvas, "HEAD LIGHTS: #" + IntToString(l0), 24.0, 424.0, 488.0, 38.0, btnBg, cyan, 10, slot, 0);
         this.Cb2079AddButton(canvas, "BRAKE LIGHTS: #" + IntToString(l1), 528.0, 424.0, 488.0, 38.0, btnBg, cyan, 10, slot, 1);
         this.Cb2079AddButton(canvas, "INTERIOR LIGHTS: #" + IntToString(l2), 24.0, 476.0, 488.0, 38.0, btnBg, cyan, 10, slot, 2);
-        this.Cb2079AddButton(canvas, "UNDERGLOW / UTILITY: #" + IntToString(l3), 528.0, 476.0, 488.0, 38.0, btnBg, cyan, 10, slot, 3);
+        this.Cb2079AddButton(canvas, "UNDERGLOW: #" + IntToString(l3), 528.0, 476.0, 488.0, 38.0, btnBg, cyan, 10, slot, 3);
 
         this.Cb2079AddButton(canvas, "REPAIR BODYWORK & GLASS (750 E$)", 24.0, 540.0, 488.0, 42.0, activeBg, white, 11, slot, 0);
         this.Cb2079AddButton(canvas, "HEAT-DROP RESPRAY (1000 E$)", 528.0, 540.0, 488.0, 42.0, activeBg, yellow, 12, slot, 0);
