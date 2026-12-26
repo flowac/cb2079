@@ -77,6 +77,7 @@ foreach ($f in $changedFiles) {
     }
     if ($f -match 'GarageTuningSystem|HoodEcu|Edgerunners2079_CarMods') {
         [void]$scenarioSet.Add('car_mods_16_appearances_ecu_prop')
+        [void]$scenarioSet.Add('car_mods_visual_showcase')
     }
     if ($f -match 'LossAndPursuitSystem|StateSystem') {
         [void]$scenarioSet.Add('loss_submersion_busted_loaner')

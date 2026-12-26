@@ -29,6 +29,7 @@ Follow these operational guardrails for all *Cyberpunk 2077* character, hair, ou
 - **Submesh & under-garment parity:** Verify every exported GLB's submesh count/order matches its `.mesh` material slots 1:1, check body `chunkMask` against exposed skin zones (e.g., bare midriff or bare chest), and avoid single-submesh full bodysuits under tight coats when their upper torso cannot be masked out.
 - **LOD visibility:** Set `LODMode = AlwaysVisible` and `ForceLODLevel = 0` on every LOD0-only custom mesh so it never pops out at distance.
 - **`preloadLocalMaterialInstances` OOB crash guard (Patch 2.51):** Whenever replacing or appending `localMaterialBuffer.materials` on an imported/patched `.mesh`, clear `preloadLocalMaterialInstances = @()` and `preloadExternalMaterials = @()` (prevents `Cyberpunk2077.exe+0xDA3207` OOB access violation).
+- **`metal_base.remt` shader path guard (Patch 2.51):** Always use **`engine\materials\metal_base.remt`** (NEVER `base\materials\metal_base.remt`, which does not exist and renders 100% invisible in-game!), and explicitly bind `rRef:ITexture` slots `BaseColor`/`Metalness`/`Roughness` (and `Emissive` when emissive) to `engine\textures\small_white.xbm` (or a custom `.xbm`) and `Normal` to `engine\textures\small_flat_normal.xbm`.
 - **Round-trip validation:** Verify every packed `.archive` via WolvenKit round-trip unpack/CR2W checks and automated script/self-test suites before finishing.
 
 ## 6. Multi-Agent Host Timeshare (`tools/cp_lock.ps1` & `%LOCALAPPDATA%\cp_broker`)

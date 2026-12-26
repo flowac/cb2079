@@ -32,6 +32,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
     private let m_spawnGraceTimer: Float;
     private let m_respawnCount: Int32;
     private let m_rubberBandImpulseCount: Int32;
+    private let m_lastRubberBandAccel: Float;
     private let m_rbSurgeActive: Bool;
     private let m_splineActive: Bool;
     private let m_activeSplineRef: NodeRef;
@@ -88,6 +89,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         this.m_spawnGraceTimer = 0.0;
         this.m_respawnCount = 0;
         this.m_rubberBandImpulseCount = 0;
+        this.m_lastRubberBandAccel = 0.0;
         this.m_rbSurgeActive = false;
         this.m_splineActive = false;
         this.m_splineTarget = null;
@@ -107,6 +109,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
     public func GetRivalWaypointCount() -> Int32 { return ArraySize(this.m_waypoints); }
     public func GetBehindPlayerDist() -> Float { return this.m_behindPlayerDist; }
     public func GetRubberBandImpulseCount() -> Int32 { return this.m_rubberBandImpulseCount; }
+    public func GetLastRubberBandAccel() -> Float { return this.m_lastRubberBandAccel; }
     public func GetRespawnCount() -> Int32 { return this.m_respawnCount; }
     public func GetStuckTimer() -> Float { return this.m_stuckTimer; }
 
@@ -287,6 +290,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         this.m_spawnGraceTimer = 2.0;
         this.m_respawnCount = 0;
         this.m_rubberBandImpulseCount = 0;
+        this.m_lastRubberBandAccel = 0.0;
         this.m_rbSurgeActive = false;
         this.m_splineActive = false;
 
@@ -460,6 +464,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         this.m_cmdRefreshAccum = 0.0;
         this.m_hasPrevHeading = false;
         this.m_rbSurgeActive = false;
+        this.m_lastRubberBandAccel = 0.0;
         this.m_respawnCooldown = 1.5;
         this.m_respawnCount += 1;
         this.m_behindPlayerDist = 30.0;
@@ -510,7 +515,14 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         }
         if this.m_splineActive {
             this.DispatchSplineRacingCommand(this.m_activeSplineRef, this.m_splineTarget);
-        } else if ArraySize(this.m_waypoints) > 0 && this.m_waypointIdx >= 0 && this.m_waypointIdx < ArraySize(this.m_waypoints) {
+        } else if distMeters <= 8.0 || ArraySize(this.m_waypoints) == 0 {
+            let fwdTarget: Vector4;
+            fwdTarget.X = targetPos.X + refFwd.X * 45.0;
+            fwdTarget.Y = targetPos.Y + refFwd.Y * 45.0;
+            fwdTarget.Z = targetPos.Z;
+            fwdTarget.W = 1.0;
+            this.DispatchDriveToWaypoint(veh, fwdTarget, 14.0, MaxF(this.m_targetMaxSpeed, 28.0));
+        } else if this.m_waypointIdx >= 0 && this.m_waypointIdx < ArraySize(this.m_waypoints) {
             this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], 14.0, MaxF(this.m_targetMaxSpeed, 28.0));
         }
 
@@ -520,9 +532,37 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         this.m_flippedTimer = 0.0;
         this.m_cmdRefreshAccum = 0.0;
         this.m_rbSurgeActive = false;
+        this.m_lastRubberBandAccel = 0.0;
         this.m_hasPrevHeading = false;
         this.m_behindPlayerDist = distMeters;
         return true;
+    }
+
+    // Continuous monotonic catch-up curve across (-20m ahead .. +40m behind V), zero abrupt cliff
+    public func ComputeRubberBandAccel(behindDist: Float) -> Float {
+        if behindDist <= -20.0 || behindDist > 40.0 {
+            return 0.0;
+        }
+        if behindDist < 5.0 {
+            let u: Float = ClampF((behindDist + 20.0) / 25.0, 0.0, 1.0);
+            return 1.5 * u;
+        }
+        let t: Float = ClampF((behindDist - 5.0) / 35.0, 0.0, 1.0);
+        let blend: Float = 0.4 * t + 0.6 * t * t;
+        return 1.5 + 9.0 * blend;
+    }
+
+    public func ComputeRubberBandSpeedBonus(behindDist: Float) -> Float {
+        if behindDist <= -20.0 || behindDist > 40.0 {
+            return 0.0;
+        }
+        if behindDist < 5.0 {
+            let u: Float = ClampF((behindDist + 20.0) / 25.0, 0.0, 1.0);
+            return 3.0 * u;
+        }
+        let t: Float = ClampF((behindDist - 5.0) / 35.0, 0.0, 1.0);
+        let blend: Float = 0.4 * t + 0.6 * t * t;
+        return 3.0 + 9.0 * blend;
     }
 
     private func DispatchDriveToWaypoint(veh: ref<WheeledObject>, wp: Vector4, startSpeed: Float, maxSpeedOverride: Float) -> Void {
@@ -565,8 +605,8 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
         cmd.startFromClosest = true;
         cmd.rubberBandingBool = IsDefined(rubberBandTarget);
         cmd.rubberBandingTargetRef = rubberBandTarget;
-        cmd.rubberBandingTargetForwardOffset = 6.0;
-        cmd.rubberBandingMinDistance = 20.0;
+        cmd.rubberBandingTargetForwardOffset = 20.0;
+        cmd.rubberBandingMinDistance = 5.0;
         cmd.rubberBandingMaxDistance = 40.0;
         cmd.rubberBandingStopAndWait = false;
         cmd.rubberBandingTeleportToCatchUp = false;
@@ -663,6 +703,7 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
             this.ClearLocalState();
             return;
         }
+        this.m_lastRubberBandAccel = 0.0;
 
         let pos: Vector4 = veh.GetWorldPosition();
         let vel: Vector4 = veh.GetLinearVelocity();
@@ -817,13 +858,12 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
                 this.m_stabilizerImpulseCount += 1;
             }
 
-            // Two-layer rubber-band CoM catch-up boost (>20m..<=40m behind V, suppressed mid-corner >=22 deg)
-            if hasPlayer && behindDist > 20.0 && behindDist <= 40.0 && absSlipDeg < 22.0 {
-                let catchUpCap: Float = MaxF(playerSpeed, 16.0) + 12.0;
-                if speed < catchUpCap {
-                    let t: Float = ClampF((behindDist - 20.0) / 20.0, 0.0, 1.0);
-                    let accel: Float = 2.0 + t * 8.5;
-                    let dv: Float = ClampF(accel * dt, 0.0, 1.2);
+            // Continuous smooth CoM rubber-band catch-up (-20m ahead .. +40m behind V, suppressed mid-corner >=22 deg)
+            if hasPlayer && absSlipDeg < 22.0 {
+                let rbAccel: Float = this.ComputeRubberBandAccel(behindDist);
+                let catchUpCap: Float = MaxF(playerSpeed, 16.0) + this.ComputeRubberBandSpeedBonus(behindDist);
+                if rbAccel > 0.001 && speed < catchUpCap {
+                    let dv: Float = ClampF(rbAccel * dt, 0.0, 1.2);
                     let fLen2D: Float = SqrtF(fwd.X * fwd.X + fwd.Y * fwd.Y);
                     if fLen2D > 0.001 {
                         let boostVec: Vector4;
@@ -832,14 +872,16 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
                         boostVec.Z = 0.0;
                         boostVec.W = 0.0;
                         this.ApplyCoMDeltaV(veh, boostVec);
+                        this.m_lastRubberBandAccel = rbAccel;
                         this.m_rubberBandImpulseCount += 1;
                     }
-                    if !this.m_rbSurgeActive && !this.m_splineActive && wpCount > 0 && this.m_waypointIdx >= 0 && this.m_waypointIdx < wpCount {
+                    if !this.m_rbSurgeActive && !this.m_splineActive && behindDist >= 12.0 && wpCount > 0 && this.m_waypointIdx >= 0 && this.m_waypointIdx < wpCount {
                         this.m_rbSurgeActive = true;
                         this.DispatchDriveToWaypoint(veh, this.m_waypoints[this.m_waypointIdx], -1.0, MaxF(this.m_targetMaxSpeed, catchUpCap));
                     }
                 }
-            } else if behindDist <= 18.0 {
+            }
+            if behindDist <= 4.0 {
                 this.m_rbSurgeActive = false;
             }
         }

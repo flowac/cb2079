@@ -51,7 +51,7 @@ Render and **visually inspect directly** (`read_file`) before packing:
 2. Patch every custom `.mesh` JSON:
    - Clear **`preloadLocalMaterialInstances = @()`**, **`preloadExternalMaterials = @()`**, **`externalMaterials = @()`** (prevents `Cyberpunk2077.exe+0xDA3207` OOB crash).
    - For painted parts, clone the exact `multilayer_vehicle_destruction.mi` local material instance (preserving `CoatLayerMin = -1`, `CoatLayerMax = 21`) from vanilla donor `body_01.mesh`.
-   - For carbon/metal/emissive slots, build clean `base\materials\metal_base.remt` local material instances.
+   - For carbon/metal/emissive slots, build clean **`engine\materials\metal_base.remt`** (NEVER `base\materials\metal_base.remt`, which does not exist and renders 100% invisible!) local material instances with explicit `BaseColor`/`Metalness`/`Roughness` (`engine\textures\small_white.xbm`), `Normal` (`engine\textures\small_flat_normal.xbm`), and `Emissive` (`engine\textures\small_white.xbm` when emissive) texture refs.
 3. Patch every custom `.app` JSON (cloned from `player_01`):
    - **Strip `entAppearanceProxyMeshComponent`**, zero `proxyMesh.DepotPath`, and clear `parametersBuffer.parameterBuffers = @()` (prevents baked proxy z-fighting).
    - Set **`LODMode = "AlwaysVisible"`**, **`forceLODLevel = 0`**, **`autoHideDistance = 120`** on all custom `.mesh` components (both `components[i]` and `compiledData.Data.Chunks[i]`).

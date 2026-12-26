@@ -244,6 +244,7 @@ local function buildLiveSnapshot()
             snap.aiRivalActive = aiSys:IsRivalActive()
             snap.aiBehindDist = aiSys:GetBehindPlayerDist()
             snap.aiRbImpulses = aiSys:GetRubberBandImpulseCount()
+            snap.aiLastRbAccel = aiSys:GetLastRubberBandAccel()
             snap.aiRespawns = aiSys:GetRespawnCount()
         end)
     end

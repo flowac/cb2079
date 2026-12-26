@@ -51,6 +51,10 @@ public class Cb2079Facts {
         return StringToName("cb2079_s" + IntToString(slot) + "_camber");
     }
 
+    public static func SlotStance(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_stance");
+    }
+
     public static func SlotBodykit(slot: Int32) -> CName {
         return StringToName("cb2079_s" + IntToString(slot) + "_bodykit");
     }
@@ -320,25 +324,57 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             || recordID == t"Vehicle.cb2079_maimai_t0"
             || recordID == t"Vehicle.cb2079_maimai_t1"
             || recordID == t"Vehicle.cb2079_maimai_t2"
-            || recordID == t"Vehicle.cb2079_maimai_t3" { return 1; }
+            || recordID == t"Vehicle.cb2079_maimai_t3"
+            || recordID == t"Vehicle.cb2079_maimai_t0_slammed"
+            || recordID == t"Vehicle.cb2079_maimai_t0_lifted"
+            || recordID == t"Vehicle.cb2079_maimai_t1_slammed"
+            || recordID == t"Vehicle.cb2079_maimai_t1_lifted"
+            || recordID == t"Vehicle.cb2079_maimai_t2_slammed"
+            || recordID == t"Vehicle.cb2079_maimai_t2_lifted"
+            || recordID == t"Vehicle.cb2079_maimai_t3_slammed"
+            || recordID == t"Vehicle.cb2079_maimai_t3_lifted" { return 1; }
         // Slot 2: Thorton Galena G240
         if recordID == t"Vehicle.v_standard2_thorton_galena_player"
             || recordID == t"Vehicle.cb2079_galena_t0"
             || recordID == t"Vehicle.cb2079_galena_t1"
             || recordID == t"Vehicle.cb2079_galena_t2"
-            || recordID == t"Vehicle.cb2079_galena_t3" { return 2; }
+            || recordID == t"Vehicle.cb2079_galena_t3"
+            || recordID == t"Vehicle.cb2079_galena_t0_slammed"
+            || recordID == t"Vehicle.cb2079_galena_t0_lifted"
+            || recordID == t"Vehicle.cb2079_galena_t1_slammed"
+            || recordID == t"Vehicle.cb2079_galena_t1_lifted"
+            || recordID == t"Vehicle.cb2079_galena_t2_slammed"
+            || recordID == t"Vehicle.cb2079_galena_t2_lifted"
+            || recordID == t"Vehicle.cb2079_galena_t3_slammed"
+            || recordID == t"Vehicle.cb2079_galena_t3_lifted" { return 2; }
         // Slot 3: Archer Hella EC-D
         if recordID == t"Vehicle.v_standard2_archer_hella_player"
             || recordID == t"Vehicle.cb2079_hella_t0"
             || recordID == t"Vehicle.cb2079_hella_t1"
             || recordID == t"Vehicle.cb2079_hella_t2"
-            || recordID == t"Vehicle.cb2079_hella_t3" { return 3; }
+            || recordID == t"Vehicle.cb2079_hella_t3"
+            || recordID == t"Vehicle.cb2079_hella_t0_slammed"
+            || recordID == t"Vehicle.cb2079_hella_t0_lifted"
+            || recordID == t"Vehicle.cb2079_hella_t1_slammed"
+            || recordID == t"Vehicle.cb2079_hella_t1_lifted"
+            || recordID == t"Vehicle.cb2079_hella_t2_slammed"
+            || recordID == t"Vehicle.cb2079_hella_t2_lifted"
+            || recordID == t"Vehicle.cb2079_hella_t3_slammed"
+            || recordID == t"Vehicle.cb2079_hella_t3_lifted" { return 3; }
         // Slot 4: Mizutani Hozuki
         if recordID == t"Vehicle.v_standard2_mizutani_hozuki_player"
             || recordID == t"Vehicle.cb2079_hozuki_t0"
             || recordID == t"Vehicle.cb2079_hozuki_t1"
             || recordID == t"Vehicle.cb2079_hozuki_t2"
-            || recordID == t"Vehicle.cb2079_hozuki_t3" { return 4; }
+            || recordID == t"Vehicle.cb2079_hozuki_t3"
+            || recordID == t"Vehicle.cb2079_hozuki_t0_slammed"
+            || recordID == t"Vehicle.cb2079_hozuki_t0_lifted"
+            || recordID == t"Vehicle.cb2079_hozuki_t1_slammed"
+            || recordID == t"Vehicle.cb2079_hozuki_t1_lifted"
+            || recordID == t"Vehicle.cb2079_hozuki_t2_slammed"
+            || recordID == t"Vehicle.cb2079_hozuki_t2_lifted"
+            || recordID == t"Vehicle.cb2079_hozuki_t3_slammed"
+            || recordID == t"Vehicle.cb2079_hozuki_t3_lifted" { return 4; }
         // Slots 5..14: Blacklist Trophies (#10 Rozar -> #1 Yorinobu)
         if recordID == t"Vehicle.cb2079_trophy_10_rozar"    { return 5; }
         if recordID == t"Vehicle.cb2079_trophy_09_david"    { return 6; }
@@ -373,6 +409,20 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             case 14: return "Vehicle.cb2079_trophy_01_yorinobu";
             default: return "";
         }
+    }
+
+    public func GetRecordStringForSlotTierAndStance(slot: Int32, tier: Int32, stance: Int32) -> String {
+        let baseRec: String = this.GetRecordStringForSlotAndTier(slot, tier);
+        if slot >= 1 && slot <= 4 && NotEquals(baseRec, "") {
+            let clampedStance: Int32 = Clamp(stance, 0, 2);
+            if clampedStance == 1 {
+                return baseRec + "_slammed";
+            }
+            if clampedStance == 2 {
+                return baseRec + "_lifted";
+            }
+        }
+        return baseRec;
     }
 
     public func GetVanillaBaseRecordString(slot: Int32) -> String {
@@ -419,6 +469,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         }
         this.SetFact(Cb2079Facts.SlotTier(slot), 0);
         this.SetFact(Cb2079Facts.SlotCamber(slot), 0);
+        this.SetFact(Cb2079Facts.SlotStance(slot), 0);
         this.SetFact(Cb2079Facts.SlotBodykit(slot), 0);
         this.SetFact(Cb2079Facts.SlotPaint(slot), 0);
         this.SetFact(Cb2079Facts.SlotLightPreset(slot), 0);
@@ -451,9 +502,13 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if slot >= 1 && slot <= 4 {
             let t: Int32 = 0;
             while t <= 3 {
-                let recStr: String = this.GetRecordStringForSlotAndTier(slot, t);
-                vs.UnregisterPlayerVehicle(GarageVehicleID.Resolve(recStr));
-                vs.EnablePlayerVehicle(recStr, false, true);
+                let st: Int32 = 0;
+                while st <= 2 {
+                    let recStr: String = this.GetRecordStringForSlotTierAndStance(slot, t, st);
+                    vs.UnregisterPlayerVehicle(GarageVehicleID.Resolve(recStr));
+                    vs.EnablePlayerVehicle(recStr, false, true);
+                    st += 1;
+                }
                 t += 1;
             }
         } else {
@@ -582,6 +637,11 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func GetSlotCamber(slot: Int32) -> Int32 {
         if slot < 0 || slot > 14 { return 0; }
         return this.GetFact(Cb2079Facts.SlotCamber(slot));
+    }
+
+    public func GetSlotStance(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotStance(slot)), 0, 2);
     }
 
     public func GetSlotBodykit(slot: Int32) -> Int32 {

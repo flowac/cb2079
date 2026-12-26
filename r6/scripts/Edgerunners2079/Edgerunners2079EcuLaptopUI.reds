@@ -8,7 +8,7 @@ module Edgerunners2079
 public class Cb2079EcuActionData extends inkUserData {
     // 1=SelectTab, 2=Close, 3=ToggleDriftMode, 4=AdjustSlider, 5=ResetSliders,
     // 6=UpgradePart, 7=SetPaint, 8=CycleCamber, 9=CycleBodykit, 10=CycleLightCh,
-    // 11=Repair, 12=Respray
+    // 11=Repair, 12=Respray, 13=CycleStance
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -521,12 +521,18 @@ private func Cb2079RenderEcuConsole() -> Void {
         }
 
         this.Cb2079AddText(canvas, "LIVE STANCE, BODYKIT & INDEPENDENT LIGHT CHANNELS", 24.0, 336.0, 20, yellow);
-        this.Cb2079AddButton(canvas, "CAMBER: LVL " + IntToString(curCamber) + " [CYCLE]", 24.0, 372.0, 488.0, 38.0, btnBg, white, 8, slot, 0);
+        this.Cb2079AddButton(canvas, "CAMBER: LVL " + IntToString(curCamber) + " [CYCLE]", 24.0, 372.0, 320.0, 38.0, btnBg, white, 8, slot, 0);
+        if slot >= 1 && slot <= 4 {
+            let curStance: Int32 = stateSys.GetSlotStance(slot);
+            this.Cb2079AddButton(canvas, "STANCE: " + garageSys.GetStanceDisplayName(curStance) + " [CYCLE]", 360.0, 372.0, 320.0, 38.0, btnBg, yellow, 13, slot, 0);
+        } else {
+            this.Cb2079AddText(canvas, "STANCE: BEATERS 1-4 ONLY", 368.0, 380.0, 17, white);
+        }
         if isRegistered {
             let kitLbl: String = IsDefined(garageSys) ? garageSys.GetBodykitDisplayName(slot, curKit) : ("#" + IntToString(curKit));
-            this.Cb2079AddButton(canvas, "BODYKIT: " + kitLbl + " [CYCLE]", 528.0, 372.0, 488.0, 38.0, btnBg, white, 9, slot, 0);
+            this.Cb2079AddButton(canvas, "BODYKIT: " + kitLbl + " [CYCLE]", 696.0, 372.0, 320.0, 38.0, btnBg, white, 9, slot, 0);
         } else {
-            this.Cb2079AddText(canvas, "BODYKIT PRESETS: REGISTERED SLOTS 1-4 ONLY", 536.0, 380.0, 17, white);
+            this.Cb2079AddText(canvas, "BODYKIT: SLOTS 1-4 ONLY", 704.0, 380.0, 17, white);
         }
 
         let l0: Int32 = isRegistered ? stateSys.GetSlotLightChannel(slot, 0) : this.Cb2079GetDirectLight(0);
@@ -674,6 +680,16 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
                 }
             } else {
                 this.m_cb2079EcuToast = "RESPRAY BLOCKED (COOLDOWN, NCPD LOS, OR NEED 1000 E$)";
+            }
+            break;
+        case 13:
+            if slot >= 1 && slot <= 4 && IsDefined(stateSys) && IsDefined(garageSys) {
+                let nextS: Int32 = (stateSys.GetSlotStance(slot) + 1) % 3;
+                if garageSys.SetSlotStancePreset(slot, nextS) {
+                    this.m_cb2079EcuToast = "RIDE HEIGHT STANCE: " + garageSys.GetStanceDisplayName(nextS) + " (AUTO-CAMBER PAIRED)";
+                } else {
+                    this.m_cb2079EcuToast = "STANCE CHANGE BLOCKED (SLOT LOST OR IMPOUNDED)";
+                }
             }
             break;
         default:

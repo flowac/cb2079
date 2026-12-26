@@ -29,7 +29,7 @@ Zero-extra-dependency runtime stack: `RED4ext 1.32.0+`, `REDscript 1.0.5+`, `Twe
 | `13` | Blacklist #2 Trophy (Hanako Arasaka) | `Vehicle.v_sport1_rayfield_caliburn_player` | `Vehicle.cb2079_trophy_02_hanako` | One-of-one permanent loss forever |
 | `14` | Blacklist #1 Trophy (Yorinobu Arasaka) | `Vehicle.v_sport1_herrera_outlaw_player` | `Vehicle.cb2079_trophy_01_yorinobu` | One-of-one permanent loss forever |
 
-All 27 ownable `Vehicle.cb2079_*` records inherit player-vehicle `$base` fields and are appended via `!append-once` to `Vehicle.vehicle_list.list`.
+All 59 ownable `Vehicle.cb2079_*` records (27 base + 32 beater `_slammed` / `_lifted` ride-height stance variants for Slots 1..4 across `t0..t3`) inherit player-vehicle `$base` fields and are appended via `!append-once` to `Vehicle.vehicle_list.list`.
 
 ## 3. Quest & Story Exemptions (`Cb2079QuestExemptions`)
 
@@ -69,7 +69,8 @@ Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
 - `cb2079_s0_tier` .. `cb2079_s14_tier` — Current tier (`0..3`)
 - `cb2079_s0_lost` .. `cb2079_s14_lost` — 1 if totaled/submerged permanently
 - `cb2079_s0_impounded` .. `cb2079_s14_impounded` — 1 if impounded by NCPD BUSTED
-- `cb2079_s0_camber` .. `cb2079_s14_camber` — Stance preset (`0..3`)
+- `cb2079_s0_camber` .. `cb2079_s14_camber` — Stance camber preset (`0..3`: `0`, `3.0`, `6.5`, `10.0` deg opposite-sign symmetric negative camber + paired `CamberOffset`)
+- `cb2079_s0_stance` .. `cb2079_s14_stance` — Ride-height stance preset for Slots 1..4 (`0 = STOCK`, `1 = SLAMMED` `-55mm` auto-paired with camber `>= 2`, `2 = LIFTED` `+110mm` auto-paired with camber `1`)
 - `cb2079_s0_bodykit` .. `cb2079_s14_bodykit` — Bodykit appearance index (`0..5`)
 - `cb2079_s0_paint` .. `cb2079_s14_paint` — CrystalCoat / TwinTone paint preset (`0..5`)
 - `cb2079_s0_light_preset` .. `cb2079_s14_light_preset` — Legacy unified neon/light RGB preset (`0..6`)

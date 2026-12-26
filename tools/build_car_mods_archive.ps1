@@ -101,12 +101,47 @@ function New-MetalBaseMat {
     )
     $vals = New-Object System.Collections.ArrayList
     [void]$vals.Add([ordered]@{
+        '$type' = "rRef:ITexture"
+        BaseColor = [ordered]@{
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_white.xbm" }
+            Flags = "Default"
+        }
+    })
+    [void]$vals.Add([ordered]@{
         '$type' = "Vector4"
         BaseColorScale = [ordered]@{ '$type' = "Vector4"; W = 1.0; X = $R; Y = $G; Z = $B }
     })
+    [void]$vals.Add([ordered]@{
+        '$type' = "rRef:ITexture"
+        Metalness = [ordered]@{
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_white.xbm" }
+            Flags = "Default"
+        }
+    })
     [void]$vals.Add([ordered]@{ '$type' = "Float"; MetalnessScale = $Metallic })
+    [void]$vals.Add([ordered]@{
+        '$type' = "rRef:ITexture"
+        Roughness = [ordered]@{
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_white.xbm" }
+            Flags = "Default"
+        }
+    })
     [void]$vals.Add([ordered]@{ '$type' = "Float"; RoughnessScale = $Roughness })
+    [void]$vals.Add([ordered]@{
+        '$type' = "rRef:ITexture"
+        Normal = [ordered]@{
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_flat_normal.xbm" }
+            Flags = "Default"
+        }
+    })
     if ($null -ne $EmissiveColor -and $EmissiveColor.Count -eq 3 -and $EmissiveEV -gt 0.0) {
+        [void]$vals.Add([ordered]@{
+            '$type' = "rRef:ITexture"
+            Emissive = [ordered]@{
+                DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_white.xbm" }
+                Flags = "Default"
+            }
+        })
         [void]$vals.Add([ordered]@{
             '$type' = "Color"
             EmissiveColor = [ordered]@{ '$type' = "Color"; Alpha = 255; Red = $EmissiveColor[0]; Green = $EmissiveColor[1]; Blue = $EmissiveColor[2] }
@@ -117,7 +152,7 @@ function New-MetalBaseMat {
         '$type' = "CMaterialInstance"
         audioTag = [ordered]@{ '$type' = "CName"; '$storage' = "string"; '$value' = "None" }
         baseMaterial = [ordered]@{
-            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "base\materials\metal_base.remt" }
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\materials\metal_base.remt" }
             Flags = "Default"
         }
         cookingPlatform = "PLATFORM_None"
@@ -938,6 +973,9 @@ resource:
             $plExt = @($rc.preloadExternalMaterials).Count
             if ($plLoc -ne 0 -or $plExt -ne 0) {
                 throw "CRASH GUARD FAIL on $($rf.Name): preloadLocalMaterialInstances=$plLoc preloadExternalMaterials=$plExt."
+            }
+            if ($rraw -match 'base\\+materials\\+metal_base\.remt') {
+                throw "SHADER GUARD FAIL on $($rf.Name): invalid base\materials\metal_base.remt (must be engine\materials\metal_base.remt)."
             }
             Write-Host ("  [PASS .mesh] {0,-44} size={1,7:N0} B  preload=0  mats={2}" -f $rf.Name, $rf.Length, @($rc.localMaterialBuffer.materials).Count)
         } elseif ($rf.Extension -eq ".app") {

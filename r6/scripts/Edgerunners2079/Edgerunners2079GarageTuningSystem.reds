@@ -1,5 +1,20 @@
 module Edgerunners2079
 
+public class Cb2079ReapplyCamberCallback extends DelayCallback {
+    public let vehicle: wref<VehicleObject>;
+    public let camberLevel: Int32;
+
+    public func Call() -> Void {
+        let veh: ref<VehicleObject> = this.vehicle;
+        if IsDefined(veh) && veh.IsAttached() {
+            let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(veh.GetGame());
+            if IsDefined(garageSys) {
+                garageSys.ApplyCamberToVehicle(veh, this.camberLevel);
+            }
+        }
+    }
+}
+
 // Real Patch 2.51 CrystalCoat/TwinTone generic RGB application on VehicleComponent
 @addMethod(VehicleComponent)
 public func Cb2079ApplyGenericPaint(primary: Color, secondary: Color) -> Bool {
@@ -35,6 +50,7 @@ public func Cb2079ApplyGenericPaint(primary: Color, secondary: Color) -> Bool {
 public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     private let m_armorAppliedEntities: array<EntityID>;
     private let m_ecuTargetVehicle: wref<VehicleObject>;
+    private let m_lastAttachedVehicle: wref<VehicleObject>;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageTuningSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageTuningSystem") as Edgerunners2079GarageTuningSystem;
@@ -43,11 +59,21 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
         ArrayClear(this.m_armorAppliedEntities);
         this.m_ecuTargetVehicle = null;
+        this.m_lastAttachedVehicle = null;
     }
 
     public func OnDetach() -> Void {
         ArrayClear(this.m_armorAppliedEntities);
         this.m_ecuTargetVehicle = null;
+        this.m_lastAttachedVehicle = null;
+    }
+
+    public func GetLastAttachedVehicle() -> ref<VehicleObject> {
+        let v: ref<VehicleObject> = this.m_lastAttachedVehicle;
+        if IsDefined(v) && v.IsAttached() {
+            return v;
+        }
+        return null;
     }
 
     public func SetEcuTargetVehicle(veh: ref<VehicleObject>) -> Void {
@@ -92,6 +118,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let veh: ref<VehicleObject> = request.vehicle;
         if IsDefined(veh) {
+            this.m_lastAttachedVehicle = veh;
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
             if IsDefined(stateSys) {
                 let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
@@ -276,16 +303,31 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let deg: Float = 0.0;
         switch level {
-            case 1: deg = -3.0; break;
-            case 2: deg = -6.5; break;
-            case 3: deg = -10.0; break;
+            case 1: deg = 3.0; break;
+            case 2: deg = 6.5; break;
+            case 3: deg = 10.0; break;
             default: deg = 0.0; break;
         }
         let feat: ref<AnimFeature_CamberData> = new AnimFeature_CamberData();
+        // Vanilla Patch 2.51 uses opposite signs for Left (+deg) vs Right (-deg) for symmetric negative camber
+        feat.rightFrontCamber = -deg;
         feat.leftFrontCamber = deg;
-        feat.rightFrontCamber = deg;
+        feat.rightBackCamber = -deg * 1.15;
         feat.leftBackCamber = deg * 1.15;
-        feat.rightBackCamber = deg * 1.15;
+
+        let offset: Float = level > 0 ? (deg * 0.0025) : 0.0;
+        let rfOff: Vector4;
+        let lfOff: Vector4;
+        let rbOff: Vector4;
+        let lbOff: Vector4;
+        rfOff.X = -offset;
+        lfOff.X = offset;
+        rbOff.X = -offset * 1.15;
+        lbOff.X = offset * 1.15;
+        feat.rightFrontCamberOffset = rfOff;
+        feat.leftFrontCamberOffset = lfOff;
+        feat.rightBackCamberOffset = rbOff;
+        feat.leftBackCamberOffset = lbOff;
         AnimationControllerComponent.ApplyFeatureToReplicate(veh, n"wheel_data", feat);
     }
 
@@ -397,7 +439,86 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         if NotEquals(appName, n"default") {
             veh.ScheduleAppearanceChange(appName);
+            let gi: GameInstance = this.GetGameInstance();
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+            if IsDefined(stateSys) && slot >= 0 && slot <= 14 {
+                let camberLvl: Int32 = stateSys.GetSlotCamber(slot);
+                if camberLvl > 0 {
+                    let cb: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
+                    cb.vehicle = veh;
+                    cb.camberLevel = camberLvl;
+                    GameInstance.GetDelaySystem(gi).DelayCallback(cb, 0.25, false);
+                }
+            }
         }
+    }
+
+    public func GetStanceDisplayName(stance: Int32) -> String {
+        switch stance {
+            case 1: return "SLAMMED";
+            case 2: return "LIFTED";
+            default: return "STOCK";
+        }
+    }
+
+    public func SetSlotStancePreset(slot: Int32, stance: Int32) -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if !IsDefined(stateSys) || slot < 1 || slot > 4 || stateSys.IsSlotLostOrImpounded(slot) {
+            return false;
+        }
+        let clamped: Int32 = Clamp(stance, 0, 2);
+        stateSys.SetFact(Cb2079Facts.SlotStance(slot), clamped);
+
+        // Auto-pair camber with ride-height stance: Slammed -> >=2, Lifted -> 1, Stock -> 0
+        let curCamber: Int32 = stateSys.GetSlotCamber(slot);
+        let pairedCamber: Int32 = 0;
+        if clamped == 1 {
+            pairedCamber = curCamber >= 2 ? curCamber : 2;
+        } else if clamped == 2 {
+            pairedCamber = 1;
+        }
+        stateSys.SetFact(Cb2079Facts.SlotCamber(slot), pairedCamber);
+
+        let curTier: Int32 = stateSys.GetSlotTier(slot);
+        let nextRec: String = stateSys.GetRecordStringForSlotTierAndStance(slot, curTier, clamped);
+        let mountedVeh: ref<VehicleObject> = this.GetActivePlayerVehicle();
+        let isMountedInSlot: Bool = IsDefined(mountedVeh) && stateSys.GetSlotForRecord(mountedVeh.GetRecordID()) == slot;
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+
+        if isMountedInSlot {
+            let player: ref<PlayerPuppet> = GetPlayer(gi);
+            if IsDefined(player) && mountedVeh.IsPlayerMounted() {
+                mountedVeh.ForceBrakesUntilStoppedOrFor(1.0);
+                let ws: ref<WorkspotGameSystem> = GameInstance.GetWorkspotSystem(gi);
+                if IsDefined(ws) {
+                    let zeroPos: Vector4;
+                    let identQuat: Quaternion;
+                    identQuat.r = 1.0;
+                    ws.UnmountFromVehicle(mountedVeh, player, true, zeroPos, identQuat, n"seat_front_left");
+                }
+            }
+            stateSys.RevokeAllRecordsForSlot(slot);
+            let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+            if IsDefined(vs) {
+                vs.EnablePlayerVehicle(nextRec, true, false);
+                vs.SpawnPlayerVehicle(gamedataVehicleType.Car, TDBID.Create(nextRec), false);
+            }
+        } else {
+            stateSys.RevokeAllRecordsForSlot(slot);
+            let vs2: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+            if IsDefined(vs2) {
+                vs2.EnablePlayerVehicle(nextRec, true, false);
+            }
+            if IsDefined(liveVeh) {
+                this.ApplyCamberToVehicle(liveVeh, pairedCamber);
+                let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
+                if IsDefined(hudSys) {
+                    hudSys.ShowBanner("STANCE: " + this.GetStanceDisplayName(clamped) + " - RE-SUMMON FOR RIDE HEIGHT");
+                }
+            }
+        }
+        return true;
     }
 
     public func ExecuteResprayHeatDrop() -> Bool {
@@ -567,7 +688,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             let derivedTier: Int32 = stateSys.ComputeDerivedBeaterTier(slot);
             if derivedTier > curTier {
                 stateSys.SetFact(Cb2079Facts.SlotTier(slot), derivedTier);
-                let nextRec: String = stateSys.GetRecordStringForSlotAndTier(slot, derivedTier);
+                let nextRec: String = stateSys.GetRecordStringForSlotTierAndStance(slot, derivedTier, stateSys.GetSlotStance(slot));
                 if isMountedInSlot {
                     let player: ref<PlayerPuppet> = GetPlayer(gi);
                     if IsDefined(player) && mountedVeh.IsPlayerMounted() {
@@ -796,6 +917,235 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if armorLvl > 0 {
             this.ApplyPursuitArmorToVehicle(veh, armorLvl);
         }
+    }
+
+    private func GroundShowcasePosTight(gi: GameInstance, candPos: Vector4, zLift: Float) -> Vector4 {
+        let outPos: Vector4 = candPos;
+        outPos.W = 1.0;
+        let sqs: ref<SpatialQueriesSystem> = GameInstance.GetSpatialQueriesSystem(gi);
+        if IsDefined(sqs) {
+            let top: Vector4 = candPos;
+            top.Z += 2.0;
+            let bottom: Vector4 = candPos;
+            bottom.Z -= 3.0;
+            let filter: QueryFilter;
+            QueryFilter.AddGroup(filter, n"Static");
+            QueryFilter.AddGroup(filter, n"Terrain");
+            QueryFilter.AddGroup(filter, n"PlayerBlocker");
+            let trace: TraceResult;
+            if sqs.SyncRaycastByQueryFilter(top, bottom, filter, trace, true, false) && TraceResult.IsValid(trace) {
+                outPos.X = trace.position.X;
+                outPos.Y = trace.position.Y;
+                outPos.Z = trace.position.Z + zLift;
+                outPos.W = 1.0;
+                return outPos;
+            }
+        }
+        return outPos;
+    }
+
+    private func GetShowcaseRecordString(slot: Int32) -> String {
+        switch slot {
+            case 1: return "Vehicle.cb2079_maimai_t0";
+            case 2: return "Vehicle.cb2079_galena_t0";
+            case 3: return "Vehicle.cb2079_hella_t0";
+            case 4: return "Vehicle.cb2079_hozuki_t0";
+            default: return "";
+        }
+    }
+
+    public func PrepareShowcaseStage() -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return false;
+        }
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+        if IsDefined(ts) {
+            ts.SetGameTimeByHMS(13, 30, 0);
+        }
+
+        let stagePos: Vector4 = player.GetWorldPosition();
+        let prevSpawn: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(gi);
+        if IsDefined(prevSpawn) {
+            let roadInfo: NearestRoadFromPlayerInfo;
+            prevSpawn.GetNearestRoadFromPlayerInfo(roadInfo);
+            if !Vector4.IsXYZZero(roadInfo.point) && Vector4.Distance2D(stagePos, roadInfo.point) <= 80.0 {
+                stagePos = roadInfo.point;
+            }
+        }
+        stagePos = this.GroundShowcasePosTight(gi, stagePos, 0.15);
+
+        // Probe 8 horizontal directions (32m at +1.2m height) to pick clearest unobstructed forward yaw
+        let sqs: ref<SpatialQueriesSystem> = GameInstance.GetSpatialQueriesSystem(gi);
+        let bestDx: Float = 0.0;
+        let bestDy: Float = 1.0;
+        let bestClear: Float = -1.0;
+        let filter: QueryFilter;
+        QueryFilter.AddGroup(filter, n"Static");
+        QueryFilter.AddGroup(filter, n"Terrain");
+        QueryFilter.AddGroup(filter, n"PlayerBlocker");
+        QueryFilter.AddGroup(filter, n"Collider");
+
+        let startRay: Vector4 = stagePos;
+        startRay.Z += 1.2;
+        let k: Int32 = 0;
+        while k < 8 {
+            let angRad: Float = Deg2Rad(Cast<Float>(k) * 45.0);
+            let dx: Float = CosF(angRad);
+            let dy: Float = SinF(angRad);
+            let clearDist: Float = 32.0;
+            if IsDefined(sqs) {
+                let endRay: Vector4;
+                endRay.X = startRay.X + dx * 32.0;
+                endRay.Y = startRay.Y + dy * 32.0;
+                endRay.Z = startRay.Z;
+                endRay.W = 1.0;
+                let trace: TraceResult;
+                if sqs.SyncRaycastByQueryFilter(startRay, endRay, filter, trace, false, false) && TraceResult.IsValid(trace) {
+                    let hitX: Float = trace.position.X - startRay.X;
+                    let hitY: Float = trace.position.Y - startRay.Y;
+                    clearDist = SqrtF(hitX * hitX + hitY * hitY);
+                }
+            }
+            if clearDist > bestClear {
+                bestClear = clearDist;
+                bestDx = dx;
+                bestDy = dy;
+            }
+            k += 1;
+        }
+
+        let rot: EulerAngles;
+        rot.Roll = 0.0;
+        rot.Pitch = 0.0;
+        rot.Yaw = Rad2Deg(AtanF(bestDy, bestDx)) - 90.0;
+        let tp: ref<TeleportationFacility> = GameInstance.GetTeleportationFacility(gi);
+        if IsDefined(tp) {
+            tp.Teleport(player, stagePos, rot);
+        }
+        return true;
+    }
+
+    public func SpawnBeaterForShowcase(slot: Int32) -> Bool {
+        let recStr: String = this.GetShowcaseRecordString(slot);
+        if Equals(recStr, "") {
+            return false;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+        if !IsDefined(vs) {
+            return false;
+        }
+        this.m_lastAttachedVehicle = null;
+        vs.EnablePlayerVehicle(recStr, true, false);
+        vs.SpawnPlayerVehicle(gamedataVehicleType.Car, TDBID.Create(recStr), false);
+        return true;
+    }
+
+    public func StageShowcaseVehicle(
+        veh: ref<VehicleObject>,
+        slot: Int32,
+        kitIdx: Int32,
+        distAhead: Float,
+        yawOffsetDeg: Float
+    ) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return false;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return false;
+        }
+        let pPos: Vector4 = player.GetWorldPosition();
+        let pFwd: Vector4 = player.GetWorldForward();
+        let fLen: Float = SqrtF(pFwd.X * pFwd.X + pFwd.Y * pFwd.Y);
+        let fx: Float = fLen > 0.001 ? (pFwd.X / fLen) : 0.0;
+        let fy: Float = fLen > 0.001 ? (pFwd.Y / fLen) : 1.0;
+
+        let candPos: Vector4;
+        candPos.X = pPos.X + fx * distAhead;
+        candPos.Y = pPos.Y + fy * distAhead;
+        candPos.Z = pPos.Z;
+        candPos.W = 1.0;
+        let targetPos: Vector4 = this.GroundShowcasePosTight(gi, candPos, 0.25);
+
+        let playerYawDeg: Float = Rad2Deg(AtanF(fy, fx)) - 90.0;
+        let rot: EulerAngles;
+        rot.Roll = 0.0;
+        rot.Pitch = 0.0;
+        rot.Yaw = playerYawDeg + yawOffsetDeg;
+
+        let tp: ref<TeleportationFacility> = GameInstance.GetTeleportationFacility(gi);
+        if IsDefined(tp) {
+            tp.Teleport(veh, targetPos, rot);
+        }
+        veh.TurnEngineOn(true);
+        veh.PhysicsWakeUp();
+        this.ApplyBodykitToVehicle(veh, slot, kitIdx);
+        return true;
+    }
+
+    public func SetShowcaseHoodAndEcu(veh: ref<VehicleObject>, openHood: Bool) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return false;
+        }
+        let hoodSlotId: MountingSlotId;
+        hoodSlotId.id = n"hood";
+        if openHood {
+            VehicleComponent.OpenDoor(veh, hoodSlotId, 0.0);
+        } else {
+            VehicleComponent.CloseDoor(veh, hoodSlotId);
+        }
+        let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+        if !IsDefined(vc) {
+            return false;
+        }
+        return vc.Cb2079SetEcuLaptopVisible(openHood);
+    }
+
+    public func DespawnShowcaseVehicle(slot: Int32) -> Void {
+        let recStr: String = this.GetShowcaseRecordString(slot);
+        if !Equals(recStr, "") {
+            let gi: GameInstance = this.GetGameInstance();
+            let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+            if IsDefined(vs) {
+                vs.DespawnPlayerVehicle(GarageVehicleID.Resolve(recStr));
+            }
+        }
+        this.m_lastAttachedVehicle = null;
+    }
+
+    public func SpawnBeaterStanceForShowcase(slot: Int32, stance: Int32) -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+        if !IsDefined(stateSys) || !IsDefined(vs) || slot < 1 || slot > 4 {
+            return false;
+        }
+        let recStr: String = stateSys.GetRecordStringForSlotTierAndStance(slot, 0, stance);
+        if Equals(recStr, "") {
+            return false;
+        }
+        this.m_lastAttachedVehicle = null;
+        vs.EnablePlayerVehicle(recStr, true, false);
+        vs.SpawnPlayerVehicle(gamedataVehicleType.Car, TDBID.Create(recStr), false);
+        return true;
+    }
+
+    public func DespawnShowcaseStanceVehicle(slot: Int32, stance: Int32) -> Void {
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+        if IsDefined(stateSys) && IsDefined(vs) && slot >= 1 && slot <= 4 {
+            let recStr: String = stateSys.GetRecordStringForSlotTierAndStance(slot, 0, stance);
+            if NotEquals(recStr, "") {
+                vs.DespawnPlayerVehicle(GarageVehicleID.Resolve(recStr));
+                vs.EnablePlayerVehicle(recStr, false, true);
+            }
+        }
+        this.m_lastAttachedVehicle = null;
     }
 }
 

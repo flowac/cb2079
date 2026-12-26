@@ -5,7 +5,7 @@ module Edgerunners2079
 // Resolves GameInstance strictly via this.GetOwnerGameObject().GetGame().
 
 public class Cb2079ShopActionData extends inkUserData {
-    public let actionType: Int32; // 1=SelectSlot, 2=SelectTab, 3=UpgradePart, 4=SetPaint, 5=CycleLightCh, 6=CycleCamber, 7=CycleBodykit, 8=Repair, 9=Respray, 10=RebuySlot, 11=ClaimLoaner, 12=AdjustSlider, 13=ResetSliders
+    public let actionType: Int32; // 1=SelectSlot, 2=SelectTab, 3=UpgradePart, 4=SetPaint, 5=CycleLightCh, 6=CycleCamber, 7=CycleBodykit, 8=Repair, 9=Respray, 10=RebuySlot, 11=ClaimLoaner, 12=AdjustSlider, 13=ResetSliders, 14=CycleStance
     public let paramA: Int32;
     public let paramB: Int32;
 }
@@ -315,9 +315,14 @@ private func Cb2079RenderShopPage() -> Void {
         }
 
         this.Cb2079AddText(root, "STANCE, BODYKIT & INDEPENDENT LIGHT CHANNELS", 380.0, 290.0, 20, yellow);
-        this.Cb2079AddButton(root, "CAMBER: LVL " + IntToString(stateSys.GetSlotCamber(sel)) + " [CYCLE]", 380.0, 326.0, 340.0, 36.0, btnBg, white, 6, sel, 0);
+        this.Cb2079AddButton(root, "CAMBER: LVL " + IntToString(stateSys.GetSlotCamber(sel)) + " [CYCLE]", 380.0, 326.0, 232.0, 36.0, btnBg, white, 6, sel, 0);
+        if sel >= 1 && sel <= 4 {
+            this.Cb2079AddButton(root, "STANCE: " + garageSys.GetStanceDisplayName(stateSys.GetSlotStance(sel)) + " [CYCLE]", 624.0, 326.0, 232.0, 36.0, btnBg, yellow, 14, sel, 0);
+        } else {
+            this.Cb2079AddText(root, "STANCE: BEATERS 1-4", 632.0, 334.0, 16, white);
+        }
         let kitLbl: String = IsDefined(garageSys) ? garageSys.GetBodykitDisplayName(sel, stateSys.GetSlotBodykit(sel)) : ("#" + IntToString(stateSys.GetSlotBodykit(sel)));
-        this.Cb2079AddButton(root, "BODYKIT: " + kitLbl + " [CYCLE]", 740.0, 326.0, 340.0, 36.0, btnBg, white, 7, sel, 0);
+        this.Cb2079AddButton(root, "BODYKIT: " + kitLbl + " [CYCLE]", 868.0, 326.0, 240.0, 36.0, btnBg, white, 7, sel, 0);
 
         this.Cb2079AddButton(root, "HEAD LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 0)), 380.0, 376.0, 340.0, 36.0, btnBg, cyan, 5, sel, 0);
         this.Cb2079AddButton(root, "BRAKE LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 1)), 740.0, 376.0, 340.0, 36.0, btnBg, cyan, 5, sel, 1);
@@ -483,6 +488,16 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             if IsDefined(stateSys) {
                 stateSys.ResetSlotHandlingSliders(data.paramA);
                 this.m_cb2079ToastMsg = "SLOT " + IntToString(data.paramA) + " HANDLING SLIDERS RESET TO STOCK (0/0/0)";
+            }
+            break;
+        case 14:
+            if data.paramA >= 1 && data.paramA <= 4 && IsDefined(stateSys) && IsDefined(garageSys) {
+                let nextS: Int32 = (stateSys.GetSlotStance(data.paramA) + 1) % 3;
+                if garageSys.SetSlotStancePreset(data.paramA, nextS) {
+                    this.m_cb2079ToastMsg = "RIDE HEIGHT STANCE: " + garageSys.GetStanceDisplayName(nextS) + " (AUTO-CAMBER PAIRED)";
+                } else {
+                    this.m_cb2079ToastMsg = "STANCE CHANGE BLOCKED (SLOT LOST OR IMPOUNDED)";
+                }
             }
             break;
         default:

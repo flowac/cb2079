@@ -15,7 +15,8 @@ Scenarios.catalog = {
     "perf_scaling_and_routes",
     "hood_ecu_laptop_tuning",
     "car_mods_16_appearances_ecu_prop",
-    "ai_rival_drift_prototype"
+    "ai_rival_drift_prototype",
+    "car_mods_visual_showcase"
 }
 
 Scenarios.isDestructive = {
@@ -29,7 +30,8 @@ Scenarios.isDestructive = {
     perf_scaling_and_routes = true,
     hood_ecu_laptop_tuning = true,
     car_mods_16_appearances_ecu_prop = true,
-    ai_rival_drift_prototype = false
+    ai_rival_drift_prototype = false,
+    car_mods_visual_showcase = true
 }
 
 Scenarios.metadata = {
@@ -43,7 +45,8 @@ Scenarios.metadata = {
     perf_scaling_and_routes = { desc = "Verify TweakDB vehicle records, drift/speed telemetry getters, sequential Blacklist gating, and 6-8 CP Start-Gate staging" },
     hood_ecu_laptop_tuning = { desc = "Verify TweakXL hood/trunk ECU interaction records, per-slot handling sliders, target-vehicle binding, and PopupsManager ECU host" },
     car_mods_16_appearances_ecu_prop = { desc = "Verify all 16 custom beater appearances (Slots 0..4), SetSlotBodykitPreset persistence, and live cb2079_ecu_laptop toggle" },
-    ai_rival_drift_prototype = { desc = "Verify Approach C AI drift TweakDB flats, 27-ownable vehicle_list integrity, live rival spawn, movement/slip telemetry, and clean despawn" }
+    ai_rival_drift_prototype = { desc = "Verify Approach C AI drift TweakDB flats, 27-ownable vehicle_list integrity, live rival spawn, movement/slip telemetry, and clean despawn" },
+    car_mods_visual_showcase = { desc = "Daylight showcase capturing front 3/4, rear 3/4, and open-hood cb2079_ecu_laptop PNGs across all 4 custom beaters" }
 }
 
 local function assertTrue(cond, msg)
@@ -515,9 +518,30 @@ function Scenarios.build(name, helpers, params)
                     if stateSys:GetSlotBodykit(1) ~= 4 then
                         return "abort", "SetSlotBodykitPreset(1, 4) did not persist custom MaiMai kit #4"
                     end
+
+                    -- 3c. Verify Ride-Height Stance TweakDB flats (Slammed -55mm / Lifted +110mm) & auto-paired camber
+                    local slamOff = TweakDB:GetFlat("Cb2079.WheelSetup_FrontSharp_Slammed.wheelsVerticalOffset") or 0
+                    local liftOff = TweakDB:GetFlat("Cb2079.WheelSetup_FrontSharp_Lifted.wheelsVerticalOffset") or 0
+                    local slamDroop = TweakDB:GetFlat("Cb2079.WheelSetup_FrontSharp_Slammed.visualSuspensionDroop") or 0
+                    local liftDroop = TweakDB:GetFlat("Cb2079.WheelSetup_FrontSharp_Lifted.visualSuspensionDroop") or 0
+                    if math.abs(slamOff - (-0.055)) > 0.002 or math.abs(liftOff - 0.11) > 0.002 or math.abs(slamDroop - 0.05) > 0.002 or math.abs(liftDroop - 0.16) > 0.002 then
+                        return "abort", string.format("Stance TweakDB flats mismatch: slam=%.3f/%.3f lift=%.3f/%.3f", slamOff, slamDroop, liftOff, liftDroop)
+                    end
+                    if not TweakDB:GetRecord("Vehicle.cb2079_maimai_t0_slammed") or not TweakDB:GetRecord("Vehicle.cb2079_galena_t0_lifted") then
+                        return "abort", "Missing slammed/lifted beater TweakDB records"
+                    end
+                    if not garageSys:SetSlotStancePreset(1, 1) or stateSys:GetSlotStance(1) ~= 1 or stateSys:GetSlotCamber(1) < 2 then
+                        return "abort", string.format("Slammed stance auto-camber failed: stance=%d camber=%d", stateSys:GetSlotStance(1), stateSys:GetSlotCamber(1))
+                    end
+                    if not garageSys:SetSlotStancePreset(1, 2) or stateSys:GetSlotStance(1) ~= 2 or stateSys:GetSlotCamber(1) ~= 1 then
+                        return "abort", string.format("Lifted stance auto-camber failed: stance=%d camber=%d", stateSys:GetSlotStance(1), stateSys:GetSlotCamber(1))
+                    end
+                    if not garageSys:SetSlotStancePreset(1, 0) or stateSys:GetSlotStance(1) ~= 0 or stateSys:GetSlotCamber(1) ~= 0 then
+                        return "abort", string.format("Stock stance reset failed: stance=%d camber=%d", stateSys:GetSlotStance(1), stateSys:GetSlotCamber(1))
+                    end
                     stateSys:ResetSlotCustomFacts(1)
 
-                    return "done", "TweakXL Choice2/Choice3 OK; sliders clamp/adjust/wipe OK; MaiMai custom kits 1..4 OK; GarageTuning target-bind & PopupsManager host OK"
+                    return "done", "TweakXL Choice2/Choice3 OK; sliders clamp/adjust/wipe OK; MaiMai custom kits 1..4 OK; Slammed/Lifted stance + auto-camber OK; GarageTuning & PopupsManager OK"
                 end
             },
             helpers.requestScreenshotStep(name, "end")
@@ -611,6 +635,17 @@ function Scenarios.build(name, helpers, params)
         return {
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
+                name = "prepare_open_road",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if garageSys then
+                        garageSys:PrepareShowcaseStage()
+                    end
+                    return "done", "positioned player on open road (32m clear yaw)"
+                end
+            },
+            helpers.waitDelayStep("wait_open_road_settle", 0.4),
+            {
                 name = "verify_ai_drift_tweakdb_and_launch",
                 fn = function(_, _)
                     local frontLat = TweakDB:GetFlat("Cb2079.WheelSetup_AI_FrontGrip.frictionMulLateral") or 0
@@ -691,17 +726,22 @@ function Scenarios.build(name, helpers, params)
                 fn = function(ctx, _)
                     local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
                     if not aiSys or not aiSys:IsRivalActive() then
-                        return "abort", "AI rival not active before rubber-band test"
+                        return "abort", "AI rival not active before 28m rubber-band test"
                     end
-                    if not ctx.data.rbForced then
-                        ctx.data.rbBefore = aiSys:GetRubberBandImpulseCount()
-                        ctx.data.respBeforeRb = aiSys:GetRespawnCount()
+                    if not ctx.data.rb28Forced then
+                        ctx.data.rb28Before = aiSys:GetRubberBandImpulseCount()
+                        ctx.data.respBefore28 = aiSys:GetRespawnCount()
+                        ctx.data.peakAccel28 = 0.0
                         local okForce = aiSys:ForceRivalBehindPlayerForTest(28.0)
                         if not okForce then
                             return "abort", "ForceRivalBehindPlayerForTest(28.0) returned false"
                         end
-                        ctx.data.rbForced = true
+                        ctx.data.rb28Forced = true
                         return "wait"
+                    end
+                    local curA = aiSys:GetLastRubberBandAccel()
+                    if curA > (ctx.data.peakAccel28 or 0.0) then
+                        ctx.data.peakAccel28 = curA
                     end
                     if ctx.stepElapsed < 0.8 then
                         return "wait"
@@ -709,13 +749,92 @@ function Scenarios.build(name, helpers, params)
                     local rbAfter = aiSys:GetRubberBandImpulseCount()
                     local respAfter = aiSys:GetRespawnCount()
                     local bDist = aiSys:GetBehindPlayerDist()
-                    if rbAfter <= (ctx.data.rbBefore or 0) then
-                        return "abort", string.format("Expected rubber-band impulses > %d at 28m behind, got %d (behindDist=%.1f)", ctx.data.rbBefore or 0, rbAfter, bDist)
+                    local spd = aiSys:GetRivalSpeed()
+                    local slip = aiSys:GetRivalSlipDeg()
+                    if rbAfter <= (ctx.data.rb28Before or 0) or (ctx.data.peakAccel28 or 0.0) <= 2.5 then
+                        return "abort", string.format("Expected strong rubber-band at 28m behind (rb=%d->%d peakAccel=%.2f behindDist=%.1f spd=%.1f slip=%.1f)", ctx.data.rb28Before or 0, rbAfter, ctx.data.peakAccel28 or 0.0, bDist, spd, slip)
                     end
-                    if respAfter ~= (ctx.data.respBeforeRb or 0) then
-                        return "abort", string.format("Unexpected respawn during 28m rubber-band test (%d -> %d)", ctx.data.respBeforeRb or 0, respAfter)
+                    if respAfter ~= (ctx.data.respBefore28 or 0) then
+                        return "abort", string.format("Unexpected respawn during 28m rubber-band test (%d -> %d)", ctx.data.respBefore28 or 0, respAfter)
                     end
-                    return "done", string.format("rubberBandImpulses=%d->%d respawns=%d behindDist=%.1fm", ctx.data.rbBefore or 0, rbAfter, respAfter, bDist)
+                    return "done", string.format("rb28=%d->%d peakAccel28=%.2f behindDist=%.1fm", ctx.data.rb28Before or 0, rbAfter, ctx.data.peakAccel28 or 0.0, bDist)
+                end
+            },
+            {
+                name = "verify_rubber_band_at_5m_behind",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    if not aiSys or not aiSys:IsRivalActive() then
+                        return "abort", "AI rival not active before 5m rubber-band test"
+                    end
+                    if not ctx.data.rb5Forced then
+                        ctx.data.rb5Before = aiSys:GetRubberBandImpulseCount()
+                        ctx.data.respBefore5 = aiSys:GetRespawnCount()
+                        ctx.data.peakAccel5 = 0.0
+                        local okForce = aiSys:ForceRivalBehindPlayerForTest(5.0)
+                        if not okForce then
+                            return "abort", "ForceRivalBehindPlayerForTest(5.0) returned false"
+                        end
+                        ctx.data.rb5Forced = true
+                        return "wait"
+                    end
+                    local curA = aiSys:GetLastRubberBandAccel()
+                    if curA > (ctx.data.peakAccel5 or 0.0) then
+                        ctx.data.peakAccel5 = curA
+                    end
+                    if ctx.stepElapsed < 0.8 then
+                        return "wait"
+                    end
+                    local rbAfter = aiSys:GetRubberBandImpulseCount()
+                    local respAfter = aiSys:GetRespawnCount()
+                    local bDist = aiSys:GetBehindPlayerDist()
+                    local spd = aiSys:GetRivalSpeed()
+                    local slip = aiSys:GetRivalSlipDeg()
+                    local peak5 = ctx.data.peakAccel5 or 0.0
+                    local peak28 = ctx.data.peakAccel28 or 99.0
+                    if rbAfter <= (ctx.data.rb5Before or 0) or peak5 <= 0.0 or peak5 >= peak28 then
+                        return "abort", string.format("Expected lowest catch-up at 5m behind (0 < %.2f < %.2f, rb=%d->%d behindDist=%.1f spd=%.1f slip=%.1f)", peak5, peak28, ctx.data.rb5Before or 0, rbAfter, bDist, spd, slip)
+                    end
+                    if respAfter ~= (ctx.data.respBefore5 or 0) then
+                        return "abort", string.format("Unexpected respawn during 5m rubber-band test (%d -> %d)", ctx.data.respBefore5 or 0, respAfter)
+                    end
+                    return "done", string.format("rb5=%d->%d peakAccel5=%.2f (< %.2f) behindDist=%.1fm", ctx.data.rb5Before or 0, rbAfter, peak5, peak28, bDist)
+                end
+            },
+            {
+                name = "verify_rubber_band_off_26m_ahead",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    if not aiSys or not aiSys:IsRivalActive() then
+                        return "abort", "AI rival not active before 26m ahead test"
+                    end
+                    if not ctx.data.rbAheadForced then
+                        ctx.data.rbAheadBefore = aiSys:GetRubberBandImpulseCount()
+                        ctx.data.peakAccelAhead = 0.0
+                        local okForce = aiSys:ForceRivalBehindPlayerForTest(-26.0)
+                        if not okForce then
+                            return "abort", "ForceRivalBehindPlayerForTest(-26.0) returned false"
+                        end
+                        ctx.data.rbAheadForced = true
+                        return "wait"
+                    end
+                    local curA = aiSys:GetLastRubberBandAccel()
+                    if curA > (ctx.data.peakAccelAhead or 0.0) then
+                        ctx.data.peakAccelAhead = curA
+                    end
+                    if ctx.stepElapsed < 0.8 then
+                        return "wait"
+                    end
+                    local rbAfter = aiSys:GetRubberBandImpulseCount()
+                    local bDist = aiSys:GetBehindPlayerDist()
+                    local spd = aiSys:GetRivalSpeed()
+                    local slip = aiSys:GetRivalSlipDeg()
+                    if rbAfter ~= (ctx.data.rbAheadBefore or 0) or (ctx.data.peakAccelAhead or 0.0) > 0.001 then
+                        return "abort", string.format("Expected rubber-band OFF at 26m ahead (rb=%d->%d peakAccel=%.2f behindDist=%.1f spd=%.1f slip=%.1f)", ctx.data.rbAheadBefore or 0, rbAfter, ctx.data.peakAccelAhead or 0.0, bDist, spd, slip)
+                    end
+                    return "done", string.format("rbAhead=%d->%d peakAccel=0.00 behindDist=%.1fm", ctx.data.rbAheadBefore or 0, rbAfter, bDist)
                 end
             },
             {
@@ -740,8 +859,10 @@ function Scenarios.build(name, helpers, params)
                     end
                     local respAfter = aiSys:GetRespawnCount()
                     local bDist = aiSys:GetBehindPlayerDist()
+                    local spd = aiSys:GetRivalSpeed()
+                    local slip = aiSys:GetRivalSlipDeg()
                     if respAfter <= (ctx.data.respBefore or 0) then
-                        return "abort", string.format("Expected respawn count > %d at 46m behind, got %d (behindDist=%.1f)", ctx.data.respBefore or 0, respAfter, bDist)
+                        return "abort", string.format("Expected respawn count > %d at 46m behind, got %d (behindDist=%.1f spd=%.1f slip=%.1f)", ctx.data.respBefore or 0, respAfter, bDist, spd, slip)
                     end
                     if bDist > 38.0 then
                         return "abort", string.format("Expected rival brought back near ~30m behind (<=38m), got %.1fm", bDist)
@@ -764,6 +885,200 @@ function Scenarios.build(name, helpers, params)
                 end
             }
         }
+    end
+
+    if name == "car_mods_visual_showcase" then
+        local steps = {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "prepare_daylight_stage",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not garageSys then
+                        return "abort", "Missing Edgerunners2079GarageTuningSystem"
+                    end
+                    if not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage() returned false"
+                    end
+                    return "done", "daylight stage (13:30) prepared on clear road"
+                end
+            },
+            helpers.waitDelayStep("wait_daylight_settle", 1.0)
+        }
+
+        local beaters = {
+            {
+                slot = 1, label = "maimai", dist = 5.2,
+                frontKit = 2, frontShot = "maimai_touge_te37_front34",
+                rearKit  = 4, rearShot  = "maimai_cyber_turbo_rear34",
+                hoodShot = "maimai_hood_ecu"
+            },
+            {
+                slot = 2, label = "galena", dist = 5.8,
+                frontKit = 1, frontShot = "galena_rally_groupb_front34",
+                rearKit  = 2, rearShot  = "galena_tarmac_gt_rear34",
+                hoodShot = nil
+            },
+            {
+                slot = 3, label = "hella", dist = 5.8,
+                frontKit = 1, frontShot = "hella_interceptor_front34",
+                rearKit  = 3, rearShot  = "hella_pursuit_gt_rear34",
+                hoodShot = "hella_hood_ecu"
+            },
+            {
+                slot = 4, label = "hozuki", dist = 5.8,
+                frontKit = 1, frontShot = "hozuki_rocket_ducktail_front34",
+                rearKit  = 2, rearShot  = "hozuki_touge_te37_rear34",
+                hoodShot = nil
+            }
+        }
+
+        for _, b in ipairs(beaters) do
+            table.insert(steps, {
+                name = "spawn_" .. b.label,
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    local key = "spawned_" .. b.label
+                    if not ctx.data[key] then
+                        ctx.data[key] = true
+                        if not garageSys:SpawnBeaterForShowcase(b.slot) then
+                            return "abort", "SpawnBeaterForShowcase failed for slot " .. tostring(b.slot)
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == b.slot then
+                        ctx.data.activeShowcaseVeh = v
+                        return "done", b.label .. " attached"
+                    end
+                    return "wait"
+                end
+            })
+            table.insert(steps, {
+                name = "stage_front_" .. b.label,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.activeShowcaseVeh
+                    if not v or not garageSys:StageShowcaseVehicle(v, b.slot, b.frontKit, b.dist, 140.0) then
+                        return "abort", "StageShowcaseVehicle front failed for " .. b.label
+                    end
+                    return "done", b.label .. " front34 kit=" .. tostring(b.frontKit)
+                end
+            })
+            table.insert(steps, helpers.waitDelayStep("wait_front_stream_" .. b.label, 1.5))
+            table.insert(steps, helpers.requestScreenshotStep(name, b.frontShot))
+
+            table.insert(steps, {
+                name = "stage_rear_" .. b.label,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.activeShowcaseVeh
+                    if not v or not garageSys:StageShowcaseVehicle(v, b.slot, b.rearKit, b.dist, -45.0) then
+                        return "abort", "StageShowcaseVehicle rear failed for " .. b.label
+                    end
+                    return "done", b.label .. " rear34 kit=" .. tostring(b.rearKit)
+                end
+            })
+            table.insert(steps, helpers.waitDelayStep("wait_rear_stream_" .. b.label, 1.5))
+            table.insert(steps, helpers.requestScreenshotStep(name, b.rearShot))
+
+            if b.hoodShot then
+                table.insert(steps, {
+                    name = "stage_hood_ecu_" .. b.label,
+                    fn = function(ctx, _)
+                        local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                        local v = ctx.data.activeShowcaseVeh
+                        if not v or not garageSys:StageShowcaseVehicle(v, b.slot, b.frontKit, 3.6, 175.0) then
+                            return "abort", "StageShowcaseVehicle nose-on failed for " .. b.label
+                        end
+                        local ecuOk = garageSys:SetShowcaseHoodAndEcu(v, true)
+                        if not ecuOk then
+                            return "abort", "SetShowcaseHoodAndEcu(true) returned false (cb2079_ecu_laptop missing?) on " .. b.label
+                        end
+                        return "done", b.label .. " hood open + cb2079_ecu_laptop=true"
+                    end
+                })
+                table.insert(steps, helpers.waitDelayStep("wait_hood_anim_" .. b.label, 1.0))
+                table.insert(steps, helpers.requestScreenshotStep(name, b.hoodShot))
+            end
+
+            table.insert(steps, {
+                name = "despawn_" .. b.label,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if garageSys then
+                        garageSys:DespawnShowcaseVehicle(b.slot)
+                    end
+                    ctx.data.activeShowcaseVeh = nil
+                    return "done", b.label .. " despawned"
+                end
+            })
+        end
+
+        -- Stance showcase: Slammed + Cambered MaiMai (slot 1, stance 1, camber 2) & Lifted + Cambered Galena (slot 2, stance 2, camber 1)
+        local stanceDemos = {
+            { slot = 1, stance = 1, camber = 2, kit = 2, dist = 5.2, label = "maimai_slammed", shot = "maimai_slammed_camber_front34" },
+            { slot = 2, stance = 2, camber = 1, kit = 1, dist = 5.8, label = "galena_lifted",  shot = "galena_lifted_camber_front34" }
+        }
+        for _, sd in ipairs(stanceDemos) do
+            table.insert(steps, {
+                name = "spawn_" .. sd.label,
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    local key = "spawned_" .. sd.label
+                    if not ctx.data[key] then
+                        ctx.data[key] = true
+                        if not garageSys:SpawnBeaterStanceForShowcase(sd.slot, sd.stance) then
+                            return "abort", "SpawnBeaterStanceForShowcase failed for " .. sd.label
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == sd.slot then
+                        ctx.data.activeShowcaseVeh = v
+                        return "done", sd.label .. " attached"
+                    end
+                    return "wait"
+                end
+            })
+            table.insert(steps, {
+                name = "stage_" .. sd.label,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.activeShowcaseVeh
+                    if not v or not garageSys:StageShowcaseVehicle(v, sd.slot, sd.kit, sd.dist, 140.0) then
+                        return "abort", "StageShowcaseVehicle failed for " .. sd.label
+                    end
+                    garageSys:ApplyCamberToVehicle(v, sd.camber)
+                    return "done", sd.label .. " staged with camber=" .. tostring(sd.camber)
+                end
+            })
+            table.insert(steps, helpers.waitDelayStep("wait_stream_" .. sd.label, 1.5))
+            table.insert(steps, helpers.requestScreenshotStep(name, sd.shot))
+            table.insert(steps, {
+                name = "despawn_" .. sd.label,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if garageSys then
+                        garageSys:DespawnShowcaseStanceVehicle(sd.slot, sd.stance)
+                    end
+                    ctx.data.activeShowcaseVeh = nil
+                    return "done", sd.label .. " despawned"
+                end
+            })
+        end
+
+        return steps
     end
 
     return nil, "Unknown scenario: " .. tostring(name)

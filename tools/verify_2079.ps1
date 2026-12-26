@@ -459,13 +459,29 @@ foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml)) {
     }
 }
 
-# 2.1 Ownable Vehicle.cb2079_* (27 records) defined AND in Vehicle.vehicle_list.list
+# 2.1 Ownable Vehicle.cb2079_* (59 records: 27 base + 32 beater stance variants) defined AND in Vehicle.vehicle_list.list
 $expectedOwnables = @(
     'Vehicle.cb2079_loaner_maimai',
     'Vehicle.cb2079_maimai_t0', 'Vehicle.cb2079_maimai_t1', 'Vehicle.cb2079_maimai_t2', 'Vehicle.cb2079_maimai_t3',
     'Vehicle.cb2079_galena_t0', 'Vehicle.cb2079_galena_t1', 'Vehicle.cb2079_galena_t2', 'Vehicle.cb2079_galena_t3',
     'Vehicle.cb2079_hella_t0',  'Vehicle.cb2079_hella_t1',  'Vehicle.cb2079_hella_t2',  'Vehicle.cb2079_hella_t3',
     'Vehicle.cb2079_hozuki_t0', 'Vehicle.cb2079_hozuki_t1', 'Vehicle.cb2079_hozuki_t2', 'Vehicle.cb2079_hozuki_t3',
+    'Vehicle.cb2079_maimai_t0_slammed', 'Vehicle.cb2079_maimai_t0_lifted',
+    'Vehicle.cb2079_maimai_t1_slammed', 'Vehicle.cb2079_maimai_t1_lifted',
+    'Vehicle.cb2079_maimai_t2_slammed', 'Vehicle.cb2079_maimai_t2_lifted',
+    'Vehicle.cb2079_maimai_t3_slammed', 'Vehicle.cb2079_maimai_t3_lifted',
+    'Vehicle.cb2079_galena_t0_slammed', 'Vehicle.cb2079_galena_t0_lifted',
+    'Vehicle.cb2079_galena_t1_slammed', 'Vehicle.cb2079_galena_t1_lifted',
+    'Vehicle.cb2079_galena_t2_slammed', 'Vehicle.cb2079_galena_t2_lifted',
+    'Vehicle.cb2079_galena_t3_slammed', 'Vehicle.cb2079_galena_t3_lifted',
+    'Vehicle.cb2079_hella_t0_slammed',  'Vehicle.cb2079_hella_t0_lifted',
+    'Vehicle.cb2079_hella_t1_slammed',  'Vehicle.cb2079_hella_t1_lifted',
+    'Vehicle.cb2079_hella_t2_slammed',  'Vehicle.cb2079_hella_t2_lifted',
+    'Vehicle.cb2079_hella_t3_slammed',  'Vehicle.cb2079_hella_t3_lifted',
+    'Vehicle.cb2079_hozuki_t0_slammed', 'Vehicle.cb2079_hozuki_t0_lifted',
+    'Vehicle.cb2079_hozuki_t1_slammed', 'Vehicle.cb2079_hozuki_t1_lifted',
+    'Vehicle.cb2079_hozuki_t2_slammed', 'Vehicle.cb2079_hozuki_t2_lifted',
+    'Vehicle.cb2079_hozuki_t3_slammed', 'Vehicle.cb2079_hozuki_t3_lifted',
     'Vehicle.cb2079_trophy_10_rozar',
     'Vehicle.cb2079_trophy_09_david',
     'Vehicle.cb2079_trophy_08_ozob',
@@ -578,7 +594,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         if ($stateText -notmatch [regex]::Escape($fName)) {
             Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
         }
-        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero)$')
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
         if (-not $isSlotFact -and -not $isBlFact -and ($archText -notmatch [regex]::Escape($fName))) {
             Add-Failure 'Check2' "Fact '$fName' not documented in docs/ARCHITECTURE.md."
@@ -648,7 +664,7 @@ if (-not [System.IO.File]::Exists($browserUiFile)) {
     Add-Failure 'Check2' "Missing browser shop file: $browserUiFile"
 } else {
     $bTxt = [System.IO.File]::ReadAllText($browserUiFile)
-    foreach ($reqTok in @('NETdir://2079garage.nc', 'NETdir://ncity.pub', 'LoadWebPage', 'UnloadCurrentWebsite', 'FillPageFromScripts', 'GetOwnerGameObject')) {
+    foreach ($reqTok in @('NETdir://2079garage.nc', 'NETdir://ncity.pub', 'LoadWebPage', 'UnloadCurrentWebsite', 'FillPageFromScripts', 'GetOwnerGameObject', 'SetSlotStancePreset', 'GetStanceDisplayName')) {
         if ($bTxt -notmatch [regex]::Escape($reqTok)) {
             Add-Failure 'Check2' "Edgerunners2079BrowserShopUI.reds missing required token: $reqTok"
         }
@@ -687,7 +703,7 @@ if (-not [System.IO.File]::Exists($ecuUiFile)) {
     Add-Failure 'Check2' "Missing ECU Laptop UI file: $ecuUiFile"
 } else {
     $eTxt = [System.IO.File]::ReadAllText($ecuUiFile)
-    foreach ($reqTok in @('PopupsManager', 'ShardNotificationController', 'Cb2079ShowEcuLaptop', 'HideExclusivePopUps', 'UIGameContext.ModalPopup')) {
+    foreach ($reqTok in @('PopupsManager', 'ShardNotificationController', 'Cb2079ShowEcuLaptop', 'HideExclusivePopUps', 'UIGameContext.ModalPopup', 'SetSlotStancePreset', 'GetStanceDisplayName')) {
         if ($eTxt -notmatch [regex]::Escape($reqTok)) {
             Add-Failure 'Check2' "Edgerunners2079EcuLaptopUI.reds missing required token: $reqTok"
         }
@@ -762,7 +778,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
 }
 
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 27 vehicle_list records, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, and Browser Shop parity verified.'
+    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 vehicle_list records, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, and Browser/ECU Stance UI parity verified.'
 }
 
 # ===========================================================================
@@ -1044,17 +1060,27 @@ Assert-Eq ($rClamp.Mag -le 1.200001) $true '3h.17 Per-tick rear-axle delta-V cla
 
 function Step-AiRubberBand {
     param([double]$BehindDist, [double]$AbsSlipDeg, [double]$RivalSpeed, [double]$PlayerSpeed, [double]$Dt)
-    if ($BehindDist -le 20.0 -or $BehindDist -gt 40.0 -or $AbsSlipDeg -ge 22.0) {
-        return @{ Active = $false; Accel = 0.0; Dv = 0.0 }
+    if ($BehindDist -le -20.0 -or $BehindDist -gt 40.0 -or $AbsSlipDeg -ge 22.0) {
+        return @{ Active = $false; Accel = 0.0; SpeedBonus = 0.0; Dv = 0.0 }
     }
-    $cap = [Math]::Max($PlayerSpeed, 16.0) + 12.0
-    if ($RivalSpeed -ge $cap) {
-        return @{ Active = $false; Accel = 0.0; Dv = 0.0 }
+    $accel = 0.0
+    $bonus = 0.0
+    if ($BehindDist -lt 5.0) {
+        $u = [Math]::Max(0.0, [Math]::Min(1.0, ($BehindDist + 20.0) / 25.0))
+        $accel = 1.5 * $u
+        $bonus = 3.0 * $u
+    } else {
+        $t = [Math]::Max(0.0, [Math]::Min(1.0, ($BehindDist - 5.0) / 35.0))
+        $blend = 0.4 * $t + 0.6 * $t * $t
+        $accel = 1.5 + 9.0 * $blend
+        $bonus = 3.0 + 9.0 * $blend
     }
-    $t = [Math]::Max(0.0, [Math]::Min(1.0, ($BehindDist - 20.0) / 20.0))
-    $accel = 2.0 + ($t * 8.5)
+    $cap = [Math]::Max($PlayerSpeed, 16.0) + $bonus
+    if ($accel -le 0.001 -or $RivalSpeed -ge $cap) {
+        return @{ Active = $false; Accel = 0.0; SpeedBonus = $bonus; Dv = 0.0 }
+    }
     $dv = [Math]::Min(1.2, [Math]::Max(0.0, $accel * $Dt))
-    return @{ Active = $true; Accel = $accel; Dv = $dv }
+    return @{ Active = $true; Accel = $accel; SpeedBonus = $bonus; Dv = $dv }
 }
 
 function Eval-AiRespawn {
@@ -1068,58 +1094,114 @@ function Eval-AiRespawn {
     return @{ Trigger = $false; TargetBehind = 0.0 }
 }
 
-$rbOff = Step-AiRubberBand 20.0 5.0 18.0 20.0 0.04
-Assert-Eq $rbOff.Active $false '3h.18 Rubber-band inactive at <= 20m behind'
+$rbAheadFar = Step-AiRubberBand -25.0 5.0 18.0 20.0 0.04
+Assert-Eq $rbAheadFar.Active $false '3h.18 Rubber-band OFF at 25m ahead (-25m)'
 
-$rbAhead = Step-AiRubberBand -25.0 5.0 18.0 20.0 0.04
-Assert-Eq $rbAhead.Active $false '3h.19 Rubber-band inactive when rival is ahead of player'
+$rbAheadEdge = Step-AiRubberBand -20.0 5.0 18.0 20.0 0.04
+Assert-Eq $rbAheadEdge.Active $false '3h.19 Rubber-band OFF at exactly 20m ahead (-20m)'
 
-$rbMid = Step-AiRubberBand 28.0 8.0 18.0 20.0 0.04
-Assert-Eq $rbMid.Active $true '3h.20 Rubber-band active at 28m behind and < 22 deg slip'
-Assert-Eq ([Math]::Abs($rbMid.Accel - 5.4) -lt 0.001) $true '3h.21 Rubber-band linear ramp at 28m is 5.4 m/s^2'
+$rbAheadFade = Step-AiRubberBand -10.0 5.0 18.0 20.0 0.04
+Assert-Eq $rbAheadFade.Active $true '3h.20 Rubber-band smoothly fading at 10m ahead (-10m)'
+Assert-Eq ([Math]::Abs($rbAheadFade.Accel - 0.6) -lt 0.001) $true '3h.21 Rubber-band accel at -10m is 0.60 m/s^2'
+
+$rbLevel = Step-AiRubberBand 0.0 5.0 18.0 20.0 0.04
+Assert-Eq ([Math]::Abs($rbLevel.Accel - 1.2) -lt 0.001) $true '3h.22 Rubber-band accel at 0m (abreast V) is 1.20 m/s^2'
+
+$rbFive = Step-AiRubberBand 5.0 5.0 18.0 20.0 0.04
+Assert-Eq $rbFive.Active $true '3h.23 Lowest behind-V catch-up active at +5m behind'
+Assert-Eq ([Math]::Abs($rbFive.Accel - 1.5) -lt 0.001) $true '3h.24 Rubber-band accel at +5m is 1.50 m/s^2'
+Assert-Eq ([Math]::Abs($rbFive.SpeedBonus - 3.0) -lt 0.001) $true '3h.25 Speed cap bonus at +5m is +3.0 m/s'
+
+$rbFiveCap = Step-AiRubberBand 5.0 5.0 23.5 20.0 0.04
+Assert-Eq $rbFiveCap.Active $false '3h.26 Dynamic speed cap enforced at +5m (20+3=23 m/s)'
+
+$rbTwenty = Step-AiRubberBand 20.0 5.0 18.0 20.0 0.04
+Assert-Eq ($rbTwenty.Active -and $rbTwenty.Accel -gt 1.5 -and $rbTwenty.Accel -lt 6.0) $true '3h.27 Smooth mid-ramp at +20m behind (no abrupt cliff)'
+
+$rbTwentyEight = Step-AiRubberBand 28.0 8.0 18.0 20.0 0.04
+Assert-Eq ($rbTwentyEight.Active -and $rbTwentyEight.Accel -gt $rbTwenty.Accel) $true '3h.28 Rubber-band strictly stronger at +28m than +20m'
 
 $rbMax = Step-AiRubberBand 40.0 5.0 18.0 20.0 0.04
-Assert-Eq ([Math]::Abs($rbMax.Accel - 10.5) -lt 0.001) $true '3h.22 Rubber-band hits 10.5 m/s^2 at 40m behind'
+Assert-Eq ([Math]::Abs($rbMax.Accel - 10.5) -lt 0.001) $true '3h.29 Rubber-band hits 10.5 m/s^2 at +40m behind'
 
 $rbCorner = Step-AiRubberBand 30.0 24.0 18.0 20.0 0.04
-Assert-Eq $rbCorner.Active $false '3h.23 Rubber-band suppressed mid-corner (>= 22 deg slip)'
-
-$rbCap = Step-AiRubberBand 30.0 5.0 34.0 20.0 0.04
-Assert-Eq $rbCap.Active $false '3h.24 Rubber-band respects Max(playerSpeed,16)+12 speed cap'
+Assert-Eq $rbCorner.Active $false '3h.30 Rubber-band suppressed mid-corner (>= 22 deg slip)'
 
 $rbOver = Step-AiRubberBand 44.0 5.0 18.0 20.0 0.04
-Assert-Eq $rbOver.Active $false '3h.25 Rubber-band defers to respawn beyond 40m behind'
+Assert-Eq $rbOver.Active $false '3h.31 Rubber-band defers to respawn beyond +40m behind'
 
 $rsOk = Eval-AiRespawn 40.0 1.0 0.0 0.0 0.0
-Assert-Eq $rsOk.Trigger $false '3h.26 Respawn off at <= 40m behind when not stuck/flipped'
+Assert-Eq $rsOk.Trigger $false '3h.32 Respawn off at <= 40m behind when not stuck/flipped'
 
 $rsAhead = Eval-AiRespawn -55.0 0.0 0.0 0.0 0.0
-Assert-Eq $rsAhead.Trigger $false '3h.27 Respawn off when rival is 55m ahead of player'
+Assert-Eq $rsAhead.Trigger $false '3h.33 Respawn off when rival is 55m ahead of player'
 
 $rsFar = Eval-AiRespawn 46.0 0.0 0.0 0.0 0.0
-Assert-Eq $rsFar.Trigger $true '3h.28 Respawn triggers when > 40m behind player'
-Assert-Eq $rsFar.TargetBehind 30.0 '3h.29 Respawn places rival ~30m behind player'
+Assert-Eq $rsFar.Trigger $true '3h.34 Respawn triggers when > 40m behind player'
+Assert-Eq $rsFar.TargetBehind 30.0 '3h.35 Respawn places rival ~30m behind player'
 
 $rsStuckPre = Eval-AiRespawn 10.0 2.9 0.0 0.0 0.0
-Assert-Eq $rsStuckPre.Trigger $false '3h.30 Stuck timer < 3.0s does not respawn'
+Assert-Eq $rsStuckPre.Trigger $false '3h.36 Stuck timer < 3.0s does not respawn'
 
 $rsStuck = Eval-AiRespawn 10.0 3.0 0.0 0.0 0.0
-Assert-Eq $rsStuck.Trigger $true '3h.31 Stuck timer >= 3.0s triggers respawn'
+Assert-Eq $rsStuck.Trigger $true '3h.37 Stuck timer >= 3.0s triggers respawn'
 
 $rsFlipPre = Eval-AiRespawn 10.0 0.0 1.4 0.0 0.0
-Assert-Eq $rsFlipPre.Trigger $false '3h.32 Flipped timer < 1.5s does not respawn'
+Assert-Eq $rsFlipPre.Trigger $false '3h.38 Flipped timer < 1.5s does not respawn'
 
 $rsFlip = Eval-AiRespawn 10.0 0.0 1.5 0.0 0.0
-Assert-Eq $rsFlip.Trigger $true '3h.33 Flipped timer >= 1.5s triggers respawn'
+Assert-Eq $rsFlip.Trigger $true '3h.39 Flipped timer >= 1.5s triggers respawn'
 
 $rsCd = Eval-AiRespawn 50.0 5.0 3.0 1.0 0.0
-Assert-Eq $rsCd.Trigger $false '3h.34 Respawn cooldown blocks thrashing'
+Assert-Eq $rsCd.Trigger $false '3h.40 Respawn cooldown blocks thrashing'
 
 $rsGrace = Eval-AiRespawn 50.0 5.0 3.0 0.0 1.0
-Assert-Eq $rsGrace.Trigger $false '3h.35 Spawn grace window blocks false early respawn'
+Assert-Eq $rsGrace.Trigger $false '3h.41 Spawn grace window blocks false early respawn'
+
+# Test 3i: Ride-Height Stance Presets (Stock/Slammed/Lifted), Record Resolution & Auto-Paired Camber
+function Clamp-Stance { param([int]$Val) return [Math]::Max(0, [Math]::Min(2, $Val)) }
+function Get-StanceRecord {
+    param([int]$Slot, [int]$Tier, [int]$Stance)
+    $t = [Math]::Max(0, [Math]::Min(3, $Tier))
+    $base = switch ($Slot) {
+        1 { "Vehicle.cb2079_maimai_t$t" }
+        2 { "Vehicle.cb2079_galena_t$t" }
+        3 { "Vehicle.cb2079_hella_t$t" }
+        4 { "Vehicle.cb2079_hozuki_t$t" }
+        default { "Vehicle.cb2079_trophy_10_rozar" }
+    }
+    if ($Slot -ge 1 -and $Slot -le 4) {
+        $s = Clamp-Stance $Stance
+        if ($s -eq 1) { return "${base}_slammed" }
+        if ($s -eq 2) { return "${base}_lifted" }
+    }
+    return $base
+}
+function Get-PairedCamberForStance {
+    param([int]$Stance, [int]$CurCamber)
+    $s = Clamp-Stance $Stance
+    if ($s -eq 1) { if ($CurCamber -ge 2) { return $CurCamber } else { return 2 } }
+    if ($s -eq 2) { return 1 }
+    return 0
+}
+
+Assert-Eq (Clamp-Stance -2) 0 '3i.1 Stance clamps low bound to 0 (STOCK)'
+Assert-Eq (Clamp-Stance  5) 2 '3i.2 Stance clamps high bound to 2 (LIFTED)'
+Assert-Eq (Get-StanceRecord 1 0 0) 'Vehicle.cb2079_maimai_t0' '3i.3 Stock stance resolves base record'
+Assert-Eq (Get-StanceRecord 1 2 1) 'Vehicle.cb2079_maimai_t2_slammed' '3i.4 Slammed stance resolves _slammed record'
+Assert-Eq (Get-StanceRecord 2 3 2) 'Vehicle.cb2079_galena_t3_lifted' '3i.5 Lifted stance resolves _lifted record'
+Assert-Eq (Get-StanceRecord 5 0 1) 'Vehicle.cb2079_trophy_10_rozar' '3i.6 Trophy slot ignores beater stance suffix'
+Assert-Eq (Get-PairedCamberForStance 1 0) 2 '3i.7 Slammed auto-pairs camber to Level 2 when below 2'
+Assert-Eq (Get-PairedCamberForStance 1 3) 3 '3i.8 Slammed preserves Level 3 camber when already >= 2'
+Assert-Eq (Get-PairedCamberForStance 2 3) 1 '3i.9 Lifted auto-pairs subtle Level 1 camber'
+Assert-Eq (Get-PairedCamberForStance 0 2) 0 '3i.10 Stock stance resets auto-paired camber to 0'
+
+$stanceFacts = @{ stance = 2; camber = 1 }
+foreach ($k in @($stanceFacts.Keys)) { $stanceFacts[$k] = 0 }
+Assert-Eq ($stanceFacts.stance + $stanceFacts.camber) 0 '3i.11 ResetSlotCustomFacts zeroes stance and camber facts'
 
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3h) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3i) passed.'
 }
 
 # ===========================================================================

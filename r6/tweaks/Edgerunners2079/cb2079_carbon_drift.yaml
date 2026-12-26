@@ -336,3 +336,158 @@ Cb2079.DriveModel_AI_Drift:
     - Cb2079.HandbrakeFrictionModifier
     - Vehicle.UphillDriveHelper_Standard
     - Cb2079.InAirGravityModifier
+
+# ===========================================================================
+# 7. Ride-Height Stance Wheel Setups & Drive Models (Slammed -55mm / Lifted +110mm)
+# ===========================================================================
+Cb2079.WheelSetup_FrontSharp_Slammed:
+  $base: Cb2079.WheelSetup_FrontSharp
+  wheelsVerticalOffset: -0.055
+  visualSuspensionDroop: 0.05
+  visualSuspensionCompressionLength: 0.035
+  logicalSuspensionCompressionLength: 0.22
+  springStiffness: 42.0
+  springDamping: 9200.0
+  springReboundDamping: 9200.0
+  swaybarStiffness: 28.0
+
+Cb2079.WheelSetup_Drift_Slammed:
+  $base: Cb2079.WheelSetup_Drift
+  wheelsVerticalOffset: -0.055
+  visualSuspensionDroop: 0.05
+  visualSuspensionCompressionLength: 0.035
+  logicalSuspensionCompressionLength: 0.22
+  springStiffness: 42.0
+  springDamping: 9200.0
+  springReboundDamping: 9200.0
+  swaybarStiffness: 28.0
+
+Cb2079.WheelDrivingSetup_RWD_Slammed:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_RWD
+  frontPreset: Cb2079.WheelSetup_FrontSharp_Slammed
+  backPreset: Cb2079.WheelSetup_Drift_Slammed
+
+Cb2079.WheelDrivingSetup_AWD_Slammed:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_AWD
+  frontPreset: Cb2079.WheelSetup_FrontSharp_Slammed
+  backPreset: Cb2079.WheelSetup_Drift_Slammed
+
+Cb2079.WheelSetup_FrontSharp_Lifted:
+  $base: Cb2079.WheelSetup_FrontSharp
+  wheelsVerticalOffset: 0.11
+  visualSuspensionDroop: 0.16
+  visualSuspensionCompressionLength: 0.14
+  logicalSuspensionCompressionLength: 0.48
+  springStiffness: 24.0
+  springDamping: 6800.0
+  springReboundDamping: 7200.0
+  swaybarStiffness: 36.0
+
+Cb2079.WheelSetup_Drift_Lifted:
+  $base: Cb2079.WheelSetup_Drift
+  wheelsVerticalOffset: 0.11
+  visualSuspensionDroop: 0.16
+  visualSuspensionCompressionLength: 0.14
+  logicalSuspensionCompressionLength: 0.48
+  springStiffness: 24.0
+  springDamping: 6800.0
+  springReboundDamping: 7200.0
+  swaybarStiffness: 36.0
+
+Cb2079.WheelDrivingSetup_RWD_Lifted:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_RWD
+  frontPreset: Cb2079.WheelSetup_FrontSharp_Lifted
+  backPreset: Cb2079.WheelSetup_Drift_Lifted
+
+Cb2079.WheelDrivingSetup_AWD_Lifted:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_AWD
+  frontPreset: Cb2079.WheelSetup_FrontSharp_Lifted
+  backPreset: Cb2079.WheelSetup_Drift_Lifted
+
+Cb2079.DriveModel_MaiMai_T0_Slammed:
+  $base: Cb2079.DriveModel_MaiMai_T0
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Slammed
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.08 }
+
+Cb2079.DriveModel_MaiMai_T0_Lifted:
+  $base: Cb2079.DriveModel_MaiMai_T0
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Lifted
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.14 }
+  turningRollFactor: 0.85
+
+Cb2079.DriveModel_MaiMai_T3_Slammed:
+  $base: Cb2079.DriveModel_MaiMai_T3
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Slammed
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.08 }
+
+Cb2079.DriveModel_MaiMai_T3_Lifted:
+  $base: Cb2079.DriveModel_MaiMai_T3
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Lifted
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.14 }
+  turningRollFactor: 0.85
+
+Cb2079.DriveModel_Galena_T0_Slammed:
+  $base: Cb2079.DriveModel_Galena_T0
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Slammed
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.08 }
+
+Cb2079.DriveModel_Galena_T0_Lifted:
+  $base: Cb2079.DriveModel_Galena_T0
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Lifted
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.14 }
+  turningRollFactor: 0.85
+
+Cb2079.DriveModel_Galena_T3_Slammed:
+  $base: Cb2079.DriveModel_Galena_T3
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Slammed
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.08 }
+
+Cb2079.DriveModel_Galena_T3_Lifted:
+  $base: Cb2079.DriveModel_Galena_T3
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Lifted
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.14 }
+  turningRollFactor: 0.85
+
+Cb2079.DriveModel_Hella_T0_Slammed:
+  $base: Cb2079.DriveModel_Hella_T0
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Slammed
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.08 }
+
+Cb2079.DriveModel_Hella_T0_Lifted:
+  $base: Cb2079.DriveModel_Hella_T0
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Lifted
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.14 }
+  turningRollFactor: 0.85
+
+Cb2079.DriveModel_Hella_T3_Slammed:
+  $base: Cb2079.DriveModel_Hella_T3
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Slammed
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.08 }
+
+Cb2079.DriveModel_Hella_T3_Lifted:
+  $base: Cb2079.DriveModel_Hella_T3
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Lifted
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.14 }
+  turningRollFactor: 0.85
+
+Cb2079.DriveModel_Hozuki_T0_Slammed:
+  $base: Cb2079.DriveModel_Hozuki_T0
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Slammed
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.08 }
+
+Cb2079.DriveModel_Hozuki_T0_Lifted:
+  $base: Cb2079.DriveModel_Hozuki_T0
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Lifted
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.14 }
+  turningRollFactor: 0.85
+
+Cb2079.DriveModel_Hozuki_T3_Slammed:
+  $base: Cb2079.DriveModel_Hozuki_T3
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Slammed
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.08 }
+
+Cb2079.DriveModel_Hozuki_T3_Lifted:
+  $base: Cb2079.DriveModel_Hozuki_T3
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Lifted
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.14 }
+  turningRollFactor: 0.85
