@@ -57,6 +57,7 @@ public func Cb2079HasActiveViewers() -> Bool {
 
 public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
     private let m_bustedTimer: Float;
+    private let m_bustedThreshold: Float;
     private let m_bustInProgress: Bool;
     private let m_submersionTimer: Float;
     private let m_submergedVehicle: wref<VehicleObject>;
@@ -70,6 +71,7 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
         this.m_bustedTimer = 0.0;
+        this.m_bustedThreshold = 5.0;
         this.m_bustInProgress = false;
         this.m_submersionTimer = 0.0;
         this.m_submergedVehicle = null;
@@ -89,8 +91,26 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         this.m_waterEventSubmerged = false;
     }
 
+    public func GetBustedThresholdForSlot(slot: Int32) -> Float {
+        if slot < 0 || slot > 14 {
+            return 5.0;
+        }
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) {
+            return 5.0;
+        }
+        let armorLvl: Int32 = stateSys.GetSlotModularPart(slot, 5);
+        switch armorLvl {
+            case 1: return 6.0;
+            case 2: return 7.2;
+            case 3: return 8.5;
+            default: return 5.0;
+        }
+    }
+
     public func GetBustedProgress() -> Float {
-        return ClampF(this.m_bustedTimer / 5.0, 0.0, 1.0);
+        let thresh: Float = this.m_bustedThreshold > 0.1 ? this.m_bustedThreshold : 5.0;
+        return ClampF(this.m_bustedTimer / thresh, 0.0, 1.0);
     }
 
     public func GetBustedTimer() -> Float { return this.m_bustedTimer; }
@@ -207,10 +227,14 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
             return;
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || stateSys.GetSlotForRecord(veh.GetRecordID()) < 0 {
+        let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
+        if slot < 0 {
             this.m_bustedTimer = 0.0;
+            this.m_bustedThreshold = 5.0;
             return;
         }
+        let thresh: Float = this.GetBustedThresholdForSlot(slot);
+        this.m_bustedThreshold = thresh;
         let prevSys: ref<PreventionSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"PreventionSystem") as PreventionSystem;
         if !IsDefined(prevSys) {
             this.m_bustedTimer = 0.0;
@@ -220,7 +244,7 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         let speed: Float = AbsF(veh.GetCurrentSpeed());
         if chasing && speed < 3.0 && prevSys.Cb2079HasViewerAndCopWithin(player.GetWorldPosition(), 15.0) {
             this.m_bustedTimer += dt;
-            if this.m_bustedTimer >= 5.0 {
+            if this.m_bustedTimer >= thresh {
                 this.m_bustedTimer = 0.0;
                 this.BeginBustedSequence(player, veh);
             }

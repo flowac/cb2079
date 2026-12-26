@@ -22,6 +22,7 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     private let m_activeHubId: Int32;
     private let m_selectedIdx: Int32;
     private let m_hubOpen: Bool;
+    private let m_pendingBrowserUrl: String;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageUI> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageUI") as Edgerunners2079GarageUI;
@@ -31,6 +32,17 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         this.m_hubOpen = false;
         this.m_activeHubId = 0;
         this.m_selectedIdx = 0;
+        this.m_pendingBrowserUrl = "";
+    }
+
+    public func RequestOpenBrowserShop() -> Void {
+        this.m_pendingBrowserUrl = "NETdir://2079garage.nc";
+    }
+
+    public func ConsumePendingBrowserUrl() -> String {
+        let u: String = this.m_pendingBrowserUrl;
+        this.m_pendingBrowserUrl = "";
+        return u;
     }
 
     public func IsHubOpen() -> Bool {
@@ -267,6 +279,22 @@ public func GetMenuButtonWidgets() -> array<SComputerMenuButtonWidgetPackage> {
     }
     ArrayInsert(pkgs, insertAt, garagePkg);
     return pkgs;
+}
+
+@wrapMethod(ComputerInkGameController)
+private func ShowMenuByName(elementName: String) -> Void {
+    if Equals(elementName, "cb2079_garage") {
+        let player: ref<GameObject> = this.GetPlayerControlledObject();
+        if IsDefined(player) {
+            let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(player.GetGame());
+            if IsDefined(uiSys) {
+                uiSys.RequestOpenBrowserShop();
+            }
+        }
+        this.ShowInternet();
+        return;
+    }
+    wrappedMethod(elementName);
 }
 
 @wrapMethod(ComputerInkGameController)

@@ -67,8 +67,9 @@ foreach ($f in $changedFiles) {
     if ($f -match 'DriftPhysicsSystem|HudSystem|cb2079_carbon_drift') {
         [void]$scenarioSet.Add('drift_nitrous_hud')
     }
-    if ($f -match 'GarageTuningSystem|GarageUI|cb2079_beater_upgrades') {
+    if ($f -match 'GarageTuningSystem|GarageUI|BrowserShopUI|cb2079_beater_upgrades') {
         [void]$scenarioSet.Add('beater_tuning_garage_ui')
+        [void]$scenarioSet.Add('apartment_browser_modular_shop')
     }
     if ($f -match 'LossAndPursuitSystem|StateSystem') {
         [void]$scenarioSet.Add('loss_submersion_busted_loaner')

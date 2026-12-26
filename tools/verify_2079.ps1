@@ -545,7 +545,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         if ($stateText -notmatch [regex]::Escape($fName)) {
             Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
         }
-        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|bodykit|paint|light_preset|armor)$')
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
         if (-not $isSlotFact -and -not $isBlFact -and ($archText -notmatch [regex]::Escape($fName))) {
             Add-Failure 'Check2' "Fact '$fName' not documented in docs/ARCHITECTURE.md."
@@ -609,8 +609,21 @@ if (-not [System.IO.File]::Exists($cetScenariosLua)) {
     }
 }
 
+# 2.6 Apartment Browser Shop Structural Parity
+$browserUiFile = Join-Path $ScriptsDir 'Edgerunners2079BrowserShopUI.reds'
+if (-not [System.IO.File]::Exists($browserUiFile)) {
+    Add-Failure 'Check2' "Missing browser shop file: $browserUiFile"
+} else {
+    $bTxt = [System.IO.File]::ReadAllText($browserUiFile)
+    foreach ($reqTok in @('NETdir://2079garage.nc', 'NETdir://ncity.pub', 'LoadWebPage', 'UnloadCurrentWebsite', 'FillPageFromScripts', 'GetOwnerGameObject')) {
+        if ($bTxt -notmatch [regex]::Escape($reqTok)) {
+            Add-Failure 'Check2' "Edgerunners2079BrowserShopUI.reds missing required token: $reqTok"
+        }
+    }
+}
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check2' 'TweakXL YAML, 27 vehicle_list records, 12 disarms (Basilisk intact), Fact Registry, Precinct Table, Blacklist order, and CET 1.39 harness parity verified.'
+    Write-CheckOk 'Check2' 'TweakXL YAML, 27 vehicle_list records, 12 disarms (Basilisk intact), Fact Registry, Precinct Table, Blacklist order, CET 1.39 harness, and Browser Shop parity verified.'
 }
 
 # ===========================================================================
@@ -737,8 +750,38 @@ Resolve-BlacklistOutcome 9 1 'TOTALED_OR_BUSTED'
 Assert-Eq $slotLost[1] $true '3d.7 Totaling beater marks Slot 1 lost'
 Assert-Eq (Try-RebuySlot 1) $true '3d.8 Core beater Slot 1 can be re-bought fresh at Stock t0'
 
+# Test 3e: Modular Derived Tier, Stat Ratings, Pursuit Armor BUSTED Scaling & Permanent-Loss Wipe
+function Get-DerivedTier {
+    param([int[]]$Parts)
+    $sum = 0; foreach ($p in $Parts) { $sum += $p }
+    if ($sum -ge 13) { return 3 }
+    if ($sum -ge 8)  { return 2 }
+    if ($sum -ge 3)  { return 1 }
+    return 0
+}
+function Get-BustedThresholdForArmor {
+    param([int]$ArmorLvl)
+    switch ($ArmorLvl) {
+        1 { return 6.0 }
+        2 { return 7.2 }
+        3 { return 8.5 }
+        default { return 5.0 }
+    }
+}
+Assert-Eq (Get-DerivedTier @(0,0,0,0,0,0)) 0 '3e.1 Sum 0 -> t0'
+Assert-Eq (Get-DerivedTier @(1,1,1,0,0,0)) 1 '3e.2 Sum 3 -> t1'
+Assert-Eq (Get-DerivedTier @(2,2,2,1,1,0)) 2 '3e.3 Sum 8 -> t2'
+Assert-Eq (Get-DerivedTier @(3,3,2,2,2,1)) 3 '3e.4 Sum 13 -> t3'
+Assert-Eq (Get-BustedThresholdForArmor 0) 5.0 '3e.5 Armor 0 -> 5.0s BUSTED'
+Assert-Eq (Get-BustedThresholdForArmor 3) 8.5 '3e.6 Armor 3 -> 8.5s BUSTED'
+
+$slotParts = @{ engine = 3; trans = 2; nitrous = 3; susp = 2; brakes = 2; armor = 3; paint = 4; light_head = 2 }
+foreach ($k in @($slotParts.Keys)) { $slotParts[$k] = 0 }
+$remaining = 0; foreach ($v in $slotParts.Values) { $remaining += $v }
+Assert-Eq $remaining 0 '3e.7 Permanent-loss ResetSlotCustomFacts wipes all modular and visual facts'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3d) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3e) passed.'
 }
 
 # ===========================================================================

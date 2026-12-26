@@ -90,7 +90,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func GetTickCount() -> Int32 { return this.m_tickCount; }
     public func IsDrifting() -> Bool { return this.m_isDrifting; }
     public func GetNitrousActiveTimer() -> Float { return this.m_nitrousActiveTimer; }
-    public func SetNitrousChargeForTest(val: Float) -> Void { this.m_nitrousCharge = ClampF(val, 0.0, 100.0); }
+    public func SetNitrousChargeForTest(val: Float) -> Void { this.m_nitrousCharge = ClampF(val, 0.0, 200.0); }
     public func AddRaceSessionDriftScoreForTest(delta: Int32) -> Void { this.m_raceSessionDriftScore += Cast<Float>(delta); }
 
     public func ToggleDriftMode() -> Bool {
@@ -173,7 +173,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if IsDefined(player) && !Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
             let veh: ref<VehicleObject> = player.GetMountedVehicle();
             if IsDefined(veh) && veh.IsPlayerDriver() {
-                this.StepVehiclePhysicsAndDrift(veh, stateSys, hudSys, dt);
+                let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
+                this.StepVehiclePhysicsAndDrift(veh, slot, stateSys, hudSys, dt);
                 if (this.m_tickCount % 6) == 0 && IsDefined(lossSys) {
                     lossSys.OnDrivingSubTick(player, veh, dt * 6.0);
                 }
@@ -193,10 +194,23 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
     private func StepVehiclePhysicsAndDrift(
         veh: ref<VehicleObject>,
+        slot: Int32,
         stateSys: ref<Edgerunners2079StateSystem>,
         hudSys: ref<Edgerunners2079HudSystem>,
         dt: Float
     ) -> Void {
+        let engLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 0) : 0;
+        let trnLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 1) : 0;
+        let nosLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 2) : 0;
+        let susLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 3) : 0;
+        let brkLvl: Int32 = (slot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotModularPart(slot, 4) : 0;
+
+        let maxNos: Float = 100.0 + Cast<Float>(nosLvl) * 33.34;
+        let nosRegenMult: Float = 1.0 + Cast<Float>(nosLvl) * 0.25;
+        let topSpeedCap: Float = 58.0 + Cast<Float>(engLvl) * 6.0;
+        let driftCarryMult: Float = 1.0 + Cast<Float>(trnLvl) * 0.15;
+        let gripMult: Float = 1.0 + Cast<Float>(susLvl) * 0.18 + Cast<Float>(brkLvl) * 0.06;
+
         let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
         let grounded: Bool = !veh.IsInAir() && !veh.IsFlippedOver() && (!IsDefined(ps) || !ps.GetIsSubmerged());
         let vel: Vector4 = veh.GetLinearVelocity();
@@ -214,9 +228,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
         if grounded {
             if driftMode {
-                // Layer-B Carbon Drift carry push & spin stabilization
+                // Layer-B Carbon Drift carry push & spin stabilization (scaled by Transmission/Diff & Suspension)
                 if speed > 10.0 && absSlipDeg >= 15.0 && absSlipDeg <= 62.0 {
-                    let carryScale: Float = ClampF(speed * 18.0 * dt, 0.0, 420.0);
+                    let carryScale: Float = ClampF(speed * 18.0 * driftCarryMult * dt, 0.0, 560.0);
                     let push: Vector4;
                     push.X = fwd.X * carryScale;
                     push.Y = fwd.Y * carryScale;
@@ -225,7 +239,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.ApplyVehicleImpulse(veh, push);
                 } else if speed > 10.0 && absSlipDeg > 62.0 {
                     let counterSign: Float = vRight > 0.0 ? -1.0 : 1.0;
-                    let stabScale: Float = ClampF(speed * 22.0 * dt, 0.0, 520.0);
+                    let stabScale: Float = ClampF(speed * 22.0 * driftCarryMult * dt, 0.0, 680.0);
                     let stab: Vector4;
                     stab.X = right.X * counterSign * stabScale;
                     stab.Y = right.Y * counterSign * stabScale;
@@ -234,10 +248,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.ApplyVehicleImpulse(veh, stab);
                 }
             } else {
-                // Layer-B Apex Grip downforce & lateral damping
+                // Layer-B Apex Grip downforce & lateral damping (scaled by Suspension/Tires & Brakes/Weight)
                 if speed > 8.0 {
-                    let downforce: Float = ClampF(speed * speed * 0.35 * dt, 0.0, 480.0);
-                    let latDamp: Float = ClampF(-vRight * 32.0 * dt, -380.0, 380.0);
+                    let downforce: Float = ClampF(speed * speed * 0.35 * gripMult * dt, 0.0, 680.0);
+                    let latDamp: Float = ClampF(-vRight * 32.0 * gripMult * dt, -520.0, 520.0);
                     let gripVec: Vector4;
                     gripVec.X = right.X * latDamp;
                     gripVec.Y = right.Y * latDamp;
@@ -247,12 +261,13 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 }
             }
 
-            // Nitrous boost
+            // Nitrous boost (scaled by Engine/Turbo & Nitrous level)
             if this.m_nitrousActiveTimer > 0.0 && this.m_nitrousCharge > 0.0 {
                 this.m_nitrousActiveTimer = MaxF(0.0, this.m_nitrousActiveTimer - dt);
                 this.m_nitrousCharge = MaxF(0.0, this.m_nitrousCharge - (dt * 28.0));
-                if speed < 58.0 {
-                    let boostScale: Float = ClampF(980.0 * dt, 0.0, 900.0);
+                if speed < topSpeedCap {
+                    let nosThrust: Float = 980.0 + Cast<Float>(nosLvl) * 180.0 + Cast<Float>(engLvl) * 90.0;
+                    let boostScale: Float = ClampF(nosThrust * dt, 0.0, 1200.0);
                     let boostVec: Vector4;
                     boostVec.X = fwd.X * boostScale;
                     boostVec.Y = fwd.Y * boostScale;
@@ -271,10 +286,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             let pts: Float = speed * sinBeta * 22.0 * this.m_driftMultiplier * dt;
             this.m_activeDriftScore += pts;
             this.m_driftMultiplier = ClampF(this.m_driftMultiplier + (dt * 0.65), 1.0, 10.0);
-            this.m_nitrousCharge = ClampF(this.m_nitrousCharge + (dt * 9.0), 0.0, 100.0);
+            this.m_nitrousCharge = ClampF(this.m_nitrousCharge + (dt * 9.0 * nosRegenMult), 0.0, maxNos);
         } else {
             if speed > 28.0 && grounded {
-                this.m_nitrousCharge = ClampF(this.m_nitrousCharge + (dt * 2.5), 0.0, 100.0);
+                this.m_nitrousCharge = ClampF(this.m_nitrousCharge + (dt * 2.5 * nosRegenMult), 0.0, maxNos);
             }
             if this.m_isDrifting {
                 this.m_driftSettleTimer += dt;

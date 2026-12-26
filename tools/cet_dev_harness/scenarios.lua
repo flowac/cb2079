@@ -10,7 +10,8 @@ Scenarios.catalog = {
     "drift_nitrous_hud",
     "beater_tuning_garage_ui",
     "loss_submersion_busted_loaner",
-    "blacklist_progression_pinkslip"
+    "blacklist_progression_pinkslip",
+    "apartment_browser_modular_shop"
 }
 
 Scenarios.isDestructive = {
@@ -19,7 +20,8 @@ Scenarios.isDestructive = {
     drift_nitrous_hud = false,
     beater_tuning_garage_ui = true,
     loss_submersion_busted_loaner = true,
-    blacklist_progression_pinkslip = true
+    blacklist_progression_pinkslip = true,
+    apartment_browser_modular_shop = true
 }
 
 Scenarios.metadata = {
@@ -28,7 +30,8 @@ Scenarios.metadata = {
     drift_nitrous_hud = { desc = "Verify live Grip/Drift toggle, Nitrous trigger, and HUD telemetry/banner updates" },
     beater_tuning_garage_ui = { desc = "Verify Pit-Stop DialogChoiceHubs (207901), ExecuteCommandById tuning, and persisted facts" },
     loss_submersion_busted_loaner = { desc = "Verify permanent loss, 5 precinct coords, beater re-buy vs trophy lockout, and 0 E$ loaner" },
-    blacklist_progression_pinkslip = { desc = "Verify 10-boss bio order (#10 Rozar -> #1 Yorinobu), race launch, checkpoints, and abort" }
+    blacklist_progression_pinkslip = { desc = "Verify 10-boss bio order (#10 Rozar -> #1 Yorinobu), race launch, checkpoints, and abort" },
+    apartment_browser_modular_shop = { desc = "Verify desk-mode modular upgrades, derived tier, rating bars, visuals, and permanent-loss wipe" }
 }
 
 local function assertTrue(cond, msg)
@@ -264,6 +267,69 @@ function Scenarios.build(name, helpers, params)
                         return "abort", "Expected #5 Kiwi to have heat-spike flag enabled"
                     end
                     return "done", "all 10 Blacklist bosses (#10 Rozar -> #1 Yorinobu) and trophy slots verified"
+                end
+            },
+            helpers.requestScreenshotStep(name, "end")
+        }
+    end
+
+    if name == "apartment_browser_modular_shop" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "exercise_desk_modular_shop_and_wipe",
+                fn = function(_, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local lossSys = helpers.getSystem("Edgerunners2079LossAndPursuitSystem")
+
+                    local slot = 1
+                    stateSys:ResetSlotCustomFacts(slot)
+                    stateSys:AwardMoney(50000)
+
+                    local baseSpeed = stateSys:ComputeSlotStatRating(slot, 0)
+                    local baseArmor = stateSys:ComputeSlotStatRating(slot, 3)
+
+                    -- Install Engine (0), Trans (1), Armor (5) from desk (unmounted)
+                    if not garageSys:UpgradeSlotModularPart(slot, 0) then
+                        return "abort", "UpgradeSlotModularPart(1, 0 Engine) failed"
+                    end
+                    if not garageSys:UpgradeSlotModularPart(slot, 1) then
+                        return "abort", "UpgradeSlotModularPart(1, 1 Trans) failed"
+                    end
+                    if not garageSys:UpgradeSlotModularPart(slot, 5) then
+                        return "abort", "UpgradeSlotModularPart(1, 5 Armor) failed"
+                    end
+
+                    -- Sum = 3 -> auto-promoted to tier 1
+                    if stateSys:ComputeDerivedBeaterTier(slot) ~= 1 or stateSys:GetSlotTier(slot) ~= 1 then
+                        return "abort", "Expected derived & persisted tier 1 after 3 upgrades"
+                    end
+                    if stateSys:ComputeSlotStatRating(slot, 0) <= baseSpeed then
+                        return "abort", "TopSpeed rating did not increase after Engine/Trans upgrades"
+                    end
+                    if stateSys:ComputeSlotStatRating(slot, 3) <= baseArmor then
+                        return "abort", "Armor rating did not increase after Armor upgrade"
+                    end
+                    if lossSys:GetBustedThresholdForSlot(slot) < 5.9 then
+                        return "abort", "Pursuit Armor lvl 1 did not raise BUSTED threshold to 6.0s"
+                    end
+
+                    -- Desk visual mods (paint + independent light channels + camber)
+                    garageSys:SetSlotPaintPreset(slot, 3)
+                    garageSys:SetSlotLightChannelPreset(slot, 0, 2)
+                    garageSys:SetSlotLightChannelPreset(slot, 3, 5)
+                    garageSys:SetSlotCamberLevel(slot, 2)
+                    if stateSys:GetSlotPaint(slot) ~= 3 or stateSys:GetSlotLightChannel(slot, 3) ~= 5 then
+                        return "abort", "Visual mods did not persist to slot 1"
+                    end
+
+                    -- Permanent-loss wipe clears ALL modular + visual facts
+                    stateSys:ResetSlotCustomFacts(slot)
+                    if stateSys:GetSlotModularPart(slot, 0) ~= 0 or stateSys:GetSlotModularPart(slot, 5) ~= 0 or stateSys:GetSlotPaint(slot) ~= 0 or stateSys:GetSlotLightChannel(slot, 3) ~= 0 then
+                        return "abort", "ResetSlotCustomFacts failed to wipe modular/visual facts"
+                    end
+                    return "done", "desk modular upgrades, auto-tier, ratings, BUSTED armor, visuals, and wipe verified"
                 end
             },
             helpers.requestScreenshotStep(name, "end")

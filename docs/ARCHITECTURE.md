@@ -72,10 +72,21 @@ Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
 - `cb2079_s0_camber` .. `cb2079_s14_camber` — Stance preset (`0..3`)
 - `cb2079_s0_bodykit` .. `cb2079_s14_bodykit` — Bodykit appearance index (`0..5`)
 - `cb2079_s0_paint` .. `cb2079_s14_paint` — CrystalCoat / TwinTone paint preset (`0..5`)
-- `cb2079_s0_light_preset` .. `cb2079_s14_light_preset` — Direct neon/light RGB preset (`0..6`)
-- `cb2079_s0_armor` .. `cb2079_s14_armor` — Pursuit armor reinforcement level (`0..3`)
+- `cb2079_s0_light_preset` .. `cb2079_s14_light_preset` — Legacy unified neon/light RGB preset (`0..6`)
+- `cb2079_s0_light_head` .. `cb2079_s14_light_head` — Independent Head light RGB preset (`0 = Stock`, `1..6`)
+- `cb2079_s0_light_brake` .. `cb2079_s14_light_brake` — Independent Brake light RGB preset (`0 = Stock`, `1..6`)
+- `cb2079_s0_light_interior` .. `cb2079_s14_light_interior` — Independent Interior light RGB preset (`0 = Stock`, `1..6`)
+- `cb2079_s0_light_utility` .. `cb2079_s14_light_utility` — Independent Underglow/Utility light RGB preset (`0 = Stock`, `1..6`)
+- `cb2079_s0_engine` .. `cb2079_s14_engine` — Modular Engine/Turbo level (`0..3`: Stock/Street/Pro/SuperPro)
+- `cb2079_s0_trans` .. `cb2079_s14_trans` — Modular Transmission/Diff level (`0..3`)
+- `cb2079_s0_nitrous` .. `cb2079_s14_nitrous` — Modular Nitrous level (`0..3`: max charge `100..200`)
+- `cb2079_s0_susp` .. `cb2079_s14_susp` — Modular Suspension/Tires level (`0..3`)
+- `cb2079_s0_brakes` .. `cb2079_s14_brakes` — Modular Brakes/Weight level (`0..3`)
+- `cb2079_s0_armor` .. `cb2079_s14_armor` — Modular Pursuit Armor level (`0..3`: `1.0x..2.3x` HP & `5.0s..8.5s` BUSTED threshold)
 
-## 6. UIInteractions Hub IDs (`207901..207999`)
+## 6. UIInteractions Hub IDs (`207901..207999`) & Apartment Browser (`NETdir://2079garage.nc`)
+
+- `NETdir://2079garage.nc` — V's Apartment Browser Modular Car Mod & Visual Shop (`Edgerunners2079BrowserShopUI.reds`), accessible via bookmark on `NETdir://ncity.pub` and via the Computer OS `"2079 GARAGE"` tab (`cb2079_garage`). Works unmounted from V's desk on any slot `0..14`; beater chassis tiers (`t0..t3`) auto-promote from the sum of the 6 modular levels (`0..2 -> t0`, `3..7 -> t1`, `8..12 -> t2`, `13..18 -> t3`).
 
 - `207901` — Root Pit-Stop / Garage Hub (available in driver seat or on foot for Loaner/Re-Buy)
 - `207902` — Performance & Tier Upgrades Hub
