@@ -1,0 +1,480 @@
+module Edgerunners2079
+
+public enum Cb2079SlotKind {
+    None = 0,
+    Loaner = 1,
+    Beater = 2,
+    Trophy = 3
+}
+
+public class Cb2079Facts {
+    public static func Initialized() -> CName { return n"cb2079_initialized"; }
+    public static func DriftMode() -> CName { return n"cb2079_drift_mode"; }
+    public static func BlacklistRank() -> CName { return n"cb2079_blacklist_rank"; }
+    public static func BestDriftScore() -> CName { return n"cb2079_best_drift_score"; }
+    public static func TotalBusted() -> CName { return n"cb2079_total_busted"; }
+    public static func TotalLostCars() -> CName { return n"cb2079_total_lost_cars"; }
+    public static func ResprayCdDay() -> CName { return n"cb2079_respray_cd_day"; }
+    public static func ResprayCdSec() -> CName { return n"cb2079_respray_cd_sec"; }
+    public static func LoanerCdDay() -> CName { return n"cb2079_loaner_cd_day"; }
+    public static func LoanerCdSec() -> CName { return n"cb2079_loaner_cd_sec"; }
+
+    public static func BlacklistDefeatedFact(rank: Int32) -> CName {
+        switch rank {
+            case 10: return n"cb2079_bl_defeated_10";
+            case 9:  return n"cb2079_bl_defeated_09";
+            case 8:  return n"cb2079_bl_defeated_08";
+            case 7:  return n"cb2079_bl_defeated_07";
+            case 6:  return n"cb2079_bl_defeated_06";
+            case 5:  return n"cb2079_bl_defeated_05";
+            case 4:  return n"cb2079_bl_defeated_04";
+            case 3:  return n"cb2079_bl_defeated_03";
+            case 2:  return n"cb2079_bl_defeated_02";
+            case 1:  return n"cb2079_bl_defeated_01";
+            default: return n"cb2079_bl_defeated_10";
+        }
+    }
+
+    public static func SlotTier(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_tier");
+    }
+
+    public static func SlotLost(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_lost");
+    }
+
+    public static func SlotImpounded(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_impounded");
+    }
+
+    public static func SlotCamber(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_camber");
+    }
+
+    public static func SlotBodykit(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_bodykit");
+    }
+
+    public static func SlotPaint(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_paint");
+    }
+
+    public static func SlotLightPreset(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_light_preset");
+    }
+
+    public static func SlotArmor(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_armor");
+    }
+
+    public static func IsCooldownActive(gi: GameInstance, dayFact: CName, secFact: CName) -> Bool {
+        let qs: ref<QuestsSystem> = GameInstance.GetQuestsSystem(gi);
+        let expDay: Int32 = qs.GetFact(dayFact);
+        let expSec: Int32 = qs.GetFact(secFact);
+        if expDay <= 0 && expSec <= 0 {
+            return false;
+        }
+        let now: GameTime = GameInstance.GetTimeSystem(gi).GetGameTime();
+        let nowDay: Int32 = GameTime.Days(now);
+        let nowSec: Int32 = GameTime.Hours(now) * 3600 + GameTime.Minutes(now) * 60 + GameTime.Seconds(now);
+        return nowDay < expDay || (nowDay == expDay && nowSec < expSec);
+    }
+
+    public static func SetCooldownSeconds(gi: GameInstance, dayFact: CName, secFact: CName, durationSeconds: Int32) -> Void {
+        let qs: ref<QuestsSystem> = GameInstance.GetQuestsSystem(gi);
+        let now: GameTime = GameInstance.GetTimeSystem(gi).GetGameTime();
+        let nowDay: Int32 = GameTime.Days(now);
+        let nowSec: Int32 = GameTime.Hours(now) * 3600 + GameTime.Minutes(now) * 60 + GameTime.Seconds(now);
+        let totalSec: Int32 = nowSec + durationSeconds;
+        let extraDays: Int32 = totalSec / 86400;
+        let remSec: Int32 = totalSec - (extraDays * 86400);
+        qs.SetFact(dayFact, nowDay + extraDays);
+        qs.SetFact(secFact, remSec);
+    }
+}
+
+public class Cb2079QuestExemptions {
+    public static func IsExemptVehicle(recordID: TweakDBID) -> Bool {
+        if recordID == t"Vehicle.v_sport2_porsche_911turbo_player"
+            || recordID == t"Vehicle.v_sport2_porsche_911turbo_cabrio_player"
+            || recordID == t"Vehicle.v_standard2_villefort_cortes_delamain_player"
+            || recordID == t"Vehicle.v_delamain_taxi"
+            || recordID == t"Vehicle.v_militech_basilisk"
+            || recordID == t"Vehicle.v_sportbike3_brennan_apollo_nomad_player"
+            || recordID == t"Vehicle.v_sportbike2_arch_jackie_player"
+            || recordID == t"Vehicle.v_sportbike2_arch_jackie_tuned_player" {
+            return true;
+        }
+        return false;
+    }
+
+    public static func IsExemptVehicleObject(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) {
+            return true;
+        }
+        if Cb2079QuestExemptions.IsExemptVehicle(veh.GetRecordID()) {
+            return true;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        if IsDefined(ps) && ps.IsMarkedAsQuest() {
+            return true;
+        }
+        return false;
+    }
+
+    public static func IsExemptNpc(npc: ref<NPCPuppet>) -> Bool {
+        if !IsDefined(npc) {
+            return true;
+        }
+        if npc.IsVendor() || npc.IsPaperdoll() || npc.IsCrowd() || npc.IsBoss() {
+            return true;
+        }
+        if npc.IsQuest() {
+            return true;
+        }
+        return false;
+    }
+
+    public static func GetSceneTier(player: ref<PlayerPuppet>) -> Int32 {
+        if !IsDefined(player) {
+            return 1;
+        }
+        let psmBB: ref<IBlackboard> = player.GetPlayerStateMachineBlackboard();
+        if !IsDefined(psmBB) {
+            return 1;
+        }
+        return psmBB.GetInt(GetAllBlackboardDefs().PlayerStateMachine.SceneTier);
+    }
+
+    public static func IsExemptSceneForCombat(gi: GameInstance, player: ref<PlayerPuppet>) -> Bool {
+        if !IsDefined(player) {
+            return true;
+        }
+        let tier: Int32 = Cb2079QuestExemptions.GetSceneTier(player);
+        if tier >= 3 {
+            return true;
+        }
+        let bdSys: ref<BraindanceSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"BraindanceSystem") as BraindanceSystem;
+        if IsDefined(bdSys) && bdSys.GetIsInBraindance() {
+            return true;
+        }
+        if StatusEffectSystem.ObjectHasStatusEffect(player, t"GameplayRestriction.CyberspacePresence") {
+            return true;
+        }
+        return false;
+    }
+
+    public static func IsExemptSceneForDrivingPenalty(gi: GameInstance, player: ref<PlayerPuppet>) -> Bool {
+        if !IsDefined(player) {
+            return true;
+        }
+        let tier: Int32 = Cb2079QuestExemptions.GetSceneTier(player);
+        if tier > 1 {
+            return true;
+        }
+        let bdSys: ref<BraindanceSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"BraindanceSystem") as BraindanceSystem;
+        if IsDefined(bdSys) && bdSys.GetIsInBraindance() {
+            return true;
+        }
+        let bbSys: ref<BlackboardSystem> = GameInstance.GetBlackboardSystem(gi);
+        if IsDefined(bbSys) {
+            let uiBB: ref<IBlackboard> = bbSys.Get(GetAllBlackboardDefs().UI_System);
+            if IsDefined(uiBB) && uiBB.GetBool(GetAllBlackboardDefs().UI_System.IsInMenu) {
+                return true;
+            }
+        }
+        let pmSys: ref<PhotoModeSystem> = GameInstance.GetPhotoModeSystem(gi);
+        if IsDefined(pmSys) && pmSys.IsPhotoModeActive() {
+            return true;
+        }
+        return false;
+    }
+}
+
+public class Edgerunners2079StateSystem extends ScriptableSystem {
+    public static func Get(gi: GameInstance) -> ref<Edgerunners2079StateSystem> {
+        return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079StateSystem") as Edgerunners2079StateSystem;
+    }
+
+    public func OnAttach() -> Void {
+        this.EnsureInitialized();
+    }
+
+    public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
+        this.EnsureInitialized();
+        this.ReconcileGarageSlots();
+    }
+
+    public func OnDetach() -> Void {
+        // Teardown-safe: never touch PreventionSpawnSystem or VehicleSystem despawners here.
+    }
+
+    public func EnsureInitialized() -> Void {
+        let gi: GameInstance = this.GetGameInstance();
+        let qs: ref<QuestsSystem> = GameInstance.GetQuestsSystem(gi);
+        if qs.GetFact(Cb2079Facts.Initialized()) <= 0 {
+            qs.SetFact(Cb2079Facts.Initialized(), 1);
+            qs.SetFact(Cb2079Facts.BlacklistRank(), 10);
+            qs.SetFact(Cb2079Facts.DriftMode(), 1);
+            qs.SetFact(n"vvc_visual_customization_for_all_vehicles", 1);
+        } else {
+            if qs.GetFact(n"vvc_visual_customization_for_all_vehicles") <= 0 {
+                qs.SetFact(n"vvc_visual_customization_for_all_vehicles", 1);
+            }
+        }
+    }
+
+    public func GetFact(factName: CName) -> Int32 {
+        return GameInstance.GetQuestsSystem(this.GetGameInstance()).GetFact(factName);
+    }
+
+    public func SetFact(factName: CName, value: Int32) -> Void {
+        GameInstance.GetQuestsSystem(this.GetGameInstance()).SetFact(factName, value);
+    }
+
+    public func IsDriftMode() -> Bool {
+        return this.GetFact(Cb2079Facts.DriftMode()) > 0;
+    }
+
+    public func SetDriftMode(enabled: Bool) -> Void {
+        this.SetFact(Cb2079Facts.DriftMode(), enabled ? 1 : 0);
+    }
+
+    public func GetBlacklistRank() -> Int32 {
+        let r: Int32 = this.GetFact(Cb2079Facts.BlacklistRank());
+        if r < 0 {
+            return 0;
+        }
+        return r;
+    }
+
+    public func GetSlotKind(slot: Int32) -> Cb2079SlotKind {
+        if slot == 0 {
+            return Cb2079SlotKind.Loaner;
+        }
+        if slot >= 1 && slot <= 4 {
+            return Cb2079SlotKind.Beater;
+        }
+        if slot >= 5 && slot <= 14 {
+            return Cb2079SlotKind.Trophy;
+        }
+        return Cb2079SlotKind.None;
+    }
+
+    public func GetSlotForRecord(recordID: TweakDBID) -> Int32 {
+        if Cb2079QuestExemptions.IsExemptVehicle(recordID) {
+            return -1;
+        }
+        // Slot 0: Loaner
+        if recordID == t"Vehicle.cb2079_loaner_maimai" { return 0; }
+        // Slot 1: MaiMai P126
+        if recordID == t"Vehicle.v_standard2_makigai_maimai_player"
+            || recordID == t"Vehicle.cb2079_maimai_t0"
+            || recordID == t"Vehicle.cb2079_maimai_t1"
+            || recordID == t"Vehicle.cb2079_maimai_t2"
+            || recordID == t"Vehicle.cb2079_maimai_t3" { return 1; }
+        // Slot 2: Thorton Galena G240
+        if recordID == t"Vehicle.v_standard2_thorton_galena_player"
+            || recordID == t"Vehicle.cb2079_galena_t0"
+            || recordID == t"Vehicle.cb2079_galena_t1"
+            || recordID == t"Vehicle.cb2079_galena_t2"
+            || recordID == t"Vehicle.cb2079_galena_t3" { return 2; }
+        // Slot 3: Archer Hella EC-D
+        if recordID == t"Vehicle.v_standard2_archer_hella_player"
+            || recordID == t"Vehicle.cb2079_hella_t0"
+            || recordID == t"Vehicle.cb2079_hella_t1"
+            || recordID == t"Vehicle.cb2079_hella_t2"
+            || recordID == t"Vehicle.cb2079_hella_t3" { return 3; }
+        // Slot 4: Mizutani Hozuki
+        if recordID == t"Vehicle.v_standard2_mizutani_hozuki_player"
+            || recordID == t"Vehicle.cb2079_hozuki_t0"
+            || recordID == t"Vehicle.cb2079_hozuki_t1"
+            || recordID == t"Vehicle.cb2079_hozuki_t2"
+            || recordID == t"Vehicle.cb2079_hozuki_t3" { return 4; }
+        // Slots 5..14: Blacklist Trophies (#10 Rozar -> #1 Yorinobu)
+        if recordID == t"Vehicle.cb2079_trophy_10_rozar"    { return 5; }
+        if recordID == t"Vehicle.cb2079_trophy_09_david"    { return 6; }
+        if recordID == t"Vehicle.cb2079_trophy_08_ozob"     { return 7; }
+        if recordID == t"Vehicle.cb2079_trophy_07_rebecca"  { return 8; }
+        if recordID == t"Vehicle.cb2079_trophy_06_lucy"     { return 9; }
+        if recordID == t"Vehicle.cb2079_trophy_05_kiwi"     { return 10; }
+        if recordID == t"Vehicle.cb2079_trophy_04_falco"    { return 11; }
+        if recordID == t"Vehicle.cb2079_trophy_03_meredith" { return 12; }
+        if recordID == t"Vehicle.cb2079_trophy_02_hanako"   { return 13; }
+        if recordID == t"Vehicle.cb2079_trophy_01_yorinobu" { return 14; }
+        return -1;
+    }
+
+    public func GetRecordStringForSlotAndTier(slot: Int32, tier: Int32) -> String {
+        let clampedTier: Int32 = Clamp(tier, 0, 3);
+        switch slot {
+            case 0: return "Vehicle.cb2079_loaner_maimai";
+            case 1: return "Vehicle.cb2079_maimai_t" + IntToString(clampedTier);
+            case 2: return "Vehicle.cb2079_galena_t" + IntToString(clampedTier);
+            case 3: return "Vehicle.cb2079_hella_t" + IntToString(clampedTier);
+            case 4: return "Vehicle.cb2079_hozuki_t" + IntToString(clampedTier);
+            case 5: return "Vehicle.cb2079_trophy_10_rozar";
+            case 6: return "Vehicle.cb2079_trophy_09_david";
+            case 7: return "Vehicle.cb2079_trophy_08_ozob";
+            case 8: return "Vehicle.cb2079_trophy_07_rebecca";
+            case 9: return "Vehicle.cb2079_trophy_06_lucy";
+            case 10: return "Vehicle.cb2079_trophy_05_kiwi";
+            case 11: return "Vehicle.cb2079_trophy_04_falco";
+            case 12: return "Vehicle.cb2079_trophy_03_meredith";
+            case 13: return "Vehicle.cb2079_trophy_02_hanako";
+            case 14: return "Vehicle.cb2079_trophy_01_yorinobu";
+            default: return "";
+        }
+    }
+
+    public func GetVanillaBaseRecordString(slot: Int32) -> String {
+        switch slot {
+            case 1: return "Vehicle.v_standard2_makigai_maimai_player";
+            case 2: return "Vehicle.v_standard2_thorton_galena_player";
+            case 3: return "Vehicle.v_standard2_archer_hella_player";
+            case 4: return "Vehicle.v_standard2_mizutani_hozuki_player";
+            default: return "";
+        }
+    }
+
+    public func GetSlotDisplayName(slot: Int32) -> String {
+        switch slot {
+            case 0: return "Loaner MaiMai Beater";
+            case 1: return "Makigai MaiMai P126";
+            case 2: return "Thorton Galena G240";
+            case 3: return "Archer Hella EC-D";
+            case 4: return "Mizutani Hozuki";
+            case 5: return "#10 Rozar's Type-66";
+            case 6: return "#9 David's Shion";
+            case 7: return "#8 Ozob's Alvarado";
+            case 8: return "#7 Rebecca's Hoon";
+            case 9: return "#6 Lucy's Semimaru";
+            case 10: return "#5 Kiwi's Stealth Shion";
+            case 11: return "#4 Falco's 640 TS";
+            case 12: return "#3 Meredith's Sport R-7";
+            case 13: return "#2 Hanako's Caliburn";
+            case 14: return "#1 Yorinobu's Outlaw";
+            default: return "Unknown Slot";
+        }
+    }
+
+    public func IsSlotLostOrImpounded(slot: Int32) -> Bool {
+        if slot < 0 || slot > 14 {
+            return false;
+        }
+        return this.GetFact(Cb2079Facts.SlotLost(slot)) > 0 || this.GetFact(Cb2079Facts.SlotImpounded(slot)) > 0;
+    }
+
+    public func ResetSlotCustomFacts(slot: Int32) -> Void {
+        if slot < 0 || slot > 14 {
+            return;
+        }
+        this.SetFact(Cb2079Facts.SlotTier(slot), 0);
+        this.SetFact(Cb2079Facts.SlotCamber(slot), 0);
+        this.SetFact(Cb2079Facts.SlotBodykit(slot), 0);
+        this.SetFact(Cb2079Facts.SlotPaint(slot), 0);
+        this.SetFact(Cb2079Facts.SlotLightPreset(slot), 0);
+        this.SetFact(Cb2079Facts.SlotArmor(slot), 0);
+    }
+
+    public func RevokeAllRecordsForSlot(slot: Int32) -> Void {
+        let gi: GameInstance = this.GetGameInstance();
+        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+        if !IsDefined(vs) {
+            return;
+        }
+        let vanillaBase: String = this.GetVanillaBaseRecordString(slot);
+        if NotEquals(vanillaBase, "") {
+            vs.UnregisterPlayerVehicle(GarageVehicleID.Resolve(vanillaBase));
+            vs.EnablePlayerVehicle(vanillaBase, false, true);
+        }
+        if slot >= 1 && slot <= 4 {
+            let t: Int32 = 0;
+            while t <= 3 {
+                let recStr: String = this.GetRecordStringForSlotAndTier(slot, t);
+                vs.UnregisterPlayerVehicle(GarageVehicleID.Resolve(recStr));
+                vs.EnablePlayerVehicle(recStr, false, true);
+                t += 1;
+            }
+        } else {
+            let singleRec: String = this.GetRecordStringForSlotAndTier(slot, 0);
+            if NotEquals(singleRec, "") {
+                vs.UnregisterPlayerVehicle(GarageVehicleID.Resolve(singleRec));
+                vs.EnablePlayerVehicle(singleRec, false, true);
+            }
+        }
+    }
+
+    public func ReconcileGarageSlots() -> Void {
+        let slot: Int32 = 0;
+        while slot <= 14 {
+            if this.IsSlotLostOrImpounded(slot) {
+                this.RevokeAllRecordsForSlot(slot);
+            }
+            slot += 1;
+        }
+    }
+
+    public func CountActiveOwnedSlots() -> Int32 {
+        let gi: GameInstance = this.GetGameInstance();
+        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+        if !IsDefined(vs) {
+            return 0;
+        }
+        let unlocked: array<PlayerVehicle>;
+        vs.GetPlayerUnlockedVehicles(unlocked);
+        let seenSlots: array<Int32>;
+        let i: Int32 = 0;
+        while i < ArraySize(unlocked) {
+            let s: Int32 = this.GetSlotForRecord(unlocked[i].recordID);
+            if s >= 0 && !this.IsSlotLostOrImpounded(s) {
+                if !ArrayContains(seenSlots, s) {
+                    ArrayPush(seenSlots, s);
+                }
+            }
+            i += 1;
+        }
+        return ArraySize(seenSlots);
+    }
+
+    public func GetPlayerMoney() -> Int32 {
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return 0;
+        }
+        let ts: ref<TransactionSystem> = GameInstance.GetTransactionSystem(gi);
+        return ts.GetItemQuantity(player, MarketSystem.Money());
+    }
+
+    public func TrySpendMoney(amount: Int32) -> Bool {
+        if amount <= 0 {
+            return true;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return false;
+        }
+        let ts: ref<TransactionSystem> = GameInstance.GetTransactionSystem(gi);
+        let bal: Int32 = ts.GetItemQuantity(player, MarketSystem.Money());
+        if bal < amount {
+            return false;
+        }
+        ts.RemoveItem(player, MarketSystem.Money(), amount);
+        return true;
+    }
+
+    public func AwardMoney(amount: Int32) -> Void {
+        if amount <= 0 {
+            return;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return;
+        }
+        let ts: ref<TransactionSystem> = GameInstance.GetTransactionSystem(gi);
+        ts.GiveItem(player, MarketSystem.Money(), amount);
+    }
+}

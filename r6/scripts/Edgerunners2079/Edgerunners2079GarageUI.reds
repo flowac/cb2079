@@ -1,0 +1,259 @@
+module Edgerunners2079
+
+public enum Cb2079GarageCommand {
+    None = 0,
+    ToggleDriftMode = 1,
+    TriggerNitrous = 2,
+    UpgradeBeaterTier = 3,
+    RepairBodywork = 4,
+    CycleNeonLights = 5,
+    CycleCamber = 6,
+    CycleBodykit = 7,
+    ResprayHeatDrop = 8,
+    LaunchNextBlacklist = 9,
+    RebuyMaiMai = 10,
+    RebuyGalena = 11,
+    RebuyHella = 12,
+    RebuyHozuki = 13,
+    ClaimLoaner = 14
+}
+
+public class Edgerunners2079GarageUI extends ScriptableSystem {
+    private let m_activeHubId: Int32;
+    private let m_selectedIdx: Int32;
+    private let m_hubOpen: Bool;
+
+    public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageUI> {
+        return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageUI") as Edgerunners2079GarageUI;
+    }
+
+    public func OnDetach() -> Void {
+        this.m_hubOpen = false;
+        this.m_activeHubId = 0;
+        this.m_selectedIdx = 0;
+    }
+
+    public func IsHubOpen() -> Bool {
+        return this.m_hubOpen && this.m_activeHubId >= 207901 && this.m_activeHubId <= 207999;
+    }
+
+    // Authoritative Command Dispatcher (shared by DialogChoiceHubs AND Computer OS "2079 GARAGE" tab)
+    public func ExecuteCommand(cmd: Cb2079GarageCommand) -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
+        let blSys: ref<Edgerunners2079BlacklistSystem> = Edgerunners2079BlacklistSystem.Get(gi);
+
+        switch cmd {
+            case Cb2079GarageCommand.ToggleDriftMode:
+                return IsDefined(driftSys) && driftSys.ToggleDriftMode();
+            case Cb2079GarageCommand.TriggerNitrous:
+                return IsDefined(driftSys) && driftSys.TriggerNitrous();
+            case Cb2079GarageCommand.UpgradeBeaterTier:
+                return IsDefined(garageSys) && garageSys.UpgradeCurrentBeaterTier();
+            case Cb2079GarageCommand.RepairBodywork:
+                return IsDefined(garageSys) && garageSys.RepairCurrentVehicleBodywork();
+            case Cb2079GarageCommand.CycleNeonLights:
+                if IsDefined(garageSys) { garageSys.CycleNeonLightPreset(); return true; }
+                return false;
+            case Cb2079GarageCommand.CycleCamber:
+                if IsDefined(garageSys) { garageSys.CycleCamberPreset(); return true; }
+                return false;
+            case Cb2079GarageCommand.CycleBodykit:
+                if IsDefined(garageSys) { garageSys.CycleBodykitAppearance(); return true; }
+                return false;
+            case Cb2079GarageCommand.ResprayHeatDrop:
+                return IsDefined(garageSys) && garageSys.ExecuteResprayHeatDrop();
+            case Cb2079GarageCommand.LaunchNextBlacklist:
+                return IsDefined(blSys) && blSys.LaunchNextBlacklistRace();
+            case Cb2079GarageCommand.RebuyMaiMai:
+                return IsDefined(lossSys) && lossSys.RebuyBeaterSlot(1);
+            case Cb2079GarageCommand.RebuyGalena:
+                return IsDefined(lossSys) && lossSys.RebuyBeaterSlot(2);
+            case Cb2079GarageCommand.RebuyHella:
+                return IsDefined(lossSys) && lossSys.RebuyBeaterSlot(3);
+            case Cb2079GarageCommand.RebuyHozuki:
+                return IsDefined(lossSys) && lossSys.RebuyBeaterSlot(4);
+            case Cb2079GarageCommand.ClaimLoaner:
+                return IsDefined(lossSys) && lossSys.ClaimLoanerBeater();
+            default:
+                return false;
+        }
+    }
+
+    // Authoritative DialogChoiceHubs (207901..207999): writes ActiveChoiceHubID & SelectedIndex BEFORE DialogChoiceHubs
+    public func OpenPitStopHub(hubId: Int32) -> Void {
+        let gi: GameInstance = this.GetGameInstance();
+        let bb: ref<IBlackboard> = GameInstance.GetBlackboardSystem(gi).Get(GetAllBlackboardDefs().UIInteractions);
+        if !IsDefined(bb) {
+            return;
+        }
+        let targetHub: Int32 = Clamp(hubId, 207901, 207905);
+        this.m_activeHubId = targetHub;
+        this.m_selectedIdx = 0;
+        this.m_hubOpen = true;
+
+        let hubData: ListChoiceHubData;
+        hubData.id = targetHub;
+        hubData.activityState = EVisualizerActivityState.Active;
+        hubData.title = this.GetHubTitle(targetHub);
+        hubData.choices = this.BuildChoicesForHub(targetHub);
+
+        let hubsData: DialogChoiceHubs;
+        ArrayPush(hubsData.choiceHubs, hubData);
+
+        bb.SetInt(GetAllBlackboardDefs().UIInteractions.ActiveChoiceHubID, targetHub, true);
+        bb.SetInt(GetAllBlackboardDefs().UIInteractions.SelectedIndex, 0, true);
+        bb.SetVariant(GetAllBlackboardDefs().UIInteractions.DialogChoiceHubs, ToVariant(hubsData), true);
+    }
+
+    public func ClosePitStopHub() -> Void {
+        let gi: GameInstance = this.GetGameInstance();
+        let bb: ref<IBlackboard> = GameInstance.GetBlackboardSystem(gi).Get(GetAllBlackboardDefs().UIInteractions);
+        this.m_hubOpen = false;
+        this.m_activeHubId = 0;
+        if IsDefined(bb) {
+            let emptyHubs: DialogChoiceHubs;
+            bb.SetInt(GetAllBlackboardDefs().UIInteractions.ActiveChoiceHubID, -1, true);
+            bb.SetInt(GetAllBlackboardDefs().UIInteractions.SelectedIndex, 0, true);
+            bb.SetVariant(GetAllBlackboardDefs().UIInteractions.DialogChoiceHubs, ToVariant(emptyHubs), true);
+        }
+    }
+
+    private func GetHubTitle(hubId: Int32) -> String {
+        switch hubId {
+            case 207902: return "2079 PERFORMANCE & TIERS";
+            case 207903: return "2079 VISUAL STUDIO";
+            case 207904: return "2079 BLACKLIST LADDER";
+            case 207905: return "2079 RE-BUY & LOANER";
+            default:     return "2079 PIT-STOP GARAGE";
+        }
+    }
+
+    private func MakeChoice(label: String) -> ListChoiceData {
+        let c: ListChoiceData;
+        c.localizedName = label;
+        c.inputActionName = n"Choice1";
+        return c;
+    }
+
+    private func BuildChoicesForHub(hubId: Int32) -> array<ListChoiceData> {
+        let list: array<ListChoiceData>;
+        if hubId == 207901 {
+            ArrayPush(list, this.MakeChoice("Toggle Grip / Carbon Drift Mode"));
+            ArrayPush(list, this.MakeChoice("Upgrade Current Beater Tier (t0 -> t3)"));
+            ArrayPush(list, this.MakeChoice("Visual Studio (Lights / Camber / Bodykit / Respray)"));
+            ArrayPush(list, this.MakeChoice("Launch Next Blacklist Pink-Slip Race"));
+            ArrayPush(list, this.MakeChoice("Dealership Re-Buy & Free Loaner MaiMai"));
+            ArrayPush(list, this.MakeChoice("Close Pit-Stop"));
+        } else if hubId == 207903 {
+            ArrayPush(list, this.MakeChoice("Cycle Neon / Light RGB Preset"));
+            ArrayPush(list, this.MakeChoice("Cycle Stance / Camber Level"));
+            ArrayPush(list, this.MakeChoice("Cycle Bodykit Appearance"));
+            ArrayPush(list, this.MakeChoice("Repair Bodywork & Glass (750 E$)"));
+            ArrayPush(list, this.MakeChoice("Respray Heat-Drop (1000 E$, Out of Sight)"));
+            ArrayPush(list, this.MakeChoice("Back"));
+        } else if hubId == 207905 {
+            ArrayPush(list, this.MakeChoice("Claim Free Loaner MaiMai (0 E$, if 0 cars owned)"));
+            ArrayPush(list, this.MakeChoice("Re-Buy Stock MaiMai t0 (4000 E$)"));
+            ArrayPush(list, this.MakeChoice("Re-Buy Stock Galena t0 (6500 E$)"));
+            ArrayPush(list, this.MakeChoice("Re-Buy Stock Hella t0 (8000 E$)"));
+            ArrayPush(list, this.MakeChoice("Re-Buy Stock Hozuki t0 (11000 E$)"));
+            ArrayPush(list, this.MakeChoice("Back"));
+        } else {
+            ArrayPush(list, this.MakeChoice("Launch Next Blacklist Race"));
+            ArrayPush(list, this.MakeChoice("Back"));
+        }
+        return list;
+    }
+
+    public func HandleHubSelection(choiceIndex: Int32) -> Void {
+        if !this.m_hubOpen {
+            return;
+        }
+        if this.m_activeHubId == 207901 {
+            switch choiceIndex {
+                case 0: this.ExecuteCommand(Cb2079GarageCommand.ToggleDriftMode); this.ClosePitStopHub(); break;
+                case 1: this.ExecuteCommand(Cb2079GarageCommand.UpgradeBeaterTier); this.ClosePitStopHub(); break;
+                case 2: this.OpenPitStopHub(207903); break;
+                case 3: this.ExecuteCommand(Cb2079GarageCommand.LaunchNextBlacklist); this.ClosePitStopHub(); break;
+                case 4: this.OpenPitStopHub(207905); break;
+                default: this.ClosePitStopHub(); break;
+            }
+        } else if this.m_activeHubId == 207903 {
+            switch choiceIndex {
+                case 0: this.ExecuteCommand(Cb2079GarageCommand.CycleNeonLights); break;
+                case 1: this.ExecuteCommand(Cb2079GarageCommand.CycleCamber); break;
+                case 2: this.ExecuteCommand(Cb2079GarageCommand.CycleBodykit); break;
+                case 3: this.ExecuteCommand(Cb2079GarageCommand.RepairBodywork); break;
+                case 4: this.ExecuteCommand(Cb2079GarageCommand.ResprayHeatDrop); this.ClosePitStopHub(); break;
+                default: this.OpenPitStopHub(207901); break;
+            }
+        } else if this.m_activeHubId == 207905 {
+            switch choiceIndex {
+                case 0: this.ExecuteCommand(Cb2079GarageCommand.ClaimLoaner); this.ClosePitStopHub(); break;
+                case 1: this.ExecuteCommand(Cb2079GarageCommand.RebuyMaiMai); this.ClosePitStopHub(); break;
+                case 2: this.ExecuteCommand(Cb2079GarageCommand.RebuyGalena); this.ClosePitStopHub(); break;
+                case 3: this.ExecuteCommand(Cb2079GarageCommand.RebuyHella); this.ClosePitStopHub(); break;
+                case 4: this.ExecuteCommand(Cb2079GarageCommand.RebuyHozuki); this.ClosePitStopHub(); break;
+                default: this.OpenPitStopHub(207901); break;
+            }
+        } else {
+            this.ClosePitStopHub();
+        }
+    }
+}
+
+// Protect injected 207901..207999 hubs from native DialogVisualizerLogic wipes
+@wrapMethod(InteractionUIBase)
+protected cb func OnDialogsData(value: Variant) -> Bool {
+    let player: ref<GameObject> = this.GetPlayerControlledObject();
+    if IsDefined(player) {
+        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(player.GetGame());
+        if IsDefined(uiSys) && uiSys.IsHubOpen() {
+            let incoming: DialogChoiceHubs = FromVariant<DialogChoiceHubs>(value);
+            if ArraySize(incoming.choiceHubs) == 0 {
+                return false;
+            }
+        }
+    }
+    return wrappedMethod(value);
+}
+
+// Secondary Safe-House Computer OS "2079 GARAGE" Tab (delegates strictly to GarageUI.ExecuteCommand)
+@wrapMethod(ComputerControllerPS)
+public func GetMenuButtonWidgets() -> array<SComputerMenuButtonWidgetPackage> {
+    let pkgs: array<SComputerMenuButtonWidgetPackage> = wrappedMethod();
+    if ArraySize(pkgs) == 0 {
+        return pkgs;
+    }
+    let garagePkg: SComputerMenuButtonWidgetPackage = pkgs[0];
+    garagePkg.displayName = "2079 GARAGE";
+    garagePkg.widgetName = "cb2079_garage";
+    garagePkg.counter = 0;
+
+    let insertAt: Int32 = ArraySize(pkgs);
+    let i: Int32 = 0;
+    while i < ArraySize(pkgs) {
+        if Equals(pkgs[i].widgetName, "internet") {
+            insertAt = i;
+            break;
+        }
+        i += 1;
+    }
+    ArrayInsert(pkgs, insertAt, garagePkg);
+    return pkgs;
+}
+
+@wrapMethod(ComputerInkGameController)
+protected cb func OnUninitialize() -> Bool {
+    let player: ref<GameObject> = this.GetPlayerControlledObject();
+    if IsDefined(player) {
+        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(player.GetGame());
+        if IsDefined(uiSys) && uiSys.IsHubOpen() {
+            uiSys.ClosePitStopHub();
+        }
+    }
+    return wrappedMethod();
+}

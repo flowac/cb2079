@@ -1,0 +1,255 @@
+module Edgerunners2079
+
+public class Cb2079NpcConvertDelayCallback extends DelayCallback {
+    public let system: wref<Edgerunners2079MeleeWorldSystem>;
+    public let npc: wref<NPCPuppet>;
+    public let entityId: EntityID;
+
+    public func Call() -> Void {
+        let sys: ref<Edgerunners2079MeleeWorldSystem> = this.system;
+        if IsDefined(sys) {
+            sys.ExecuteDeferredNpcConversion(this.npc, this.entityId);
+        }
+    }
+}
+
+public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
+    private let m_pendingNpcs: array<EntityID>;
+    private let m_convertedNpcs: array<EntityID>;
+    private let m_activeDelays: array<DelayID>;
+
+    public static func Get(gi: GameInstance) -> ref<Edgerunners2079MeleeWorldSystem> {
+        return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079MeleeWorldSystem") as Edgerunners2079MeleeWorldSystem;
+    }
+
+    public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
+        ArrayClear(this.m_pendingNpcs);
+        ArrayClear(this.m_convertedNpcs);
+        ArrayClear(this.m_activeDelays);
+        let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
+        if IsDefined(player) {
+            this.StripPlayerAmmoOneShot(player);
+        }
+    }
+
+    public func OnDetach() -> Void {
+        let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(this.GetGameInstance());
+        if IsDefined(ds) {
+            let i: Int32 = 0;
+            while i < ArraySize(this.m_activeDelays) {
+                ds.CancelDelay(this.m_activeDelays[i]);
+                i += 1;
+            }
+        }
+        ArrayClear(this.m_activeDelays);
+        ArrayClear(this.m_pendingNpcs);
+        ArrayClear(this.m_convertedNpcs);
+    }
+
+    public func StripPlayerAmmoOneShot(player: ref<PlayerPuppet>) -> Void {
+        let gi: GameInstance = this.GetGameInstance();
+        if !IsDefined(player) || Cb2079QuestExemptions.IsExemptSceneForCombat(gi, player) {
+            return;
+        }
+        let ts: ref<TransactionSystem> = GameInstance.GetTransactionSystem(gi);
+        if !IsDefined(ts) {
+            return;
+        }
+        let ammoIds: array<TweakDBID>;
+        ArrayPush(ammoIds, t"Ammo.HandgunAmmo");
+        ArrayPush(ammoIds, t"Ammo.RifleAmmo");
+        ArrayPush(ammoIds, t"Ammo.ShotgunAmmo");
+        ArrayPush(ammoIds, t"Ammo.SniperAmmo");
+        ArrayPush(ammoIds, t"Ammo.Special");
+        let i: Int32 = 0;
+        while i < ArraySize(ammoIds) {
+            let qid: ItemID = ItemID.CreateQuery(ammoIds[i]);
+            let qty: Int32 = ts.GetItemQuantity(player, qid);
+            if qty > 0 {
+                ts.RemoveItem(player, qid, qty);
+            }
+            i += 1;
+        }
+    }
+
+    public func ClearNpcTracking(entityId: EntityID) -> Void {
+        ArrayRemove(this.m_pendingNpcs, entityId);
+        ArrayRemove(this.m_convertedNpcs, entityId);
+    }
+
+    private func OnCb2079NpcMeleeConvertRequest(request: ref<Cb2079NpcMeleeConvertRequest>) -> Void {
+        if !IsDefined(request) {
+            return;
+        }
+        let eid: EntityID = request.entityId;
+        if ArrayContains(this.m_pendingNpcs, eid) || ArrayContains(this.m_convertedNpcs, eid) {
+            return;
+        }
+        let npc: ref<NPCPuppet> = request.npc;
+        if !IsDefined(npc) || !npc.IsAttached() || npc.IsDead() {
+            return;
+        }
+        if Cb2079QuestExemptions.IsExemptNpc(npc) {
+            return;
+        }
+        ArrayPush(this.m_pendingNpcs, eid);
+        let cb: ref<Cb2079NpcConvertDelayCallback> = new Cb2079NpcConvertDelayCallback();
+        cb.system = this;
+        cb.npc = npc;
+        cb.entityId = eid;
+        let did: DelayID = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(cb, 0.35, false);
+        ArrayPush(this.m_activeDelays, did);
+    }
+
+    public func ExecuteDeferredNpcConversion(npcRef: wref<NPCPuppet>, entityId: EntityID) -> Void {
+        ArrayRemove(this.m_pendingNpcs, entityId);
+        let npc: ref<NPCPuppet> = npcRef;
+        if !IsDefined(npc) || !npc.IsAttached() || npc.IsDead() {
+            return;
+        }
+        if Cb2079QuestExemptions.IsExemptNpc(npc) {
+            return;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let ts: ref<TransactionSystem> = GameInstance.GetTransactionSystem(gi);
+        if !IsDefined(ts) {
+            return;
+        }
+        let items: array<wref<gameItemData>>;
+        ts.GetItemList(npc, items);
+        let removedRanged: Bool = false;
+        let i: Int32 = 0;
+        while i < ArraySize(items) {
+            let itemData: ref<gameItemData> = items[i];
+            if IsDefined(itemData) {
+                let itemID: ItemID = itemData.GetID();
+                if WeaponObject.IsRanged(itemID) {
+                    ts.RemoveItem(npc, itemID, itemData.GetQuantity());
+                    removedRanged = true;
+                }
+            }
+            i += 1;
+        }
+        if removedRanged {
+            let meleeTdb: TweakDBID = this.SelectFactionMeleePreset(npc);
+            let meleeId: ItemID = ItemID.FromTDBID(meleeTdb);
+            ts.GiveItem(npc, meleeId, 1);
+            ts.AddItemToSlot(npc, t"AttachmentSlots.WeaponRight", meleeId);
+        }
+        if !ArrayContains(this.m_convertedNpcs, entityId) {
+            ArrayPush(this.m_convertedNpcs, entityId);
+        }
+    }
+
+    private func SelectFactionMeleePreset(npc: ref<NPCPuppet>) -> TweakDBID {
+        let rec: wref<Character_Record> = npc.GetRecord();
+        if IsDefined(rec) {
+            let aff: wref<Affiliation_Record> = rec.Affiliation();
+            if IsDefined(aff) {
+                let affType: gamedataAffiliation = aff.Type();
+                if Equals(affType, gamedataAffiliation.NCPD) || Equals(affType, gamedataAffiliation.NetWatch) {
+                    return t"Items.Preset_Baton_Alpha";
+                }
+                if Equals(affType, gamedataAffiliation.TygerClaws) || Equals(affType, gamedataAffiliation.Arasaka) {
+                    return t"Items.Preset_Katana_Default";
+                }
+                if Equals(affType, gamedataAffiliation.Maelstrom) || Equals(affType, gamedataAffiliation.Animals) {
+                    return t"Items.Preset_Baseball_Bat_Default";
+                }
+                if Equals(affType, gamedataAffiliation.VoodooBoys) || Equals(affType, gamedataAffiliation.Valentinos) {
+                    return t"Items.Preset_Machete_Default";
+                }
+            }
+        }
+        return t"Items.Preset_Knife_Default";
+    }
+}
+
+// One-shot ammo strip on player attach
+@wrapMethod(PlayerPuppet)
+protected cb func OnGameAttached() -> Bool {
+    let ret: Bool = wrappedMethod();
+    let meleeSys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(this.GetGame());
+    if IsDefined(meleeSys) {
+        meleeSys.StripPlayerAmmoOneShot(this);
+    }
+    return ret;
+}
+
+// Block ranged weapons in player equipment system outside exempt scenes (preserves Sandevistan/Berserk/Overclock)
+@wrapMethod(EquipmentSystemPlayerData)
+public final func CheckWeaponAgainstGameplayRestrictions(weaponItem: ItemID, opt suppressDriverWarnings: Bool, opt isLeftWeapon: Bool) -> Bool {
+    let allowed: Bool = wrappedMethod(weaponItem, suppressDriverWarnings, isLeftWeapon);
+    if !allowed {
+        return false;
+    }
+    let owner: ref<PlayerPuppet> = this.m_owner as PlayerPuppet;
+    if IsDefined(owner) && !Cb2079QuestExemptions.IsExemptSceneForCombat(owner.GetGame(), owner) {
+        if WeaponObject.IsRanged(weaponItem) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Block DriverCombat firearms & mounted vehicle weapons outside exempt scenes
+@wrapMethod(DriverCombatFirearmsDecisions)
+public const func ToDrive(const stateContext: ref<StateContext>, const scriptInterface: ref<StateGameScriptInterface>) -> Bool {
+    let player: ref<PlayerPuppet> = scriptInterface.executionOwner as PlayerPuppet;
+    if IsDefined(player) && !Cb2079QuestExemptions.IsExemptSceneForCombat(scriptInterface.GetGame(), player) {
+        return true;
+    }
+    return wrappedMethod(stateContext, scriptInterface);
+}
+
+@wrapMethod(DriverCombatMountedWeaponsDecisions)
+public const func ToDrive(const stateContext: ref<StateContext>, const scriptInterface: ref<StateGameScriptInterface>) -> Bool {
+    let player: ref<PlayerPuppet> = scriptInterface.executionOwner as PlayerPuppet;
+    if IsDefined(player) && !Cb2079QuestExemptions.IsExemptSceneForCombat(scriptInterface.GetGame(), player) {
+        return true;
+    }
+    return wrappedMethod(stateContext, scriptInterface);
+}
+
+// Worker-thread safe NPC hooks: strictly read-only fast filter -> marshal via global-namespace request
+@wrapMethod(NPCPuppet)
+protected cb func OnGameAttached() -> Bool {
+    let ret: Bool = wrappedMethod();
+    if Equals(this.GetNPCType(), gamedataNPCType.Human) && !Cb2079QuestExemptions.IsExemptNpc(this) {
+        let sys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(this.GetGame());
+        if IsDefined(sys) {
+            let req: ref<Cb2079NpcMeleeConvertRequest> = new Cb2079NpcMeleeConvertRequest();
+            req.npc = this;
+            req.entityId = this.GetEntityID();
+            sys.QueueRequest(req);
+        }
+    }
+    return ret;
+}
+
+@wrapMethod(NPCPuppet)
+protected cb func OnItemAddedToSlot(evt: ref<ItemAddedToSlot>) -> Bool {
+    let ret: Bool = wrappedMethod(evt);
+    if IsDefined(evt) && WeaponObject.IsRanged(evt.GetItemID()) {
+        if Equals(this.GetNPCType(), gamedataNPCType.Human) && !Cb2079QuestExemptions.IsExemptNpc(this) {
+            let sys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(this.GetGame());
+            if IsDefined(sys) {
+                let req: ref<Cb2079NpcMeleeConvertRequest> = new Cb2079NpcMeleeConvertRequest();
+                req.npc = this;
+                req.entityId = this.GetEntityID();
+                sys.QueueRequest(req);
+            }
+        }
+    }
+    return ret;
+}
+
+@wrapMethod(NPCPuppet)
+protected cb func OnDeath(evt: ref<gameDeathEvent>) -> Bool {
+    let ret: Bool = wrappedMethod(evt);
+    let sys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(this.GetGame());
+    if IsDefined(sys) {
+        sys.ClearNpcTracking(this.GetEntityID());
+    }
+    return ret;
+}

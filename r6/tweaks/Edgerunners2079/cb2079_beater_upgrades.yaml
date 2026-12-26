@@ -1,0 +1,259 @@
+# Cyberpunk 2079: 16 Beater Tiers (4x t0..t3), 1 Loaner, and 10 Blacklist Pink-Slip Trophies
+# All 27 ownable Vehicle.cb2079_* records inherit player-vehicle $base fields and register in Vehicle.vehicle_list.list.
+
+# ===========================================================================
+# Slot 0: Anti-Softlock Loaner MaiMai Beater
+# ===========================================================================
+Vehicle.cb2079_loaner_maimai:
+  $base: Vehicle.v_standard2_makigai_maimai_player
+  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehEngineData: Cb2079.Engine_T0_Stock
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  isArmoredVehicle: false
+
+# ===========================================================================
+# Slot 1: MaiMai P126 (t0..t3)
+# ===========================================================================
+Vehicle.cb2079_maimai_t0:
+  $base: Vehicle.v_standard2_makigai_maimai_player
+  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehEngineData: Cb2079.Engine_T0_Stock
+  tppCameraParams: Cb2079.Camera_CarbonWide
+
+Vehicle.cb2079_maimai_t1:
+  $base: Vehicle.v_standard2_makigai_maimai_player
+  vehDriveModelData: Cb2079.DriveModel_Street
+  vehEngineData: Cb2079.Engine_T1_Street
+  tppCameraParams: Cb2079.Camera_CarbonWide
+
+Vehicle.cb2079_maimai_t2:
+  $base: Vehicle.v_standard2_makigai_maimai_player
+  vehDriveModelData: Cb2079.DriveModel_ProTurbo
+  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+
+Vehicle.cb2079_maimai_t3:
+  $base: Vehicle.v_standard2_makigai_maimai_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+  hasSpoiler: true
+  isArmoredVehicle: true
+  statModifierGroups:
+    - !append-once VehicleStatPreset.VeryStrong
+
+# ===========================================================================
+# Slot 2: Thorton Galena G240 (t0..t3)
+# ===========================================================================
+Vehicle.cb2079_galena_t0:
+  $base: Vehicle.v_standard2_thorton_galena_player
+  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehEngineData: Cb2079.Engine_T0_Stock
+  tppCameraParams: Cb2079.Camera_CarbonWide
+
+Vehicle.cb2079_galena_t1:
+  $base: Vehicle.v_standard2_thorton_galena_player
+  vehDriveModelData: Cb2079.DriveModel_Street
+  vehEngineData: Cb2079.Engine_T1_Street
+  tppCameraParams: Cb2079.Camera_CarbonWide
+
+Vehicle.cb2079_galena_t2:
+  $base: Vehicle.v_standard2_thorton_galena_player
+  vehDriveModelData: Cb2079.DriveModel_ProTurbo
+  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+
+Vehicle.cb2079_galena_t3:
+  $base: Vehicle.v_standard2_thorton_galena_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+  hasSpoiler: true
+  isArmoredVehicle: true
+  statModifierGroups:
+    - !append-once VehicleStatPreset.VeryStrong
+
+# ===========================================================================
+# Slot 3: Archer Hella EC-D (t0..t3)
+# ===========================================================================
+Vehicle.cb2079_hella_t0:
+  $base: Vehicle.v_standard2_archer_hella_player
+  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehEngineData: Cb2079.Engine_T0_Stock
+  tppCameraParams: Cb2079.Camera_CarbonWide
+
+Vehicle.cb2079_hella_t1:
+  $base: Vehicle.v_standard2_archer_hella_player
+  vehDriveModelData: Cb2079.DriveModel_Street
+  vehEngineData: Cb2079.Engine_T1_Street
+  tppCameraParams: Cb2079.Camera_CarbonWide
+
+Vehicle.cb2079_hella_t2:
+  $base: Vehicle.v_standard2_archer_hella_player
+  vehDriveModelData: Cb2079.DriveModel_ProTurbo
+  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+
+Vehicle.cb2079_hella_t3:
+  $base: Vehicle.v_standard2_archer_hella_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+  hasSpoiler: true
+  isArmoredVehicle: true
+  statModifierGroups:
+    - !append-once VehicleStatPreset.VeryStrong
+
+# ===========================================================================
+# Slot 4: Mizutani Hozuki (t0..t3)
+# ===========================================================================
+Vehicle.cb2079_hozuki_t0:
+  $base: Vehicle.v_standard2_mizutani_hozuki_player
+  vehDriveModelData: Cb2079.DriveModel_Stock
+  vehEngineData: Cb2079.Engine_T0_Stock
+  tppCameraParams: Cb2079.Camera_CarbonWide
+
+Vehicle.cb2079_hozuki_t1:
+  $base: Vehicle.v_standard2_mizutani_hozuki_player
+  vehDriveModelData: Cb2079.DriveModel_Street
+  vehEngineData: Cb2079.Engine_T1_Street
+  tppCameraParams: Cb2079.Camera_CarbonWide
+
+Vehicle.cb2079_hozuki_t2:
+  $base: Vehicle.v_standard2_mizutani_hozuki_player
+  vehDriveModelData: Cb2079.DriveModel_ProTurbo
+  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+
+Vehicle.cb2079_hozuki_t3:
+  $base: Vehicle.v_standard2_mizutani_hozuki_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+  hasSpoiler: true
+  isArmoredVehicle: true
+  statModifierGroups:
+    - !append-once VehicleStatPreset.VeryStrong
+
+# ===========================================================================
+# Slots 5..14: Blacklist Pink-Slip Trophies (#10 Rozar -> #1 Yorinobu)
+# ===========================================================================
+Vehicle.cb2079_trophy_10_rozar:
+  $base: Vehicle.v_sport2_quadra_type66_player
+  vehDriveModelData: Cb2079.DriveModel_ProTurbo
+  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+  hasSpoiler: true
+
+Vehicle.cb2079_trophy_09_david:
+  $base: Vehicle.v_sport2_mizutani_shion_player
+  vehDriveModelData: Cb2079.DriveModel_ProTurbo
+  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+
+Vehicle.cb2079_trophy_08_ozob:
+  $base: Vehicle.v_sport2_villefort_alvarado_player
+  vehDriveModelData: Cb2079.DriveModel_ProTurbo
+  vehEngineData: Cb2079.Engine_T2_ProTurbo
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  isArmoredVehicle: true
+
+Vehicle.cb2079_trophy_07_rebecca:
+  $base: Vehicle.v_sport2_quadra_type66_nomad_ncu_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  weapons: []
+  driverCombat: DriverCombatTypes.Disabled
+  hasTurboCharger: true
+
+Vehicle.cb2079_trophy_06_lucy:
+  $base: Vehicle.v_sport2_yaiba_semimaru_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+
+Vehicle.cb2079_trophy_05_kiwi:
+  $base: Vehicle.v_sport2_mizutani_shion_base_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+
+Vehicle.cb2079_trophy_04_falco:
+  $base: Vehicle.v_sport2_quadra_type66_gt_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+
+Vehicle.cb2079_trophy_03_meredith:
+  $base: Vehicle.v_sport1_quadra_sport_r7_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  isArmoredVehicle: true
+  statModifierGroups:
+    - !append-once VehicleStatPreset.VeryStrong
+
+Vehicle.cb2079_trophy_02_hanako:
+  $base: Vehicle.v_sport1_rayfield_caliburn_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+  hasSpoiler: true
+
+Vehicle.cb2079_trophy_01_yorinobu:
+  $base: Vehicle.v_sport1_herrera_outlaw_player
+  vehDriveModelData: Cb2079.DriveModel_ApexAWD
+  vehEngineData: Cb2079.Engine_T3_BlacklistApex
+  tppCameraParams: Cb2079.Camera_CarbonWide
+  hasTurboCharger: true
+  hasSpoiler: true
+  isArmoredVehicle: true
+  statModifierGroups:
+    - !append-once VehicleStatPreset.VeryStrong
+
+# ===========================================================================
+# Register All 27 Ownable Records in Vehicle.vehicle_list.list
+# ===========================================================================
+Vehicle.vehicle_list.list:
+  - !append-once Vehicle.cb2079_loaner_maimai
+  - !append-once Vehicle.cb2079_maimai_t0
+  - !append-once Vehicle.cb2079_maimai_t1
+  - !append-once Vehicle.cb2079_maimai_t2
+  - !append-once Vehicle.cb2079_maimai_t3
+  - !append-once Vehicle.cb2079_galena_t0
+  - !append-once Vehicle.cb2079_galena_t1
+  - !append-once Vehicle.cb2079_galena_t2
+  - !append-once Vehicle.cb2079_galena_t3
+  - !append-once Vehicle.cb2079_hella_t0
+  - !append-once Vehicle.cb2079_hella_t1
+  - !append-once Vehicle.cb2079_hella_t2
+  - !append-once Vehicle.cb2079_hella_t3
+  - !append-once Vehicle.cb2079_hozuki_t0
+  - !append-once Vehicle.cb2079_hozuki_t1
+  - !append-once Vehicle.cb2079_hozuki_t2
+  - !append-once Vehicle.cb2079_hozuki_t3
+  - !append-once Vehicle.cb2079_trophy_10_rozar
+  - !append-once Vehicle.cb2079_trophy_09_david
+  - !append-once Vehicle.cb2079_trophy_08_ozob
+  - !append-once Vehicle.cb2079_trophy_07_rebecca
+  - !append-once Vehicle.cb2079_trophy_06_lucy
+  - !append-once Vehicle.cb2079_trophy_05_kiwi
+  - !append-once Vehicle.cb2079_trophy_04_falco
+  - !append-once Vehicle.cb2079_trophy_03_meredith
+  - !append-once Vehicle.cb2079_trophy_02_hanako
+  - !append-once Vehicle.cb2079_trophy_01_yorinobu

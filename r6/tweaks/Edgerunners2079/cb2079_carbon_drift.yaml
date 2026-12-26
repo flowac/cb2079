@@ -1,0 +1,126 @@
+# Cyberpunk 2079: Carbon Drift Layer-A Handling, Burnout, Engine & Wide TPP Camera Presets
+
+Cb2079.RearWheelsFrictionModifier:
+  $type: gamedataRearWheelsFrictionModifier_Record
+  type: Vehicle.RearWheelsFrictionModifier_HelperType
+  enabled: true
+  minLongSlipRatio: 0.42
+  maxLongSlipRatio: 0.92
+  minLatFrictionCoef: 0.72
+  maxLatFrictionCoef: 0.98
+  maxSpeed: 50.0
+
+Cb2079.RotationLimiter:
+  $type: gamedataRotationLimiter_Record
+  type: Vehicle.RotationLimiter_HelperType
+  enabled: true
+  driftLimit: 1.05
+  handbrakeLimit: 2.35
+  driftFullAngleBegin: 18.0
+  driftFullAngleEnd: 52.0
+  driftExceededAngle: 68.0
+  smoothingTime: 0.05
+
+Cb2079.HandbrakeFrictionModifier:
+  $type: gamedataHandbrakeFrictionModifier_Record
+  type: Vehicle.HandbrakeFrictionModifier_HelperType
+  enabled: true
+  rearWheelsLatFrictionCoef: 0.48
+  blendOutTime: 1.0
+  postHandbrakeTractionBoost: 1.45
+
+Cb2079.BurnOut_CarbonDrift:
+  $base: Vehicle.VehicleBurnOut_4w_Default
+  maxSpeedToInitiateBurnOut: 36.0
+  burnOutGripBonus: 10.0
+  lateralForceMaxSpeed: 12.0
+  lateralForceMaxAcceleration: 0.95
+  lateralSlipRatioInfluence: 0.72
+  maxBrakingSlipRatio: 0.85
+
+Cb2079.WheelSetup_Drift:
+  $base: Vehicle.VehicleWheelDrivingPreset_4w_Default
+  frictionMulLateral: 0.76
+  frictionMulLongitudinal: 1.04
+  tireLateralSlipEffectsMul: 1.15
+  tireLongitudinalSlipEffectsMul: 1.08
+
+Cb2079.WheelSetup_FrontSharp:
+  $base: Vehicle.VehicleWheelDrivingPreset_4w_Default
+  frictionMulLateral: 1.06
+  frictionMulLongitudinal: 1.05
+
+Cb2079.DriveModel_Stock:
+  $base: Vehicle.VehicleDriveModelData_Regular_Small_RWD
+  chassis_mass: 1120.0
+  total_mass: 1120.0
+  turnUpdateMaxSpeedTurnChangeMul: 1.25
+  wheelTurnMaxAddPerSecond: 125.0
+  wheelTurnMaxSubPerSecond: 145.0
+  driveHelpers:
+    - Cb2079.RearWheelsFrictionModifier
+    - Cb2079.RotationLimiter
+    - Cb2079.HandbrakeFrictionModifier
+
+Cb2079.DriveModel_Street:
+  $base: Cb2079.DriveModel_Stock
+  chassis_mass: 1060.0
+  total_mass: 1060.0
+  burnOut: Cb2079.BurnOut_CarbonDrift
+
+Cb2079.DriveModel_ProTurbo:
+  $base: Cb2079.DriveModel_Street
+  chassis_mass: 1010.0
+  total_mass: 1010.0
+  turnUpdateMaxSpeedTurnChangeMul: 1.38
+  wheelTurnMaxAddPerSecond: 138.0
+  wheelTurnMaxSubPerSecond: 158.0
+
+Cb2079.DriveModel_ApexAWD:
+  $base: Vehicle.VehicleDriveModelData_Sport_AWD
+  chassis_mass: 980.0
+  total_mass: 980.0
+  turnUpdateMaxSpeedTurnChangeMul: 1.45
+  wheelTurnMaxAddPerSecond: 145.0
+  wheelTurnMaxSubPerSecond: 168.0
+  burnOut: Cb2079.BurnOut_CarbonDrift
+  driveHelpers:
+    - Cb2079.RearWheelsFrictionModifier
+    - Cb2079.RotationLimiter
+    - Cb2079.HandbrakeFrictionModifier
+
+Cb2079.Engine_T0_Stock:
+  $base: Vehicle.VehicleEngineData_4_Regular_Small
+  engineMaxTorque: 210.0
+  minRPM: 850.0
+  maxRPM: 6200.0
+  resistanceTorque: 95.0
+
+Cb2079.Engine_T1_Street:
+  $base: Vehicle.VehicleEngineData_4_Regular_Medium
+  engineMaxTorque: 420.0
+  minRPM: 900.0
+  maxRPM: 7200.0
+  resistanceTorque: 80.0
+
+Cb2079.Engine_T2_ProTurbo:
+  $base: Vehicle.VehicleEngineData_4_Sport_Medium
+  engineMaxTorque: 680.0
+  minRPM: 1000.0
+  maxRPM: 8200.0
+  resistanceTorque: 70.0
+
+Cb2079.Engine_T3_BlacklistApex:
+  $base: Vehicle.VehicleEngineData_4_SuperSport
+  engineMaxTorque: 920.0
+  minRPM: 1100.0
+  maxRPM: 9200.0
+  resistanceTorque: 60.0
+
+Cb2079.Camera_CarbonWide:
+  $base: Vehicle.VehicleTPPCameraParams_4w_Default
+  fov: 76.0
+  boomLength: 5.4
+  pitchOffset: 7.5
+  lookAtOffset: { x: 0.0, y: 0.0, z: 0.72 }
+  autoCenterMaxSpeed: 120.0

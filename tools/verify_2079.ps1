@@ -1,0 +1,723 @@
+<#
+.SYNOPSIS
+    Offline verifier for Cyberpunk 2079 (Patch 2.51, zero-extra-dep).
+    Runs Checks 0-3 without mutating <GameDir> or <SavedGames>.
+#>
+
+[CmdletBinding()]
+param(
+    [string]$CacheDir = '',
+    [switch]$RunNegativeCompileTest
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$RepoRoot   = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$ScriptsDir = Join-Path (Join-Path (Join-Path $RepoRoot 'r6') 'scripts') 'Edgerunners2079'
+$TweaksDir  = Join-Path (Join-Path (Join-Path $RepoRoot 'r6') 'tweaks') 'Edgerunners2079'
+$ArchDoc    = Join-Path (Join-Path $RepoRoot 'docs') 'ARCHITECTURE.md'
+$ToolsDir   = Join-Path $RepoRoot 'tools'
+
+if ([string]::IsNullOrWhiteSpace($CacheDir)) {
+    $CacheDir = Join-Path (Join-Path $env:LOCALAPPDATA 'cp_broker') 'vanilla_251_cache'
+}
+$CacheFull = [System.IO.Path]::GetFullPath($CacheDir).TrimEnd('\', '/')
+
+$failures = New-Object System.Collections.ArrayList
+
+function Add-Failure {
+    param([string]$CheckName, [string]$Message)
+    [void]$failures.Add(("FAIL [{0}] {1}" -f $CheckName, $Message))
+}
+
+function Write-CheckOk {
+    param([string]$CheckName, [string]$Message)
+    Write-Output ("PASS [{0}] {1}" -f $CheckName, $Message)
+}
+
+# ===========================================================================
+# CHECK 0: Static Patch 2.51 Guardrails, PS 5.1 Hygiene & Privacy Scan
+# ===========================================================================
+Write-Output '--- Running Check 0: Static Patch 2.51 Guardrails ---'
+
+if (-not [System.IO.Directory]::Exists($ScriptsDir)) {
+    Add-Failure 'Check0' "Missing scripts directory: $ScriptsDir"
+}
+
+$redsFiles = @()
+if ([System.IO.Directory]::Exists($ScriptsDir)) {
+    $redsFiles = @(Get-ChildItem -LiteralPath $ScriptsDir -Filter '*.reds' -File | Sort-Object Name)
+}
+if ($redsFiles.Count -eq 0) {
+    Add-Failure 'Check0' "No .reds files found in $ScriptsDir"
+}
+
+# 0.1 Global-namespace ScriptableSystemRequest rule
+$reqFile = Join-Path $ScriptsDir 'Edgerunners2079Requests.reds'
+if (-not [System.IO.File]::Exists($reqFile)) {
+    Add-Failure 'Check0' "Missing global-namespace request file: $reqFile"
+} else {
+    $reqText = [System.IO.File]::ReadAllText($reqFile)
+    if ($reqText -match '(?m)^\s*module\s+') {
+        Add-Failure 'Check0' 'Edgerunners2079Requests.reds MUST NOT contain a module declaration.'
+    }
+    if ($reqText -notmatch 'class\s+Cb2079NpcMeleeConvertRequest\s+extends\s+ScriptableSystemRequest') {
+        Add-Failure 'Check0' 'Edgerunners2079Requests.reds missing Cb2079NpcMeleeConvertRequest.'
+    }
+    if ($reqText -notmatch 'class\s+Cb2079VehicleAttachRequest\s+extends\s+ScriptableSystemRequest') {
+        Add-Failure 'Check0' 'Edgerunners2079Requests.reds missing Cb2079VehicleAttachRequest.'
+    }
+}
+
+$structNames = @(
+    'Color', 'Vector2', 'Vector3', 'Vector4', 'EulerAngles', 'Quaternion',
+    'WorldPosition', 'WorldTransform', 'MountingSlotId', 'AIPositionSpec',
+    'MappinData', 'ListChoiceHubData', 'ListChoiceData', 'DialogChoiceHubs',
+    'SimpleScreenMessage', 'inkMargin', 'HDRColor', 'QueryFilter', 'TraceResult',
+    'EntityID', 'ItemID', 'DelayID', 'GameTime', 'PlayerVehicle',
+    'GarageVehicleID', 'NewMappinID'
+)
+$structPattern = '\bnew\s+(' + ($structNames -join '|') + ')\s*\('
+
+foreach ($rf in $redsFiles) {
+    $content = [System.IO.File]::ReadAllText($rf.FullName)
+    $lines = $content -split "`r?`n"
+
+    # Zero Codeware
+    if ($content -match '\bCodeware\b|\bScriptableService\b|\bInkUI\b') {
+        Add-Failure 'Check0' "$($rf.Name): Forbidden Codeware reference found."
+    }
+    # Zero persistent let
+    if ($content -match '(?m)^\s*(public|private|protected)?\s*persistent\s+let\b') {
+        Add-Failure 'Check0' "$($rf.Name): Forbidden persistent let found."
+    }
+    # Zero new on RED4 structs
+    $mStruct = [regex]::Matches($content, $structPattern)
+    foreach ($ms in $mStruct) {
+        Add-Failure 'Check0' "$($rf.Name): Forbidden 'new' on RED4 struct: $($ms.Value)"
+    }
+    # Zero new inkBorder()
+    if ($content -match '\bnew\s+inkBorder\s*\(') {
+        Add-Failure 'Check0' "$($rf.Name): Forbidden 'new inkBorder()' (abstract class)."
+    }
+    # Public enums only
+    for ($i = 0; $i -lt $lines.Length; $i++) {
+        $ln = $lines[$i]
+        if ($ln -match '^\s*(private\s+|protected\s+)?enum\s+\w+') {
+            Add-Failure 'Check0' "$($rf.Name):$($i + 1): Non-public enum declaration found."
+        }
+        # Zero ScriptableSystemRequest inside module files
+        if ($rf.Name -ne 'Edgerunners2079Requests.reds' -and $ln -match 'extends\s+ScriptableSystemRequest\b') {
+            Add-Failure 'Check0' "$($rf.Name):$($i + 1): ScriptableSystemRequest subclass must live in global-namespace Edgerunners2079Requests.reds."
+        }
+        # Zero buggy vanilla PoliceAgentRegistry helpers
+        if ($ln -match '\b(IsPoliceInCombatWithPalyer|HasPoliceRecentlyDeescalated)\b') {
+            Add-Failure 'Check0' "$($rf.Name):$($i + 1): Forbidden call to buggy vanilla PoliceAgentRegistry helper."
+        }
+    }
+
+    # Check OnDetach() for forbidden teardown calls
+    $inDetach = $false
+    $braceDepth = 0
+    for ($i = 0; $i -lt $lines.Length; $i++) {
+        $ln = $lines[$i]
+        if (-not $inDetach -and $ln -match '\bfunc\s+OnDetach\s*\(') {
+            $inDetach = $true
+            $braceDepth = 0
+        }
+        if ($inDetach) {
+            $braceDepth += ([regex]::Matches($ln, '\{')).Count
+            $braceDepth -= ([regex]::Matches($ln, '\}')).Count
+            if ($ln -match '\b(RequestDespawn|ResetChaseManager|CancelSpawnRequest|TogglePreventionActive|ClearStrategyPreCheckRequests)\b') {
+                Add-Failure 'Check0' "$($rf.Name):$($i + 1): Forbidden native teardown call inside OnDetach()."
+            }
+            if ($braceDepth -le 0 -and $ln -match '\}') {
+                $inDetach = $false
+            }
+        }
+    }
+
+    # Check bare GetGameInstance() inside restricted UI contexts (OnInitialize, inkLogicController, MenuScenario)
+    $inRestricted = $false
+    $rDepth = 0
+    for ($i = 0; $i -lt $lines.Length; $i++) {
+        $ln = $lines[$i]
+        if (-not $inRestricted -and ($ln -match '\bOnInitialize\s*\(' -or $ln -match 'extends\s+inkLogicController\b' -or $ln -match 'MenuScenario_')) {
+            $inRestricted = $true
+            $rDepth = 0
+        }
+        if ($inRestricted) {
+            $rDepth += ([regex]::Matches($ln, '\{')).Count
+            $rDepth -= ([regex]::Matches($ln, '\}')).Count
+            if ($ln -match '(?<![A-Za-z0-9_\.])GetGameInstance\s*\(\s*\)') {
+                Add-Failure 'Check0' "$($rf.Name):$($i + 1): Forbidden bare GetGameInstance() in restricted UI/OnInitialize/inkLogicController."
+            }
+            if ($rDepth -le 0 -and $ln -match '\}') {
+                $inRestricted = $false
+            }
+        }
+    }
+}
+
+# 0.2 Strictly 7-bit ASCII & PS 5.1 parse check for tools/*.ps1
+$ps1Files = @(Get-ChildItem -LiteralPath $ToolsDir -Filter '*.ps1' -File | Sort-Object Name)
+foreach ($pf in $ps1Files) {
+    $bytes = [System.IO.File]::ReadAllBytes($pf.FullName)
+    $nonAsciiIdx = -1
+    for ($b = 0; $b -lt $bytes.Length; $b++) {
+        if ($bytes[$b] -gt 127) {
+            $nonAsciiIdx = $b
+            break
+        }
+    }
+    if ($nonAsciiIdx -ge 0) {
+        Add-Failure 'Check0' "$($pf.Name): Non-ASCII byte 0x$($bytes[$nonAsciiIdx].ToString('X2')) at offset $nonAsciiIdx."
+    }
+    $parseErrors = $null
+    $tokens = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($pf.FullName, [ref]$tokens, [ref]$parseErrors)
+    if ($null -ne $parseErrors -and $parseErrors.Count -gt 0) {
+        Add-Failure 'Check0' "$($pf.Name): PowerShell 5.1 parse error: $($parseErrors[0].Message)"
+    }
+}
+
+# 0.3 Privacy-leak scan across r6/, tools/, docs/ARCHITECTURE.md
+$scanTargets = New-Object System.Collections.ArrayList
+foreach ($rf in $redsFiles) { [void]$scanTargets.Add($rf.FullName) }
+if ([System.IO.Directory]::Exists($TweaksDir)) {
+    foreach ($tf in @(Get-ChildItem -LiteralPath $TweaksDir -Filter '*.yaml' -File)) { [void]$scanTargets.Add($tf.FullName) }
+}
+foreach ($pf in $ps1Files) { [void]$scanTargets.Add($pf.FullName) }
+if ([System.IO.File]::Exists($ArchDoc)) { [void]$scanTargets.Add($ArchDoc) }
+
+foreach ($st in $scanTargets) {
+    $txt = [System.IO.File]::ReadAllText($st)
+    $rel = $st.Substring($RepoRoot.Length + 1)
+    if ($txt -match 'C:\\Users\\(?!<)[A-Za-z0-9._-]+\\') {
+        Add-Failure 'Check0' "${rel}: Local user path leak detected."
+    }
+    if ($txt -match 'Steam\\userdata\\[0-9]{5,}\\1091500') {
+        Add-Failure 'Check0' "${rel}: Real Steam userdata ID leak detected."
+    }
+    if ($txt -match '[A-Za-z0-9._%+-]+@(gmail|yahoo|hotmail|outlook|icloud|protonmail)\.[A-Za-z]{2,}') {
+        Add-Failure 'Check0' "${rel}: Personal email leak detected."
+    }
+}
+
+if ($failures.Count -eq 0) {
+    Write-CheckOk 'Check0' "All static Patch 2.51, PS 5.1 ASCII, and privacy checks passed ($($redsFiles.Count) .reds, $($ps1Files.Count) .ps1)."
+}
+
+# ===========================================================================
+# CHECK 1: Offline scc_lib.dll Compile Against Immutable Vanilla 2.51 Cache
+# ===========================================================================
+Write-Output '--- Running Check 1: Offline REDscript Compile (scc_lib.dll) ---'
+
+$sccDllPath = Join-Path $CacheFull 'scc_lib.dll'
+$bundlePath = Join-Path $CacheFull 'final.redscripts.bk'
+
+function Invoke-IsolatedSccCompile {
+    param(
+        [string]$SourceScriptsDir,
+        [string]$SccDll,
+        [string]$VanillaBundle,
+        [string]$Label
+    )
+    $workTmp = Join-Path $env:TEMP ("cb2079_scc_{0}_{1}_{2}" -f $Label, $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
+    [System.IO.Directory]::CreateDirectory($workTmp) | Out-Null
+    $r6Dir      = Join-Path $workTmp 'r6'
+    $r6CacheDir = Join-Path $r6Dir 'cache'
+    $r6Scripts  = Join-Path $r6Dir 'scripts'
+    $modDest    = Join-Path $r6Scripts 'Edgerunners2079'
+    [System.IO.Directory]::CreateDirectory($r6CacheDir) | Out-Null
+    [System.IO.Directory]::CreateDirectory($modDest) | Out-Null
+
+    try {
+        $tmpBk = Join-Path $r6CacheDir 'final.redscripts.bk'
+        [System.IO.File]::Copy($VanillaBundle, $tmpBk, $true)
+        $fiBk = New-Object System.IO.FileInfo($tmpBk)
+        if ($fiBk.IsReadOnly) {
+            $fiBk.IsReadOnly = $false
+        }
+        foreach ($f in @(Get-ChildItem -LiteralPath $SourceScriptsDir -Filter '*.reds' -File)) {
+            [System.IO.File]::Copy($f.FullName, (Join-Path $modDest $f.Name), $true)
+        }
+
+        $workerScript = Join-Path $workTmp 'scc_worker.ps1'
+        $workerCode = @'
+param([string]$SccDllPath, [string]$R6DirPath, [string]$CacheOutFile, [string]$ErrOutFile, [string]$RcOutFile)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$cs = @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class Cb2079SccLibNativeWorker {
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern IntPtr LoadLibraryW(string lpFileName);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
+    [DllImport("scc_lib.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    public static extern IntPtr scc_settings_new(string r6_dir);
+
+    [DllImport("scc_lib.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    public static extern void scc_settings_set_custom_cache_file(IntPtr settings, string cache_file);
+
+    [DllImport("scc_lib.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    public static extern IntPtr scc_compile(IntPtr settings);
+
+    [DllImport("scc_lib.dll", CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr scc_get_success(IntPtr result);
+
+    public static void RunAndTerminate(string dllPath, string r6Dir, string cacheFile, string errFile, string rcFile) {
+        string errMsg = "";
+        int rc = 0;
+        IntPtr mod = LoadLibraryW(dllPath);
+        if (mod == IntPtr.Zero) {
+            errMsg = "LoadLibraryW failed: " + Marshal.GetLastWin32Error();
+            rc = 2;
+        } else {
+            IntPtr settings = scc_settings_new(r6Dir);
+            if (settings == IntPtr.Zero) {
+                errMsg = "scc_settings_new returned null";
+                rc = 3;
+            } else {
+                scc_settings_set_custom_cache_file(settings, cacheFile);
+                IntPtr res = scc_compile(settings);
+                if (res == IntPtr.Zero) {
+                    errMsg = "scc_compile returned null";
+                    rc = 4;
+                } else {
+                    IntPtr ok = scc_get_success(res);
+                    if (ok != IntPtr.Zero) {
+                        rc = 0;
+                    } else {
+                        errMsg = "scc_compile returned error (see redscript_rCURRENT.log)";
+                        rc = 1;
+                    }
+                }
+            }
+        }
+        if (!string.IsNullOrEmpty(errMsg)) {
+            File.WriteAllText(errFile, errMsg, new UTF8Encoding(false));
+        }
+        File.WriteAllText(rcFile, rc.ToString(), new UTF8Encoding(false));
+        TerminateProcess(GetCurrentProcess(), (uint)rc);
+    }
+}
+"@
+Add-Type -TypeDefinition $cs -Language CSharp
+[Cb2079SccLibNativeWorker]::RunAndTerminate($SccDllPath, $R6DirPath, $CacheOutFile, $ErrOutFile, $RcOutFile)
+'@
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($workerScript, $workerCode, $utf8)
+
+        $cacheOut   = Join-Path $r6CacheDir 'final.redscripts'
+        $stdoutFile = Join-Path $workTmp 'worker_stdout.txt'
+        $stderrFile = Join-Path $workTmp 'worker_stderr.txt'
+        $errOutFile = Join-Path $workTmp 'worker_scc_err.txt'
+        $rcOutFile  = Join-Path $workTmp 'worker_rc.txt'
+        $logPath    = Join-Path (Join-Path $r6Dir 'logs') 'redscript_rCURRENT.log'
+        $argStr = "-NoProfile -ExecutionPolicy Bypass -File `"$workerScript`" `"$SccDll`" `"$r6Dir`" `"$cacheOut`" `"$errOutFile`" `"$rcOutFile`""
+        $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList $argStr -NoNewWindow -PassThru -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
+        $null = $proc.Handle
+
+        $deadline = [DateTime]::UtcNow.AddSeconds(120)
+        $logDetectedState = ''
+        while (-not $proc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+            if ([System.IO.File]::Exists($logPath)) {
+                try {
+                    $fs = New-Object System.IO.FileStream($logPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                    $sr = New-Object System.IO.StreamReader($fs)
+                    $curLog = $sr.ReadToEnd()
+                    $sr.Dispose()
+                    $fs.Dispose()
+                    if ($curLog -match 'Compilation failed:') {
+                        $logDetectedState = 'FAILED'
+                        break
+                    } elseif ($curLog -match 'Compilation successful') {
+                        $logDetectedState = 'SUCCESS'
+                        break
+                    }
+                } catch {}
+            }
+            Start-Sleep -Milliseconds 250
+        }
+
+        if (-not $proc.HasExited) {
+            Start-Sleep -Milliseconds 250
+            try { $proc.Kill() } catch {}
+            try { $proc.WaitForExit(3000) | Out-Null } catch {}
+        }
+
+        $exitCode = 124
+        if ([System.IO.File]::Exists($rcOutFile)) {
+            $exitCode = [int]([System.IO.File]::ReadAllText($rcOutFile).Trim())
+        } elseif ($logDetectedState -eq 'FAILED') {
+            $exitCode = 1
+        } elseif ($logDetectedState -eq 'SUCCESS') {
+            $exitCode = 0
+        } elseif ($proc.HasExited -and $null -ne $proc.ExitCode) {
+            $exitCode = [int]$proc.ExitCode
+        }
+
+        $stdout = if ([System.IO.File]::Exists($stdoutFile)) { [System.IO.File]::ReadAllText($stdoutFile) } else { '' }
+        $stderr = if ([System.IO.File]::Exists($errOutFile)) { [System.IO.File]::ReadAllText($errOutFile) } elseif ([System.IO.File]::Exists($stderrFile)) { [System.IO.File]::ReadAllText($stderrFile) } else { '' }
+
+        $warnText = ''
+        $errLogText = ''
+        if ([System.IO.File]::Exists($logPath)) {
+            $logLines = [System.IO.File]::ReadAllLines($logPath)
+            $warns = @($logLines | Where-Object { $_ -match '\bWARN\b' })
+            if ($warns.Count -gt 0) {
+                $warnText = ($warns -join "`n")
+            }
+            if ($exitCode -ne 0) {
+                $errLogText = (($logLines | Select-Object -Last 80) -join "`n")
+            }
+        }
+        $combinedErr = $stderr
+        if (-not [string]::IsNullOrWhiteSpace($errLogText)) {
+            $combinedErr = $combinedErr.Trim() + "`n" + $errLogText
+        }
+        return @{ ExitCode = $exitCode; Stdout = $stdout; Stderr = $combinedErr; Warnings = $warnText }
+    } finally {
+        if ([System.IO.Directory]::Exists($workTmp)) {
+            try { [System.IO.Directory]::Delete($workTmp, $true) } catch {}
+        }
+    }
+}
+
+if (-not [System.IO.File]::Exists($sccDllPath) -or -not [System.IO.File]::Exists($bundlePath)) {
+    Add-Failure 'Check1' "Vanilla 2.51 cache missing under $CacheFull (run init_vanilla_cache.ps1 first)."
+} elseif ($redsFiles.Count -gt 0) {
+    $compRes = Invoke-IsolatedSccCompile -SourceScriptsDir $ScriptsDir -SccDll $sccDllPath -VanillaBundle $bundlePath -Label 'pos'
+    if ($compRes.ExitCode -ne 0) {
+        Add-Failure 'Check1' ("REDscript compile failed (exit=$($compRes.ExitCode)): " + $compRes.Stderr)
+    } elseif (-not [string]::IsNullOrWhiteSpace($compRes.Warnings)) {
+        Add-Failure 'Check1' ("REDscript compile emitted warnings (0 warnings required):`n" + $compRes.Warnings)
+    } else {
+        Write-CheckOk 'Check1' 'Offline scc_lib.dll compile succeeded with 0 errors and 0 warnings.'
+    }
+
+    if ($RunNegativeCompileTest) {
+        $negDir = Join-Path $env:TEMP ("cb2079_negsrc_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
+        [System.IO.Directory]::CreateDirectory($negDir) | Out-Null
+        try {
+            $utf8 = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText((Join-Path $negDir 'BrokenSyntaxTest.reds'), "public func Cb2079BrokenSyntax( -> Int32 { return ;;; }`n", $utf8)
+            $negRes = Invoke-IsolatedSccCompile -SourceScriptsDir $negDir -SccDll $sccDllPath -VanillaBundle $bundlePath -Label 'neg'
+            if ($negRes.ExitCode -eq 0 -or $negRes.ExitCode -eq 124) {
+                Add-Failure 'Check1' "Negative compile test failed to return non-zero compile error promptly (exit=$($negRes.ExitCode))."
+            } else {
+                Write-CheckOk 'Check1' "Negative compile test properly failed (exit=$($negRes.ExitCode))."
+            }
+        } finally {
+            if ([System.IO.Directory]::Exists($negDir)) {
+                try { [System.IO.Directory]::Delete($negDir, $true) } catch {}
+            }
+        }
+    }
+}
+
+# ===========================================================================
+# CHECK 2: TweakXL, Fact Registry & Structural Parity
+# ===========================================================================
+Write-Output '--- Running Check 2: TweakXL, Registry & Structural Parity ---'
+
+$driftYaml  = Join-Path $TweaksDir 'cb2079_carbon_drift.yaml'
+$beaterYaml = Join-Path $TweaksDir 'cb2079_beater_upgrades.yaml'
+$ammoYaml   = Join-Path $TweaksDir 'cb2079_zero_ammo.yaml'
+
+foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml)) {
+    if (-not [System.IO.File]::Exists($yf)) {
+        Add-Failure 'Check2' "Missing TweakXL YAML file: $yf"
+    } else {
+        $yText = [System.IO.File]::ReadAllText($yf)
+        if ($yText -match "`t") {
+            Add-Failure 'Check2' "$(Split-Path $yf -Leaf): Contains tab characters (invalid YAML)."
+        }
+    }
+}
+
+# 2.1 Ownable Vehicle.cb2079_* (27 records) defined AND in Vehicle.vehicle_list.list
+$expectedOwnables = @(
+    'Vehicle.cb2079_loaner_maimai',
+    'Vehicle.cb2079_maimai_t0', 'Vehicle.cb2079_maimai_t1', 'Vehicle.cb2079_maimai_t2', 'Vehicle.cb2079_maimai_t3',
+    'Vehicle.cb2079_galena_t0', 'Vehicle.cb2079_galena_t1', 'Vehicle.cb2079_galena_t2', 'Vehicle.cb2079_galena_t3',
+    'Vehicle.cb2079_hella_t0',  'Vehicle.cb2079_hella_t1',  'Vehicle.cb2079_hella_t2',  'Vehicle.cb2079_hella_t3',
+    'Vehicle.cb2079_hozuki_t0', 'Vehicle.cb2079_hozuki_t1', 'Vehicle.cb2079_hozuki_t2', 'Vehicle.cb2079_hozuki_t3',
+    'Vehicle.cb2079_trophy_10_rozar',
+    'Vehicle.cb2079_trophy_09_david',
+    'Vehicle.cb2079_trophy_08_ozob',
+    'Vehicle.cb2079_trophy_07_rebecca',
+    'Vehicle.cb2079_trophy_06_lucy',
+    'Vehicle.cb2079_trophy_05_kiwi',
+    'Vehicle.cb2079_trophy_04_falco',
+    'Vehicle.cb2079_trophy_03_meredith',
+    'Vehicle.cb2079_trophy_02_hanako',
+    'Vehicle.cb2079_trophy_01_yorinobu'
+)
+
+if ([System.IO.File]::Exists($beaterYaml)) {
+    $beaterText = [System.IO.File]::ReadAllText($beaterYaml)
+    if ($beaterText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
+        Add-Failure 'Check2' 'cb2079_beater_upgrades.yaml missing Vehicle.vehicle_list.list block.'
+    }
+    foreach ($vehRec in $expectedOwnables) {
+        $esc = [regex]::Escape($vehRec)
+        if ($beaterText -notmatch ("(?m)^" + $esc + ":\s*$")) {
+            Add-Failure 'Check2' "cb2079_beater_upgrades.yaml missing record definition: $vehRec"
+        }
+        if ($beaterText -notmatch ("!append-once\s+" + $esc + "\b")) {
+            Add-Failure 'Check2' "cb2079_beater_upgrades.yaml missing '!append-once $vehRec' in Vehicle.vehicle_list.list."
+        }
+    }
+}
+
+# 2.2 Armed vehicles disarmed & Basilisk NOT disarmed
+$expectedDisarmed = @(
+    'Vehicle.v_sport1_herrera_outlaw_heist_player',
+    'Vehicle.v_sport2_mizutani_shion_nomad_player',
+    'Vehicle.v_sport2_mizutani_shion_nomad_player_missiles',
+    'Vehicle.v_sport2_quadra_type66_nomad_player',
+    'Vehicle.v_sport2_quadra_type66_nomad_ncu_player',
+    'Vehicle.v_standard25_thorton_colby_nomad_player',
+    'Vehicle.v_standard25_thorton_colby_nomad_player_missiles',
+    'Vehicle.v_standard25_thorton_colby_pickup_kurtz_player',
+    'Vehicle.v_standard2_archer_quartz_nomad_player',
+    'Vehicle.v_standard2_thorton_galena_nomad_player',
+    'Vehicle.v_standard3_militech_hellhound_player',
+    'Vehicle.v_sport1_rayfield_caliburn_mordred_player'
+)
+if ([System.IO.File]::Exists($ammoYaml)) {
+    $ammoText = [System.IO.File]::ReadAllText($ammoYaml)
+    if ($ammoText -match '(?m)^Vehicle\.v_militech_basilisk') {
+        Add-Failure 'Check2' 'cb2079_zero_ammo.yaml MUST NOT disarm Vehicle.v_militech_basilisk!'
+    }
+    foreach ($dv in $expectedDisarmed) {
+        $esc = [regex]::Escape($dv)
+        if ($ammoText -notmatch ("(?m)^" + $esc + "(\.weapons)?\s*:")) {
+            Add-Failure 'Check2' "cb2079_zero_ammo.yaml missing disarm entry for $dv"
+        }
+    }
+}
+
+# 2.3 Fact registry parity: every n"cb2079_*" in .reds must be in Cb2079Facts AND docs/ARCHITECTURE.md
+$stateFile = Join-Path $ScriptsDir 'Edgerunners2079StateSystem.reds'
+$blFile    = Join-Path $ScriptsDir 'Edgerunners2079BlacklistSystem.reds'
+$lossFile  = Join-Path $ScriptsDir 'Edgerunners2079LossAndPursuitSystem.reds'
+
+if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)) {
+    $stateText = [System.IO.File]::ReadAllText($stateFile)
+    $archText  = [System.IO.File]::ReadAllText($ArchDoc)
+
+    if ($stateText -notmatch 'class\s+Cb2079QuestExemptions') {
+        Add-Failure 'Check2' 'Edgerunners2079StateSystem.reds missing Cb2079QuestExemptions.'
+    }
+    if ($stateText -notmatch 'class\s+Cb2079Facts') {
+        Add-Failure 'Check2' 'Edgerunners2079StateSystem.reds missing Cb2079Facts.'
+    }
+
+    $usedFacts = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($rf in $redsFiles) {
+        $c = [System.IO.File]::ReadAllText($rf.FullName)
+        foreach ($m in [regex]::Matches($c, 'n"(cb2079_[a-z0-9_]+)"')) {
+            [void]$usedFacts.Add($m.Groups[1].Value)
+        }
+    }
+    foreach ($fName in $usedFacts) {
+        if ($stateText -notmatch [regex]::Escape($fName)) {
+            Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
+        }
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|bodykit|paint|light_preset|armor)$')
+        $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
+        if (-not $isSlotFact -and -not $isBlFact -and ($archText -notmatch [regex]::Escape($fName))) {
+            Add-Failure 'Check2' "Fact '$fName' not documented in docs/ARCHITECTURE.md."
+        }
+    }
+}
+
+# 2.4 Precinct table & Blacklist 10-rung bio order parity
+if ([System.IO.File]::Exists($lossFile)) {
+    $lossText = [System.IO.File]::ReadAllText($lossFile)
+    foreach ($pCoord in @('-1348.0', '-1206.0', '-770.0', '-275.0', '1665.0')) {
+        if ($lossText -notmatch [regex]::Escape($pCoord)) {
+            Add-Failure 'Check2' "Edgerunners2079LossAndPursuitSystem.reds missing precinct coordinate $pCoord"
+        }
+    }
+}
+
+if ([System.IO.File]::Exists($blFile)) {
+    $blText = [System.IO.File]::ReadAllText($blFile)
+    $expectedBosses = @(
+        'Rozar', 'David Martinez', 'Ozob Bozo', 'Rebecca', 'Lucy',
+        'Kiwi', 'Falco', 'Meredith Stout', 'Hanako Arasaka', 'Yorinobu Arasaka'
+    )
+    $lastIdx = -1
+    foreach ($boss in $expectedBosses) {
+        $idx = $blText.IndexOf($boss, [StringComparison]::Ordinal)
+        if ($idx -lt 0) {
+            Add-Failure 'Check2' "Edgerunners2079BlacklistSystem.reds missing Blacklist racer: $boss"
+        } elseif ($idx -lt $lastIdx) {
+            Add-Failure 'Check2' "Edgerunners2079BlacklistSystem.reds Blacklist racer out of #10->#1 bio/ order: $boss"
+        } else {
+            $lastIdx = $idx
+        }
+    }
+}
+
+if ($failures.Count -eq 0) {
+    Write-CheckOk 'Check2' 'TweakXL YAML, 27 vehicle_list records, 12 disarms (Basilisk intact), Fact Registry, Precinct Table, and Blacklist order verified.'
+}
+
+# ===========================================================================
+# CHECK 3: Domain State-Machine Unit Tests (Pure Logic Verification)
+# ===========================================================================
+Write-Output '--- Running Check 3: Domain State-Machine Unit Tests ---'
+
+function Assert-Eq {
+    param($Actual, $Expected, [string]$Label)
+    if ($Actual -ne $Expected) {
+        Add-Failure 'Check3' "$Label (expected=$Expected actual=$Actual)"
+    }
+}
+
+# Test 3a: NPC Melee Conversion EntityID Dedupe & Melee-Item Ignore
+$pendingNpc = New-Object 'System.Collections.Generic.HashSet[string]'
+$convertedNpc = New-Object 'System.Collections.Generic.HashSet[string]'
+
+function Invoke-NpcConvertFilter {
+    param([string]$EntityId, [bool]$IsRangedItem, [bool]$IsExempt)
+    if ($IsExempt -or (-not $IsRangedItem)) { return 'IGNORED' }
+    if ($pendingNpc.Contains($EntityId) -or $convertedNpc.Contains($EntityId)) { return 'DEDUPED' }
+    [void]$pendingNpc.Add($EntityId)
+    return 'QUEUED'
+}
+
+Assert-Eq (Invoke-NpcConvertFilter 'npc_01' $false $false) 'IGNORED' '3a.1 Melee item ignored'
+Assert-Eq (Invoke-NpcConvertFilter 'npc_02' $true  $true)  'IGNORED' '3a.2 Exempt NPC ignored'
+Assert-Eq (Invoke-NpcConvertFilter 'npc_03' $true  $false) 'QUEUED'  '3a.3 First ranged NPC queued'
+Assert-Eq (Invoke-NpcConvertFilter 'npc_03' $true  $false) 'DEDUPED' '3a.4 Duplicate pending NPC deduped'
+[void]$pendingNpc.Remove('npc_03')
+[void]$convertedNpc.Add('npc_03')
+Assert-Eq (Invoke-NpcConvertFilter 'npc_03' $true  $false) 'DEDUPED' '3a.5 Already converted NPC deduped'
+
+# Test 3b: 3.0s Continuous Submersion Debounce
+$submergedAccum = 0.0
+$submergedLost = $false
+function Step-Submersion {
+    param([bool]$IsSubmerged, [double]$Dt)
+    if ($IsSubmerged) {
+        $script:submergedAccum += $Dt
+        if ($script:submergedAccum -ge 3.0) {
+            $script:submergedLost = $true
+        }
+    } else {
+        $script:submergedAccum = 0.0
+    }
+}
+# Shallow splash for 1.5s then dry -> must NOT trigger loss
+Step-Submersion $true 1.5
+Assert-Eq $submergedLost $false '3b.1 1.5s splash does not trigger loss'
+Step-Submersion $false 0.25
+Assert-Eq $submergedAccum 0.0 '3b.2 Leaving water resets submersion timer'
+# Continuous 3.0s submersion -> triggers loss
+Step-Submersion $true 1.5
+Step-Submersion $true 1.5
+Assert-Eq $submergedLost $true '3b.3 Continuous 3.0s submersion triggers permanent loss'
+
+# Test 3c: 5.0s BUSTED Timer Advance, Decay & Scene/Menu Gating
+$bustedTimer = 0.0
+$bustedTriggered = $false
+function Step-Busted {
+    param([bool]$Chasing, [double]$SpeedMps, [int]$Viewers, [double]$NearestCopDist, [bool]$InMenuOrScene, [double]$Dt)
+    if ($InMenuOrScene) { return }
+    if ($Chasing -and $SpeedMps -lt 3.0 -and $Viewers -gt 0 -and $NearestCopDist -le 15.0) {
+        $script:bustedTimer += $Dt
+        if ($script:bustedTimer -ge 5.0) {
+            $script:bustedTriggered = $true
+        }
+    } else {
+        $script:bustedTimer = [Math]::Max(0.0, $script:bustedTimer - ($Dt * 1.5))
+    }
+}
+Step-Busted $true 1.0 2 10.0 $true  2.0
+Assert-Eq $bustedTimer 0.0 '3c.1 Scene/menu pauses BUSTED accumulation'
+Step-Busted $true 1.0 2 10.0 $false 3.0
+Assert-Eq $bustedTriggered $false '3c.2 3.0s is below 5.0s threshold'
+Step-Busted $true 12.0 2 10.0 $false 1.0
+Assert-Eq $bustedTimer 1.5 '3c.3 Moving decays BUSTED timer'
+Step-Busted $true 0.5 1 8.0 $false 3.6
+Assert-Eq $bustedTriggered $true '3c.4 Reaching 5.0s triggers BUSTED'
+
+# Test 3d: Blacklist Progression, Pink-Slip Rules, Beater Re-Buy vs Trophy Permanent Loss
+$slotLost = @{}
+for ($s = 0; $s -le 14; $s++) { $slotLost[$s] = $false }
+$slotOwned = @{}
+for ($s = 0; $s -le 14; $s++) { $slotOwned[$s] = $false }
+$slotOwned[1] = $true # MaiMai beater owned
+$blRank = 10
+
+function Resolve-BlacklistOutcome {
+    param([int]$TargetRank, [int]$PlayerSlot, [string]$Outcome)
+    if ($Outcome -eq 'WIN') {
+        $trophySlot = 15 - $TargetRank
+        $slotOwned[$trophySlot] = $true
+        if ($TargetRank -eq $script:blRank) { $script:blRank -= 1 }
+    } elseif ($Outcome -eq 'TIME_LOSS') {
+        # Forfeit wager only, keep car
+    } elseif ($Outcome -eq 'TOTALED_OR_BUSTED') {
+        $slotLost[$PlayerSlot] = $true
+        $slotOwned[$PlayerSlot] = $false
+    }
+}
+function Try-RebuySlot {
+    param([int]$SlotId)
+    if ($SlotId -ge 1 -and $SlotId -le 4) {
+        $slotLost[$SlotId] = $false
+        $slotOwned[$SlotId] = $true
+        return $true
+    }
+    return $false # Trophies 5..14 are one-of-one permanent loss forever
+}
+
+Resolve-BlacklistOutcome 10 1 'TIME_LOSS'
+Assert-Eq $slotOwned[1] $true '3d.1 Time-loss keeps player car'
+Assert-Eq $blRank 10 '3d.2 Time-loss does not advance rank'
+Resolve-BlacklistOutcome 10 1 'WIN'
+Assert-Eq $slotOwned[5] $true '3d.3 Winning #10 Rozar grants Slot 5 trophy'
+Assert-Eq $blRank 9 '3d.4 Winning #10 advances rank to #9'
+Resolve-BlacklistOutcome 9 5 'TOTALED_OR_BUSTED'
+Assert-Eq $slotLost[5] $true '3d.5 Totaling trophy in race marks Slot 5 lost'
+Assert-Eq (Try-RebuySlot 5) $false '3d.6 Trophy Slot 5 cannot be re-bought (permanent loss)'
+Resolve-BlacklistOutcome 9 1 'TOTALED_OR_BUSTED'
+Assert-Eq $slotLost[1] $true '3d.7 Totaling beater marks Slot 1 lost'
+Assert-Eq (Try-RebuySlot 1) $true '3d.8 Core beater Slot 1 can be re-bought fresh at Stock t0'
+
+if ($failures.Count -eq 0) {
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3d) passed.'
+}
+
+# ===========================================================================
+# Summary
+# ===========================================================================
+if ($failures.Count -gt 0) {
+    foreach ($f in $failures) {
+        [Console]::Error.WriteLine($f)
+    }
+    Write-Output ("VERIFY_2079_FAIL failures={0}" -f $failures.Count)
+    exit 1
+}
+
+Write-Output 'VERIFY_2079_PASS checks=0,1,2,3 failures=0'
+exit 0

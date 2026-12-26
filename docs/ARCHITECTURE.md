@@ -1,0 +1,88 @@
+# Cyberpunk 2079 - Architecture & Contract Registry (Patch 2.51)
+
+Zero-extra-dependency runtime stack: `RED4ext 1.32.0+`, `REDscript 1.0.5+`, `TweakXL 1.13.0+`, `ArchiveXL 1.29.0+`. Zero `Codeware`; CET `1.39` is dev-only.
+
+## 1. Canonical Identifiers & File Layout
+
+- **Mod Folder / Module**: `Edgerunners2079` (`r6/scripts/Edgerunners2079/`, `r6/tweaks/Edgerunners2079/`)
+- **Fact Prefix**: `cb2079_*` (stored exclusively in `QuestsSystem`; zero `persistent let`)
+- **UIInteractions Hub ID Range**: `207901..207999`
+- **TweakXL Prefix**: `Vehicle.cb2079_*`, `Cb2079.*`
+
+## 2. Explicit Slot Registry (`Slots 0..14`)
+
+| Slot | Role | Vanilla Base Record | Tier / Trophy TweakXL Record(s) | Permanent Loss Rule |
+| :--- | :--- | :--- | :--- | :--- |
+| `0` | Anti-Softlock Loaner | `Vehicle.v_standard2_makigai_maimai_player` | `Vehicle.cb2079_loaner_maimai` | Reclaimable at 0 eddies whenever 0 active slots owned |
+| `1` | Core Beater #1 (MaiMai P126) | `Vehicle.v_standard2_makigai_maimai_player` | `Vehicle.cb2079_maimai_t0` .. `t3` | Lost on total/submerge/bust; fresh Stock `t0` re-buyable |
+| `2` | Core Beater #2 (Galena G240) | `Vehicle.v_standard2_thorton_galena_player` | `Vehicle.cb2079_galena_t0` .. `t3` | Lost on total/submerge/bust; fresh Stock `t0` re-buyable |
+| `3` | Core Beater #3 (Archer Hella EC-D) | `Vehicle.v_standard2_archer_hella_player` | `Vehicle.cb2079_hella_t0` .. `t3` | Lost on total/submerge/bust; fresh Stock `t0` re-buyable |
+| `4` | Core Beater #4 (Mizutani Hozuki) | `Vehicle.v_standard2_mizutani_hozuki_player` | `Vehicle.cb2079_hozuki_t0` .. `t3` | Lost on total/submerge/bust; fresh Stock `t0` re-buyable |
+| `5` | Blacklist #10 Trophy (Rozar) | `Vehicle.v_sport2_quadra_type66_player` | `Vehicle.cb2079_trophy_10_rozar` | One-of-one permanent loss forever |
+| `6` | Blacklist #9 Trophy (David Martinez) | `Vehicle.v_sport2_mizutani_shion_player` | `Vehicle.cb2079_trophy_09_david` | One-of-one permanent loss forever |
+| `7` | Blacklist #8 Trophy (Ozob Bozo) | `Vehicle.v_sport2_villefort_alvarado_player` | `Vehicle.cb2079_trophy_08_ozob` | One-of-one permanent loss forever |
+| `8` | Blacklist #7 Trophy (Rebecca) | `Vehicle.v_sport2_quadra_type66_nomad_ncu_player` | `Vehicle.cb2079_trophy_07_rebecca` | One-of-one permanent loss forever |
+| `9` | Blacklist #6 Trophy (Lucy) | `Vehicle.v_sport2_yaiba_semimaru_player` | `Vehicle.cb2079_trophy_06_lucy` | One-of-one permanent loss forever |
+| `10` | Blacklist #5 Trophy (Kiwi) | `Vehicle.v_sport2_mizutani_shion_base_player` | `Vehicle.cb2079_trophy_05_kiwi` | One-of-one permanent loss forever |
+| `11` | Blacklist #4 Trophy (Falco) | `Vehicle.v_sport2_quadra_type66_gt_player` | `Vehicle.cb2079_trophy_04_falco` | One-of-one permanent loss forever |
+| `12` | Blacklist #3 Trophy (Meredith Stout) | `Vehicle.v_sport1_quadra_sport_r7_player` | `Vehicle.cb2079_trophy_03_meredith` | One-of-one permanent loss forever |
+| `13` | Blacklist #2 Trophy (Hanako Arasaka) | `Vehicle.v_sport1_rayfield_caliburn_player` | `Vehicle.cb2079_trophy_02_hanako` | One-of-one permanent loss forever |
+| `14` | Blacklist #1 Trophy (Yorinobu Arasaka) | `Vehicle.v_sport1_herrera_outlaw_player` | `Vehicle.cb2079_trophy_01_yorinobu` | One-of-one permanent loss forever |
+
+All 27 ownable `Vehicle.cb2079_*` records inherit player-vehicle `$base` fields and are appended via `!append-once` to `Vehicle.vehicle_list.list`.
+
+## 3. Quest & Story Exemptions (`Cb2079QuestExemptions`)
+
+- **Exempt Quest Vehicles**: Johnny's Porsche (`v_sport2_porsche_911turbo_player`), Delamain (`v_standard2_villefort_cortes_delamain_player`, `v_delamain_taxi`), Basilisk (`v_militech_basilisk`), Scorpion's Apollo (`v_sportbike3_brennan_apollo_nomad_player`), Jackie's Arch (`v_sportbike2_arch_jackie_player`, `v_sportbike2_arch_jackie_tuned_player`), and any vehicle marked as quest (`GetVehiclePS().IsMarkedAsQuest()`).
+- **Armed Vehicles Disarmed**: The 11 non-quest armed vehicles (`v_sport1_herrera_outlaw_heist_player`, `v_sport2_mizutani_shion_nomad_player`, `v_sport2_mizutani_shion_nomad_player_missiles`, `v_sport2_quadra_type66_nomad_player`, `v_sport2_quadra_type66_nomad_ncu_player`, `v_standard25_thorton_colby_nomad_player`, `v_standard25_thorton_colby_nomad_player_missiles`, `v_standard25_thorton_colby_pickup_kurtz_player`, `v_standard2_archer_quartz_nomad_player`, `v_standard2_thorton_galena_nomad_player`, `v_standard3_militech_hellhound_player`) plus `v_sport1_rayfield_caliburn_mordred_player` are disarmed (`weapons: []`, `driverCombat: DriverCombatTypes.Disabled`). `v_militech_basilisk` and quest-only variants remain armed.
+- **Scene Exemptions**: Ranged lockout, ammo stripping, permanent car loss, and BUSTED accumulation are bypassed when `SceneTier >= 3` (or `> 1` for loss/bust), Braindance, or Cyberspace is active.
+
+## 4. NCPD Precinct Drop Table (5.0s BUSTED Sequence)
+
+All drop coordinates are grounded via tight `+2.0m..-3.0m` `QueryFilter` raycasts after verifying `!IsPlayerMounted()`:
+
+| Precinct | World Coordinates `(X, Y, Z)` |
+| :--- | :--- |
+| Watson Kabuki | `(-1348.0, 1808.0, 18.0)` |
+| Heywood Vista Del Rey | `(-1206.0, -960.0, 11.5)` |
+| Santo Domingo Arroyo | `(-770.0, -1870.0, 8.5)` |
+| Westbrook Charter Hill | `(-275.0, 195.0, 27.5)` |
+| Badlands Sunset Drop | `(1665.0, -790.0, 49.5)` |
+
+## 5. Authoritative `QuestsSystem` Fact Registry (`Cb2079Facts`)
+
+### Global State & Progression Facts
+- `cb2079_initialized` — 1 after first-time mod setup
+- `cb2079_drift_mode` — 0 = Grip Mode, 1 = Carbon Drift Mode
+- `cb2079_blacklist_rank` — Current highest unlocked Blacklist target (10 down to 0 when #1 defeated)
+- `cb2079_bl_defeated_10` .. `cb2079_bl_defeated_01` — 1 when that Blacklist boss is defeated
+- `cb2079_best_drift_score` — Career best banked single drift chain
+- `cb2079_total_busted` — Lifetime NCPD BUSTED count
+- `cb2079_total_lost_cars` — Lifetime permanently lost/impounded vehicles
+- `cb2079_respray_cd_day` — Overflow-safe `GameTime.Days` cooldown expiry for Respray heat-drop
+- `cb2079_respray_cd_sec` — Overflow-safe `SecondsOfDay` cooldown expiry for Respray heat-drop
+- `cb2079_loaner_cd_day` — Overflow-safe `GameTime.Days` timestamp for Loaner audit
+- `cb2079_loaner_cd_sec` — Overflow-safe `SecondsOfDay` timestamp for Loaner audit
+
+### Per-Slot Facts (`N` in `0..14`, `cb2079_s<N>_*`)
+Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
+- `cb2079_s0_tier` .. `cb2079_s14_tier` — Current tier (`0..3`)
+- `cb2079_s0_lost` .. `cb2079_s14_lost` — 1 if totaled/submerged permanently
+- `cb2079_s0_impounded` .. `cb2079_s14_impounded` — 1 if impounded by NCPD BUSTED
+- `cb2079_s0_camber` .. `cb2079_s14_camber` — Stance preset (`0..3`)
+- `cb2079_s0_bodykit` .. `cb2079_s14_bodykit` — Bodykit appearance index (`0..5`)
+- `cb2079_s0_paint` .. `cb2079_s14_paint` — CrystalCoat / TwinTone paint preset (`0..5`)
+- `cb2079_s0_light_preset` .. `cb2079_s14_light_preset` — Direct neon/light RGB preset (`0..6`)
+- `cb2079_s0_armor` .. `cb2079_s14_armor` — Pursuit armor reinforcement level (`0..3`)
+
+## 6. UIInteractions Hub IDs (`207901..207999`)
+
+- `207901` — Root Pit-Stop / Garage Hub (available in driver seat or on foot for Loaner/Re-Buy)
+- `207902` — Performance & Tier Upgrades Hub
+- `207903` — Visual Studio (Paint / Lights / Camber / Bodykit / Repair / Respray) Hub
+- `207904` — Blacklist Ladder (`#10 Rozar` -> `#1 Yorinobu`) Launch Hub
+- `207905` — Dealership Re-Buy & Loaner Hub
+
+## 7. GITL Live-Test Readiness Note
+
+Any future dev-only CET 1.39 GITL harness (`tools/cet_dev_harness/`) MUST pair foreground-guarded `VK_SPACE` ("Press Space to Continue") pulses with `EngagementScreenGameController` / `InitialLoadingScreenLogicController` observers to dismiss loading screens and complete save loads cleanly before readiness checks pass.
