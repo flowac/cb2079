@@ -6,6 +6,9 @@ tools/test_saves/
 tools/test_results/
 tools/cet_dev_harness/gitl_*.json
 tools/cet_dev_harness/live_debug.txt
+assets/car_mods/_tmp/
+*.blend
+*.blend1
 
 # Secrets & credentials
 .env
