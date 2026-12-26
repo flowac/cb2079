@@ -21,6 +21,8 @@ assets/car_mods/_tmp/
 *.cred
 
 # Archives, logs, temp & OS metadata
+__pycache__/
+*.pyc
 *.zip
 *.log
 *.tmp

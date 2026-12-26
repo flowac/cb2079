@@ -206,6 +206,33 @@ Vehicle.cb2079_trophy_01_yorinobu:
     - !append-once VehicleStatPreset.VeryDurable
 
 # ===========================================================================
+# Non-Ownable Approach C AI Rival Vehicles (NEVER added to Vehicle.vehicle_list.list)
+# ===========================================================================
+Vehicle.cb2079_ai_rival_drift:
+  $base: Vehicle.v_sport2_quadra_type66_player
+  vehDriveModelData: Cb2079.DriveModel_AI_Drift
+  vehDriveModelDataAI: Cb2079.DriveModel_AI_Drift
+  drivingParamsRace: Driving.Race_Driving
+  vehEngineData: Cb2079.Engine_Trophy_Pro
+  weapons: []
+
+Vehicle.cb2079_ai_rival_touge:
+  $base: Vehicle.v_sport2_mizutani_shion_player
+  vehDriveModelData: Cb2079.DriveModel_AI_Drift
+  vehDriveModelDataAI: Cb2079.DriveModel_AI_Drift
+  drivingParamsRace: Driving.Race_Driving
+  vehEngineData: Cb2079.Engine_Trophy_Pro
+  weapons: []
+
+Vehicle.cb2079_ai_rival_prototype:
+  $base: Vehicle.v_sport2_quadra_type66_player
+  vehDriveModelData: Cb2079.DriveModel_AI_Drift
+  vehDriveModelDataAI: Cb2079.DriveModel_AI_Drift
+  drivingParamsRace: Driving.Race_Driving
+  vehEngineData: Cb2079.Engine_Trophy_Pro
+  weapons: []
+
+# ===========================================================================
 # Register All 27 Ownable Records in Vehicle.vehicle_list.list
 # ===========================================================================
 Vehicle.vehicle_list.list:

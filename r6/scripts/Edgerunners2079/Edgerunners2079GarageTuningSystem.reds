@@ -290,7 +290,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     }
 
     public func GetBodykitMaxIndex(slot: Int32) -> Int32 {
-        if slot == 0 || slot == 1 {
+        if slot >= 0 && slot <= 4 {
             return 4;
         }
         return 3;
@@ -305,6 +305,27 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 case 1: return "STREET DUCKTAIL";
                 case 2: return "TOUGE WIDEBODY TE37";
                 case 3: return "TUNER GT 10-SPOKE";
+                default: return "CYBER TURBOFAN";
+            }
+        } else if slot == 2 {
+            switch kitIdx {
+                case 1: return "RALLY GROUP-B FLARES";
+                case 2: return "TARMAC GT WING";
+                case 3: return "STREET MESH SPEC";
+                default: return "CYBER TURBOFAN";
+            }
+        } else if slot == 3 {
+            switch kitIdx {
+                case 1: return "INTERCEPTOR LOUVERS";
+                case 2: return "MUSCLE WIDEBODY";
+                case 3: return "PURSUIT GT WING";
+                default: return "CYBER TURBOFAN";
+            }
+        } else if slot == 4 {
+            switch kitIdx {
+                case 1: return "ROCKET DUCKTAIL";
+                case 2: return "TOUGE TE37 WIDEBODY";
+                case 3: return "DRIFT TUNER GT";
                 default: return "CYBER TURBOFAN";
             }
         }
@@ -354,21 +375,24 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             }
         } else if slot == 2 {
             switch kitIdx {
-                case 1: appName = n"thorton_galena__basic_player_01"; break;
-                case 2: appName = n"thorton_galena__basic_bobas_01"; break;
-                default: appName = n"thorton_galena__basic_gt_01"; break;
+                case 1: appName = n"cb2079_galena_rally_groupb"; break;
+                case 2: appName = n"cb2079_galena_tarmac_gt"; break;
+                case 3: appName = n"cb2079_galena_street_mesh"; break;
+                default: appName = n"cb2079_galena_cyber_turbo"; break;
             }
         } else if slot == 3 {
             switch kitIdx {
-                case 1: appName = n"archer_hella__basic_player_01"; break;
-                case 2: appName = n"archer_hella__basic_police_01"; break;
-                default: appName = n"archer_hella__basic_combat_cab_01"; break;
+                case 1: appName = n"cb2079_hella_interceptor"; break;
+                case 2: appName = n"cb2079_hella_muscle_wide"; break;
+                case 3: appName = n"cb2079_hella_pursuit_gt"; break;
+                default: appName = n"cb2079_hella_cyber_turbo"; break;
             }
         } else if slot == 4 {
             switch kitIdx {
-                case 1: appName = n"mizutani_hozuki__basic_sti_01"; break;
-                case 2: appName = n"mizutani_hozuki__basic_premium_01"; break;
-                default: appName = n"mizutani_hozuki__basic_tyger_claws_01"; break;
+                case 1: appName = n"cb2079_hozuki_rocket_ducktail"; break;
+                case 2: appName = n"cb2079_hozuki_touge_te37"; break;
+                case 3: appName = n"cb2079_hozuki_drift_tuner"; break;
+                default: appName = n"cb2079_hozuki_cyber_turbo"; break;
             }
         }
         if NotEquals(appName, n"default") {

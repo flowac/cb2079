@@ -68,9 +68,15 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('drift_nitrous_hud')
         [void]$scenarioSet.Add('perf_scaling_and_routes')
     }
+    if ($f -match 'AiDriftSystem|cb2079_carbon_drift|cb2079_beater_upgrades|Edgerunners2079Requests') {
+        [void]$scenarioSet.Add('ai_rival_drift_prototype')
+    }
     if ($f -match 'GarageTuningSystem|GarageUI|BrowserShopUI|cb2079_beater_upgrades') {
         [void]$scenarioSet.Add('beater_tuning_garage_ui')
         [void]$scenarioSet.Add('apartment_browser_modular_shop')
+    }
+    if ($f -match 'GarageTuningSystem|HoodEcu|Edgerunners2079_CarMods') {
+        [void]$scenarioSet.Add('car_mods_16_appearances_ecu_prop')
     }
     if ($f -match 'LossAndPursuitSystem|StateSystem') {
         [void]$scenarioSet.Add('loss_submersion_busted_loaner')

@@ -32,7 +32,15 @@ local rpc = {
     saveMetaByIndex = {},
     savesGen = 0,
     activeTask = nil,
-    lastResultId = ""
+    lastResultId = "",
+    splineRec = {
+        active = false,
+        routeName = "route_01",
+        minDist = 10.0,
+        lastPos = nil,
+        points = {},
+        outFile = "gitl_spline_route_01.json"
+    }
 }
 
 local function logInfo(msg)
@@ -171,6 +179,7 @@ local function buildLiveSnapshot()
     local blSys = getSystem("Edgerunners2079BlacklistSystem")
     local meleeSys = getSystem("Edgerunners2079MeleeWorldSystem")
     local uiSys = getSystem("Edgerunners2079GarageUI")
+    local aiSys = getSystem("Edgerunners2079AiDriftSystem")
 
     local snap = {
         simTime = getSimTimeSec(),
@@ -185,7 +194,8 @@ local function buildLiveSnapshot()
             blacklist = blSys ~= nil,
             melee = meleeSys ~= nil,
             garageUI = uiSys ~= nil,
-            garageTuning = getSystem("Edgerunners2079GarageTuningSystem") ~= nil
+            garageTuning = getSystem("Edgerunners2079GarageTuningSystem") ~= nil,
+            aiDrift = aiSys ~= nil
         }
     }
     if stateSys then
@@ -507,6 +517,65 @@ local function buildLoadSaveSteps(saveName)
     }
 end
 
+local function sampleSplineRecorder()
+    local rec = rpc.splineRec
+    if not rec or not rec.active then
+        return
+    end
+    if isPreGameNow() or isInMenuNow() or rpc.inInitialLoading then
+        return
+    end
+    local okSample, pt = pcall(function()
+        local pl = Game.GetPlayer()
+        if not pl then return nil end
+        local veh = pl:GetMountedVehicle()
+        local src = veh or pl
+        local pos = src:GetWorldPosition()
+        local fwd = src:GetWorldForward()
+        local yaw = math.deg(math.atan2(fwd.y, fwd.x))
+        local spd = 0.0
+        if veh then
+            local vel = veh:GetLinearVelocity()
+            spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+        end
+        return {
+            x = pos.x,
+            y = pos.y,
+            z = pos.z,
+            yaw = yaw,
+            speed = spd,
+            t = getSimTimeSec()
+        }
+    end)
+    if not okSample or not pt then
+        return
+    end
+    if rec.lastPos then
+        local dx = pt.x - rec.lastPos.x
+        local dy = pt.y - rec.lastPos.y
+        local dz = pt.z - rec.lastPos.z
+        local dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if dist < (rec.minDist or 10.0) then
+            return
+        end
+    end
+    rec.lastPos = { x = pt.x, y = pt.y, z = pt.z }
+    table.insert(rec.points, pt)
+end
+
+local function dumpSplineRecorder(customOutFile)
+    local rec = rpc.splineRec
+    local outPath = tostring(customOutFile or rec.outFile or ("gitl_spline_" .. tostring(rec.routeName or "route") .. ".json"))
+    rec.outFile = outPath
+    local okWrite = writeJsonAtomic(outPath, {
+        routeName = rec.routeName,
+        minDist = rec.minDist,
+        pointCount = #rec.points,
+        points = rec.points
+    })
+    return okWrite, outPath, #rec.points
+end
+
 local function handleRpcCommand(cmd)
     local id = cmd.id or tostring(os.clock())
     local action = tostring(cmd.action or "")
@@ -556,6 +625,26 @@ local function handleRpcCommand(cmd)
             return
         end
         startAsyncTask(id, "scenario:" .. scName, steps, tonumber(cmd.timeoutSec) or 90.0)
+    elseif action == "start_spline_rec" then
+        local routeName = tostring(cmd.routeName or "route_01")
+        local minDist = tonumber(cmd.minDist) or 10.0
+        if minDist < 1.0 then minDist = 1.0 end
+        rpc.splineRec.active = true
+        rpc.splineRec.routeName = routeName
+        rpc.splineRec.minDist = minDist
+        rpc.splineRec.lastPos = nil
+        rpc.splineRec.points = {}
+        rpc.splineRec.outFile = tostring(cmd.outFile or ("gitl_spline_" .. routeName .. ".json"))
+        logInfo("Spline recorder started: " .. routeName .. " (minDist=" .. string.format("%.1f", minDist) .. "m)")
+        writeRpcResult(id, true, "spline_rec_started", { routeName = routeName, minDist = minDist, outFile = rpc.splineRec.outFile })
+    elseif action == "stop_spline_rec" then
+        rpc.splineRec.active = false
+        local okW, outPath, cnt = dumpSplineRecorder(cmd.outFile)
+        logInfo("Spline recorder stopped: " .. tostring(cnt) .. " pts -> " .. outPath)
+        writeRpcResult(id, okW, okW and "spline_rec_stopped" or "spline_rec_write_failed", { pointCount = cnt, outFile = outPath })
+    elseif action == "dump_spline_rec" then
+        local okW, outPath, cnt = dumpSplineRecorder(cmd.outFile)
+        writeRpcResult(id, okW, okW and "spline_rec_dumped" or "spline_rec_write_failed", { pointCount = cnt, outFile = outPath, points = rpc.splineRec.points })
     elseif action == "exit_game" then
         writeRpcResult(id, true, "exiting")
         pcall(function() Game.GetSystemRequestsHandler():ExitGame() end)
@@ -707,6 +796,10 @@ registerForEvent("onUpdate", function(rawDt)
         tickActiveTask(dt)
     end
 
+    if rpc.splineRec and rpc.splineRec.active then
+        sampleSplineRecorder()
+    end
+
     rpc.hbAccum = rpc.hbAccum + dt
     local hbInterval = (rpc.inEngagement or rpc.inInitUser or rpc.inInitialLoading or rpc.loadingSkipReady or rpc.activeTask ~= nil) and 0.5 or 2.0
     if rpc.hbAccum >= hbInterval then
@@ -735,6 +828,24 @@ registerForEvent("onDraw", function()
         if ImGui.Button("Claim Loaner") then
             local l = getSystem("Edgerunners2079LossAndPursuitSystem")
             if l then pcall(function() l:ClaimLoanerBeater() end) end
+        end
+        ImGui.Separator()
+        ImGui.Text("Spline Waypoint Recorder: " .. (rpc.splineRec.active and "REC" or "IDLE") .. " | Pts: " .. tostring(#rpc.splineRec.points))
+        if ImGui.Button("Start Spline Rec") then
+            rpc.splineRec.active = true
+            rpc.splineRec.lastPos = nil
+            rpc.splineRec.points = {}
+            logInfo("ImGui spline recorder started (" .. tostring(rpc.splineRec.routeName) .. ")")
+        end
+        ImGui.SameLine()
+        if ImGui.Button("Stop Spline Rec") then
+            rpc.splineRec.active = false
+            logInfo("ImGui spline recorder stopped (" .. tostring(#rpc.splineRec.points) .. " pts)")
+        end
+        ImGui.SameLine()
+        if ImGui.Button("Save Spline JSON") then
+            local okW, outPath, cnt = dumpSplineRecorder(nil)
+            logInfo("Saved spline JSON ok=" .. tostring(okW) .. " pts=" .. tostring(cnt) .. " file=" .. outPath)
         end
         if Scenarios and Scenarios.catalog then
             ImGui.Separator()

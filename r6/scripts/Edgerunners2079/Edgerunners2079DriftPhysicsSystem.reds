@@ -214,6 +214,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 }
             }
         }
+        let aiSys: ref<Edgerunners2079AiDriftSystem> = Edgerunners2079AiDriftSystem.Get(gi);
+        if IsDefined(aiSys) {
+            aiSys.OnDrivingTick(dt);
+        }
         this.ScheduleNextTick(gen);
     }
 

@@ -68,6 +68,9 @@ if (-not [System.IO.File]::Exists($reqFile)) {
     if ($reqText -notmatch 'class\s+Cb2079VehicleAttachRequest\s+extends\s+ScriptableSystemRequest') {
         Add-Failure 'Check0' 'Edgerunners2079Requests.reds missing Cb2079VehicleAttachRequest.'
     }
+    if ($reqText -notmatch 'class\s+Cb2079AiRivalSpawnedRequest\s+extends\s+ScriptableSystemRequest') {
+        Add-Failure 'Check0' 'Edgerunners2079Requests.reds missing Cb2079AiRivalSpawnedRequest.'
+    }
 }
 
 $structNames = @(
@@ -489,6 +492,9 @@ if ([System.IO.File]::Exists($beaterYaml)) {
             Add-Failure 'Check2' "cb2079_beater_upgrades.yaml missing '!append-once $vehRec' in Vehicle.vehicle_list.list."
         }
     }
+    if ($beaterText -match '!append-once\s+Vehicle\.cb2079_ai_rival_') {
+        Add-Failure 'Check2' 'cb2079_beater_upgrades.yaml MUST NOT append non-ownable Vehicle.cb2079_ai_rival_* to Vehicle.vehicle_list.list.'
+    }
 }
 
 # 2.2 Armed vehicles disarmed & Basilisk NOT disarmed
@@ -544,10 +550,23 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
     }
     $nonFactCNames = @(
         'cb2079_ecu_laptop',
+        'cb2079_ai_rival',
         'cb2079_maimai_street_ducktail',
         'cb2079_maimai_touge_te37',
         'cb2079_maimai_tuner_gt',
-        'cb2079_maimai_cyber_turbo'
+        'cb2079_maimai_cyber_turbo',
+        'cb2079_galena_rally_groupb',
+        'cb2079_galena_tarmac_gt',
+        'cb2079_galena_street_mesh',
+        'cb2079_galena_cyber_turbo',
+        'cb2079_hella_interceptor',
+        'cb2079_hella_muscle_wide',
+        'cb2079_hella_pursuit_gt',
+        'cb2079_hella_cyber_turbo',
+        'cb2079_hozuki_rocket_ducktail',
+        'cb2079_hozuki_touge_te37',
+        'cb2079_hozuki_drift_tuner',
+        'cb2079_hozuki_cyber_turbo'
     )
     foreach ($fName in $usedFacts) {
         if ($nonFactCNames -contains $fName) {
@@ -726,7 +745,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
             if ($inVehicleBlock -and $ln -match '^\s+(hasTurboCharger|hasSpoiler)\s*:') {
                 Add-Failure 'Check2' "${fName}:$($li + 1): Invalid top-level '$($Matches[1])' on Vehicle record (belongs on VehicleDataPackage)."
             }
-            if ($ln -match '^\s+(\$base|vehDriveModelData|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
+            if ($ln -match '^\s+(\$base|vehDriveModelData|vehDriveModelDataAI|drivingParamsRace|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
                 $refRec = $Matches[2]
                 if (-not $knownRecords.Contains($refRec)) {
                     Add-Failure 'Check2' "${fName}:$($li + 1): Unresolved TweakDB reference '$refRec' in $($Matches[1])."
@@ -956,8 +975,75 @@ foreach ($k in @($ecuSliderFacts.Keys)) { $ecuSliderFacts[$k] = 0 }
 $sliderSum = 0; foreach ($v in $ecuSliderFacts.Values) { $sliderSum += [Math]::Abs($v) }
 Assert-Eq $sliderSum 0 '3g.13 ResetSlotCustomFacts zeroes all 3 handling slider facts'
 
+# Test 3h: 4-Slot Custom Bodykit Max-Index & AI Rear-Axle Corner Kicker / Counter-Stabilizer Math
+function Get-BodykitMaxIdx {
+    param([int]$Slot)
+    if ($Slot -ge 0 -and $Slot -le 4) { return 4 }
+    return 3
+}
+function Clamp-BodykitIdx {
+    param([int]$Slot, [int]$Idx)
+    $mx = Get-BodykitMaxIdx $Slot
+    return [Math]::Max(0, [Math]::Min($mx, $Idx))
+}
+Assert-Eq (Get-BodykitMaxIdx 0) 4 '3h.1 Slot 0 (Loaner MaiMai) max bodykit index is 4'
+Assert-Eq (Get-BodykitMaxIdx 2) 4 '3h.2 Slot 2 (Galena) max bodykit index is 4'
+Assert-Eq (Get-BodykitMaxIdx 3) 4 '3h.3 Slot 3 (Hella) max bodykit index is 4'
+Assert-Eq (Get-BodykitMaxIdx 4) 4 '3h.4 Slot 4 (Hozuki) max bodykit index is 4'
+Assert-Eq (Get-BodykitMaxIdx 5) 3 '3h.5 Slot 5 (Trophy) max bodykit index stays 3'
+Assert-Eq (Clamp-BodykitIdx 2 9) 4 '3h.6 Slot 2 bodykit clamps high bound to 4'
+Assert-Eq (Clamp-BodykitIdx 5 4) 3 '3h.7 Slot 5 bodykit clamps high bound to 3'
+
+function Step-AiDriftImpulse {
+    param([double]$Speed, [double]$TurnSign, [double]$VRight, [double]$AbsSlipDeg, [double]$Dt)
+    # Returns hashtable: Mode ('NONE'|'KICKER'|'STABILIZER'), LatDv (along +right), MagClamped
+    $mode = 'NONE'
+    $latDv = 0.0
+    $fwdDv = 0.0
+    if ($Speed -gt 12.0 -and $TurnSign -ne 0.0 -and $AbsSlipDeg -lt 28.0) {
+        $mode = 'KICKER'
+        $latDv = [Math]::Min(0.85, [Math]::Max(0.0, $Speed * 0.22 * $Dt)) * $TurnSign
+        $fwdDv = [Math]::Min(0.25, [Math]::Max(0.0, $Speed * 0.06 * $Dt))
+    } elseif ($Speed -gt 8.0 -and $AbsSlipDeg -gt 36.0) {
+        $mode = 'STABILIZER'
+        $counterSign = if ($VRight -gt 0.0) { -1.0 } else { 1.0 }
+        $latDv = [Math]::Min(1.15, [Math]::Max(0.0, $Speed * 0.32 * $Dt)) * $counterSign
+    }
+    $mag = [Math]::Sqrt($latDv * $latDv + $fwdDv * $fwdDv)
+    if ($mag -gt 1.2) {
+        $scale = 1.2 / $mag
+        $latDv *= $scale
+        $mag = 1.2
+    }
+    return @{ Mode = $mode; LatDv = $latDv; Mag = $mag }
+}
+
+$rLowSpd = Step-AiDriftImpulse 10.0 1.0 0.5 10.0 0.04
+Assert-Eq $rLowSpd.Mode 'NONE' '3h.8 Speed <= 12 m/s gates out corner kicker'
+
+$rKickL = Step-AiDriftImpulse 22.0 1.0 0.5 12.0 0.04
+Assert-Eq $rKickL.Mode 'KICKER' '3h.9 Left turn at 22 m/s and 12 deg slip fires KICKER'
+Assert-Eq ($rKickL.LatDv -gt 0.0) $true '3h.10 Left turn (+1) pushes rear axle along +right (+CCW yaw torque)'
+
+$rKickR = Step-AiDriftImpulse 22.0 -1.0 -0.5 12.0 0.04
+Assert-Eq $rKickR.Mode 'KICKER' '3h.11 Right turn at 22 m/s and 12 deg slip fires KICKER'
+Assert-Eq ($rKickR.LatDv -lt 0.0) $true '3h.12 Right turn (-1) pushes rear axle along -right (-CW yaw torque)'
+
+$rBand = Step-AiDriftImpulse 22.0 1.0 4.0 32.0 0.04
+Assert-Eq $rBand.Mode 'NONE' '3h.13 28..36 deg neutral band fires neither kicker nor stabilizer'
+
+$rStabPos = Step-AiDriftImpulse 20.0 1.0 8.0 42.0 0.04
+Assert-Eq $rStabPos.Mode 'STABILIZER' '3h.14 >36 deg slip fires STABILIZER'
+Assert-Eq ($rStabPos.LatDv -lt 0.0) $true '3h.15 Stabilizer opposes positive vRight with -right impulse'
+
+$rStabNeg = Step-AiDriftImpulse 20.0 -1.0 -8.0 42.0 0.04
+Assert-Eq ($rStabNeg.LatDv -gt 0.0) $true '3h.16 Stabilizer opposes negative vRight with +right impulse'
+
+$rClamp = Step-AiDriftImpulse 120.0 1.0 20.0 45.0 0.25
+Assert-Eq ($rClamp.Mag -le 1.200001) $true '3h.17 Per-tick rear-axle delta-V clamps to <= 1.2 m/s'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3g) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3h) passed.'
 }
 
 # ===========================================================================

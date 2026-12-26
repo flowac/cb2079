@@ -88,7 +88,8 @@ Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
 - `cb2079_s0_tune_aero` .. `cb2079_s14_tune_aero` — ECU Aero Downforce slider (`-5..+5`, `0 = Stock neutral`; Low-Drag Top Speed <-> High Downforce)
 
 ### Non-Fact Component & TweakXL Identifiers
-- `cb2079_ecu_laptop` — Reserved `VehicleComponent` child mesh CName toggled on `OnOpenHood` / `OnCloseHood` / mount (`Edgerunners2079HoodEcu.reds`) for the future Blender/ArchiveXL 3D engine-bay laptop prop.
+- `cb2079_ecu_laptop` — Reserved `VehicleComponent` child mesh CName toggled on `OnOpenHood` / `OnCloseHood` / mount (`Edgerunners2079HoodEcu.reds`) for the Blender/ArchiveXL 3D engine-bay laptop prop.
+- `cb2079_ai_rival` — Unsavable attitude group CName assigned to Approach C AI drift rival drivers (`Edgerunners2079AiDriftSystem.reds`) to isolate them from NCPD combat/hostility.
 - `Interactions.Cb2079OpenEcuHood` (`Choice2`) & `Interactions.Cb2079OpenEcuTrunk` (`Choice3`) — Zero-overlap TweakXL interaction choices (`cb2079_ecu_interactions.yaml`) for the Engine-Bay ECU Tuning Laptop (`Edgerunners2079EcuLaptopUI.reds`).
 
 ## 6. UIInteractions Hub IDs (`207901..207999`) & Apartment Browser (`NETdir://2079garage.nc`)
@@ -106,8 +107,29 @@ Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
 Any future dev-only CET 1.39 GITL harness (`tools/cet_dev_harness/`) MUST pair foreground-guarded `VK_SPACE` ("Press Space to Continue") pulses with `EngagementScreenGameController` / `InitialLoadingScreenLogicController` observers to dismiss loading screens and complete save loads cleanly before readiness checks pass.
 
 ## 8. Custom Car Visual Mod Appearances (`Edgerunners2079_CarMods.archive` + `.xl`)
-- **MaiMai P126 (`slot 0` / `slot 1`)** custom `.app` appearances wired into `Edgerunners2079GarageTuningSystem.ApplyBodykitToVehicle()`:
+All 4 core beater chassis (`slot 0..4`) expose 4 custom `.app` appearances (`GetBodykitMaxIndex(0..4) == 4`, `0 = STOCK`, `1..4 = custom`) wired into `Edgerunners2079GarageTuningSystem.ApplyBodykitToVehicle()` and `GetBodykitDisplayName()`:
+- **MaiMai P126 (`slot 0` / `slot 1`)**:
   - `1`: `cb2079_maimai_street_ducktail` (`STREET DUCKTAIL`)
   - `2`: `cb2079_maimai_touge_te37` (`TOUGE WIDEBODY TE37`)
   - `3`: `cb2079_maimai_tuner_gt` (`TUNER GT 10-SPOKE`)
   - `4`: `cb2079_maimai_cyber_turbo` (`CYBER TURBOFAN`)
+- **Thorton Galena G240 (`slot 2`)**:
+  - `1`: `cb2079_galena_rally_groupb` (`RALLY GROUP-B FLARES`)
+  - `2`: `cb2079_galena_tarmac_gt` (`TARMAC GT WING`)
+  - `3`: `cb2079_galena_street_mesh` (`STREET MESH SPEC`)
+  - `4`: `cb2079_galena_cyber_turbo` (`CYBER TURBOFAN`)
+- **Archer Hella EC-D (`slot 3`)**:
+  - `1`: `cb2079_hella_interceptor` (`INTERCEPTOR LOUVERS`)
+  - `2`: `cb2079_hella_muscle_wide` (`MUSCLE WIDEBODY`)
+  - `3`: `cb2079_hella_pursuit_gt` (`PURSUIT GT WING`)
+  - `4`: `cb2079_hella_cyber_turbo` (`CYBER TURBOFAN`)
+- **Mizutani Hozuki (`slot 4`)**:
+  - `1`: `cb2079_hozuki_rocket_ducktail` (`ROCKET DUCKTAIL`)
+  - `2`: `cb2079_hozuki_touge_te37` (`TOUGE TE37 WIDEBODY`)
+  - `3`: `cb2079_hozuki_drift_tuner` (`DRIFT TUNER GT`)
+  - `4`: `cb2079_hozuki_cyber_turbo` (`CYBER TURBOFAN`)
+
+## 9. Approach C AI Opponent Drift Prototype (`Edgerunners2079AiDriftSystem`)
+- **TweakXL Handling (`cb2079_carbon_drift.yaml`)**: `Cb2079.RotationLimiter_AI_Drift` (`driftExceededAngle: 44.0`), `Cb2079.WheelSetup_AI_FrontGrip` (`frictionMulLateral: 1.25`), `Cb2079.WheelSetup_AI_RearDrift` (`frictionMulLateral: 0.68`, `tireLateralSlipEffectsMul: 2.8`, `tireLongitudinalSlipEffectsMul: 2.0`), `Cb2079.WheelDrivingSetup_AI_RWD`, and `Cb2079.DriveModel_AI_Drift`.
+- **Non-Ownable AI Rival Records (`cb2079_beater_upgrades.yaml`)**: `Vehicle.cb2079_ai_rival_drift`, `Vehicle.cb2079_ai_rival_touge`, and `Vehicle.cb2079_ai_rival_prototype` set both `vehDriveModelData` and `vehDriveModelDataAI` to `Cb2079.DriveModel_AI_Drift`, `drivingParamsRace: Driving.Race_Driving`, `weapons: []`, and are **never** added to `Vehicle.vehicle_list.list` (preserving the 27 ownables invariant).
+- **Zero-Dep Spawning & 40ms Rear-Axle Impulse Controller (`Edgerunners2079AiDriftSystem.reds`)**: Spawns via `PreventionSpawnSystem.RequestChaseVehicle` with `Character.sq024_city_race_corpo_racer`, marshals spawn completion onto the main thread via global-namespace `Cb2079AiRivalSpawnedRequest`, isolates driver attitude (`cb2079_ai_rival`), dispatches `AIVehicleDriveToPointAutonomousCommand` (with `AIVehicleRacingCommand` spline hook), and runs a 40ms rear-axle `PhysicalImpulseEvent` corner kicker (`< 28 deg`) + counter-stabilizer (`> 36 deg`) from `Edgerunners2079DriftPhysicsSystem.OnUnifiedTick`.

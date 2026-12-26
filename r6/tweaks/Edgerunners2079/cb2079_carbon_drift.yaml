@@ -287,3 +287,52 @@ Cb2079.Camera_CarbonWide:
   fov: 76.0
   drivingDirectionCompensationAngle: 120.0
   drivingDirectionCompensationSpeedCoef: 0.65
+
+# ===========================================================================
+# 6. Approach C AI Opponent Drift Handling (Front Grip + Loose Rear + Tight Rotation Limiter)
+# ===========================================================================
+Cb2079.RotationLimiter_AI_Drift:
+  $type: gamedataRotationLimiter_Record
+  type: Vehicle.RotationLimiter_HelperType
+  maxAngularSpeedRad: 2.05
+  driftLimit: 0.85
+  handbrakeLimit: 2.10
+  driftFullAngleBegin: 14.0
+  driftFullAngleEnd: 34.0
+  driftLimitStartVel: 8.0
+  driftLimitMaxVel: 18.0
+  driftExceededAngle: 44.0
+  smoothingTime: 0.05
+
+Cb2079.WheelSetup_AI_FrontGrip:
+  $base: Vehicle.VehicleWheelDrivingPreset_Default
+  frictionMulLateral: 1.25
+  frictionMulLongitudinal: 1.08
+
+Cb2079.WheelSetup_AI_RearDrift:
+  $base: Vehicle.VehicleWheelDrivingPreset_Default
+  frictionMulLateral: 0.68
+  frictionMulLongitudinal: 1.04
+  tireLateralSlipEffectsMul: 2.8
+  tireLongitudinalSlipEffectsMul: 2.0
+
+Cb2079.WheelDrivingSetup_AI_RWD:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_RWD
+  frontPreset: Cb2079.WheelSetup_AI_FrontGrip
+  backPreset: Cb2079.WheelSetup_AI_RearDrift
+
+Cb2079.DriveModel_AI_Drift:
+  $base: Vehicle.VehicleDriveModelData_SuperSport_AWD
+  chassis_mass: 1180.0
+  total_mass: 1180.0
+  wheelSetup: Cb2079.WheelDrivingSetup_AI_RWD
+  burnOut: Cb2079.BurnOut_CarbonDrift
+  turnUpdateMaxSpeedTurnChangeMul: 1.48
+  wheelTurnMaxAddPerSecond: 165.0
+  wheelTurnMaxSubPerSecond: 185.0
+  driveHelpers:
+    - Cb2079.RearWheelsFrictionModifier
+    - Cb2079.RotationLimiter_AI_Drift
+    - Cb2079.HandbrakeFrictionModifier
+    - Vehicle.UphillDriveHelper_Standard
+    - Cb2079.InAirGravityModifier

@@ -13,7 +13,9 @@ Scenarios.catalog = {
     "blacklist_progression_pinkslip",
     "apartment_browser_modular_shop",
     "perf_scaling_and_routes",
-    "hood_ecu_laptop_tuning"
+    "hood_ecu_laptop_tuning",
+    "car_mods_16_appearances_ecu_prop",
+    "ai_rival_drift_prototype"
 }
 
 Scenarios.isDestructive = {
@@ -25,11 +27,13 @@ Scenarios.isDestructive = {
     blacklist_progression_pinkslip = true,
     apartment_browser_modular_shop = true,
     perf_scaling_and_routes = true,
-    hood_ecu_laptop_tuning = true
+    hood_ecu_laptop_tuning = true,
+    car_mods_16_appearances_ecu_prop = true,
+    ai_rival_drift_prototype = false
 }
 
 Scenarios.metadata = {
-    smoke_systems = { desc = "Verify all 8 ScriptableSystems, HUD overlay attachment, and unified tick loop" },
+    smoke_systems = { desc = "Verify all 9 ScriptableSystems, HUD overlay attachment, and unified tick loop" },
     zero_ammo_melee = { desc = "Verify zero player ammo, Basilisk quest exemption, and NPC melee dedupe counters" },
     drift_nitrous_hud = { desc = "Verify live Grip/Drift toggle, Nitrous trigger, and HUD telemetry/banner updates" },
     beater_tuning_garage_ui = { desc = "Verify Pit-Stop DialogChoiceHubs (207901), ExecuteCommandById tuning, and persisted facts" },
@@ -37,7 +41,9 @@ Scenarios.metadata = {
     blacklist_progression_pinkslip = { desc = "Verify 10-boss bio order (#10 Rozar -> #1 Yorinobu), race launch, checkpoints, and abort" },
     apartment_browser_modular_shop = { desc = "Verify desk-mode modular upgrades, derived tier, rating bars, visuals, and permanent-loss wipe" },
     perf_scaling_and_routes = { desc = "Verify TweakDB vehicle records, drift/speed telemetry getters, sequential Blacklist gating, and 6-8 CP Start-Gate staging" },
-    hood_ecu_laptop_tuning = { desc = "Verify TweakXL hood/trunk ECU interaction records, per-slot handling sliders, target-vehicle binding, and PopupsManager ECU host" }
+    hood_ecu_laptop_tuning = { desc = "Verify TweakXL hood/trunk ECU interaction records, per-slot handling sliders, target-vehicle binding, and PopupsManager ECU host" },
+    car_mods_16_appearances_ecu_prop = { desc = "Verify all 16 custom beater appearances (Slots 0..4), SetSlotBodykitPreset persistence, and live cb2079_ecu_laptop toggle" },
+    ai_rival_drift_prototype = { desc = "Verify Approach C AI drift TweakDB flats, 27-ownable vehicle_list integrity, live rival spawn, movement/slip telemetry, and clean despawn" }
 }
 
 local function assertTrue(cond, msg)
@@ -64,7 +70,8 @@ function Scenarios.build(name, helpers, params)
                         "Edgerunners2079GarageTuningSystem",
                         "Edgerunners2079BlacklistSystem",
                         "Edgerunners2079GarageUI",
-                        "Edgerunners2079HudSystem"
+                        "Edgerunners2079HudSystem",
+                        "Edgerunners2079AiDriftSystem"
                     }
                     for _, sName in ipairs(names) do
                         local sys = helpers.getSystem(sName)
@@ -514,6 +521,184 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             helpers.requestScreenshotStep(name, "end")
+        }
+    end
+
+    if name == "car_mods_16_appearances_ecu_prop" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "verify_16_custom_appearances_and_persistence",
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not stateSys or not garageSys then
+                        return "abort", "Missing StateSystem or GarageTuningSystem"
+                    end
+
+                    -- Verify GetBodykitMaxIndex(0..4) == 4 and trophy slot 5 == 3
+                    for slot = 0, 4 do
+                        local maxIdx = garageSys:GetBodykitMaxIndex(slot)
+                        if maxIdx ~= 4 then
+                            return "abort", string.format("Expected GetBodykitMaxIndex(%d) == 4, got %d", slot, maxIdx)
+                        end
+                    end
+                    if garageSys:GetBodykitMaxIndex(5) ~= 3 then
+                        return "abort", "Expected GetBodykitMaxIndex(5) == 3, got " .. tostring(garageSys:GetBodykitMaxIndex(5))
+                    end
+
+                    local expectedNames = {
+                        [1] = { "STREET DUCKTAIL", "TOUGE WIDEBODY TE37", "TUNER GT 10-SPOKE", "CYBER TURBOFAN" },
+                        [2] = { "RALLY GROUP-B FLARES", "TARMAC GT WING", "STREET MESH SPEC", "CYBER TURBOFAN" },
+                        [3] = { "INTERCEPTOR LOUVERS", "MUSCLE WIDEBODY", "PURSUIT GT WING", "CYBER TURBOFAN" },
+                        [4] = { "ROCKET DUCKTAIL", "TOUGE TE37 WIDEBODY", "DRIFT TUNER GT", "CYBER TURBOFAN" }
+                    }
+
+                    for slot = 1, 4 do
+                        for kitIdx = 1, 4 do
+                            local actual = garageSys:GetBodykitDisplayName(slot, kitIdx)
+                            local want = expectedNames[slot][kitIdx]
+                            if actual ~= want then
+                                return "abort", string.format("Slot %d kit %d display mismatch: expected '%s' got '%s'", slot, kitIdx, want, tostring(actual))
+                            end
+                        end
+                        garageSys:SetSlotBodykitPreset(slot, 4)
+                        if stateSys:GetSlotBodykit(slot) ~= 4 then
+                            return "abort", string.format("SetSlotBodykitPreset(%d, 4) did not persist", slot)
+                        end
+                        stateSys:ResetSlotCustomFacts(slot)
+                        if stateSys:GetSlotBodykit(slot) ~= 0 then
+                            return "abort", string.format("ResetSlotCustomFacts(%d) did not reset bodykit fact", slot)
+                        end
+                    end
+
+                    -- Check live cb2079_ecu_laptop prop toggle if a custom beater is active/mounted
+                    local ecuChecked = "skipped_no_live_beater"
+                    local liveVeh = garageSys:GetActivePlayerVehicle()
+                    if not liveVeh then
+                        for s = 1, 4 do
+                            local cand = garageSys:ResolveLiveVehicleForSlot(s)
+                            if cand then
+                                liveVeh = cand
+                                break
+                            end
+                        end
+                    end
+                    if liveVeh then
+                        local slot = stateSys:GetSlotForRecord(liveVeh:GetRecordID())
+                        if slot >= 0 and slot <= 4 then
+                            garageSys:ApplyBodykitToVehicle(liveVeh, slot, 2)
+                            local vc = liveVeh:GetVehicleComponent()
+                            if vc then
+                                local okOn = vc:Cb2079SetEcuLaptopVisible(true)
+                                local okOff = vc:Cb2079SetEcuLaptopVisible(false)
+                                if not okOn or not okOff then
+                                    return "abort", string.format("cb2079_ecu_laptop toggle failed on live slot %d (on=%s off=%s)", slot, tostring(okOn), tostring(okOff))
+                                end
+                                ecuChecked = "live_slot_" .. tostring(slot) .. "_ok"
+                            end
+                        end
+                    end
+                    ctx.data.ecuChecked = ecuChecked
+                    return "done", "16 custom beater appearances (slots 0..4) + persistence verified; ecu=" .. ecuChecked
+                end
+            },
+            helpers.requestScreenshotStep(name, "end")
+        }
+    end
+
+    if name == "ai_rival_drift_prototype" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "verify_ai_drift_tweakdb_and_launch",
+                fn = function(_, _)
+                    local frontLat = TweakDB:GetFlat("Cb2079.WheelSetup_AI_FrontGrip.frictionMulLateral") or 0
+                    local rearLat = TweakDB:GetFlat("Cb2079.WheelSetup_AI_RearDrift.frictionMulLateral") or 0
+                    local rearSlipFx = TweakDB:GetFlat("Cb2079.WheelSetup_AI_RearDrift.tireLateralSlipEffectsMul") or 0
+                    local rotExceed = TweakDB:GetFlat("Cb2079.RotationLimiter_AI_Drift.driftExceededAngle") or 0
+                    if math.abs(frontLat - 1.25) > 0.01 then
+                        return "abort", "Unexpected AI FrontGrip frictionMulLateral: " .. tostring(frontLat)
+                    end
+                    if rearLat < 0.62 or rearLat > 0.72 then
+                        return "abort", "Unexpected AI RearDrift frictionMulLateral (expected 0.62..0.72): " .. tostring(rearLat)
+                    end
+                    if math.abs(rearSlipFx - 2.8) > 0.01 then
+                        return "abort", "Unexpected AI RearDrift tireLateralSlipEffectsMul: " .. tostring(rearSlipFx)
+                    end
+                    if math.abs(rotExceed - 44.0) > 0.1 then
+                        return "abort", "Unexpected AI RotationLimiter driftExceededAngle: " .. tostring(rotExceed)
+                    end
+                    for _, rid in ipairs({ "Vehicle.cb2079_ai_rival_drift", "Vehicle.cb2079_ai_rival_touge", "Vehicle.cb2079_ai_rival_prototype" }) do
+                        if not TweakDB:GetRecord(rid) then
+                            return "abort", "Missing AI rival TweakDB record: " .. rid
+                        end
+                    end
+
+                    -- Verify 27-ownable Vehicle.vehicle_list.list does NOT include AI rival records
+                    local vehList = TweakDB:GetFlat("Vehicle.vehicle_list.list")
+                    if vehList then
+                        for _, entry in ipairs(vehList) do
+                            local s = tostring(entry)
+                            if string.find(s, "cb2079_ai_rival", 1, true) then
+                                return "abort", "Non-ownable AI rival leaked into Vehicle.vehicle_list.list: " .. s
+                            end
+                        end
+                    end
+
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    if not aiSys then
+                        return "abort", "Missing Edgerunners2079AiDriftSystem"
+                    end
+                    local launched = aiSys:StartPrototypeAtPlayerRoad()
+                    if not launched then
+                        return "abort", "StartPrototypeAtPlayerRoad() returned false"
+                    end
+                    return "done", string.format("TweakDB flats OK (front=%.2f rear=%.2f fx=%.1f lim=%.1f); rival spawn requested", frontLat, rearLat, rearSlipFx, rotExceed)
+                end
+            },
+            {
+                name = "wait_ai_rival_active_and_observe",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    if not aiSys then
+                        return "abort", "Missing Edgerunners2079AiDriftSystem"
+                    end
+                    if not aiSys:IsRivalActive() then
+                        return "wait"
+                    end
+                    if not ctx.data.activeAt then
+                        ctx.data.activeAt = ctx.stepElapsed
+                    end
+                    if (ctx.stepElapsed - ctx.data.activeAt) < 4.5 then
+                        return "wait"
+                    end
+                    local spd = aiSys:GetRivalSpeed()
+                    local slip = aiSys:GetRivalSlipDeg()
+                    local maxSlip = aiSys:GetRivalMaxSlipDeg()
+                    local skid = aiSys:IsRivalSkidding()
+                    local kicks = aiSys:GetKickerImpulseCount()
+                    local stabs = aiSys:GetStabilizerImpulseCount()
+                    local wpIdx = aiSys:GetRivalWaypointIndex()
+                    local wpCnt = aiSys:GetRivalWaypointCount()
+                    return "done", string.format("active=true spd=%.1f slip=%.1f maxSlip=%.1f skid=%s kicks=%d stabs=%d wp=%d/%d", spd, slip, maxSlip, tostring(skid), kicks, stabs, wpIdx, wpCnt)
+                end
+            },
+            helpers.requestScreenshotStep(name, "pre_cleanup"),
+            {
+                name = "cleanup_ai_rival",
+                fn = function(_, _)
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    if aiSys then
+                        aiSys:StopAndDespawnRival()
+                        if aiSys:IsRivalActive() or aiSys:IsRivalSpawnPending() then
+                            return "abort", "StopAndDespawnRival did not clear active/pending state"
+                        end
+                    end
+                    return "done", "AI rival despawned cleanly"
+                end
+            }
         }
     end
 
