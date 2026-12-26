@@ -161,7 +161,6 @@ Vehicle.cb2079_trophy_07_rebecca:
   vehEngineData: Cb2079.Engine_Trophy_SuperPro
   tppCameraParams: Cb2079.Camera_CarbonWide
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.cb2079_trophy_06_lucy:
   $base: Vehicle.v_sport1_yaiba_semimaru_player

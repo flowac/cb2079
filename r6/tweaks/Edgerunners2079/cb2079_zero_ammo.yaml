@@ -1,65 +1,53 @@
 # Cyberpunk 2079: Zero-Ammo Night City & Non-Quest Vehicle Disarmament
 # Explicitly leaves Vehicle.v_militech_basilisk and quest-only variants armed.
 
-# 1. Clear Ammo Loot Tables & Handicap Lists
+# 1. Clear Ammo Loot Tables
 Ammo.AmmoLootTable.lootItems: []
 Ammo.HandgunAmmoLootTable.lootItems: []
 Ammo.RifleAmmoLootTable.lootItems: []
 Ammo.ShotgunAmmoLootTable.lootItems: []
 Ammo.SniperAmmoLootTable.lootItems: []
-Ammo.HandicapAmmoList.lootItems: []
 
-# 2. Remove Ammo Crafting Recipes
-Ammo.HandgunAmmo.CraftingData: null
-Ammo.RifleAmmo.CraftingData: null
-Ammo.ShotgunAmmo.CraftingData: null
-Ammo.SniperAmmo.CraftingData: null
+# 2. Clear Ammo Crafting Recipes (0 output quantity / empty crafting recipes)
+Ammo.RecipeHandgunAmmo.craftingResult: ""
+Ammo.RecipeRifleAmmo.craftingResult: ""
+Ammo.RecipeShotgunAmmo.craftingResult: ""
+Ammo.RecipeSniperRifleAmmo.craftingResult: ""
 
 # 3. Disarm the 11 Non-Quest Armed Player Vehicles + Caliburn Mordred
+# (Driver combat firearm draw is also blocked in Edgerunners2079MeleeWorldSystem.reds)
 Vehicle.v_sport1_herrera_outlaw_heist_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_sport2_mizutani_shion_nomad_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_sport2_mizutani_shion_nomad_player_missiles:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_sport2_quadra_type66_nomad_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_sport2_quadra_type66_nomad_ncu_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_standard25_thorton_colby_nomad_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_standard25_thorton_colby_nomad_player_missiles:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_standard25_thorton_colby_pickup_kurtz_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_standard2_archer_quartz_nomad_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_standard2_thorton_galena_nomad_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_standard3_militech_hellhound_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled
 
 Vehicle.v_sport1_rayfield_caliburn_mordred_player:
   weapons: []
-  driverCombat: DriverCombatTypes.Disabled

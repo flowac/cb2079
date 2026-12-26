@@ -87,10 +87,11 @@ function Scenarios.build(name, helpers, params)
                     if not driftSys:IsTickLoopRunning() or tickEnd <= (ctx.data.tickStart or 0) then
                         return "abort", "Unified driving tick did not advance (" .. tostring(ctx.data.tickStart) .. " -> " .. tostring(tickEnd) .. ")"
                     end
+                    local hudDbg = hudSys:GetHudDebugInfo()
                     if not hudSys:IsOverlayAttached() or hudSys:GetRootHops() <= 0 then
-                        return "abort", "HUD overlay not attached to parented root (attached=" .. tostring(hudSys:IsOverlayAttached()) .. ", hops=" .. tostring(hudSys:GetRootHops()) .. ")"
+                        return "abort", "HUD overlay not attached to parented root (" .. tostring(hudDbg) .. ")"
                     end
-                    return "done", "tickDelta=" .. tostring(tickEnd - ctx.data.tickStart) .. " hudHops=" .. tostring(hudSys:GetRootHops())
+                    return "done", "tickDelta=" .. tostring(tickEnd - ctx.data.tickStart) .. " " .. tostring(hudDbg)
                 end
             },
             helpers.requestScreenshotStep(name, "end")
@@ -347,9 +348,19 @@ function Scenarios.build(name, helpers, params)
                 fn = function(_, _)
                     local checkIds = {
                         "Vehicle.cb2079_maimai_t0",
+                        "Vehicle.cb2079_maimai_t1",
+                        "Vehicle.cb2079_maimai_t2",
                         "Vehicle.cb2079_maimai_t3",
+                        "Vehicle.cb2079_galena_t0",
+                        "Vehicle.cb2079_galena_t3",
+                        "Vehicle.cb2079_hella_t0",
+                        "Vehicle.cb2079_hella_t3",
+                        "Vehicle.cb2079_hozuki_t0",
+                        "Vehicle.cb2079_hozuki_t3",
+                        "Vehicle.cb2079_trophy_10_rozar",
                         "Vehicle.cb2079_trophy_07_rebecca",
-                        "Vehicle.cb2079_trophy_06_lucy"
+                        "Vehicle.cb2079_trophy_06_lucy",
+                        "Vehicle.cb2079_trophy_01_yorinobu"
                     }
                     for _, rid in ipairs(checkIds) do
                         local rec = TweakDB:GetRecord(rid)
@@ -357,19 +368,53 @@ function Scenarios.build(name, helpers, params)
                             return "abort", "TweakDB missing record (TweakXL load error?): " .. rid
                         end
                     end
+                    -- Verify real TweakDB engine torque progression (T0..T3 + 3 trophy tiers) and 4 beater mass reductions
+                    local t0Tq = TweakDB:GetFlat("Cb2079.Engine_T0_Stock.engineMaxTorque") or 0
+                    local t1Tq = TweakDB:GetFlat("Cb2079.Engine_T1_Street.engineMaxTorque") or 0
+                    local t2Tq = TweakDB:GetFlat("Cb2079.Engine_T2_Pro.engineMaxTorque") or 0
+                    local t3Tq = TweakDB:GetFlat("Cb2079.Engine_T3_SuperPro.engineMaxTorque") or 0
+                    local proTq = TweakDB:GetFlat("Cb2079.Engine_Trophy_Pro.engineMaxTorque") or 0
+                    local spTq = TweakDB:GetFlat("Cb2079.Engine_Trophy_SuperPro.engineMaxTorque") or 0
+                    local apexTq = TweakDB:GetFlat("Cb2079.Engine_Trophy_Apex.engineMaxTorque") or 0
+                    if t0Tq <= 0 or not (t0Tq < t1Tq and t1Tq < t2Tq and t2Tq < t3Tq) or not (proTq < spTq and spTq < apexTq) or apexTq <= t3Tq then
+                        return "abort", string.format("Engine torque curve invalid: t0=%.0f t1=%.0f t2=%.0f t3=%.0f pro=%.0f sp=%.0f apex=%.0f", t0Tq, t1Tq, t2Tq, t3Tq, proTq, spTq, apexTq)
+                    end
+                    local m0Mass = TweakDB:GetFlat("Cb2079.DriveModel_MaiMai_T0.chassis_mass") or 0
+                    local m3Mass = TweakDB:GetFlat("Cb2079.DriveModel_MaiMai_T3.chassis_mass") or 0
+                    local h0Mass = TweakDB:GetFlat("Cb2079.DriveModel_Hella_T0.chassis_mass") or 0
+                    local h3Mass = TweakDB:GetFlat("Cb2079.DriveModel_Hella_T3.chassis_mass") or 0
+                    if m3Mass <= 0 or m3Mass >= m0Mass or h3Mass >= h0Mass or m0Mass >= h0Mass then
+                        return "abort", string.format("Beater mass differentiation invalid: maimai=%.0f->%.0f hella=%.0f->%.0f", m0Mass, m3Mass, h0Mass, h3Mass)
+                    end
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local spd = driftSys:GetCurrentVehicleSpeed()
                     local imp = driftSys:GetLastImpulseMagnitude()
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local blSys = helpers.getSystem("Edgerunners2079BlacklistSystem")
-                    -- Ensure sequential gating blocks #1 while at #10
+                    -- Ensure sequential gating blocks #1 while at #10, and on-foot check blocks unmounted launch of #10
                     if stateSys:GetBlacklistRank() >= 10 then
                         local skipOk = blSys:LaunchRaceByRank(1)
                         if skipOk then
                             return "abort", "Sequential gating failed: allowed launching #1 while at #10"
                         end
                     end
-                    return "done", "TweakDB records loaded; speed=" .. string.format("%.1f", spd) .. " imp=" .. string.format("%.1f", imp) .. " gating=OK"
+                    local onFootOk = blSys:LaunchRaceByRank(10)
+                    if onFootOk then
+                        blSys:AbortRaceForVehicleLoss(false)
+                        return "abort", "On-foot vehicle guard failed: allowed launching #10 without a mounted registered car"
+                    end
+                    -- Verify all 10 Blacklist routes (#10..#1) have 6..8 checkpoints
+                    local minCp = 99
+                    local maxCp = 0
+                    for rank = 10, 1, -1 do
+                        local cnt = blSys:GetBossCheckpointCount(rank)
+                        if cnt < 6 or cnt > 8 then
+                            return "abort", "Boss #" .. tostring(rank) .. " has invalid checkpoint count: " .. tostring(cnt)
+                        end
+                        if cnt < minCp then minCp = cnt end
+                        if cnt > maxCp then maxCp = cnt end
+                    end
+                    return "done", string.format("14 TweakDB records OK; torque=%.0f->%.0f apex=%.0f; mass=%.0f->%.0f/%.0f->%.0f; all 10 routes=%d..%d CPs; gating+onFoot=OK", t0Tq, t3Tq, apexTq, m0Mass, m3Mass, h0Mass, h3Mass, minCp, maxCp)
                 end
             },
             helpers.requestScreenshotStep(name, "end")

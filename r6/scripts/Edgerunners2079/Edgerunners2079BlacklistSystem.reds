@@ -528,6 +528,12 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         return ArraySize(boss.checkpoints);
     }
 
+    public func GetBossCheckpointCount(rank: Int32) -> Int32 {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        if !IsDefined(boss) { return 0; }
+        return ArraySize(boss.checkpoints);
+    }
+
     public func GetCurrentCheckpointPos() -> Vector4 {
         let zero: Vector4;
         let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(this.m_activeBossRank);

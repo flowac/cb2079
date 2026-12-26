@@ -139,24 +139,39 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         }
     }
 
-    private func ApplyVehicleImpulse(veh: ref<VehicleObject>, impulseVec: Vector4) -> Void {
+    private func ApplyVehicleDeltaV(veh: ref<VehicleObject>, deltaVel: Vector4) -> Void {
         if !IsDefined(veh) {
             return;
         }
-        let mag: Float = Vector4.Length(impulseVec);
-        if mag <= 0.001 {
+        let mag: Float = Vector4.Length(deltaVel);
+        if mag <= 0.0005 {
             return;
         }
-        let maxImpulse: Float = 2400.0;
-        let clampedVec: Vector4 = impulseVec;
-        if mag > maxImpulse {
-            let scale: Float = maxImpulse / mag;
-            clampedVec.X *= scale;
-            clampedVec.Y *= scale;
-            clampedVec.Z *= scale;
+        // Clamp per-tick delta-V to <= 2.0 m/s (~50 m/s^2 peak safety cap) so chassis physics stay grounded
+        let maxDeltaV: Float = 2.0;
+        let clampedDv: Vector4 = deltaVel;
+        if mag > maxDeltaV {
+            let scale: Float = maxDeltaV / mag;
+            clampedDv.X *= scale;
+            clampedDv.Y *= scale;
+            clampedDv.Z *= scale;
         }
-        this.m_lastImpulseMagnitude = Vector4.Length(clampedVec);
-        veh.AddCollisionForce(clampedVec);
+        let mass: Float = ClampF(veh.GetTotalMass(), 650.0, 2600.0);
+        let impulseVec: Vector4;
+        impulseVec.X = clampedDv.X * mass;
+        impulseVec.Y = clampedDv.Y * mass;
+        impulseVec.Z = clampedDv.Z * mass;
+        impulseVec.W = 0.0;
+        this.m_lastImpulseMagnitude = Vector4.Length(impulseVec);
+
+        let evt: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+        evt.radius = 1.5;
+        let pos: Vector4 = veh.GetWorldPosition();
+        evt.worldPosition.X = pos.X;
+        evt.worldPosition.Y = pos.Y;
+        evt.worldPosition.Z = pos.Z + 0.35;
+        evt.worldImpulse = Vector4.Vector4To3(impulseVec);
+        veh.QueueEvent(evt);
     }
 
     public func OnUnifiedTick(gen: Int32) -> Void {
@@ -234,52 +249,52 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
         if grounded {
             if driftMode {
-                // Layer-B Carbon Drift carry push & spin stabilization (scaled by Transmission/Diff & Suspension)
+                // Layer-B Carbon Drift carry push & spin stabilization (mass-normalized m/s^2 via PhysicalImpulseEvent)
                 if speed > 10.0 && absSlipDeg >= 15.0 && absSlipDeg <= 62.0 {
-                    let carryScale: Float = ClampF(speed * 18.0 * driftCarryMult * dt, 0.0, 560.0);
+                    let carryDv: Float = ClampF(speed * 0.14 * driftCarryMult, 0.0, 6.5) * dt;
                     let push: Vector4;
-                    push.X = fwd.X * carryScale;
-                    push.Y = fwd.Y * carryScale;
+                    push.X = fwd.X * carryDv;
+                    push.Y = fwd.Y * carryDv;
                     push.Z = 0.0;
                     push.W = 0.0;
-                    this.ApplyVehicleImpulse(veh, push);
+                    this.ApplyVehicleDeltaV(veh, push);
                 } else if speed > 10.0 && absSlipDeg > 62.0 {
                     let counterSign: Float = vRight > 0.0 ? -1.0 : 1.0;
-                    let stabScale: Float = ClampF(speed * 22.0 * driftCarryMult * dt, 0.0, 680.0);
+                    let stabDv: Float = ClampF(speed * 0.30 * driftCarryMult, 0.0, 11.0) * dt;
                     let stab: Vector4;
-                    stab.X = right.X * counterSign * stabScale;
-                    stab.Y = right.Y * counterSign * stabScale;
+                    stab.X = right.X * counterSign * stabDv;
+                    stab.Y = right.Y * counterSign * stabDv;
                     stab.Z = 0.0;
                     stab.W = 0.0;
-                    this.ApplyVehicleImpulse(veh, stab);
+                    this.ApplyVehicleDeltaV(veh, stab);
                 }
             } else {
-                // Layer-B Apex Grip downforce & lateral damping (scaled by Suspension/Tires & Brakes/Weight)
+                // Layer-B Apex Grip aero downforce & lateral damping (scaled by Suspension/Tires & Brakes/Weight)
                 if speed > 8.0 {
-                    let downforce: Float = ClampF(speed * speed * 0.35 * gripMult * dt, 0.0, 680.0);
-                    let latDamp: Float = ClampF(-vRight * 32.0 * gripMult * dt, -520.0, 520.0);
+                    let downforceDv: Float = ClampF(speed * speed * 0.008 * gripMult, 0.0, 14.0) * dt;
+                    let latDampDv: Float = ClampF(-vRight * 1.8 * gripMult, -10.0, 10.0) * dt;
                     let gripVec: Vector4;
-                    gripVec.X = right.X * latDamp;
-                    gripVec.Y = right.Y * latDamp;
-                    gripVec.Z = -downforce;
+                    gripVec.X = right.X * latDampDv;
+                    gripVec.Y = right.Y * latDampDv;
+                    gripVec.Z = -downforceDv;
                     gripVec.W = 0.0;
-                    this.ApplyVehicleImpulse(veh, gripVec);
+                    this.ApplyVehicleDeltaV(veh, gripVec);
                 }
             }
 
-            // Nitrous boost (scaled by Engine/Turbo & Nitrous level)
+            // Nitrous boost (mass-normalized 8.5..16.6 m/s^2 surge scaled by Nitrous & Engine/Turbo)
             if this.m_nitrousActiveTimer > 0.0 && this.m_nitrousCharge > 0.0 {
                 this.m_nitrousActiveTimer = MaxF(0.0, this.m_nitrousActiveTimer - dt);
                 this.m_nitrousCharge = MaxF(0.0, this.m_nitrousCharge - (dt * 28.0));
                 if speed < topSpeedCap {
-                    let nosThrust: Float = 980.0 + Cast<Float>(nosLvl) * 180.0 + Cast<Float>(engLvl) * 90.0;
-                    let boostScale: Float = ClampF(nosThrust * dt, 0.0, 1200.0);
+                    let nosAccel: Float = 8.5 + Cast<Float>(nosLvl) * 1.8 + Cast<Float>(engLvl) * 0.9;
+                    let boostDv: Float = ClampF(nosAccel * dt, 0.0, 1.2);
                     let boostVec: Vector4;
-                    boostVec.X = fwd.X * boostScale;
-                    boostVec.Y = fwd.Y * boostScale;
+                    boostVec.X = fwd.X * boostDv;
+                    boostVec.Y = fwd.Y * boostDv;
                     boostVec.Z = 0.0;
                     boostVec.W = 0.0;
-                    this.ApplyVehicleImpulse(veh, boostVec);
+                    this.ApplyVehicleDeltaV(veh, boostVec);
                 }
             }
         }

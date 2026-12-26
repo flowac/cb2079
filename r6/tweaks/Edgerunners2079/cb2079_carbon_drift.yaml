@@ -58,7 +58,8 @@ Cb2079.BurnOut_CarbonDrift:
   lateralForceMaxSpeed: 12.0
   lateralForceMaxAcceleration: 0.95
   lateralSlipRatioInfluence: 0.72
-  maxBrakingSlipRatio: 0.85
+  maxBrakeForceModifier: 0.65
+  minBrakeForceModifier: 0.02
 
 Cb2079.WheelSetup_FrontSharp:
   $base: Vehicle.VehicleWheelDrivingPreset_Default
