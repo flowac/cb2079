@@ -20,10 +20,11 @@ Read only the doc(s) relevant to your task before planning, auditing, or editing
   - Never mutate `ScriptableSystem` fields/arrays or call `DelaySystem` inside `NPCPuppet` worker-thread hooks (`OnGameAttached`, `OnPostInitialize`, `OnAppearanceChangeFinishEvent`, `OnGodModeChanged`); marshal onto the main thread via **global-namespace** `ScriptableSystemRequest` classes (no `module` header).
   - Never call `TransactionSystem` synchronously inside `PreventionSpawnSystem.OnSpawnFinished` (defer `~0.35s`).
   - Never call `PreventionSpawnSystem.RequestDespawn*`, `VehicleSystem.ResetChaseManager`, or cast despawners inside `ScriptableSystem.OnDetach()` (causes `NULL+0x60` spinlock AV).
-- **Archives & Tooling**:
+- **Archives, Audio & Tooling**:
   - Non-variant ArchiveXL `worldStreamingSector`s MUST use `variantIndices = @(0)` (never `@(0, 0)`) and assert `persistentNodes.Count == N && variantNodes.Count == 0`.
   - Clear `preloadLocalMaterialInstances = @()` and `preloadExternalMaterials = @()` whenever replacing/appending `localMaterialBuffer.materials` on `.mesh` files (prevents `Cyberpunk2077.exe+0xDA3207` OOB AV).
   - Author ArchiveXL 1.29.0 quest pins as `gameJournalQuestMultiMapPin` with a registered `GlobalNodeIDPathRegistry` reference and direct world coordinates in `offset` (working around `Extension.cpp:247`).
+  - **Zero-Dependency Custom Voices & Co-Install Safety**: Use pure-Wwise HIRC tail-append (`54 B` pure-2D `AkPCM` `CAkSound` on root `vo` bus `0x5B770C24`, separate `*_Voices_<Pack>.archive` with zero `*_VO_*` keys in `*_Loc.archive`, bottom-center `ShowSubtitle(...)` only, zero Audioware/Codeware). **NEVER override `cp_music.bnk`** (owned by `cb2076`, IDs `207600001..207600061` + sentinel `207699999u`) or `cb2078`'s `.bnk`/`207800001..` range; reserve a disjoint always-loaded `.bnk`, disjoint IDs (`207900001..` + sentinel `207999999u`), and disjoint dead vanilla `CAkEvent`s (see `docs/REDENGINE_251_QUIRKS.md` §7.6).
   - All `tools/*.ps1` scripts MUST be strictly 7-bit ASCII (zero bytes `> 0x7F`) and Windows PowerShell 5.1-compatible (`Set-StrictMode -Version Latest`, no PS 7+ syntax).
 
 ## 2. Multi-Agent Timeshare Rules (`tools/cp_lock.ps1` & `%LOCALAPPDATA%\cp_broker`)
