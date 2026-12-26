@@ -66,3 +66,24 @@ Each beater supports **independent mix-and-match** via named `entMeshComponent` 
    - Set `LODMode = AlwaysVisible`, `forceLODLevel = 0`, `autoHideDistance >= 80` on LOD0-only custom meshes.
    - Strip `AppearanceProxyMesh` in custom `.app` appearances so the baked proxy shell never z-fights with custom widebody/spoilers.
 4. **Visual QA Gate**: Before packing or claiming a pass done, save a 4-angle turnaround (`Front | 3/4 | Side | Back`) plus close-up renders to `assets/car_mods/samples/` and inspect the PNGs directly.
+
+---
+
+## 5. Pilot v1 Deliverable Status (Built & Round-Trip Verified)
+
+Packed into `archive/pc/mod/Edgerunners2079_CarMods.archive` + `archive/pc/mod/Edgerunners2079_CarMods.xl` via `tools/build_car_mods_archive.ps1` (see `docs/CAR_VISUAL_MOD_DESIGN.md` and `skills/cp2077-blender-car/SKILL.md` for full engineering notes):
+
+- **Reusable 4-Style Wheel Pack** (`assets/car_mods/blender_scripts/build_wheels_pack.py`, QA: `assets/car_mods/samples/wheels_pack_render.png`):
+  - `base\vehicles\cb2079\wheels\wheel_01_te37.mesh`
+  - `base\vehicles\cb2079\wheels\wheel_02_mesh.mesh`
+  - `base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh`
+  - `base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh`
+- **Makigai MaiMai P126 Pilot Aero & Spoilers** (`assets/car_mods/blender_scripts/build_maimai_kits.py`, QA: `assets/car_mods/samples/maimai_touge_widebody_turnaround.png` & `maimai_touge_widebody_clearance.png`, worst-case `±30°` steer / `+10cm` bump clearance `14.5 mm`):
+  - `base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh`
+  - `base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh` (CrystalCoat `urban_04` paint)
+  - `base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh` (CrystalCoat `urban_04` paint, `+65mm` widebody overfenders, `+42mm` flush wheel spacer)
+- **Custom MaiMai `.app` Presets Registered on `v_standard2_makigai_maimai_01_basic_01.ent`** (`21` vanilla preserved + `4` custom, `AppearanceProxyMesh` stripped, `LODMode = AlwaysVisible`):
+  - `cb2079_maimai_touge_te37` (Widebody + GT Wing + TE37 + toggleable `spoiler_01_ducktail`)
+  - `cb2079_maimai_street_ducktail` (Stock track + Ducktail + Deep-Dish Mesh)
+  - `cb2079_maimai_tuner_gt` (Widebody + GT Wing + Arasaka 10-Spoke Forged)
+  - `cb2079_maimai_cyber_turbo` (Widebody + GT Wing + Night City Aero Turbofan)

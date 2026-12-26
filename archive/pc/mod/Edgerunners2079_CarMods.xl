@@ -1,0 +1,23 @@
+# Edgerunners 2079 (NFS Most Wanted / Carbon Edition) - Car Visual Mods Pilot v1
+# Packed companion archive: Edgerunners2079_CarMods.archive
+# Custom MaiMai P126 appearances registered on v_standard2_makigai_maimai_01_basic_01.ent:
+#   - cb2079_maimai_touge_te37
+#   - cb2079_maimai_street_ducktail
+#   - cb2079_maimai_tuner_gt
+#   - cb2079_maimai_cyber_turbo
+resource:
+  scope:
+    cb2079_wheels:
+      - base\vehicles\cb2079\wheels\wheel_01_te37.mesh
+      - base\vehicles\cb2079\wheels\wheel_02_mesh.mesh
+      - base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh
+      - base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh
+    cb2079_maimai_parts:
+      - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh
+      - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh
+      - base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh
+    cb2079_maimai_appearances:
+      - base\vehicles\cb2079\maimai\cb2079_maimai_touge_te37.app
+      - base\vehicles\cb2079\maimai\cb2079_maimai_street_ducktail.app
+      - base\vehicles\cb2079\maimai\cb2079_maimai_tuner_gt.app
+      - base\vehicles\cb2079\maimai\cb2079_maimai_cyber_turbo.app
