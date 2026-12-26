@@ -55,6 +55,7 @@ param(
     [switch]$Json,
     [string]$Reason = '',
     [string[]]$Command = @(),
+    [string]$CommandBase64 = '',
 
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$RemainingCommandArgs = @()
@@ -86,13 +87,31 @@ foreach ($sRaw in @($Skip)) {
     }
 }
 
-# Combine -Command with any trailing args passed via powershell.exe -File
+# Combine -CommandBase64 or -Command with any trailing args passed via powershell.exe -File
 $FullCommand = New-Object System.Collections.ArrayList
-foreach ($c in @($Command)) {
-    if ($null -ne $c) { [void]$FullCommand.Add([string]$c) }
-}
-foreach ($r in @($RemainingCommandArgs)) {
-    if ($null -ne $r) { [void]$FullCommand.Add([string]$r) }
+if (-not [string]::IsNullOrWhiteSpace($CommandBase64)) {
+    try {
+        $rawBytes = [System.Convert]::FromBase64String($CommandBase64)
+        $jsonText = [System.Text.Encoding]::UTF8.GetString($rawBytes)
+        $decoded = ConvertFrom-Json -InputObject $jsonText
+        foreach ($tok in @($decoded)) {
+            if ($null -ne $tok) { [void]$FullCommand.Add([string]$tok) }
+        }
+    } catch {
+        [Console]::Error.WriteLine("Invalid -CommandBase64 payload (expected base64 UTF-8 JSON string array): $($_.Exception.Message)")
+        exit 2
+    }
+    if ($FullCommand.Count -eq 0) {
+        [Console]::Error.WriteLine('Invalid -CommandBase64 payload: decoded command array is empty.')
+        exit 2
+    }
+} else {
+    foreach ($c in @($Command)) {
+        if ($null -ne $c) { [void]$FullCommand.Add([string]$c) }
+    }
+    foreach ($r in @($RemainingCommandArgs)) {
+        if ($null -ne $r) { [void]$FullCommand.Add([string]$r) }
+    }
 }
 $Command = [string[]]@($FullCommand)
 
@@ -118,6 +137,11 @@ public static class CpLockNative
 
     public const uint CREATE_SUSPENDED = 0x00000004;
     public const uint STARTF_USESTDHANDLES = 0x00000100;
+    public const uint GENERIC_READ = 0x80000000;
+    public const uint FILE_SHARE_READ = 0x00000001;
+    public const uint FILE_SHARE_WRITE = 0x00000002;
+    public const uint OPEN_EXISTING = 3;
+    public const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
     public const uint HANDLE_FLAG_INHERIT = 0x00000001;
     public const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
     public const int JobObjectExtendedLimitInformation = 9;
@@ -199,6 +223,14 @@ public static class CpLockNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct SECURITY_ATTRIBUTES
+    {
+        public int nLength;
+        public IntPtr lpSecurityDescriptor;
+        public bool bInheritHandle;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct PROCESS_INFORMATION
     {
         public IntPtr hProcess;
@@ -250,6 +282,16 @@ public static class CpLockNative
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetHandleInformation(IntPtr hObject, uint dwMask, uint dwFlags);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        ref SECURITY_ATTRIBUTES lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool CreateProcessW(
@@ -469,6 +511,8 @@ public static class CpLockNative
         }
 
         PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
+        IntPtr invalid = new IntPtr(-1);
+        IntPtr hNul = invalid;
         try
         {
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
@@ -482,15 +526,22 @@ public static class CpLockNative
             IntPtr hIn = GetStdHandle(STD_INPUT_HANDLE);
             IntPtr hOut = GetStdHandle(STD_OUTPUT_HANDLE);
             IntPtr hErr = GetStdHandle(STD_ERROR_HANDLE);
-            IntPtr invalid = new IntPtr(-1);
-            if (hIn != IntPtr.Zero && hIn != invalid) SetHandleInformation(hIn, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+
+            SECURITY_ATTRIBUTES saInherit = new SECURITY_ATTRIBUTES();
+            saInherit.nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES));
+            saInherit.lpSecurityDescriptor = IntPtr.Zero;
+            saInherit.bInheritHandle = true;
+            hNul = CreateFileW("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ref saInherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, IntPtr.Zero);
+
+            IntPtr childIn = (hNul != IntPtr.Zero && hNul != invalid) ? hNul : hIn;
+            if (childIn != IntPtr.Zero && childIn != invalid) SetHandleInformation(childIn, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
             if (hOut != IntPtr.Zero && hOut != invalid) SetHandleInformation(hOut, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
             if (hErr != IntPtr.Zero && hErr != invalid) SetHandleInformation(hErr, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
 
             STARTUPINFO si = new STARTUPINFO();
             si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
             si.dwFlags = STARTF_USESTDHANDLES;
-            si.hStdInput = hIn;
+            si.hStdInput = childIn;
             si.hStdOutput = hOut;
             si.hStdError = hErr;
 
@@ -541,6 +592,7 @@ public static class CpLockNative
         }
         finally
         {
+            if (hNul != IntPtr.Zero && hNul != invalid) CloseHandle(hNul);
             if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
             if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
             if (hJob != IntPtr.Zero) CloseHandle(hJob);

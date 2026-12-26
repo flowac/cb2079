@@ -400,8 +400,30 @@ Add-Type -TypeDefinition $cs -Language CSharp
         }
         return @{ ExitCode = $exitCode; Stdout = $stdout; Stderr = $combinedErr; Warnings = $warnText }
     } finally {
-        if ([System.IO.Directory]::Exists($workTmp)) {
-            try { [System.IO.Directory]::Delete($workTmp, $true) } catch {}
+        Remove-DirWithRetry -Path $workTmp
+    }
+}
+
+function Remove-DirWithRetry {
+    param(
+        [string]$Path,
+        [int]$MaxAttempts = 5,
+        [int]$DelayMs = 150
+    )
+    if ([string]::IsNullOrWhiteSpace($Path) -or (-not [System.IO.Directory]::Exists($Path))) {
+        return
+    }
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        try {
+            [System.IO.Directory]::Delete($Path, $true)
+            return
+        } catch {
+            if ($attempt -eq $MaxAttempts) {
+                return
+            }
+            [GC]::Collect()
+            [GC]::WaitForPendingFinalizers()
+            Start-Sleep -Milliseconds $DelayMs
         }
     }
 }
@@ -431,9 +453,7 @@ if (-not [System.IO.File]::Exists($sccDllPath) -or -not [System.IO.File]::Exists
                 Write-CheckOk 'Check1' "Negative compile test properly failed (exit=$($negRes.ExitCode))."
             }
         } finally {
-            if ([System.IO.Directory]::Exists($negDir)) {
-                try { [System.IO.Directory]::Delete($negDir, $true) } catch {}
-            }
+            Remove-DirWithRetry -Path $negDir
         }
     }
 }
@@ -576,6 +596,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_underglow_b',
         'cb2079_nos_light',
         'cb2079_nos_purge_light',
+        'cb2079_hp_clamp',
         'cb2079_ai_rival',
         'cb2079_maimai_street_ducktail',
         'cb2079_maimai_touge_te37',
@@ -1214,13 +1235,19 @@ $stanceFacts = @{ stance = 2; camber = 1 }
 foreach ($k in @($stanceFacts.Keys)) { $stanceFacts[$k] = 0 }
 Assert-Eq ($stanceFacts.stance + $stanceFacts.camber) 0 '3i.11 ResetSlotCustomFacts zeroes stance and camber facts'
 
-# Test 3j: 60 Hz Spinner Flywheel Physics & Left/Right Forward-Roll Quaternions
+# Test 3j: 60 Hz Spinner Flywheel Physics, 20m Proximity Keep-Spinning & Left/Right Quaternions
 function Step-SpinnerFlywheel {
-    param([double]$Omega, [double]$Dt, [double]$SignedFwdSpeed)
+    param([double]$Omega, [double]$Dt, [double]$SignedFwdSpeed, [bool]$Within20m = $false)
     $target = [Math]::Max(-45.0, [Math]::Min(45.0, $SignedFwdSpeed / 0.32))
     if ([Math]::Abs($SignedFwdSpeed) -le 0.8 -or (($Omega * $target) -ge 0.0 -and [Math]::Abs($Omega) -gt [Math]::Abs($target))) {
         $nextOmega = $Omega * [Math]::Max(0.0, 1.0 - 0.55 * $Dt)
-        if ([Math]::Abs($nextOmega) -lt 0.08) { $nextOmega = 0.0 }
+        if ($Within20m) {
+            if ([Math]::Abs($nextOmega) -lt 4.5) {
+                $nextOmega = if ($nextOmega -lt 0.0) { -4.5 } else { 4.5 }
+            }
+        } elseif ([Math]::Abs($nextOmega) -lt 0.08) {
+            $nextOmega = 0.0
+        }
         return $nextOmega
     }
     return $Omega + ($target - $Omega) * [Math]::Max(0.0, [Math]::Min(1.0, $Dt * 3.8))
@@ -1262,6 +1289,15 @@ $normL = [Math]::Sqrt($qPos.QL.i * $qPos.QL.i + $qPos.QL.r * $qPos.QL.r)
 $normR = [Math]::Sqrt($qPos.QR.j * $qPos.QR.j + $qPos.QR.k * $qPos.QR.k)
 Assert-Eq ([Math]::Abs($normL - 1.0) -lt 0.0001 -and [Math]::Abs($normR - 1.0) -lt 0.0001) $true '3j.8 Left and right spinner quaternions remain unit-length'
 Assert-Eq ($qPos.QL.i -lt 0.0 -and $qPos.QR.j -gt 0.0) $true '3j.9 Forward roll uses qL.i < 0 and qR.j > 0'
+
+$spNearFloor = Step-SpinnerFlywheel 2.0 0.016 0.0 $true
+Assert-Eq $spNearFloor 4.5 '3j.10 Parked spinner within 20m holds 4.5 rad/s idle show-spin floor'
+
+$spNearRev = Step-SpinnerFlywheel -2.0 0.016 0.0 $true
+Assert-Eq $spNearRev -4.5 '3j.11 Parked spinner within 20m preserves negative spin sign at -4.5 rad/s'
+
+$spFarDecay = Step-SpinnerFlywheel 0.07 0.016 0.0 $false
+Assert-Eq $spFarDecay 0.0 '3j.12 Parked spinner beyond 20m decays cleanly to 0.0'
 
 # Test 3k: Standstill NOS Purge vs Moving NOS Boost & Channel 3 Neon Underglow
 function Eval-NosTrigger {
@@ -1380,10 +1416,21 @@ function Eval-HudDirtyUpdate {
     return 'SKIP_CLEAN'
 }
 function Eval-SpinnerSleepWake {
-    param([double]$Omega, [double]$Speed, [int]$KitIdx, [bool]$Running)
-    if ($Running -and [Math]::Abs($Omega) -lt 0.05 -and [Math]::Abs($Speed) -lt 0.3) { return 'SLEEP' }
-    if ((-not $Running) -and $KitIdx -eq 5 -and $Speed -gt 0.8) { return 'WAKE' }
+    param([double]$Omega, [double]$Speed, [double]$DistM, [bool]$Running)
+    $within20m = ($DistM -le 20.0)
+    if ($Running -and (-not $within20m) -and [Math]::Abs($Omega) -lt 0.05 -and [Math]::Abs($Speed) -lt 0.3) { return 'SLEEP' }
+    if ((-not $Running) -and $within20m) { return 'WAKE' }
     return 'HOLD'
+}
+function Eval-HpClampProtected {
+    param([bool]$IsOwned, [bool]$IsPlayerMounted)
+    return ($IsOwned -or $IsPlayerMounted)
+}
+function Eval-HpClampFloor {
+    param([double]$CurHp, [double]$Dmg, [bool]$Protected)
+    $raw = [Math]::Max(0.0, $CurHp - $Dmg)
+    if ($Protected -and $raw -lt 20.0) { return 20.0 }
+    return $raw
 }
 
 Assert-Eq (Eval-BustedRaceAbort $true) $false '3m.1 Busted drop aborts active Blacklist race'
@@ -1398,8 +1445,14 @@ Assert-Eq (Eval-HudDirtyUpdate $false $false 50 50) 'SKIP_OFF' '3m.9 HUD skips w
 Assert-Eq (Eval-HudDirtyUpdate $false $true  50 50) 'HIDE' '3m.10 HUD hides on unmount transition'
 Assert-Eq (Eval-HudDirtyUpdate $true  $true  50 50) 'SKIP_CLEAN' '3m.11 HUD dirty-check skips redundant SetText when unchanged'
 Assert-Eq (Eval-HudDirtyUpdate $true  $true  55 50) 'UPDATE_TEXT' '3m.12 HUD updates SetText when telemetry changes'
-Assert-Eq (Eval-SpinnerSleepWake 0.0 0.0 5 $true) 'SLEEP' '3m.13 60 Hz spinner loop sleeps at rest'
-Assert-Eq (Eval-SpinnerSleepWake 0.0 1.2 5 $false) 'WAKE' '3m.14 60 Hz spinner loop wakes when driving Kit #5 (> 0.8 m/s)'
+Assert-Eq (Eval-SpinnerSleepWake 4.5 0.0 12.0 $true) 'HOLD' '3m.13 60 Hz spinner stays ON while V is <= 20m away'
+Assert-Eq (Eval-SpinnerSleepWake 0.0 0.0 26.0 $true) 'SLEEP' '3m.14 60 Hz spinner pauses when V is > 20m away and at rest'
+Assert-Eq (Eval-SpinnerSleepWake 0.0 0.0 15.0 $false) 'WAKE' '3m.15 60 Hz spinner wakes when V walks back within <= 20m'
+Assert-Eq (Eval-HpClampProtected $true  $false) $true  '3m.16 Parked player-owned vehicle is HP-clamp protected'
+Assert-Eq (Eval-HpClampProtected $false $true)  $true  '3m.17 Stolen/borrowed vehicle is HP-clamp protected while V is inside'
+Assert-Eq (Eval-HpClampProtected $false $false) $false '3m.18 Unowned unoccupied NPC/crowd vehicle is NOT HP-clamp protected'
+Assert-Eq (Eval-HpClampFloor 100.0 999.0 $true)  20.0  '3m.19 Protected vehicle clamps lethal damage at 20% HP (Stage-2 smoke/fire, above decay, no boom)'
+Assert-Eq (Eval-HpClampFloor 100.0 999.0 $false)  0.0  '3m.20 Unprotected NPC vehicle still drops to 0% HP and explodes normally'
 
 if ($failures.Count -eq 0) {
     Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3m) passed.'

@@ -337,7 +337,8 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     }
 }
 
-// Protect injected 207901..207999 hubs from native DialogVisualizerLogic wipes
+// Protect injected 207901..207999 hubs from native DialogVisualizerLogic wipes.
+// Co-existence: only intercepts empty incoming wipes while cb2079's own hub (207901..207999) is actively open.
 @wrapMethod(InteractionUIBase)
 protected cb func OnDialogsData(value: Variant) -> Bool {
     let player: ref<GameObject> = this.GetPlayerControlledObject();
@@ -353,29 +354,76 @@ protected cb func OnDialogsData(value: Variant) -> Bool {
     return wrappedMethod(value);
 }
 
-// Secondary Safe-House Computer OS "2079 GARAGE" Tab (delegates strictly to GarageUI.ExecuteCommand)
-@wrapMethod(ComputerControllerPS)
-public func GetMenuButtonWidgets() -> array<SComputerMenuButtonWidgetPackage> {
-    let pkgs: array<SComputerMenuButtonWidgetPackage> = wrappedMethod();
+// Secondary Safe-House Computer OS "2079 GARAGE" Tab (scoped strictly to V's 5 Night City apartments; co-exists with sibling mods)
+@addMethod(ComputerControllerPS)
+private func Cb2079IsPlayerInApartment(pos: Vector4) -> Bool {
+    // Exact 5-apartment cylinder anchors (18.0m 2D radius, 6.5m half-height Z):
+    // H10, Corpo Plaza, The Glen, Northside, Japantown
+    let a: Vector4;
+    a.W = 1.0;
+
+    a.X = -1382.20; a.Y = 1270.59; a.Z = 123.06;
+    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+    a.X = -1606.57; a.Y = 359.04; a.Z = 49.42;
+    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+    a.X = -1525.41; a.Y = -969.75; a.Z = 87.37;
+    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+    a.X = -1504.78; a.Y = 2228.61; a.Z = 22.27;
+    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+    a.X = -784.79; a.Y = 978.12; a.Z = 28.21;
+    if Vector4.Distance2D(pos, a) <= 18.0 && AbsF(pos.Z - a.Z) <= 6.5 { return true; }
+
+    return false;
+}
+
+@addMethod(ComputerControllerPS)
+private func Cb2079InjectGarageMenuButton(pkgs: array<SComputerMenuButtonWidgetPackage>) -> array<SComputerMenuButtonWidgetPackage> {
     if ArraySize(pkgs) == 0 {
         return pkgs;
     }
-    let garagePkg: SComputerMenuButtonWidgetPackage = pkgs[0];
-    garagePkg.displayName = "2079 GARAGE";
-    garagePkg.widgetName = "cb2079_garage";
-    garagePkg.counter = 0;
+    let gi: GameInstance = this.GetGameInstance();
+    if !GameInstance.IsValid(gi) {
+        return pkgs;
+    }
+    let ps: ref<PlayerSystem> = GameInstance.GetPlayerSystem(gi);
+    let player: ref<GameObject> = IsDefined(ps) ? ps.GetLocalPlayerMainGameObject() : null;
+    if !IsDefined(player) || !this.Cb2079IsPlayerInApartment(player.GetWorldPosition()) {
+        return pkgs;
+    }
 
     let insertAt: Int32 = ArraySize(pkgs);
     let i: Int32 = 0;
     while i < ArraySize(pkgs) {
+        if Equals(pkgs[i].widgetName, "cb2079_garage") {
+            return pkgs;
+        }
         if Equals(pkgs[i].widgetName, "internet") {
             insertAt = i;
-            break;
         }
         i += 1;
     }
+
+    let garagePkg: SComputerMenuButtonWidgetPackage = pkgs[0];
+    garagePkg.displayName = "2079 GARAGE";
+    garagePkg.widgetName = "cb2079_garage";
+    garagePkg.counter = 0;
+    garagePkg.ownerID = this.GetID();
     ArrayInsert(pkgs, insertAt, garagePkg);
     return pkgs;
+}
+
+@wrapMethod(ComputerControllerPS)
+public func GetMenuButtonWidgets() -> array<SComputerMenuButtonWidgetPackage> {
+    return this.Cb2079InjectGarageMenuButton(wrappedMethod());
+}
+
+@wrapMethod(ComputerControllerPS)
+public func GetMainMenuButtonWidgets() -> array<SComputerMenuButtonWidgetPackage> {
+    return this.Cb2079InjectGarageMenuButton(wrappedMethod());
 }
 
 @wrapMethod(ComputerInkGameController)

@@ -598,6 +598,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if IsDefined(aiSys) && aiSys.IsRivalActive() {
             aiSys.OnDrivingTick(dt);
         }
+        if IsDefined(garageSys) {
+            garageSys.TryWakeSpinnerIfWithinRange(player);
+        }
 
         // Tick standstill NOS purge outside player-mounted branch so GITL tests tick down cleanly on foot too
         if this.m_nosPurgeTimer > 0.0 {
@@ -813,16 +816,24 @@ protected cb func OnHit(evt: ref<gameHitEvent>) -> Bool {
 protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountingEvent>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
-    if IsDefined(veh) && veh.IsPlayerDriver() {
+    if IsDefined(veh) {
         let gi: GameInstance = veh.GetGame();
-        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
-        if IsDefined(driftSys) {
-            driftSys.EnsureTickLoopStarted();
-            driftSys.RegisterDrivingInput(GetPlayer(gi));
+        if veh.IsPlayerMounted() || veh.IsPlayerDriver() {
+            let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
+            if IsDefined(lossSys) {
+                lossSys.ApplyVehicleHpClamp(veh);
+            }
         }
-        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
-        if IsDefined(garageSys) {
-            garageSys.ApplyPersistedSlotCustomizations(veh);
+        if veh.IsPlayerDriver() {
+            let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
+            if IsDefined(driftSys) {
+                driftSys.EnsureTickLoopStarted();
+                driftSys.RegisterDrivingInput(GetPlayer(gi));
+            }
+            let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+            if IsDefined(garageSys) {
+                garageSys.ApplyPersistedSlotCustomizations(veh);
+            }
         }
     }
     return ret;
@@ -831,8 +842,14 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
 @wrapMethod(VehicleComponent)
 protected cb func OnUnmountingEvent(evt: ref<UnmountingEvent>) -> Bool {
     let veh: ref<VehicleObject> = this.GetVehicle();
+    let isPlayerUnmounting: Bool = false;
     if IsDefined(veh) {
-        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(veh.GetGame());
+        let gi: GameInstance = veh.GetGame();
+        if IsDefined(evt) {
+            let child: ref<GameObject> = GameInstance.FindEntityByID(gi, evt.request.lowLevelMountingInfo.childId) as GameObject;
+            isPlayerUnmounting = IsDefined(child) && child.IsPlayer();
+        }
+        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
         if IsDefined(driftSys) {
             driftSys.UnregisterDrivingInput();
             driftSys.StopNosPurge();
@@ -840,5 +857,12 @@ protected cb func OnUnmountingEvent(evt: ref<UnmountingEvent>) -> Bool {
             driftSys.TriggerNosExhaustVisualForTest(veh, false);
         }
     }
-    return wrappedMethod(evt);
+    let ret: Bool = wrappedMethod(evt);
+    if IsDefined(veh) && isPlayerUnmounting {
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        if IsDefined(lossSys) {
+            lossSys.RemoveVehicleHpClampIfUnowned(veh);
+        }
+    }
+    return ret;
 }

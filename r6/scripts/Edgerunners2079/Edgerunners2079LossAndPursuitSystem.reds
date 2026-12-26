@@ -148,6 +148,122 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         }
     }
 
+    public func IsPlayerProtectedVehicle(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) {
+            return false;
+        }
+        if veh.IsPlayerMounted() || veh.IsPlayerDriver() || veh.IsPlayerVehicle() {
+            return true;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        return IsDefined(ps) && ps.GetIsPlayerVehicle();
+    }
+
+    public func GetSafeHpClampPercent(veh: ref<VehicleObject>) -> Float {
+        let decayThresh: Float = 10.0;
+        if IsDefined(veh) {
+            let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+            if IsDefined(vc) {
+                let t: Float = vc.GetVehicleDecayThreshold();
+                if t > 0.0 && t < 24.0 {
+                    decayThresh = t;
+                }
+            }
+        }
+        return ClampF(MaxF(20.0, decayThresh + 2.0), 18.0, 24.0);
+    }
+
+    public func ApplyVehicleHpClamp(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() || !this.IsPlayerProtectedVehicle(veh) {
+            return false;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let vehId: EntityID = veh.GetEntityID();
+        let clampPct: Float = this.GetSafeHpClampPercent(veh);
+        let gms: ref<GodModeSystem> = GameInstance.GetGodModeSystem(gi);
+        if IsDefined(gms) {
+            gms.AddGodMode(vehId, gameGodModeType.Immortal, n"cb2079_hp_clamp");
+        }
+        let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
+        if IsDefined(sps) {
+            sps.RequestSettingStatPoolValueCustomLimit(Cast<StatsObjectID>(vehId), gamedataStatPoolType.Health, clampPct, veh, true);
+            let decayMod: StatPoolModifier;
+            decayMod.enabled = false;
+            sps.RequestSettingModifier(Cast<StatsObjectID>(vehId), gamedataStatPoolType.Health, gameStatPoolModificationTypes.Decay, decayMod);
+        }
+        return true;
+    }
+
+    public func RemoveVehicleHpClampIfUnowned(veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) {
+            return;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let vehId: EntityID = veh.GetEntityID();
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        let isOwned: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
+        let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
+        if isOwned {
+            // Vanilla OnUnmountingEvent resets custom limit to 0.0; restore Stage-2 clamp floor for owned parked cars
+            if IsDefined(sps) {
+                let clampPct: Float = this.GetSafeHpClampPercent(veh);
+                sps.RequestSettingStatPoolValueCustomLimit(Cast<StatsObjectID>(vehId), gamedataStatPoolType.Health, clampPct, veh, true);
+                let decayMod: StatPoolModifier;
+                decayMod.enabled = false;
+                sps.RequestSettingModifier(Cast<StatsObjectID>(vehId), gamedataStatPoolType.Health, gameStatPoolModificationTypes.Decay, decayMod);
+            }
+            return;
+        }
+        let gms: ref<GodModeSystem> = GameInstance.GetGodModeSystem(gi);
+        if IsDefined(gms) {
+            gms.RemoveGodMode(vehId, gameGodModeType.Immortal, n"cb2079_hp_clamp");
+        }
+        if IsDefined(sps) {
+            sps.RequestSettingStatPoolValueCustomLimit(Cast<StatsObjectID>(vehId), gamedataStatPoolType.Health, 0.0, veh, true);
+            sps.RequestResetingModifier(Cast<StatsObjectID>(vehId), gamedataStatPoolType.Health, gameStatPoolModificationTypes.Decay);
+        }
+    }
+
+    public func HasVehicleHpClamp(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) {
+            return false;
+        }
+        let gms: ref<GodModeSystem> = GameInstance.GetGodModeSystem(this.GetGameInstance());
+        return IsDefined(gms) && gms.HasGodMode(veh.GetEntityID(), gameGodModeType.Immortal);
+    }
+
+    public func GetVehicleHealthPercent(veh: ref<VehicleObject>) -> Float {
+        if !IsDefined(veh) {
+            return 0.0;
+        }
+        let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(this.GetGameInstance());
+        if !IsDefined(sps) {
+            return 0.0;
+        }
+        return sps.GetStatPoolValue(Cast<StatsObjectID>(veh.GetEntityID()), gamedataStatPoolType.Health, true);
+    }
+
+    public func ApplyTestDamageToVehicle(veh: ref<VehicleObject>, dmgPct: Float) -> Float {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return -1.0;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
+        if !IsDefined(sps) {
+            return -1.0;
+        }
+        let vehId: StatsObjectID = Cast<StatsObjectID>(veh.GetEntityID());
+        let dmgPoints: Float = MaxF(1.0, sps.ToPoints(vehId, gamedataStatPoolType.Health, AbsF(dmgPct)));
+        let hitEvent: ref<gameHitEvent> = new gameHitEvent();
+        let attackData: ref<AttackData> = new AttackData();
+        attackData.SetInstigator(veh);
+        attackData.SetSource(veh);
+        hitEvent.target = veh;
+        hitEvent.attackData = attackData;
+        StatPoolsManager.DrainStatPool(hitEvent, gamedataStatPoolType.Health, dmgPoints);
+        return sps.GetStatPoolValue(vehId, gamedataStatPoolType.Health, true);
+    }
+
     public func TriggerPermanentLoss(veh: ref<VehicleObject>, isImpound: Bool) -> Void {
         if this.m_bustInProgress {
             return;
@@ -160,42 +276,14 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         if IsDefined(player) && Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
             return;
         }
-        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) {
-            return;
-        }
-        let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
-        if slot < 0 {
-            return;
-        }
-        if stateSys.IsSlotLostOrImpounded(slot) {
-            return;
-        }
-
-        // Notify Blacklist system if racing
+        // Permanent car loss canceled: abort active Blacklist race if running, keep car & upgrades intact
         let blSys: ref<Edgerunners2079BlacklistSystem> = Edgerunners2079BlacklistSystem.Get(gi);
         if IsDefined(blSys) && blSys.IsRaceActive() {
             blSys.AbortRaceForVehicleLoss(isImpound);
         }
-
-        if isImpound {
-            stateSys.SetFact(Cb2079Facts.SlotImpounded(slot), 1);
-            stateSys.SetFact(Cb2079Facts.TotalBusted(), stateSys.GetFact(Cb2079Facts.TotalBusted()) + 1);
-        } else {
-            stateSys.SetFact(Cb2079Facts.SlotLost(slot), 1);
-        }
-        stateSys.SetFact(Cb2079Facts.TotalLostCars(), stateSys.GetFact(Cb2079Facts.TotalLostCars()) + 1);
-        stateSys.ResetSlotCustomFacts(slot);
-        stateSys.RevokeAllRecordsForSlot(slot);
-
         let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
         if IsDefined(hudSys) {
-            let carName: String = stateSys.GetSlotDisplayName(slot);
-            if isImpound {
-                hudSys.ShowBanner("BUSTED - VEHICLE IMPOUNDED: " + carName);
-            } else {
-                hudSys.ShowBanner("VEHICLE PERMANENTLY LOST: " + carName);
-            }
+            hudSys.ShowBanner("VEHICLE DISABLED - RE-SUMMON OR REPAIR");
         }
     }
 
@@ -315,19 +403,13 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
 
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
         if IsDefined(stateSys) && impoundedSlot >= 0 {
-            // Deduct NCPD fine (up to 1500 eddies)
+            // Deduct NCPD fine (up to 1500 eddies); player keeps vehicle & upgrades (perm loss canceled)
             let bal: Int32 = stateSys.GetPlayerMoney();
             let fine: Int32 = Min(bal, 1500);
             if fine > 0 {
                 stateSys.TrySpendMoney(fine);
             }
-            if !stateSys.IsSlotLostOrImpounded(impoundedSlot) {
-                stateSys.SetFact(Cb2079Facts.SlotImpounded(impoundedSlot), 1);
-                stateSys.SetFact(Cb2079Facts.TotalBusted(), stateSys.GetFact(Cb2079Facts.TotalBusted()) + 1);
-                stateSys.SetFact(Cb2079Facts.TotalLostCars(), stateSys.GetFact(Cb2079Facts.TotalLostCars()) + 1);
-                stateSys.ResetSlotCustomFacts(impoundedSlot);
-                stateSys.RevokeAllRecordsForSlot(impoundedSlot);
-            }
+            stateSys.SetFact(Cb2079Facts.TotalBusted(), stateSys.GetFact(Cb2079Facts.TotalBusted()) + 1);
         }
 
         // De-escalate NCPD Heat_0
@@ -341,7 +423,7 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
 
         let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
         if IsDefined(hudSys) {
-            hudSys.ShowBanner("BUSTED - VEHICLE IMPOUNDED BY NCPD");
+            hudSys.ShowBanner("BUSTED - FINED BY NCPD (VEHICLE KEPT)");
         }
         this.m_bustInProgress = false;
     }
@@ -480,17 +562,134 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
     }
 }
 
+@wrapMethod(StatPoolsManager)
+public static func DrainStatPool(hitEvent: ref<gameHitEvent>, statPoolType: gamedataStatPoolType, value: Float) -> Void {
+    if Equals(statPoolType, gamedataStatPoolType.Health) && IsDefined(hitEvent) && IsDefined(hitEvent.target) {
+        let veh: ref<VehicleObject> = hitEvent.target as VehicleObject;
+        if IsDefined(veh) {
+            let gi: GameInstance = veh.GetGame();
+            let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
+            let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+            let isSubmerged: Bool = IsDefined(ps) && ps.GetIsSubmerged();
+            if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) && !isSubmerged {
+                let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
+                if IsDefined(sps) {
+                    let vehId: StatsObjectID = Cast<StatsObjectID>(veh.GetEntityID());
+                    let curPct: Float = sps.GetStatPoolValue(vehId, gamedataStatPoolType.Health, true);
+                    let clampPct: Float = lossSys.GetSafeHpClampPercent(veh);
+                    let maxDrainPct: Float = MaxF(0.0, curPct - clampPct);
+                    let maxDrainPts: Float = sps.ToPoints(vehId, gamedataStatPoolType.Health, maxDrainPct);
+                    if value > maxDrainPts {
+                        lossSys.ApplyVehicleHpClamp(veh);
+                        if maxDrainPts > 0.01 {
+                            wrappedMethod(hitEvent, statPoolType, maxDrainPts);
+                        }
+                        GameObjectEffectHelper.StartEffectEvent(veh, n"damage_engine_stage2", false);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    wrappedMethod(hitEvent, statPoolType, value);
+}
+
 @wrapMethod(VehicleComponent)
-protected cb func OnDeath(evt: ref<gameDeathEvent>) -> Bool {
-    let ret: Bool = wrappedMethod(evt);
+public func ReactToHPChange(destruction: Float) -> Void {
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) {
-        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
-        if IsDefined(lossSys) {
-            lossSys.TriggerPermanentLoss(veh, false);
+        let gi: GameInstance = veh.GetGame();
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        let isSubmerged: Bool = IsDefined(ps) && ps.GetIsSubmerged();
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) && !isSubmerged {
+            let clampPct: Float = lossSys.GetSafeHpClampPercent(veh);
+            if destruction < (clampPct - 0.1) {
+                lossSys.ApplyVehicleHpClamp(veh);
+                let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
+                if IsDefined(sps) {
+                    sps.RequestSettingStatPoolValue(Cast<StatsObjectID>(veh.GetEntityID()), gamedataStatPoolType.Health, clampPct, veh, true, true);
+                }
+                if IsDefined(ps) && ps.GetIsDestroyed() {
+                    ps.SetIsDestroyed(false);
+                }
+                wrappedMethod(clampPct);
+                GameObjectEffectHelper.StartEffectEvent(veh, n"damage_engine_stage2", false);
+                return;
+            }
+        }
+    }
+    wrappedMethod(destruction);
+}
+
+@wrapMethod(VehicleComponent)
+protected cb func OnDeath(evt: ref<gameDeathEvent>) -> Bool {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) {
+        let gi: GameInstance = veh.GetGame();
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        let isSubmerged: Bool = IsDefined(ps) && ps.GetIsSubmerged();
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) && !isSubmerged {
+            let clampPct: Float = lossSys.GetSafeHpClampPercent(veh);
+            lossSys.ApplyVehicleHpClamp(veh);
+            let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
+            if IsDefined(sps) {
+                sps.RequestSettingStatPoolValue(Cast<StatsObjectID>(veh.GetEntityID()), gamedataStatPoolType.Health, clampPct, veh, true, true);
+            }
+            if IsDefined(ps) && ps.GetIsDestroyed() {
+                ps.SetIsDestroyed(false);
+            }
+            this.ReactToHPChange(clampPct);
+            GameObjectEffectHelper.StartEffectEvent(veh, n"damage_engine_stage2", false);
+            return false;
+        }
+    }
+    let ret: Bool = wrappedMethod(evt);
+    if IsDefined(veh) {
+        let lossSys2: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        if IsDefined(lossSys2) {
+            lossSys2.TriggerPermanentLoss(veh, false);
         }
     }
     return ret;
+}
+
+@wrapMethod(VehicleComponent)
+protected cb func OnExplodeEvent(evt: ref<VehicleExplodeEvent>) -> Bool {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) {
+        let gi: GameInstance = veh.GetGame();
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) {
+            let clampPct: Float = lossSys.GetSafeHpClampPercent(veh);
+            lossSys.ApplyVehicleHpClamp(veh);
+            let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
+            if IsDefined(sps) {
+                sps.RequestSettingStatPoolValue(Cast<StatsObjectID>(veh.GetEntityID()), gamedataStatPoolType.Health, clampPct, veh, true, true);
+            }
+            let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+            if IsDefined(ps) && ps.GetIsDestroyed() {
+                ps.SetIsDestroyed(false);
+            }
+            this.ReactToHPChange(clampPct);
+            GameObjectEffectHelper.StartEffectEvent(veh, n"damage_engine_stage2", false);
+            return false;
+        }
+    }
+    return wrappedMethod(evt);
+}
+
+@wrapMethod(VehicleComponent)
+protected cb func OnVehicleDamageStageTurnOffEvent(evt: ref<VehicleDamageStageTurnOffEvent>) -> Bool {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) {
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) && lossSys.GetVehicleHealthPercent(veh) <= 25.0 {
+            return false;
+        }
+    }
+    return wrappedMethod(evt);
 }
 
 @wrapMethod(VehicleComponent)
@@ -508,15 +707,5 @@ protected cb func OnVehicleWaterEvent(evt: ref<VehicleWaterEvent>) -> Bool {
 
 @wrapMethod(VehicleComponent)
 protected cb func OnVehicleRepairEvent(re: ref<VehicleRepairEvent>) -> Bool {
-    let veh: ref<VehicleObject> = this.GetVehicle();
-    if IsDefined(veh) {
-        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(veh.GetGame());
-        if IsDefined(stateSys) {
-            let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
-            if slot >= 0 && stateSys.IsSlotLostOrImpounded(slot) {
-                return false;
-            }
-        }
-    }
     return wrappedMethod(re);
 }

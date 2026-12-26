@@ -254,7 +254,158 @@ function Scenarios.build(name, helpers, params)
                     if stateSys:GetSlotKindId(0) ~= 1 or stateSys:GetSlotKindId(1) ~= 2 or stateSys:GetSlotKindId(5) ~= 3 then
                         return "abort", "SlotKindId mapping mismatch"
                     end
-                    return "done", "5 precincts verified, trophy re-buy blocked, slot kinds valid"
+                    -- Perm loss canceled: IsSlotLostOrImpounded must always return false
+                    if stateSys:IsSlotLostOrImpounded(1) or stateSys:IsSlotLostOrImpounded(5) then
+                        return "abort", "Expected IsSlotLostOrImpounded to be false after perm-loss cancellation"
+                    end
+                    return "done", "5 precincts verified, perm-loss canceled, trophy re-buy blocked, slot kinds valid"
+                end
+            },
+            {
+                name = "prepare_hp_clamp_stage",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not garageSys or not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage failed for HP clamp test"
+                    end
+                    return "done", "stage prepared for live HP clamp smoke/fire test"
+                end
+            },
+            helpers.waitDelayStep("wait_hp_stage_settle", 1.0),
+            {
+                name = "spawn_beater_for_hp_clamp",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.spawnedHpBeater then
+                        ctx.data.spawnedHpBeater = true
+                        if not garageSys:SpawnBeaterForShowcase(1) then
+                            return "abort", "SpawnBeaterForShowcase(1) failed for HP clamp test"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                        ctx.data.hpClampVeh = v
+                        return "done", "beater attached for HP clamp test"
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "stage_hp_clamp_beater",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.hpClampVeh
+                    if not v or not garageSys then
+                        return "abort", "Missing vehicle or GarageTuningSystem for HP clamp test"
+                    end
+                    if not garageSys:StageShowcaseVehicle(v, 1, 2, 5.2, 140.0) then
+                        return "abort", "StageShowcaseVehicle failed for HP clamp test"
+                    end
+                    v:ForceBrakesUntilStoppedOrFor(5.0)
+                    return "done", "beater staged for HP clamp test"
+                end
+            },
+            helpers.waitDelayStep("wait_hp_beater_stream", 1.5),
+            {
+                name = "damage_hp_clamp_beater",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local lossSys = helpers.getSystem("Edgerunners2079LossAndPursuitSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.hpClampVeh
+                    if not v or not lossSys or not garageSys then
+                        return "abort", "Missing vehicle or systems for HP clamp test"
+                    end
+                    if not v:IsAttached() then
+                        local latest = garageSys:GetLastAttachedVehicle()
+                        if latest and latest:IsAttached() and stateSys and stateSys:GetSlotForRecord(latest:GetRecordID()) == 1 then
+                            v = latest
+                            ctx.data.hpClampVeh = v
+                            garageSys:StageShowcaseVehicle(v, 1, 2, 5.2, 140.0)
+                            v:ForceBrakesUntilStoppedOrFor(5.0)
+                        else
+                            local latAtt = latest and latest:IsAttached() or false
+                            return "abort", "Beater detached during 1.5s stream settle BEFORE damage! latestAtt=" .. tostring(latAtt)
+                        end
+                    end
+                    if not lossSys:HasVehicleHpClamp(v) then
+                        return "abort", "Player-owned beater missing cb2079_hp_clamp (Immortal) after stream settle!"
+                    end
+                    local ps0 = v:GetVehiclePS()
+                    ctx.data.hpBefore = lossSys:GetVehicleHealthPercent(v)
+                    ctx.data.destBefore = v:IsDestroyed()
+                    ctx.data.subBefore = ps0 and ps0:GetIsSubmerged() or false
+                    ctx.data.clampTarget = lossSys:GetSafeHpClampPercent(v)
+                    ctx.data.hpImmediate = lossSys:ApplyTestDamageToVehicle(v, 999.0)
+                    return "done", string.format("beater settled (hpBefore=%.1f clamp=%.1f) and blasted with 999%% test damage (imm=%.1f)", ctx.data.hpBefore, ctx.data.clampTarget, ctx.data.hpImmediate)
+                end
+            },
+            helpers.waitDelayStep("wait_hp_clamp_smoke_fire", 0.8),
+            {
+                name = "assert_hp_clamped_smoking_not_destroyed",
+                fn = function(ctx, _)
+                    local lossSys = helpers.getSystem("Edgerunners2079LossAndPursuitSystem")
+                    local v = ctx.data.hpClampVeh
+                    if not v or not lossSys then
+                        return "abort", "Missing vehicle or LossAndPursuitSystem"
+                    end
+                    local hpPct = lossSys:GetVehicleHealthPercent(v)
+                    local isDest = v:IsDestroyed()
+                    local hasClamp = lossSys:HasVehicleHpClamp(v)
+                    local ps = v:GetVehiclePS()
+                    local isSub = ps and ps:GetIsSubmerged() or false
+                    local diag = string.format(
+                        "hpBefore=%.1f destBefore=%s subBefore=%s clamp=%.1f hpImm=%.1f hpAfter=%.2f isDest=%s isSub=%s hasClamp=%s",
+                        ctx.data.hpBefore or -1, tostring(ctx.data.destBefore), tostring(ctx.data.subBefore),
+                        ctx.data.clampTarget or -1, ctx.data.hpImmediate or -1,
+                        hpPct, tostring(isDest), tostring(isSub), tostring(hasClamp)
+                    )
+                    if isDest then
+                        return "abort", "Protected beater exploded/destroyed! " .. diag
+                    end
+                    if hpPct < 17.0 or hpPct > 25.0 then
+                        return "abort", "Expected clamped HP in [17..25]%! " .. diag
+                    end
+                    return "done", "HP clamped safely at " .. diag
+                end
+            },
+            helpers.requestScreenshotStep(name, "hp_clamp_smoking_fire"),
+            {
+                name = "repair_clamped_beater",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.hpClampVeh
+                    if not v or not garageSys or not garageSys:FullRepairVehicle(v) then
+                        return "abort", "FullRepairVehicle failed"
+                    end
+                    return "done", "FullRepairVehicle called"
+                end
+            },
+            helpers.waitDelayStep("wait_hp_repair_settle", 0.4),
+            {
+                name = "assert_hp_repaired_and_despawn",
+                fn = function(ctx, _)
+                    local lossSys = helpers.getSystem("Edgerunners2079LossAndPursuitSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.hpClampVeh
+                    if not v or not lossSys then
+                        return "abort", "Missing vehicle or LossAndPursuitSystem"
+                    end
+                    local hpPct = lossSys:GetVehicleHealthPercent(v)
+                    if hpPct < 99.0 then
+                        return "abort", string.format("Expected repaired HP >= 99%%, got %.2f%%", hpPct)
+                    end
+                    if garageSys then
+                        garageSys:DespawnShowcaseVehicle(1)
+                    end
+                    ctx.data.hpClampVeh = nil
+                    return "done", string.format("repaired to %.1f%% HP and despawned cleanly", hpPct)
                 end
             },
             helpers.requestScreenshotStep(name, "end")
@@ -1152,6 +1303,75 @@ function Scenarios.build(name, helpers, params)
             end
         })
         table.insert(steps, helpers.requestScreenshotStep(name, "maimai_dub_spinner_rotated"))
+        table.insert(steps, {
+            name = "verify_maimai_spinner_20m_proximity",
+            timeoutSec = 10.0,
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local player = Game.GetPlayer()
+                local v = ctx.data.activeShowcaseVeh
+                if not v or not garageSys or not player then
+                    return "abort", "Missing vehicle, player, or GarageTuningSystem for 20m spinner test"
+                end
+                local phase = ctx.data.spinnerProxPhase or 0
+                if phase == 0 then
+                    -- Phase 0: V is ~5.2m away -> spinner MUST stay ON >= 4.0 rad/s
+                    if not garageSys:IsSpinnerWithinPlayerRange() or not garageSys:IsSpinnerLoopRunning() or math.abs(garageSys:GetSpinnerOmega()) < 4.0 then
+                        return "abort", string.format("Spinner not running within 20m: dist=%.1f running=%s omega=%.2f",
+                            garageSys:GetSpinnerPlayerDist(), tostring(garageSys:IsSpinnerLoopRunning()), garageSys:GetSpinnerOmega())
+                    end
+                    local vPos = v:GetWorldPosition()
+                    local pPos = player:GetWorldPosition()
+                    local pFwd = player:GetWorldForward()
+                    ctx.data.spinnerVehSavedPos = Vector4.new(vPos.x, vPos.y, vPos.z, 1.0)
+                    ctx.data.spinnerVehSavedYaw = v:GetWorldYaw()
+                    -- Move the parked car 23.0m ahead along verified clear road (keeps V stationary -> zero sector unload!)
+                    local farVehPos = Vector4.new(pPos.x + pFwd.x * 23.0, pPos.y + pFwd.y * 23.0, vPos.z + 0.25, 1.0)
+                    Game.GetTeleportationFacility():Teleport(v, farVehPos, EulerAngles.new(0.0, 0.0, ctx.data.spinnerVehSavedYaw))
+                    v:ForceBrakesUntilStoppedOrFor(3.0)
+                    ctx.data.spinnerProxPhase = 1
+                    ctx.data.spinnerFarStart = ctx.stepElapsed
+                    return "wait"
+                elseif phase == 1 then
+                    -- Phase 1: wait for spinner to pause cleanly beyond 20m
+                    local elapsedFar = ctx.stepElapsed - ctx.data.spinnerFarStart
+                    if elapsedFar < 0.25 then
+                        return "wait"
+                    end
+                    if garageSys:IsSpinnerLoopRunning() then
+                        if elapsedFar > 5.0 then
+                            return "abort", string.format("Spinner did not pause >20m after %.1fs: dist=%.1f omega=%.2f",
+                                elapsedFar, garageSys:GetSpinnerPlayerDist(), garageSys:GetSpinnerOmega())
+                        end
+                        return "wait"
+                    end
+                    local farDist = garageSys:GetSpinnerPlayerDist()
+                    if farDist <= 20.0 or farDist > 100.0 then
+                        return "abort", string.format("Expected attached car in (20..100]m when paused, got %.1fm", farDist)
+                    end
+                    -- Phase 2: bring car back within ~5.2m -> spinner MUST auto-wake cleanly
+                    Game.GetTeleportationFacility():Teleport(v, ctx.data.spinnerVehSavedPos, EulerAngles.new(0.0, 0.0, ctx.data.spinnerVehSavedYaw))
+                    v:ForceBrakesUntilStoppedOrFor(3.0)
+                    ctx.data.spinnerProxPhase = 2
+                    ctx.data.spinnerReturnStart = ctx.stepElapsed
+                    return "wait"
+                else
+                    local elapsedRet = ctx.stepElapsed - ctx.data.spinnerReturnStart
+                    if not garageSys:IsSpinnerLoopRunning() then
+                        if elapsedRet > 3.0 then
+                            return "abort", string.format("Spinner did not auto-wake <=20m after %.1fs: dist=%.1f omega=%.2f",
+                                elapsedRet, garageSys:GetSpinnerPlayerDist(), garageSys:GetSpinnerOmega())
+                        end
+                        return "wait"
+                    end
+                    local wakeOmega = math.abs(garageSys:GetSpinnerOmega())
+                    if wakeOmega < 4.0 then
+                        return "abort", string.format("Spinner woke below 4.0 rad/s floor: %.2f", wakeOmega)
+                    end
+                    return "done", string.format("spinner 20m proximity OK: paused >20m, auto-woke <=20m (omega=%.2f)", wakeOmega)
+                end
+            end
+        })
         table.insert(steps, {
             name = "despawn_maimai_spinner",
             fn = function(ctx, _)

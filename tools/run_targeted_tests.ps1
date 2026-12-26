@@ -12,6 +12,7 @@
 param(
     [string[]]$Files = @(),
     [string]$GameDir = '',
+    [string]$SavedGamesDir = '',
     [string]$SaveFixture = '',
     [switch]$RunLive,
     [switch]$DryRun
@@ -100,41 +101,95 @@ $scenariosCsv = $selectedScenarios -join ','
 
 $plannedCommands = New-Object System.Collections.ArrayList
 if ($needVerify2079) {
-    [void]$plannedCommands.Add('powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\verify_2079.ps1 -RunNegativeCompileTest')
+    [void]$plannedCommands.Add('powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tools\verify_2079.ps1 -RunNegativeCompileTest')
 }
 if ($needGitlSelfTest) {
-    [void]$plannedCommands.Add('powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_live_tests.ps1 -SelfTest')
+    [void]$plannedCommands.Add('powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tools\run_live_tests.ps1 -SelfTest')
+}
+
+function Format-CliDisplay {
+    param([string[]]$Tokens)
+    $out = New-Object System.Collections.ArrayList
+    foreach ($tok in $Tokens) {
+        if ($tok -match '\s') {
+            [void]$out.Add('"' + $tok + '"')
+        } else {
+            [void]$out.Add($tok)
+        }
+    }
+    return ($out -join ' ')
 }
 
 $liveCmdArgs = @()
+$liveCmdDisplay = ''
+$innerCmdDisplay = ''
 if ($RunLive -or $DryRun) {
     $gameArg = if ([string]::IsNullOrWhiteSpace($GameDir)) { '<GameDir>' } else { $GameDir }
+    $savedGamesArg = $SavedGamesDir
+    if ([string]::IsNullOrWhiteSpace($savedGamesArg)) {
+        if ($RunLive) {
+            $savedGamesArg = Join-Path (Join-Path (Join-Path $env:USERPROFILE 'Saved Games') 'CD Projekt Red') 'Cyberpunk 2077'
+        } else {
+            $savedGamesArg = '<SavedGames>'
+        }
+    }
+    $innerArgs = @(
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy', 'Bypass',
+        '-File', (Join-Path $PSScriptRoot 'run_live_tests.ps1'),
+        '-GameDir', $gameArg,
+        '-SavedGamesDir', $savedGamesArg,
+        '-LaunchGame',
+        '-ExitAfterRun',
+        '-Scenarios', $scenariosCsv
+    )
+    if (-not [string]::IsNullOrWhiteSpace($SaveFixture)) {
+        $innerArgs += @('-SaveFixture', $SaveFixture)
+    }
+
+    $childTokens = @('powershell.exe') + $innerArgs
+    $innerCmdDisplay = Format-CliDisplay -Tokens $childTokens
+
     $heldLocks = [string]$env:CP_LOCK_HELD_RESOURCES
     if ([string]::IsNullOrWhiteSpace($heldLocks)) {
-        $liveCmdDisplay = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 run -LockProfile gitl_live_test -Worktree `"$RepoRoot`" -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 -Command powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,.\tools\run_live_tests.ps1,-GameDir,$gameArg,-LaunchGame,-ExitAfterRun,-Scenarios,$scenariosCsv"
-        $liveCmdArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'cp_lock.ps1'), 'run', '-LockProfile', 'gitl_live_test', '-Worktree', $RepoRoot, '-AcquireTimeoutSeconds', '600', '-MaxRunSeconds', '900', '-Command', "powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,.\tools\run_live_tests.ps1,-GameDir,$gameArg,-LaunchGame,-ExitAfterRun,-Scenarios,$scenariosCsv")
+        $childJson = ConvertTo-Json -InputObject $childTokens -Compress
+        $childB64  = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($childJson))
+        $liveCmdArgs = @(
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy', 'Bypass',
+            '-File', (Join-Path $PSScriptRoot 'cp_lock.ps1'),
+            'run',
+            '-LockProfile', 'gitl_live_test',
+            '-Worktree', $RepoRoot,
+            '-GameDir', $gameArg,
+            '-SavedGamesDir', $savedGamesArg,
+            '-AcquireTimeoutSeconds', '600',
+            '-MaxRunSeconds', '900',
+            '-CommandBase64', $childB64
+        )
     } else {
-        $liveCmdDisplay = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_live_tests.ps1 -GameDir `"$gameArg`" -LaunchGame -ExitAfterRun -Scenarios $scenariosCsv"
-        $liveCmdArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_live_tests.ps1'), '-GameDir', $gameArg, '-LaunchGame', '-ExitAfterRun', '-Scenarios', $scenariosCsv)
+        $liveCmdArgs = $innerArgs
     }
-    if (-not [string]::IsNullOrWhiteSpace($SaveFixture)) {
-        $liveCmdDisplay += " -SaveFixture `"$SaveFixture`""
-    }
+
+    $liveCmdDisplay = Format-CliDisplay -Tokens (@('powershell.exe') + $liveCmdArgs)
 }
 
 if ($DryRun) {
     Write-Output ("TARGETED_DRYRUN files={0} scenarios={1}" -f $changedFiles.Count, $scenariosCsv)
     foreach ($c in $plannedCommands) { Write-Output ("  OFFLINE: $c") }
     Write-Output ("  LIVE:    $liveCmdDisplay")
+    Write-Output ("  INNER:   $innerCmdDisplay")
     exit 0
 }
 
 if ($needVerify2079) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify_2079.ps1') -RunNegativeCompileTest
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify_2079.ps1') -RunNegativeCompileTest
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 if ($needGitlSelfTest) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_live_tests.ps1') -SelfTest
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_live_tests.ps1') -SelfTest
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 if ($RunLive) {

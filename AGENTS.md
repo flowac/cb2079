@@ -34,9 +34,10 @@ All sibling repos (`cb2076`, `cb2078`, `cb2079`) coordinate through the **single
 - **Isolated Worktrees & Unique Temp Dirs**: Parallel agents working on the same repo MUST use separate `git worktree add` directories so per-worktree lock `workspace:<hash>` does not serialize independent edits. All offline verify/build scripts MUST use unique per-process temp directories (`%TEMP%\cb2079_<name>_<pid>_<guid>`) so parallel runs never collide.
 - **Always Wrap Live Game Tests & Exclusive Host Jobs**: Every live GITL test (`run_live_tests.ps1 -LaunchGame` / `run_targeted_tests.ps1 -RunLive`), deployment, Blender MCP session, or GPU/TTS job MUST run through `tools/cp_lock.ps1` with finite `-AcquireTimeoutSeconds` and `-MaxRunSeconds`:
   ```powershell
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 run `
-    -LockProfile gitl_live_test -Worktree "<Worktree>" -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 `
-    -Command powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,.\tools\run_targeted_tests.ps1,-RunLive
+  powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 run `
+    -LockProfile gitl_live_test -Worktree "<Worktree>" -GameDir "<GameDir>" -SavedGamesDir "<SavedGames>" `
+    -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 `
+    -Command powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tools\run_targeted_tests.ps1 -RunLive -GameDir "<GameDir>" -SavedGamesDir "<SavedGames>"
   ```
 - **No Nested Lock-Upgrade / Self-Deadlock**: Never invoke `cp_lock.ps1 run` targeting the same worktree or overlapping locks while already holding a daemon `cp_lock.ps1 hold` lease in an ancestor or peer process. Nested `cp_lock.ps1 run` calls inside an active `run` lease automatically skip already-held resources via `CP_LOCK_HELD_RESOURCES` and exit `2` if they attempt to acquire any lock outside the parent lease.
 - **Immutable Vanilla Cache for Offline Verify**: Offline REDscript verification MUST compile against `%LOCALAPPDATA%\cp_broker\vanilla_251_cache\` (initialized/verified via `tools/init_vanilla_cache.ps1`), never mutating or writing into `<GameDir>`.

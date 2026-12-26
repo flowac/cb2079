@@ -646,7 +646,7 @@ Start-Sleep -Seconds 60
         Assert-True ([System.IO.File]::Exists((Join-Path $dstCet 'db.sqlite3'))) 'CET db.sqlite3 preserved'
         Assert-True ([System.IO.File]::Exists((Join-Path $dstCet 'live_debug.txt'))) 'CET live_debug.txt preserved'
         Assert-True ([System.IO.File]::Exists((Join-Path $dstCet 'init.lua'))) 'CET init.lua copied'
-        Assert-True ([System.IO.File]::Exists((Join-Path $gd '.cp_deployed_marker.json'))) 'Marker written'
+        Assert-True ([System.IO.File]::Exists((Join-Path $gd '.cp_deployed_marker_Edgerunners2079.json'))) 'Per-mod marker written'
 
         # 9d. Second deploy skips (0 copies)
         $rDep2 = Invoke-PsSync -ScriptPath $DeployPs1 -ArgList @('-SourceDir', $src, '-GameDir', $gd, '-GameProcessName', 'MockCyberpunk2077')
@@ -662,6 +662,36 @@ Start-Sleep -Seconds 60
         Assert-Equal $rDep3.ExitCode 0 'Deploy 3 failed'
         $mtimeAfter = (New-Object System.IO.FileInfo($dstMainArch)).LastWriteTimeUtc.Ticks
         Assert-Equal $mtimeAfter $mtimeBefore 'Unchanged archive mtime must remain identical on script-only edit'
+
+        # 9f. Per-mod marker isolation, missing-file redeploy, and clean -Uninstall
+        $otherMarker = Join-Path $gd '.cp_deployed_marker_OtherMod.json'
+        [System.IO.File]::WriteAllText($otherMarker, '{"mod_folder_name":"OtherMod","content_sha256":"OTHER"}')
+        $legacyMarker = Join-Path $gd '.cp_deployed_marker.json'
+        [System.IO.File]::WriteAllText($legacyMarker, '{"mod_folder_name":"Edgerunners2079","content_sha256":"OLD"}')
+
+        # Deleting a deployed archive must force redeploy instead of DEPLOY_SKIPPED
+        [System.IO.File]::Delete($dstMainArch)
+        $rDep4 = Invoke-PsSync -ScriptPath $DeployPs1 -ArgList @('-SourceDir', $src, '-GameDir', $gd, '-GameProcessName', 'MockCyberpunk2077')
+        Assert-Equal $rDep4.ExitCode 0 'Deploy 4 after missing file failed'
+        Assert-True ($rDep4.Stdout -match 'DEPLOY_OK') "Expected DEPLOY_OK after deleting deployed archive, got: $($rDep4.Stdout)"
+        Assert-True ([System.IO.File]::Exists($dstMainArch)) 'Deleted archive restored by redeploy'
+        Assert-True ([System.IO.File]::Exists($otherMarker)) 'Sibling mod marker preserved after deploy'
+
+        # -Uninstall removes Edgerunners2079 payload + markers while leaving OtherMod & CET db/logs intact
+        $rUn = Invoke-PsSync -ScriptPath $DeployPs1 -ArgList @('-GameDir', $gd, '-Uninstall', '-GameProcessName', 'MockCyberpunk2077')
+        Assert-Equal $rUn.ExitCode 0 "Uninstall failed: $($rUn.Stderr)"
+        Assert-True ($rUn.Stdout -match 'UNINSTALL_OK') "Expected UNINSTALL_OK, got: $($rUn.Stdout)"
+        Assert-True (-not [System.IO.Directory]::Exists((Join-Path $gd 'r6\scripts\Edgerunners2079'))) 'Mod scripts removed by -Uninstall'
+        Assert-True (-not [System.IO.Directory]::Exists((Join-Path $gd 'r6\tweaks\Edgerunners2079'))) 'Mod tweaks removed by -Uninstall'
+        Assert-True (-not [System.IO.File]::Exists($dstMainArch)) 'Mod archive removed by -Uninstall'
+        Assert-True (-not [System.IO.File]::Exists((Join-Path $dstArch 'Edgerunners2079.xl'))) 'Mod xl removed by -Uninstall'
+        Assert-True (-not [System.IO.File]::Exists((Join-Path $dstCet 'init.lua'))) 'Mod CET init.lua removed by -Uninstall'
+        Assert-True (-not [System.IO.File]::Exists((Join-Path $gd '.cp_deployed_marker_Edgerunners2079.json'))) 'Per-mod marker removed by -Uninstall'
+        Assert-True (-not [System.IO.File]::Exists($legacyMarker)) 'Matching legacy marker removed by -Uninstall'
+        Assert-True ([System.IO.File]::Exists($otherMarker)) 'Sibling mod marker preserved by -Uninstall'
+        Assert-True ([System.IO.File]::Exists((Join-Path $dstArch 'OtherMod.archive'))) 'OtherMod.archive preserved by -Uninstall'
+        Assert-True ([System.IO.File]::Exists((Join-Path $dstOtherScripts 'Keep.reds'))) 'OtherMod script preserved by -Uninstall'
+        Assert-True ([System.IO.File]::Exists((Join-Path $dstCet 'db.sqlite3'))) 'CET db.sqlite3 preserved by -Uninstall'
     }
 
     # -----------------------------------------------------------------------
@@ -720,6 +750,56 @@ Start-Sleep -Seconds 60
         [System.IO.File]::WriteAllText($cachedBundle, 'TAMPERED_CACHE')
         $rV2 = Invoke-PsSync -ScriptPath $InitCachePs1 -ArgList @('-CacheDir', $cache, '-VerifyOnly')
         Assert-True ($rV2.ExitCode -ne 0) 'VerifyOnly must fail on tampered cache'
+    }
+
+    # -----------------------------------------------------------------------
+    # Test 11: NUL stdin anti-hang, -CommandBase64 flag isolation, deploy fail-fast
+    # -----------------------------------------------------------------------
+    Run-TestCase 'Test 11: NUL stdin anti-hang, -CommandBase64, deploy fail-fast' {
+        $wt11 = Assert-InSandbox (Join-Path $SandboxRoot 't11_wt')
+        $br11 = Assert-InSandbox (Join-Path $SandboxRoot 't11_broker')
+        $gd11 = Assert-InSandbox (Join-Path $SandboxRoot 't11_gamedir')
+        foreach ($d in @($wt11, $br11, $gd11)) { [System.IO.Directory]::CreateDirectory($d) | Out-Null }
+
+        # 11a. Interactive Read-Host inside cp_lock.ps1 run must complete < 5s (hStdInput bound to NUL)
+        $nulTokens = @('powershell.exe', '-NoProfile', '-Command', "Read-Host 'prompt'; exit 0")
+        $nulB64 = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $nulTokens -Compress)))
+        $swNul = [System.Diagnostics.Stopwatch]::StartNew()
+        $rNul = Invoke-PsSync -ScriptPath $CpLockPs1 -ArgList @(
+            'run', '-LockProfile', 'offline_verify', '-Worktree', $wt11, '-BrokerRoot', $br11,
+            '-AcquireTimeoutSeconds', '10', '-MaxRunSeconds', '10',
+            '-CommandBase64', $nulB64
+        )
+        $swNul.Stop()
+        Assert-Equal $rNul.ExitCode 0 "NUL stdin Read-Host failed: $($rNul.Stderr)"
+        Assert-True ($swNul.Elapsed.TotalSeconds -lt 5.0) ("Read-Host under cp_lock.ps1 took too long ({0:N2}s >= 5s)" -f $swNul.Elapsed.TotalSeconds)
+
+        # 11b. -CommandBase64 passes duplicate -GameDir / -SavedGamesDir flags with zero ParameterAlreadyBound
+        $echoScript = Join-Path $wt11 'echo_args.ps1'
+        [System.IO.File]::WriteAllText($echoScript, "param([string]`$GameDir='', [string]`$SavedGamesDir='')`nWrite-Output (`"G=`$GameDir|S=`$SavedGamesDir`")`nexit 0`n")
+        $childTokens = @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $echoScript, '-GameDir', 'C:\Fake Game Dir', '-SavedGamesDir', 'C:\Fake Saves')
+        $childJson = ConvertTo-Json -InputObject $childTokens -Compress
+        $childB64  = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($childJson))
+        $rB64 = Invoke-PsSync -ScriptPath $CpLockPs1 -ArgList @(
+            'run', '-LockProfile', 'offline_verify', '-Worktree', $wt11, '-BrokerRoot', $br11,
+            '-GameDir', $gd11, '-SavedGamesDir', $wt11,
+            '-AcquireTimeoutSeconds', '10', '-MaxRunSeconds', '15',
+            '-CommandBase64', $childB64
+        )
+        Assert-Equal $rB64.ExitCode 0 "-CommandBase64 failed: $($rB64.Stderr)"
+        Assert-True ($rB64.Stdout -match 'G=C:\\Fake Game Dir\|S=C:\\Fake Saves') "Expected exact child args, got: $($rB64.Stdout)"
+
+        # 11c. deploy_to_gamedir.ps1 with omitted -GameDir fails fast (non-zero, no interactive prompt)
+        $swDep = [System.Diagnostics.Stopwatch]::StartNew()
+        $rNoGd = Invoke-PsSync -ScriptPath $DeployPs1 -ArgList @('-DryRun', '-GameProcessName', 'MockCyberpunk2077')
+        $swDep.Stop()
+        Assert-True ($rNoGd.ExitCode -ne 0) 'deploy_to_gamedir.ps1 must fail fast when -GameDir is omitted'
+        Assert-True ($swDep.Elapsed.TotalSeconds -lt 5.0) ("deploy_to_gamedir.ps1 stalled on missing -GameDir ({0:N2}s)" -f $swDep.Elapsed.TotalSeconds)
+
+        # 11d. deploy_to_gamedir.ps1 with omitted -SourceDir defaults cleanly to repo root
+        $rDefSrc = Invoke-PsSync -ScriptPath $DeployPs1 -ArgList @('-GameDir', $gd11, '-DryRun', '-GameProcessName', 'MockCyberpunk2077')
+        Assert-Equal $rDefSrc.ExitCode 0 "deploy_to_gamedir.ps1 omitted -SourceDir failed: $($rDefSrc.Stderr)"
+        Assert-True ($rDefSrc.Stdout -match 'DEPLOY_DRYRUN') "Expected DEPLOY_DRYRUN with default SourceDir, got: $($rDefSrc.Stdout)"
     }
 } finally {
     foreach ($p in @($TrackedProcs)) {

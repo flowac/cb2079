@@ -228,6 +228,50 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func GetSpinnerCumulativeRad() -> Float { return this.m_spinnerCumulativeRad; }
     public func GetSpinnerOmega() -> Float { return this.m_spinnerOmega; }
     public func IsSpinnerLoopRunning() -> Bool { return this.m_spinnerTickRunning; }
+    public func GetSpinnerMinIdleOmega() -> Float { return 4.5; }
+
+    public func GetSpinnerPlayerDist() -> Float {
+        let veh: ref<VehicleObject> = this.m_spinnerVehicle;
+        let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
+        if !IsDefined(veh) || !veh.IsAttached() || !IsDefined(player) {
+            return 9999.0;
+        }
+        return Vector4.Distance(player.GetWorldPosition(), veh.GetWorldPosition());
+    }
+
+    public func IsSpinnerWithinPlayerRange() -> Bool {
+        let veh: ref<VehicleObject> = this.m_spinnerVehicle;
+        let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
+        if !IsDefined(veh) || !veh.IsAttached() || !IsDefined(player) {
+            return false;
+        }
+        return Vector4.DistanceSquared(player.GetWorldPosition(), veh.GetWorldPosition()) <= 400.0;
+    }
+
+    public func TryWakeSpinnerIfWithinRange(player: ref<PlayerPuppet>) -> Void {
+        if this.m_spinnerTickRunning || !IsDefined(player) {
+            return;
+        }
+        let veh: ref<VehicleObject> = this.m_spinnerVehicle;
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return;
+        }
+        if Vector4.DistanceSquared(player.GetWorldPosition(), veh.GetWorldPosition()) <= 400.0 {
+            if AbsF(this.m_spinnerOmega) < 4.5 {
+                this.m_spinnerOmega = this.m_spinnerOmega < 0.0 ? -4.5 : 4.5;
+            }
+            this.EnsureSpinnerTickLoopStarted();
+        }
+    }
+
+    private func PauseSpinnerTickLoop() -> Void {
+        this.m_spinnerTickGen += 1;
+        this.m_spinnerTickRunning = false;
+        let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(this.GetGameInstance());
+        if IsDefined(ds) {
+            ds.CancelDelay(this.m_spinnerTickDelayId);
+        }
+    }
 
     private func InvalidateSpinnerComponentCache() -> Void {
         this.m_spinnerVehComp = null;
@@ -343,12 +387,18 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return applied;
     }
 
-    private func StepSpinnerPhysics(dt: Float, signedFwdSpeed: Float) -> Float {
+    private func StepSpinnerPhysics(dt: Float, signedFwdSpeed: Float, within20m: Bool) -> Float {
         let targetOmega: Float = ClampF(signedFwdSpeed / 0.32, -45.0, 45.0);
         if AbsF(signedFwdSpeed) <= 0.8 || (this.m_spinnerOmega * targetOmega >= 0.0 && AbsF(this.m_spinnerOmega) > AbsF(targetOmega)) {
-            // Freewheel coast-down with low bearing drag (~5-7s glide at stoplights)
-            this.m_spinnerOmega *= MaxF(0.0, 1.0 - 0.55 * dt);
-            if AbsF(this.m_spinnerOmega) < 0.08 {
+            // Freewheel coast-down: silky 0.55/s glide & >= 4.5 rad/s idle show-spin while V is <= 20m;
+            // brisk 2.5/s wind-down to OFF once V walks > 20m away from a parked car.
+            let dragRate: Float = within20m ? 0.55 : 2.5;
+            this.m_spinnerOmega *= MaxF(0.0, 1.0 - dragRate * dt);
+            if within20m {
+                if AbsF(this.m_spinnerOmega) < 4.5 {
+                    this.m_spinnerOmega = this.m_spinnerOmega < 0.0 ? -4.5 : 4.5;
+                }
+            } else if AbsF(this.m_spinnerOmega) < 0.08 {
                 this.m_spinnerOmega = 0.0;
             }
         } else {
@@ -382,11 +432,21 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_spinnerLastSimTime = nowSim;
         this.m_spinnerTickCount += 1;
 
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        let within20m: Bool = IsDefined(player) && Vector4.DistanceSquared(player.GetWorldPosition(), veh.GetWorldPosition()) <= 400.0;
+
         let vel: Vector4 = veh.GetLinearVelocity();
         let fwd: Vector4 = veh.GetWorldForward();
         let signedFwdSpeed: Float = vel.X * fwd.X + vel.Y * fwd.Y;
 
-        let dAngle: Float = this.StepSpinnerPhysics(dt, signedFwdSpeed);
+        // Turn spinners off cleanly whenever V is > 20m away from a parked car (preserve m_spinnerVehicle for auto-wake <= 20m)
+        if !within20m && AbsF(signedFwdSpeed) < 0.8 {
+            this.m_spinnerOmega = 0.0;
+            this.PauseSpinnerTickLoop();
+            return;
+        }
+
+        let dAngle: Float = this.StepSpinnerPhysics(dt, signedFwdSpeed, within20m);
 
         if !this.m_spinnerCompsBound {
             if this.BindSpinnerComponents(veh) <= 0 {
@@ -416,9 +476,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             }
         }
 
-        // Sleep when parked at rest (auto-wakes via DriftPhysicsSystem when speed > 0.8 m/s on Kit #5)
-        if AbsF(this.m_spinnerOmega) < 0.05 && AbsF(signedFwdSpeed) < 0.3 {
-            this.StopSpinnerTickLoop();
+        // Only turn off spinners when V is > 20m away and parked at rest (auto-wakes on re-entry <= 20m)
+        if !within20m && AbsF(this.m_spinnerOmega) < 0.05 && AbsF(signedFwdSpeed) < 0.8 {
+            this.PauseSpinnerTickLoop();
             return;
         }
         this.ScheduleNextSpinnerTick(gen);
@@ -475,13 +535,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let veh: ref<VehicleObject> = request.vehicle;
         if IsDefined(veh) {
             this.m_lastAttachedVehicle = veh;
-            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-            if IsDefined(stateSys) {
-                let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
-                if slot >= 0 && stateSys.IsSlotLostOrImpounded(slot) {
-                    stateSys.RevokeAllRecordsForSlot(slot);
-                    return;
-                }
+            let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(this.GetGameInstance());
+            if IsDefined(lossSys) {
+                lossSys.ApplyVehicleHpClamp(veh);
             }
             this.ApplyPersistedSlotCustomizations(veh);
         }
@@ -537,6 +593,28 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return ok;
     }
 
+    public func FullRepairVehicle(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return false;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        veh.DestructionResetGrid();
+        veh.DestructionResetGlass();
+        let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
+        if IsDefined(sps) {
+            sps.RequestSettingStatPoolMaxValue(Cast<StatsObjectID>(veh.GetEntityID()), gamedataStatPoolType.Health, veh);
+        }
+        let re: ref<VehicleRepairEvent> = new VehicleRepairEvent();
+        veh.QueueEvent(re);
+        GameObjectEffectHelper.BreakEffectLoopEvent(veh, n"damage_engine_stage1");
+        GameObjectEffectHelper.BreakEffectLoopEvent(veh, n"damage_engine_stage1b");
+        GameObjectEffectHelper.BreakEffectLoopEvent(veh, n"damage_engine_stage2");
+        GameObjectEffectHelper.BreakEffectLoopEvent(veh, n"damage_engine_stage2b");
+        GameObjectEffectHelper.BreakEffectLoopEvent(veh, n"damage_engine_stage3");
+        GameObjectEffectHelper.BreakEffectLoopEvent(veh, n"fire");
+        return true;
+    }
+
     public func RepairCurrentVehicleBodywork() -> Bool {
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
@@ -549,9 +627,8 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             if IsDefined(hudSys) { hudSys.ShowBanner("NEED 750 E$ FOR BODYWORK REPAIR"); }
             return false;
         }
-        veh.DestructionResetGrid();
-        veh.DestructionResetGlass();
-        if IsDefined(hudSys) { hudSys.ShowBanner("BODYWORK & GLASS REPAIRED (-750 E$)"); }
+        this.FullRepairVehicle(veh);
+        if IsDefined(hudSys) { hudSys.ShowBanner("ENGINE, BODYWORK & GLASS REPAIRED (-750 E$)"); }
         return true;
     }
 
@@ -1154,8 +1231,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
         if IsDefined(liveVeh) {
-            liveVeh.DestructionResetGrid();
-            liveVeh.DestructionResetGlass();
+            this.FullRepairVehicle(liveVeh);
         }
         return true;
     }
@@ -1169,8 +1245,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !stateSys.TrySpendMoney(750) {
             return false;
         }
-        veh.DestructionResetGrid();
-        veh.DestructionResetGlass();
+        this.FullRepairVehicle(veh);
         return true;
     }
 

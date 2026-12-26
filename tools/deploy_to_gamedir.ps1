@@ -12,18 +12,16 @@
 
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$SourceDir,
-
-    [Parameter(Mandatory = $true)]
-    [string]$GameDir,
+    [string]$SourceDir = '',
+    [string]$GameDir = '',
 
     [string]$ModFolderName = 'Edgerunners2079',
     [string]$CetModName = 'Edgerunners2079Dev',
     [string]$ArchivePrefix = '',
     [string]$GameProcessName = 'Cyberpunk2077',
     [switch]$Force,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$Uninstall
 )
 
 Set-StrictMode -Version Latest
@@ -183,19 +181,18 @@ Assert-SafeToken -Value $ModFolderName -ParamName 'ModFolderName'
 Assert-SafeToken -Value $CetModName -ParamName 'CetModName'
 Assert-SafeToken -Value $ArchivePrefix -ParamName 'ArchivePrefix'
 
-$SourceFull = Normalize-FullDir $SourceDir
-$GameFull   = Normalize-FullDir $GameDir
-
-if (-not [System.IO.Directory]::Exists($SourceFull)) {
-    throw "SourceDir does not exist: $SourceFull"
+if ([string]::IsNullOrWhiteSpace($GameDir)) {
+    throw 'Missing required -GameDir parameter.'
 }
+$GameFull = Normalize-FullDir $GameDir
 if (-not [System.IO.Directory]::Exists($GameFull)) {
     throw "GameDir does not exist: $GameFull"
 }
 
 $runningGame = @(Get-Process -Name $GameProcessName -ErrorAction SilentlyContinue)
 if ($runningGame.Count -gt 0) {
-    [Console]::Error.WriteLine("Refusing deploy: process '$GameProcessName' is currently running (PID $($runningGame[0].Id)).")
+    $opName = if ($Uninstall) { 'uninstall' } else { 'deploy' }
+    [Console]::Error.WriteLine("Refusing ${opName}: process '$GameProcessName' is currently running (PID $($runningGame[0].Id)).")
     exit 21
 }
 
@@ -211,6 +208,77 @@ $DstCetDir     = Join-Path $DstCetParent $CetModName
 Assert-StrictChildDir -ParentDir $DstScriptsParent -ChildDir $DstScriptsDir -Label 'r6/scripts'
 Assert-StrictChildDir -ParentDir $DstTweaksParent -ChildDir $DstTweaksDir -Label 'r6/tweaks'
 Assert-StrictChildDir -ParentDir $DstCetParent -ChildDir $DstCetDir -Label 'CET mods'
+
+$markerPath = Join-Path $GameFull (".cp_deployed_marker_{0}.json" -f $ModFolderName)
+$legacyMarkerPath = Join-Path $GameFull '.cp_deployed_marker.json'
+
+if ($Uninstall) {
+    $removeTargets = New-Object System.Collections.ArrayList
+    if ([System.IO.Directory]::Exists($DstScriptsDir)) { [void]$removeTargets.Add(@{ Kind = 'Dir'; Path = $DstScriptsDir }) }
+    if ([System.IO.Directory]::Exists($DstTweaksDir))  { [void]$removeTargets.Add(@{ Kind = 'Dir'; Path = $DstTweaksDir }) }
+    if ([System.IO.Directory]::Exists($DstArchiveDir)) {
+        $uArch = @(Get-ChildItem -LiteralPath $DstArchiveDir -Filter ($ArchivePrefix + '*.archive') -File -ErrorAction SilentlyContinue)
+        $uXls  = @(Get-ChildItem -LiteralPath $DstArchiveDir -Filter ($ArchivePrefix + '*.xl') -File -ErrorAction SilentlyContinue)
+        foreach ($uf in ($uArch + $uXls)) {
+            if ($null -ne $uf) { [void]$removeTargets.Add(@{ Kind = 'File'; Path = $uf.FullName }) }
+        }
+    }
+    if ([System.IO.Directory]::Exists($DstCetDir)) {
+        foreach ($cfName in @('init.lua', 'scenarios.lua')) {
+            $cfFull = Join-Path $DstCetDir $cfName
+            if ([System.IO.File]::Exists($cfFull)) { [void]$removeTargets.Add(@{ Kind = 'File'; Path = $cfFull }) }
+        }
+    }
+    if ([System.IO.File]::Exists($markerPath)) {
+        [void]$removeTargets.Add(@{ Kind = 'File'; Path = $markerPath })
+    }
+    if ([System.IO.File]::Exists($legacyMarkerPath)) {
+        try {
+            $lm = Get-Content -Path $legacyMarkerPath -Raw | ConvertFrom-Json
+            $lmMod = [string](Get-JsonProp $lm 'mod_folder_name' '')
+            if ($lmMod.Equals($ModFolderName, [StringComparison]::OrdinalIgnoreCase)) {
+                [void]$removeTargets.Add(@{ Kind = 'File'; Path = $legacyMarkerPath })
+            }
+        } catch {}
+    }
+
+    if ($DryRun) {
+        Write-Output "UNINSTALL_DRYRUN mod=$ModFolderName targets=$($removeTargets.Count)"
+        exit 0
+    }
+
+    $removedCount = 0
+    foreach ($t in $removeTargets) {
+        if ($t.Kind -eq 'Dir') {
+            if ([System.IO.Directory]::Exists($t.Path)) {
+                [System.IO.Directory]::Delete($t.Path, $true)
+                $removedCount++
+            }
+        } else {
+            if ([System.IO.File]::Exists($t.Path)) {
+                [System.IO.File]::Delete($t.Path)
+                $removedCount++
+            }
+        }
+    }
+    if ([System.IO.Directory]::Exists($DstCetDir)) {
+        $remainingCet = @(Get-ChildItem -LiteralPath $DstCetDir -Force -ErrorAction SilentlyContinue)
+        if ($remainingCet.Count -eq 0) {
+            [System.IO.Directory]::Delete($DstCetDir, $false)
+            $removedCount++
+        }
+    }
+    Write-Output "UNINSTALL_OK mod=$ModFolderName removed=$removedCount"
+    exit 0
+}
+
+if ([string]::IsNullOrWhiteSpace($SourceDir)) {
+    $SourceDir = Split-Path -Parent $PSScriptRoot
+}
+$SourceFull = Normalize-FullDir $SourceDir
+if (-not [System.IO.Directory]::Exists($SourceFull)) {
+    throw "SourceDir does not exist: $SourceFull"
+}
 
 $SrcScriptsDir = Join-Path (Join-Path (Join-Path $SourceFull 'r6') 'scripts') $ModFolderName
 $SrcTweaksDir  = Join-Path (Join-Path (Join-Path $SourceFull 'r6') 'tweaks') $ModFolderName
@@ -238,16 +306,23 @@ foreach ($pair in @(
 }
 
 $allowlistedArchives = New-Object System.Collections.ArrayList
+$voicePackArchives = New-Object System.Collections.ArrayList
 if ([System.IO.Directory]::Exists($SrcArchiveDir)) {
     $archCandidates = @(Get-ChildItem -LiteralPath $SrcArchiveDir -File | Sort-Object Name)
     foreach ($af in $archCandidates) {
         $isMatchingArchive = ($af.Name -like ($ArchivePrefix + '*.archive'))
         $isMatchingXl      = ($af.Name -like ($ArchivePrefix + '*.xl'))
         if ($isMatchingArchive -or $isMatchingXl) {
+            if ($af.Name -like ($ArchivePrefix + '_Voices_*.archive')) {
+                [void]$voicePackArchives.Add($af.Name)
+            }
             [void]$allowlistedArchives.Add($af)
             $h = Get-FileSha256Hex $af.FullName
             [void]$manifestLines.Add(("archive/{0}:{1}" -f $af.Name.ToLowerInvariant(), $h))
         }
+    }
+    if ($voicePackArchives.Count -gt 1) {
+        throw "Refusing deploy: multiple competing voice packs found in '$SrcArchiveDir': $($voicePackArchives -join ', '). Keep only one ${ArchivePrefix}_Voices_*.archive in archive/pc/mod/."
     }
 }
 
@@ -267,15 +342,40 @@ $manifestArray = @($manifestLines)
 [Array]::Sort($manifestArray, [StringComparer]::Ordinal)
 $contentHash = Get-StringSha256Hex ($manifestArray -join "`n")
 
-$markerPath = Join-Path $GameFull '.cp_deployed_marker.json'
 if (-not $Force -and [System.IO.File]::Exists($markerPath)) {
     try {
         $existingMarker = Get-Content -Path $markerPath -Raw | ConvertFrom-Json
         $prevHash = [string](Get-JsonProp $existingMarker 'content_sha256' '')
         $prevMod  = [string](Get-JsonProp $existingMarker 'mod_folder_name' '')
         if ($prevHash.Equals($contentHash, [StringComparison]::OrdinalIgnoreCase) -and $prevMod.Equals($ModFolderName, [StringComparison]::OrdinalIgnoreCase)) {
-            Write-Output "DEPLOY_SKIPPED content_sha256=$contentHash copies=0"
-            exit 0
+            $payloadIntact = $true
+            if ([System.IO.Directory]::Exists($SrcScriptsDir) -and (@(Get-ChildItem -LiteralPath $SrcScriptsDir -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) -and (-not [System.IO.Directory]::Exists($DstScriptsDir))) {
+                $payloadIntact = $false
+            }
+            if ($payloadIntact -and [System.IO.Directory]::Exists($SrcTweaksDir) -and (@(Get-ChildItem -LiteralPath $SrcTweaksDir -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) -and (-not [System.IO.Directory]::Exists($DstTweaksDir))) {
+                $payloadIntact = $false
+            }
+            if ($payloadIntact) {
+                foreach ($af in $allowlistedArchives) {
+                    if (-not [System.IO.File]::Exists((Join-Path $DstArchiveDir $af.Name))) {
+                        $payloadIntact = $false
+                        break
+                    }
+                }
+            }
+            if ($payloadIntact) {
+                foreach ($cfPath in $cetFilesToCopy) {
+                    $cfName = [System.IO.Path]::GetFileName($cfPath)
+                    if (-not [System.IO.File]::Exists((Join-Path $DstCetDir $cfName))) {
+                        $payloadIntact = $false
+                        break
+                    }
+                }
+            }
+            if ($payloadIntact) {
+                Write-Output "DEPLOY_SKIPPED content_sha256=$contentHash copies=0"
+                exit 0
+            }
         }
     } catch {}
 }

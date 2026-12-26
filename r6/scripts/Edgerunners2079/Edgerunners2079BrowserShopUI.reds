@@ -270,10 +270,7 @@ private func Cb2079RenderShopPage() -> Void {
         let isOwned: Bool = (unlockedMask & Edgerunners2079StateSystem.SlotBit(s)) != 0;
         let showSlot: Bool = (s <= 4) || isOwned || stateSys.IsSlotLostOrImpounded(s);
         if showSlot && slotY < 515.0 {
-            let statusTag: String = "OWNED";
-            if stateSys.IsSlotImpounded(s) { statusTag = "IMPOUND"; }
-            else if stateSys.IsSlotLost(s) { statusTag = "TOTALED"; }
-            else if !isOwned { statusTag = "LOCKED"; }
+            let statusTag: String = isOwned ? "OWNED" : "LOCKED";
             let tierStr: String = (s >= 1 && s <= 4) ? (" T" + IntToString(stateSys.GetSlotTier(s))) : "";
             let rowLabel: String = "[" + IntToString(s) + "] " + stateSys.GetSlotDisplayName(s) + tierStr + " (" + statusTag + ")";
             let rBg: HDRColor = (s == this.m_cb2079SelectedSlot) ? activeBg : panelBg;
@@ -422,7 +419,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             if IsDefined(garageSys) && garageSys.UpgradeSlotModularPart(data.paramA, data.paramB) {
                 this.m_cb2079ToastMsg = "INSTALLED " + this.Cb2079CategoryName(data.paramB) + "! Summon outdoors to deploy!";
             } else {
-                this.m_cb2079ToastMsg = "UPGRADE BLOCKED (INSUFFICIENT EDDIES, MAXED, OR CAR LOST)";
+                this.m_cb2079ToastMsg = "UPGRADE BLOCKED (INSUFFICIENT EDDIES OR MAXED)";
             }
             break;
         case 4:
@@ -498,7 +495,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
                 if garageSys.SetSlotStancePreset(data.paramA, nextS) {
                     this.m_cb2079ToastMsg = "RIDE HEIGHT STANCE: " + garageSys.GetStanceDisplayName(nextS) + " (AUTO-CAMBER PAIRED)";
                 } else {
-                    this.m_cb2079ToastMsg = "STANCE CHANGE BLOCKED (SLOT LOST OR IMPOUNDED)";
+                    this.m_cb2079ToastMsg = "STANCE CHANGE BLOCKED (SLOT UNAVAILABLE)";
                 }
             }
             break;

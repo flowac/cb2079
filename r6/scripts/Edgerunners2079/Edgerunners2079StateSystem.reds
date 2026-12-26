@@ -465,10 +465,8 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func IsSlotLostOrImpounded(slot: Int32) -> Bool {
-        if slot < 0 || slot > 14 {
-            return false;
-        }
-        return this.GetFact(Cb2079Facts.SlotLost(slot)) > 0 || this.GetFact(Cb2079Facts.SlotImpounded(slot)) > 0;
+        // Permanent car loss canceled: player-owned vehicles use non-lethal HP clamp instead
+        return false;
     }
 
     public func ResetSlotCustomFacts(slot: Int32) -> Void {
@@ -529,10 +527,14 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func ReconcileGarageSlots() -> Void {
+        // Clear any stale legacy SlotLost/SlotImpounded facts from older saves (perm loss canceled)
         let slot: Int32 = 0;
         while slot <= 14 {
-            if this.IsSlotLostOrImpounded(slot) {
-                this.RevokeAllRecordsForSlot(slot);
+            if this.GetFact(Cb2079Facts.SlotLost(slot)) > 0 {
+                this.SetFact(Cb2079Facts.SlotLost(slot), 0);
+            }
+            if this.GetFact(Cb2079Facts.SlotImpounded(slot)) > 0 {
+                this.SetFact(Cb2079Facts.SlotImpounded(slot), 0);
             }
             slot += 1;
         }
