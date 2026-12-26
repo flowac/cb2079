@@ -260,16 +260,26 @@ function New-ClonedCarPartPair {
         [ref]$NextHandleId,
         [int]$IsEnabled = 1,
         [double[]]$PosMeters = @(0.0, 0.0, 0.0),
-        [double]$YawDeg = 0.0
+        [double]$YawDeg = 0.0,
+        [double[]]$ScaleXYZ = @(1.0, 1.0, 1.0),
+        [int[]]$PosBitsOverride = $null
     )
     $c = Deep-Clone $TemplateComp
     $ch = Deep-Clone $TemplateChunk
     $halfRad = ($YawDeg * [Math]::PI / 180.0) * 0.5
     $qz = [Math]::Sin($halfRad)
     $qw = [Math]::Cos($halfRad)
-    $px = Meters-ToBits $PosMeters[0]
-    $py = Meters-ToBits $PosMeters[1]
-    $pz = Meters-ToBits $PosMeters[2]
+    if ([Math]::Abs($qz) -lt 1e-12) { $qz = 0.0 }
+    if ([Math]::Abs($qw) -lt 1e-12) { $qw = 0.0 }
+    if ($null -ne $PosBitsOverride -and $PosBitsOverride.Count -eq 3) {
+        $px = [int]$PosBitsOverride[0]
+        $py = [int]$PosBitsOverride[1]
+        $pz = [int]$PosBitsOverride[2]
+    } else {
+        $px = Meters-ToBits $PosMeters[0]
+        $py = Meters-ToBits $PosMeters[1]
+        $pz = Meters-ToBits $PosMeters[2]
+    }
 
     foreach ($o in @($c, $ch)) {
         $o.name.'$value' = $CompName
@@ -279,9 +289,9 @@ function New-ClonedCarPartPair {
         $o.mesh.DepotPath.'$storage' = "string"
         $o.meshAppearance.'$value' = $MeshApp
         $o.chunkMask = "18446744073709551615"
-        $o.visualScale.X = 1
-        $o.visualScale.Y = 1
-        $o.visualScale.Z = 1
+        $o.visualScale.X = $ScaleXYZ[0]
+        $o.visualScale.Y = $ScaleXYZ[1]
+        $o.visualScale.Z = $ScaleXYZ[2]
         $o.localTransform.Position.x.Bits = $px
         $o.localTransform.Position.y.Bits = $py
         $o.localTransform.Position.z.Bits = $pz
@@ -408,9 +418,13 @@ function Build-BeaterCustomAppJson {
     [void]$keptChunks.Add($ecuPair[1])
 
     foreach ($p in $CustomParts) {
+        $pScale = if ($p.ContainsKey("Scale")) { $p.Scale } else { @(1.0, 1.0, 1.0) }
+        $pBits  = if ($p.ContainsKey("PosBits")) { $p.PosBits } else { $null }
+        $pYaw   = if ($p.ContainsKey("Yaw")) { [double]$p.Yaw } else { 0.0 }
         $pair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
             -CompName $p.Name -MeshPath $p.Mesh -MeshApp $p.App -SlotName $p.Slot `
-            -Cruid $p.Cruid -NextHandleId ([ref]$nextHid) -IsEnabled $p.Enabled
+            -Cruid $p.Cruid -NextHandleId ([ref]$nextHid) -IsEnabled $p.Enabled `
+            -YawDeg $pYaw -ScaleXYZ $pScale -PosBitsOverride $pBits
         [void]$keptComps.Add($pair[0])
         [void]$keptChunks.Add($pair[1])
     }
@@ -549,13 +563,17 @@ try {
         if (-not (Test-Path -LiteralPath $req)) { throw "Missing extracted template '$req'." }
     }
 
-    Write-Host "[2/6] Importing 18 Blender custom GLBs (ECU laptop + 4 wheels + 13 beater parts) via WolvenKit.CLI import -k..."
+    Write-Host "[2/6] Importing 22 Blender custom GLBs (ECU laptop + 4 rims + 4 spinner pieces + 13 beater parts) via WolvenKit.CLI import -k..."
     $glbJobs = @(
         @{ Name = "cb2079_ecu_laptop";                       Tpl = $TplStaticPart; OutDir = $StageProps  },
         @{ Name = "wheel_01_te37";                           Tpl = $TplWheel;      OutDir = $StageWheels },
         @{ Name = "wheel_02_mesh";                           Tpl = $TplWheel;      OutDir = $StageWheels },
         @{ Name = "wheel_03_tuner10";                        Tpl = $TplWheel;      OutDir = $StageWheels },
         @{ Name = "wheel_04_turbofan";                       Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_05_dub_barrel";                     Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_05_dub_spinner";                    Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_06_cyber_barrel";                   Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_06_cyber_spinner";                  Tpl = $TplWheel;      OutDir = $StageWheels },
         # Slot 1: MaiMai
         @{ Name = "cb2079_maimai_spoiler_02_gt_wing";        Tpl = $TplStaticPart; OutDir = $StageMaiMai },
         @{ Name = "cb2079_maimai_spoiler_01_ducktail";       Tpl = $TplStaticPart; OutDir = $StageMaiMai },
@@ -595,14 +613,16 @@ try {
     $matHellaPaint  = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_archer_hella__ext01_body_01.mesh.json")   -SlotName "player_ext_01" -EnsureCoatLayerMin $true
     $matHozukiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_mizutani_hozuki__ext01_hood_player_01.mesh.json") -SlotName "ext_player_01" -EnsureCoatLayerMin $false
 
-    Write-Host "[4/6] Patching CR2W materials (preload=@() crash guard) & building 16 beater .app presets + 4 .ent files..."
-    $matCarbon = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.036 -Metallic 0.15 -Roughness 0.40
-    $matBillet = New-MetalBaseMat -R 0.160 -G 0.170 -B 0.200 -Metallic 0.88 -Roughness 0.26
-    $matTi     = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.92 -Roughness 0.22
-    $matLamp   = New-MetalBaseMat -R 1.000 -G 0.940 -B 0.720 -Metallic 0.02 -Roughness 0.10 -EmissiveColor @(255, 238, 165) -EmissiveEV 3.6
-    $matCyan   = New-MetalBaseMat -R 0.020 -G 0.880 -B 0.980 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(10, 235, 255) -EmissiveEV 3.2
-    $matRed    = New-MetalBaseMat -R 0.960 -G 0.040 -B 0.060 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(255, 20, 30) -EmissiveEV 3.4
-    $matAmber  = New-MetalBaseMat -R 0.980 -G 0.580 -B 0.050 -Metallic 0.05 -Roughness 0.18 -EmissiveColor @(255, 160, 15) -EmissiveEV 3.0
+    Write-Host "[4/6] Patching CR2W materials (engine\materials\metal_base.remt + preload=@()) & building 20 beater .app presets + 4 .ent files..."
+    $matCarbon  = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.036 -Metallic 0.15 -Roughness 0.40
+    $matBillet  = New-MetalBaseMat -R 0.160 -G 0.170 -B 0.200 -Metallic 0.88 -Roughness 0.26
+    $matTi      = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.92 -Roughness 0.22
+    $matChrome  = New-MetalBaseMat -R 0.880 -G 0.900 -B 0.940 -Metallic 0.98 -Roughness 0.07
+    $matLamp    = New-MetalBaseMat -R 1.000 -G 0.940 -B 0.720 -Metallic 0.02 -Roughness 0.10 -EmissiveColor @(255, 238, 165) -EmissiveEV 3.6
+    $matCyan    = New-MetalBaseMat -R 0.020 -G 0.880 -B 0.980 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(10, 235, 255) -EmissiveEV 3.2
+    $matMagenta = New-MetalBaseMat -R 0.980 -G 0.080 -B 0.720 -Metallic 0.08 -Roughness 0.14 -EmissiveColor @(255, 25, 195) -EmissiveEV 3.4
+    $matRed     = New-MetalBaseMat -R 0.960 -G 0.040 -B 0.060 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(255, 20, 30) -EmissiveEV 3.4
+    $matAmber   = New-MetalBaseMat -R 0.980 -G 0.580 -B 0.050 -Metallic 0.05 -Roughness 0.18 -EmissiveColor @(255, 160, 15) -EmissiveEV 3.0
 
     # Shared Engine-Bay ECU Laptop
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_ecu_laptop.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_ecu_laptop.patched.mesh.json") `
@@ -634,6 +654,29 @@ try {
             (New-MetalBaseMat -R 0.025 -G 0.028 -B 0.035 -Metallic 0.14 -Roughness 0.44),
             (New-MetalBaseMat -R 0.140 -G 0.160 -B 0.200 -Metallic 0.86 -Roughness 0.26),
             $matCyan
+        )
+    # Two-Piece Free-Spinning Spinner Sets (DUB Chrome 5-Blade + Cyber Tri-Blade Emissive)
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "wheel_05_dub_barrel.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "wheel_05_dub_barrel.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("dub_chrome", "dub_dark_drum") -Materials @(
+            $matChrome,
+            (New-MetalBaseMat -R 0.045 -G 0.048 -B 0.056 -Metallic 0.72 -Roughness 0.36)
+        )
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "wheel_05_dub_spinner.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "wheel_05_dub_spinner.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("dub_spinner_chrome", "dub_spinner_black") -Materials @(
+            $matChrome,
+            (New-MetalBaseMat -R 0.020 -G 0.022 -B 0.026 -Metallic 0.25 -Roughness 0.14)
+        )
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "wheel_06_cyber_barrel.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "wheel_06_cyber_barrel.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("cyber_carbon", "cyber_dark_metal", "cyber_cyan_ring") -Materials @(
+            $matCarbon,
+            $matBillet,
+            $matCyan
+        )
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "wheel_06_cyber_spinner.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "wheel_06_cyber_spinner.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("cyber_titanium", "cyber_carbon", "cyber_magenta_ring") -Materials @(
+            $matTi,
+            $matCarbon,
+            $matMagenta
         )
 
     # Slot 1: MaiMai Meshes
@@ -672,7 +715,10 @@ try {
 
     $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
 
-    # --- Build 16 Custom .app Presets (4 per beater, ALL with cb2079_ecu_laptop isEnabled=0!) ---
+    # --- Build 20 Custom .app Presets (5 per beater: 4 existing + 1 spinner preset, ALL with cb2079_ecu_laptop isEnabled=0!) ---
+    # Calibrated brake_* slot offsets (exact SE(3) concentricity < 0.002mm with widebody wheel_*):
+    #   break_front_left sits -0.080m outboard of wheel_front_left; swingarm_back_left sits +0.001m inboard of wheel_back_left.
+    #   brake_*_right slots are UNROTATED (vehicle +X right), so FR/BR require Yaw=180 deg and negated X Bits!
     $beaterConfigs = @(
         @{
             Key = "maimai"
@@ -708,6 +754,14 @@ try {
                 @{ Name = "cb2079_maimai_cyber_turbo";     Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000001390"; Parts = @(
                     @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001301"; Enabled = 1 },
                     @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001302"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_maimai_dub_spinner";     Wheel = "base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh"; Wide = $true; EcuCruid = "920790000000001490"; Parts = @(
+                    @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001401"; Enabled = 1 },
+                    @{ Name = "cb2079_maimai_spoiler_01_ducktail";    Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh";    App = "urban_04"; Slot = "Base"; Cruid = "920790000000001402"; Enabled = 1 },
+                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000001411"; Enabled = 1; Scale = @(0.75, 0.66, 0.66); PosBits = @(16777, 0, 0);  Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000001412"; Enabled = 1; Scale = @(0.75, 0.66, 0.66); PosBits = @(-16777, 0, 0); Yaw = 180.0 },
+                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000001413"; Enabled = 1; Scale = @(0.75, 0.66, 0.66); PosBits = @(6160, 0, 0);   Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000001414"; Enabled = 1; Scale = @(0.75, 0.66, 0.66); PosBits = @(-6160, 0, 0);  Yaw = 180.0 }
                 ) }
             )
         },
@@ -744,6 +798,14 @@ try {
                 @{ Name = "cb2079_galena_cyber_turbo";  Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000002390"; Parts = @(
                     @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002301"; Enabled = 1 },
                     @{ Name = "cb2079_galena_spoiler_02_gt_wing";   Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh";   App = "default";  Slot = "Base"; Cruid = "920790000000002302"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_galena_cyber_spinner"; Wheel = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"; Wide = $true; EcuCruid = "920790000000002490"; Parts = @(
+                    @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002401"; Enabled = 1 },
+                    @{ Name = "cb2079_galena_spoiler_02_gt_wing";   Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh";   App = "default";  Slot = "Base"; Cruid = "920790000000002402"; Enabled = 1 },
+                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000002411"; Enabled = 1; Scale = @(0.85, 0.86, 0.86); PosBits = @(3670, 0, 0);  Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000002412"; Enabled = 1; Scale = @(0.85, 0.86, 0.86); PosBits = @(-3670, 0, 0); Yaw = 180.0 },
+                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000002413"; Enabled = 1; Scale = @(0.85, 0.86, 0.86); PosBits = @(-6947, 0, 0); Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000002414"; Enabled = 1; Scale = @(0.85, 0.86, 0.86); PosBits = @(6947, 0, 0);  Yaw = 180.0 }
                 ) }
             )
         },
@@ -782,6 +844,14 @@ try {
                 @{ Name = "cb2079_hella_cyber_turbo"; Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000003390"; Parts = @(
                     @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003301"; Enabled = 1 },
                     @{ Name = "cb2079_hella_spoiler_02_gt_wing";      Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_02_gt_wing.mesh";      App = "default";       Slot = "Base"; Cruid = "920790000000003302"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_hella_dub_spinner"; Wheel = "base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh"; Wide = $true; EcuCruid = "920790000000003490"; Parts = @(
+                    @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003401"; Enabled = 1 },
+                    @{ Name = "cb2079_hella_spoiler_01_louvers_lip";  Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh";  App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003402"; Enabled = 1 },
+                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000003411"; Enabled = 1; Scale = @(0.90, 0.92, 0.92); PosBits = @(8520, 0, 0);  Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000003412"; Enabled = 1; Scale = @(0.90, 0.92, 0.92); PosBits = @(-8520, 0, 0); Yaw = 180.0 },
+                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000003413"; Enabled = 1; Scale = @(0.90, 0.92, 0.92); PosBits = @(-2097, 0, 0); Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000003414"; Enabled = 1; Scale = @(0.90, 0.92, 0.92); PosBits = @(2097, 0, 0);  Yaw = 180.0 }
                 ) }
             )
         },
@@ -819,6 +889,14 @@ try {
                 @{ Name = "cb2079_hozuki_cyber_turbo";     Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true; EcuCruid = "920790000000004390"; Parts = @(
                     @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004301"; Enabled = 1 },
                     @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";   Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000004302"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_hozuki_cyber_spinner";   Wheel = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"; Wide = $true; EcuCruid = "920790000000004490"; Parts = @(
+                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004401"; Enabled = 1 },
+                    @{ Name = "cb2079_hozuki_spoiler_01_ducktail";     Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh";     App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004402"; Enabled = 1 },
+                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000004411"; Enabled = 1; Scale = @(0.88, 0.90, 0.90); PosBits = @(17695, 0, 0);  Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000004412"; Enabled = 1; Scale = @(0.88, 0.90, 0.90); PosBits = @(-17695, 0, 0); Yaw = 180.0 },
+                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000004413"; Enabled = 1; Scale = @(0.88, 0.90, 0.90); PosBits = @(7078, 0, 0);   Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000004414"; Enabled = 1; Scale = @(0.88, 0.90, 0.90); PosBits = @(-7078, 0, 0);  Yaw = 180.0 }
                 ) }
             )
         }
@@ -893,15 +971,15 @@ try {
     Invoke-Wkit -Arguments @("pack", $StageRoot, "-o", $OutArchiveDir) | Out-Null
     if (-not (Test-Path -LiteralPath $OutArchivePath)) { throw "Failed to produce '$OutArchivePath'." }
 
-    # Write clean ArchiveXL 1.29.0 scope manifest for all 4 beaters + wheels + ECU laptop
+    # Write clean ArchiveXL 1.29.0 scope manifest for all 4 beaters + wheels + spinners + ECU laptop
     $xlContent = @"
-# Edgerunners 2079 (NFS Most Wanted / Carbon Edition) - Complete 4-Beater Car Visual Mods + ECU Laptop
+# Edgerunners 2079 (NFS Most Wanted / Carbon Edition) - Complete 4-Beater Car Visual Mods + Spinners + ECU Laptop
 # Packed companion archive: Edgerunners2079_CarMods.archive
-# Registered custom appearances:
-#   Slot 1 (MaiMai): cb2079_maimai_touge_te37, cb2079_maimai_street_ducktail, cb2079_maimai_tuner_gt, cb2079_maimai_cyber_turbo
-#   Slot 2 (Galena): cb2079_galena_rally_groupb, cb2079_galena_tarmac_gt, cb2079_galena_street_mesh, cb2079_galena_cyber_turbo
-#   Slot 3 (Hella):  cb2079_hella_interceptor, cb2079_hella_muscle_wide, cb2079_hella_pursuit_gt, cb2079_hella_cyber_turbo
-#   Slot 4 (Hozuki): cb2079_hozuki_rocket_ducktail, cb2079_hozuki_touge_te37, cb2079_hozuki_drift_tuner, cb2079_hozuki_cyber_turbo
+# Registered custom appearances (20 total, 5 per beater):
+#   Slot 1 (MaiMai): cb2079_maimai_touge_te37, cb2079_maimai_street_ducktail, cb2079_maimai_tuner_gt, cb2079_maimai_cyber_turbo, cb2079_maimai_dub_spinner
+#   Slot 2 (Galena): cb2079_galena_rally_groupb, cb2079_galena_tarmac_gt, cb2079_galena_street_mesh, cb2079_galena_cyber_turbo, cb2079_galena_cyber_spinner
+#   Slot 3 (Hella):  cb2079_hella_interceptor, cb2079_hella_muscle_wide, cb2079_hella_pursuit_gt, cb2079_hella_cyber_turbo, cb2079_hella_dub_spinner
+#   Slot 4 (Hozuki): cb2079_hozuki_rocket_ducktail, cb2079_hozuki_touge_te37, cb2079_hozuki_drift_tuner, cb2079_hozuki_cyber_turbo, cb2079_hozuki_cyber_spinner
 resource:
   scope:
     cb2079_props:
@@ -911,6 +989,10 @@ resource:
       - base\vehicles\cb2079\wheels\wheel_02_mesh.mesh
       - base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh
       - base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh
+      - base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh
+      - base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh
+      - base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh
+      - base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh
     cb2079_maimai_parts:
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh
@@ -933,18 +1015,22 @@ resource:
       - base\vehicles\cb2079\maimai\cb2079_maimai_street_ducktail.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_tuner_gt.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_cyber_turbo.app
+      - base\vehicles\cb2079\maimai\cb2079_maimai_dub_spinner.app
       - base\vehicles\cb2079\galena\cb2079_galena_rally_groupb.app
       - base\vehicles\cb2079\galena\cb2079_galena_tarmac_gt.app
       - base\vehicles\cb2079\galena\cb2079_galena_street_mesh.app
       - base\vehicles\cb2079\galena\cb2079_galena_cyber_turbo.app
+      - base\vehicles\cb2079\galena\cb2079_galena_cyber_spinner.app
       - base\vehicles\cb2079\hella\cb2079_hella_interceptor.app
       - base\vehicles\cb2079\hella\cb2079_hella_muscle_wide.app
       - base\vehicles\cb2079\hella\cb2079_hella_pursuit_gt.app
       - base\vehicles\cb2079\hella\cb2079_hella_cyber_turbo.app
+      - base\vehicles\cb2079\hella\cb2079_hella_dub_spinner.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_rocket_ducktail.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_touge_te37.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_drift_tuner.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_turbo.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_spinner.app
 "@
     [System.IO.File]::WriteAllText($OutXlPath, $xlContent, (New-Object System.Text.UTF8Encoding($false)))
 
@@ -989,11 +1075,16 @@ resource:
                 throw "Proxy z-fight guard fail: $($rf.Name) still contains entAppearanceProxyMeshComponent."
             }
             $hasEcu = $false
+            $foundSpinners = New-Object 'System.Collections.Generic.HashSet[string]'
             foreach ($chk in $chunks) {
                 $cn = if ($null -ne $chk.PSObject.Properties["name"] -and $null -ne $chk.name) { [string]$chk.name.'$value' } else { "" }
                 if ($cn -eq "cb2079_ecu_laptop") {
                     $hasEcu = $true
                     if ([int]$chk.isEnabled -ne 0) { throw "ECU laptop must be isEnabled=0 by default in $($rf.Name)." }
+                }
+                if ($cn -in @("cb2079_spinner_fl", "cb2079_spinner_fr", "cb2079_spinner_bl", "cb2079_spinner_br")) {
+                    if ([int]$chk.isEnabled -ne 1) { throw "Spinner component $cn must be isEnabled=1 in $($rf.Name)." }
+                    [void]$foundSpinners.Add($cn)
                 }
                 if ($cn -match "^(cb2079_|wheel_(fl|fr|bl|br)_02$|wheel_0[12]_(fl|fr|bl|br))") {
                     if ([string]$chk.LODMode -ne "AlwaysVisible" -or [int]$chk.forceLODLevel -ne 0 -or [int]$chk.autoHideDistance -lt 80) {
@@ -1002,14 +1093,18 @@ resource:
                 }
             }
             if (-not $hasEcu) { throw "Missing cb2079_ecu_laptop component in $($rf.Name)." }
-            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off LOD0=AlwaysVisible" -f $rf.Name, $comps.Count)
+            if ($rf.Name -match '_spinner\.app$' -and $foundSpinners.Count -ne 4) {
+                throw "Spinner .app $($rf.Name) missing cb2079_spinner_{fl,fr,bl,br} (found $($foundSpinners.Count)/4)."
+            }
+            $spInfo = if ($rf.Name -match '_spinner\.app$') { " spinners=4/4" } else { "" }
+            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
         } elseif ($rf.Extension -eq ".ent") {
             $eaCount = @($ro.Data.RootChunk.appearances).Count
             $expC = $entExpectedCounts[$rf.Name]
             if ($eaCount -ne $expC.Total) {
                 throw "Ent appearance count mismatch in $($rf.Name): expected $($expC.Total), got $eaCount."
             }
-            Write-Host ("  [PASS .ent ] {0,-44} appearances={1} ({2} vanilla + 4 cb2079)" -f $rf.Name, $eaCount, $expC.Vanilla)
+            Write-Host ("  [PASS .ent ] {0,-44} appearances={1} ({2} vanilla + {3} cb2079)" -f $rf.Name, $eaCount, $expC.Vanilla, ($expC.Total - $expC.Vanilla))
         }
     }
 

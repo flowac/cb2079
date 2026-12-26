@@ -76,6 +76,17 @@ Inspecting vanilla `.app` files reveals that CP2077 reuses a single left-side st
 - Attach in every custom `.app` as an `entMeshComponent` with the exact `CName` (`cb2079_ecu_laptop`), **`isEnabled = 0`** by default, `LODMode = AlwaysVisible`, bound to `vehicle_slots :: Base`, with per-chassis `localTransform.Position` + `Orientation` (`Yaw = 180°` for rear-engine MaiMai, `Yaw = -15°` for front-engine Galena/Hella/Hozuki).
 - REDscript hooks (`OnOpenHood` / `OnCloseHood` / `OnVehicleFinishedMountingEvent`) toggle it dynamically via `FindComponentByName(n"cb2079_ecu_laptop").Toggle(visible)`.
 
+### Two-Piece Free-Spinning Spinner Rims (`brake_*` Slot Pattern)
+- **Why Two-Piece:** Vanilla `wheel_*` slots are driven rigidly by the vehicle physics wheel spin. To allow independent flywheel coast-down spin when stopped, split each rim into:
+  1. **Barrel (`wheel_*_barrel.mesh`)** on `vehicle_slots :: wheel_{front,back}_{left,right}` (recessed inner drum `X >= -0.176 m`, inner bore `R_bore = 0.255 m`).
+  2. **Spinner Face (`wheel_*_spinner.mesh`)** on non-spinning **`vehicle_slots :: brake_{front,back}_{left,right}`** (`cb2079_spinner_{fl,fr,bl,br}`), pivot strictly at `(0, 0, 0)` on local `X`, cleared `>= 6 mm` radially (`R_max <= 0.244 m`) and `>= 8 mm` axially (`X_max <= -0.205 m`) across all `0..360 deg`.
+- **Universal `brake_*` vs `wheel_*` Rig Offsets (Measured via SE(3) across MaiMai, Galena, Hella, Hozuki):**
+  - `break_front_left` sits **`-0.080 m`** outboard of `wheel_front_left` (`dY = dZ = 0`); `swingarm_back_left` sits **`+0.001 m`** inboard of `wheel_back_left` (`dY = dZ = 0`).
+  - **CRITICAL Right-Side Mirror Rule:** Unlike `wheel_*_right` (pre-rotated `180 deg` around `Z`), **`brake_front_right` and `brake_back_right` are UNROTATED** (matching vehicle `+X` right). Therefore `cb2079_spinner_fr` and `cb2079_spinner_br` MUST use **`Yaw = 180 deg`** (`Orientation = (0, 0, 1, 0)`) and **negated X `Bits`** (`-(wide_x + delta_x)`), with `visualScale` matching the vehicle's `WheelScale`.
+  - **REDscript `SetLocalOrientation` Forward-Roll Quaternions** (`a = spinAngleRad`, `s = SinF(a * 0.5)`, `c = CosF(a * 0.5)`):
+    - Left (`fl`, `bl`): `Quaternion(-s, 0.0, 0.0, c)` (`EulerAngles(Pitch = -spinDeg, Roll = 0, Yaw = 0)`)
+    - Right (`fr`, `br`): `Quaternion(0.0, +s, c, 0.0)` (`q_base_R * q_x(+a)`, preserving `180 deg Z` outward facing while rolling top-of-wheel toward `+Y`!)
+
 ---
 
 ## 4. CrystalCoat-Compatible Painted Aero Parts
