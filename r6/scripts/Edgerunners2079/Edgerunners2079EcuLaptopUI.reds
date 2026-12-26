@@ -523,7 +523,8 @@ private func Cb2079RenderEcuConsole() -> Void {
         this.Cb2079AddText(canvas, "LIVE STANCE, BODYKIT & INDEPENDENT LIGHT CHANNELS", 24.0, 336.0, 20, yellow);
         this.Cb2079AddButton(canvas, "CAMBER: LVL " + IntToString(curCamber) + " [CYCLE]", 24.0, 372.0, 488.0, 38.0, btnBg, white, 8, slot, 0);
         if isRegistered {
-            this.Cb2079AddButton(canvas, "BODYKIT: #" + IntToString(curKit) + " [CYCLE]", 528.0, 372.0, 488.0, 38.0, btnBg, white, 9, slot, 0);
+            let kitLbl: String = IsDefined(garageSys) ? garageSys.GetBodykitDisplayName(slot, curKit) : ("#" + IntToString(curKit));
+            this.Cb2079AddButton(canvas, "BODYKIT: " + kitLbl + " [CYCLE]", 528.0, 372.0, 488.0, 38.0, btnBg, white, 9, slot, 0);
         } else {
             this.Cb2079AddText(canvas, "BODYKIT PRESETS: REGISTERED SLOTS 1-4 ONLY", 536.0, 380.0, 17, white);
         }
@@ -633,9 +634,10 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 9:
             if isRegistered && IsDefined(stateSys) && IsDefined(garageSys) {
-                let nextK: Int32 = (stateSys.GetSlotBodykit(slot) + 1) % 4;
+                let modCount: Int32 = garageSys.GetBodykitMaxIndex(slot) + 1;
+                let nextK: Int32 = (stateSys.GetSlotBodykit(slot) + 1) % modCount;
                 garageSys.SetSlotBodykitPreset(slot, nextK);
-                this.m_cb2079EcuToast = "BODYKIT PRESET #" + IntToString(nextK) + " APPLIED";
+                this.m_cb2079EcuToast = "BODYKIT: " + garageSys.GetBodykitDisplayName(slot, nextK);
             }
             break;
         case 10:

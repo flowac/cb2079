@@ -500,7 +500,17 @@ function Scenarios.build(name, helpers, params)
                         return "abort", "CloseEcuLaptop did not reset IsEcuLaptopOpen"
                     end
 
-                    return "done", "TweakXL Choice2/Choice3 OK; sliders clamp/adjust/wipe OK; GarageTuning target-bind & PopupsManager host OK"
+                    -- 3b. Verify custom MaiMai widebody presets (0..4) wired to Edgerunners2079_CarMods.archive
+                    if garageSys:GetBodykitMaxIndex(1) ~= 4 or garageSys:GetBodykitDisplayName(1, 2) ~= "TOUGE WIDEBODY TE37" then
+                        return "abort", "MaiMai custom bodykit mapping invalid: max=" .. tostring(garageSys:GetBodykitMaxIndex(1)) .. " name=" .. tostring(garageSys:GetBodykitDisplayName(1, 2))
+                    end
+                    garageSys:SetSlotBodykitPreset(1, 4)
+                    if stateSys:GetSlotBodykit(1) ~= 4 then
+                        return "abort", "SetSlotBodykitPreset(1, 4) did not persist custom MaiMai kit #4"
+                    end
+                    stateSys:ResetSlotCustomFacts(1)
+
+                    return "done", "TweakXL Choice2/Choice3 OK; sliders clamp/adjust/wipe OK; MaiMai custom kits 1..4 OK; GarageTuning target-bind & PopupsManager host OK"
                 end
             },
             helpers.requestScreenshotStep(name, "end")

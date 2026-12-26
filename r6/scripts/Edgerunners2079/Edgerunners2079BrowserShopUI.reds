@@ -316,7 +316,8 @@ private func Cb2079RenderShopPage() -> Void {
 
         this.Cb2079AddText(root, "STANCE, BODYKIT & INDEPENDENT LIGHT CHANNELS", 380.0, 290.0, 20, yellow);
         this.Cb2079AddButton(root, "CAMBER: LVL " + IntToString(stateSys.GetSlotCamber(sel)) + " [CYCLE]", 380.0, 326.0, 340.0, 36.0, btnBg, white, 6, sel, 0);
-        this.Cb2079AddButton(root, "BODYKIT: #" + IntToString(stateSys.GetSlotBodykit(sel)) + " [CYCLE]", 740.0, 326.0, 340.0, 36.0, btnBg, white, 7, sel, 0);
+        let kitLbl: String = IsDefined(garageSys) ? garageSys.GetBodykitDisplayName(sel, stateSys.GetSlotBodykit(sel)) : ("#" + IntToString(stateSys.GetSlotBodykit(sel)));
+        this.Cb2079AddButton(root, "BODYKIT: " + kitLbl + " [CYCLE]", 740.0, 326.0, 340.0, 36.0, btnBg, white, 7, sel, 0);
 
         this.Cb2079AddButton(root, "HEAD LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 0)), 380.0, 376.0, 340.0, 36.0, btnBg, cyan, 5, sel, 0);
         this.Cb2079AddButton(root, "BRAKE LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 1)), 740.0, 376.0, 340.0, 36.0, btnBg, cyan, 5, sel, 1);
@@ -438,9 +439,10 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 7:
             if IsDefined(stateSys) && IsDefined(garageSys) {
-                let nextK: Int32 = (stateSys.GetSlotBodykit(data.paramA) + 1) % 4;
+                let modCount: Int32 = garageSys.GetBodykitMaxIndex(data.paramA) + 1;
+                let nextK: Int32 = (stateSys.GetSlotBodykit(data.paramA) + 1) % modCount;
                 garageSys.SetSlotBodykitPreset(data.paramA, nextK);
-                this.m_cb2079ToastMsg = "BODYKIT PRESET SET TO #" + IntToString(nextK);
+                this.m_cb2079ToastMsg = "BODYKIT: " + garageSys.GetBodykitDisplayName(data.paramA, nextK);
             }
             break;
         case 8:

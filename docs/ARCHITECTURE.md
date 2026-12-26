@@ -104,3 +104,10 @@ Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
 ## 7. GITL Live-Test Readiness Note
 
 Any future dev-only CET 1.39 GITL harness (`tools/cet_dev_harness/`) MUST pair foreground-guarded `VK_SPACE` ("Press Space to Continue") pulses with `EngagementScreenGameController` / `InitialLoadingScreenLogicController` observers to dismiss loading screens and complete save loads cleanly before readiness checks pass.
+
+## 8. Custom Car Visual Mod Appearances (`Edgerunners2079_CarMods.archive` + `.xl`)
+- **MaiMai P126 (`slot 0` / `slot 1`)** custom `.app` appearances wired into `Edgerunners2079GarageTuningSystem.ApplyBodykitToVehicle()`:
+  - `1`: `cb2079_maimai_street_ducktail` (`STREET DUCKTAIL`)
+  - `2`: `cb2079_maimai_touge_te37` (`TOUGE WIDEBODY TE37`)
+  - `3`: `cb2079_maimai_tuner_gt` (`TUNER GT 10-SPOKE`)
+  - `4`: `cb2079_maimai_cyber_turbo` (`CYBER TURBOFAN`)

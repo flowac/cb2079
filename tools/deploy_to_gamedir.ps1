@@ -242,7 +242,7 @@ if ([System.IO.Directory]::Exists($SrcArchiveDir)) {
     $archCandidates = @(Get-ChildItem -LiteralPath $SrcArchiveDir -File | Sort-Object Name)
     foreach ($af in $archCandidates) {
         $isMatchingArchive = ($af.Name -like ($ArchivePrefix + '*.archive'))
-        $isMatchingXl      = ($af.Name -ieq ($ArchivePrefix + '.xl'))
+        $isMatchingXl      = ($af.Name -like ($ArchivePrefix + '*.xl'))
         if ($isMatchingArchive -or $isMatchingXl) {
             [void]$allowlistedArchives.Add($af)
             $h = Get-FileSha256Hex $af.FullName
@@ -323,10 +323,11 @@ foreach ($af in $allowlistedArchives) {
     }
 }
 
-# Remove stale <ArchivePrefix>*.archive not in allowlist (other mods untouched)
+# Remove stale <ArchivePrefix>*.archive and *.xl not in allowlist (other mods untouched)
 $existingArchives = @(Get-ChildItem -LiteralPath $DstArchiveDir -Filter ($ArchivePrefix + '*.archive') -File -ErrorAction SilentlyContinue)
-foreach ($ef in $existingArchives) {
-    if (-not $allowSet.Contains($ef.Name)) {
+$existingXls      = @(Get-ChildItem -LiteralPath $DstArchiveDir -Filter ($ArchivePrefix + '*.xl') -File -ErrorAction SilentlyContinue)
+foreach ($ef in ($existingArchives + $existingXls)) {
+    if ($null -ne $ef -and -not $allowSet.Contains($ef.Name)) {
         [System.IO.File]::Delete($ef.FullName)
     }
 }

@@ -542,7 +542,13 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
             [void]$usedFacts.Add($m.Groups[1].Value)
         }
     }
-    $nonFactCNames = @('cb2079_ecu_laptop')
+    $nonFactCNames = @(
+        'cb2079_ecu_laptop',
+        'cb2079_maimai_street_ducktail',
+        'cb2079_maimai_touge_te37',
+        'cb2079_maimai_tuner_gt',
+        'cb2079_maimai_cyber_turbo'
+    )
     foreach ($fName in $usedFacts) {
         if ($nonFactCNames -contains $fName) {
             if ($archText -notmatch [regex]::Escape($fName)) {

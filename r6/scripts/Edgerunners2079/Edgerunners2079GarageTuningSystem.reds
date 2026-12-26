@@ -289,6 +289,28 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         AnimationControllerComponent.ApplyFeatureToReplicate(veh, n"wheel_data", feat);
     }
 
+    public func GetBodykitMaxIndex(slot: Int32) -> Int32 {
+        if slot == 0 || slot == 1 {
+            return 4;
+        }
+        return 3;
+    }
+
+    public func GetBodykitDisplayName(slot: Int32, kitIdx: Int32) -> String {
+        if kitIdx <= 0 {
+            return "STOCK";
+        }
+        if slot == 0 || slot == 1 {
+            switch kitIdx {
+                case 1: return "STREET DUCKTAIL";
+                case 2: return "TOUGE WIDEBODY TE37";
+                case 3: return "TUNER GT 10-SPOKE";
+                default: return "CYBER TURBOFAN";
+            }
+        }
+        return "KIT #" + IntToString(kitIdx);
+    }
+
     public func CycleBodykitAppearance() -> Int32 {
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
@@ -301,11 +323,12 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if slot < 0 {
             return 0;
         }
-        let nextKit: Int32 = (stateSys.GetFact(Cb2079Facts.SlotBodykit(slot)) + 1) % 4;
+        let modCount: Int32 = this.GetBodykitMaxIndex(slot) + 1;
+        let nextKit: Int32 = (stateSys.GetFact(Cb2079Facts.SlotBodykit(slot)) + 1) % modCount;
         stateSys.SetFact(Cb2079Facts.SlotBodykit(slot), nextKit);
         this.ApplyBodykitToVehicle(veh, slot, nextKit);
         if IsDefined(hudSys) {
-            hudSys.ShowBanner("BODYKIT PRESET #" + IntToString(nextKit) + " APPLIED");
+            hudSys.ShowBanner("BODYKIT: " + this.GetBodykitDisplayName(slot, nextKit));
         }
         return nextKit;
     }
@@ -322,11 +345,12 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             return;
         }
         let appName: CName = n"default";
-        if slot == 1 {
+        if slot == 0 || slot == 1 {
             switch kitIdx {
-                case 1: appName = n"makigai_maimai__basic_player_01"; break;
-                case 2: appName = n"makigai_maimai__basic_tyger_claws_01"; break;
-                default: appName = n"makigai_maimai__basic_ncpd_01"; break;
+                case 1: appName = n"cb2079_maimai_street_ducktail"; break;
+                case 2: appName = n"cb2079_maimai_touge_te37"; break;
+                case 3: appName = n"cb2079_maimai_tuner_gt"; break;
+                default: appName = n"cb2079_maimai_cyber_turbo"; break;
             }
         } else if slot == 2 {
             switch kitIdx {
@@ -608,7 +632,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(stateSys) || slot < 0 || slot > 14 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
-        let clamped: Int32 = Clamp(kitIdx, 0, 3);
+        let clamped: Int32 = Clamp(kitIdx, 0, this.GetBodykitMaxIndex(slot));
         stateSys.SetFact(Cb2079Facts.SlotBodykit(slot), clamped);
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
         if IsDefined(liveVeh) {
