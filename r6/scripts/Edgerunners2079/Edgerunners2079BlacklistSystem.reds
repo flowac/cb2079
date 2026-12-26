@@ -358,10 +358,13 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
             return;
         }
 
-        // Boss mid-race Heat spike event (#5 Kiwi, #3 Meredith, #1 Yorinobu)
+        // Boss mid-race Heat spike event (#5 Kiwi, #3 Meredith, #1 Yorinobu): trigger real NCPD escalation
         if boss.triggersHeatSpike && !this.m_heatSpikeFired && this.m_checkpointIdx >= 2 {
             this.m_heatSpikeFired = true;
-            let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(this.GetGameInstance());
+            let gi: GameInstance = this.GetGameInstance();
+            PreventionSystem.CrimeWitnessRequestToPreventionSystem(gi, player.GetWorldPosition());
+            PreventionSystem.ForceStarStateToActive(gi, true);
+            let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
             if IsDefined(hudSys) {
                 hudSys.ShowBanner("BOSS EVENT: " + boss.name + " TRIGGERED NCPD INTERCEPT!");
             }
@@ -414,5 +417,70 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         if IsDefined(hudSys) {
             hudSys.ShowBanner("PINK SLIP WON! DEFEATED #" + IntToString(boss.rank) + " " + boss.name + " (+" + IntToString(boss.rewardEddies) + " E$)");
         }
+    }
+
+    // Thin CET 1.39 Lua-callable instance getters
+    public func GetActiveBossRank() -> Int32 { return this.m_activeBossRank; }
+    public func GetActiveSlot() -> Int32 { return this.m_activeSlot; }
+    public func GetCheckpointIndex() -> Int32 { return this.m_checkpointIdx; }
+    public func GetElapsedSec() -> Float { return this.m_elapsedSec; }
+    public func HasHeatSpikeFired() -> Bool { return this.m_heatSpikeFired; }
+
+    public func GetCheckpointCount() -> Int32 {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(this.m_activeBossRank);
+        if !IsDefined(boss) { return 0; }
+        return ArraySize(boss.checkpoints);
+    }
+
+    public func GetCurrentCheckpointPos() -> Vector4 {
+        let zero: Vector4;
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(this.m_activeBossRank);
+        if !IsDefined(boss) || this.m_checkpointIdx < 0 || this.m_checkpointIdx >= ArraySize(boss.checkpoints) {
+            return zero;
+        }
+        return boss.checkpoints[this.m_checkpointIdx];
+    }
+
+    public func GetBossName(rank: Int32) -> String {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        return IsDefined(boss) ? boss.name : "";
+    }
+
+    public func GetBossTargetTime(rank: Int32) -> Float {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        return IsDefined(boss) ? boss.targetTimeSec : 0.0;
+    }
+
+    public func GetBossTargetDriftScore(rank: Int32) -> Int32 {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        return IsDefined(boss) ? boss.targetDriftScore : 0;
+    }
+
+    public func GetBossWager(rank: Int32) -> Int32 {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        return IsDefined(boss) ? boss.wagerEddies : 0;
+    }
+
+    public func GetBossReward(rank: Int32) -> Int32 {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        return IsDefined(boss) ? boss.rewardEddies : 0;
+    }
+
+    public func GetBossTrophySlot(rank: Int32) -> Int32 {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        return IsDefined(boss) ? boss.trophySlot : -1;
+    }
+
+    public func GetBossHeatSpikeFlag(rank: Int32) -> Bool {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        return IsDefined(boss) ? boss.triggersHeatSpike : false;
+    }
+
+    public func GetBossDisciplineId(rank: Int32) -> Int32 {
+        let boss: ref<Cb2079BlacklistBoss> = this.GetBossByRank(rank);
+        if !IsDefined(boss) { return -1; }
+        if Equals(boss.discipline, Cb2079RaceDiscipline.GripRun) { return 0; }
+        if Equals(boss.discipline, Cb2079RaceDiscipline.TougeDrift) { return 1; }
+        return 2;
     }
 }

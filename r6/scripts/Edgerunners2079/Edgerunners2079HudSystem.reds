@@ -9,6 +9,13 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     private let m_nitrousText: wref<inkText>;
     private let m_bustedText: wref<inkText>;
     private let m_raceText: wref<inkText>;
+    private let m_overlayVisible: Bool;
+    private let m_lastModeText: String;
+    private let m_lastDriftText: String;
+    private let m_lastNitrousText: String;
+    private let m_lastBustedText: String;
+    private let m_lastRaceText: String;
+    private let m_lastBanner: String;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079HudSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079HudSystem") as Edgerunners2079HudSystem;
@@ -26,6 +33,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     }
 
     public func ShowBanner(messageText: String) -> Void {
+        this.m_lastBanner = messageText;
         let gi: GameInstance = this.GetGameInstance();
         let bb: ref<IBlackboard> = GameInstance.GetBlackboardSystem(gi).Get(GetAllBlackboardDefs().UI_Notifications);
         if !IsDefined(bb) {
@@ -121,6 +129,16 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         return c;
     }
 
+    public func IsOverlayAttached() -> Bool { return IsDefined(this.m_overlayRoot); }
+    public func GetRootHops() -> Int32 { return this.m_rootHops; }
+    public func IsOverlayVisible() -> Bool { return this.m_overlayVisible; }
+    public func GetLastModeText() -> String { return this.m_lastModeText; }
+    public func GetLastDriftText() -> String { return this.m_lastDriftText; }
+    public func GetLastNitrousText() -> String { return this.m_lastNitrousText; }
+    public func GetLastBustedText() -> String { return this.m_lastBustedText; }
+    public func GetLastRaceText() -> String { return this.m_lastRaceText; }
+    public func GetLastBannerText() -> String { return this.m_lastBanner; }
+
     public func UpdateTelemetry(
         inVehicle: Bool,
         isDriftMode: Bool,
@@ -131,6 +149,13 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         bustedProg: Float,
         raceStatus: String
     ) -> Void {
+        this.m_overlayVisible = inVehicle;
+        this.m_lastModeText = isDriftMode ? "[2079] CARBON DRIFT" : "[2079] APEX GRIP";
+        this.m_lastDriftText = driftScore > 0 ? ("DRIFT " + IntToString(driftScore) + "  x" + FloatToStringPrec(driftMult, 1) + "  (" + IntToString(Cast<Int32>(slipDeg)) + " deg)") : "";
+        this.m_lastNitrousText = "NOS: " + IntToString(Cast<Int32>(nitrousPct)) + "%";
+        this.m_lastBustedText = bustedProg > 0.01 ? ("BUSTED: " + IntToString(Cast<Int32>(bustedProg * 100.0)) + "%") : "";
+        this.m_lastRaceText = raceStatus;
+
         let root: ref<inkCanvas> = this.m_overlayRoot;
         if !IsDefined(root) {
             return;
@@ -141,31 +166,23 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         }
         let modeW: ref<inkText> = this.m_modeText;
         if IsDefined(modeW) {
-            modeW.SetText(isDriftMode ? "[2079] CARBON DRIFT" : "[2079] APEX GRIP");
+            modeW.SetText(this.m_lastModeText);
         }
         let driftW: ref<inkText> = this.m_driftText;
         if IsDefined(driftW) {
-            if driftScore > 0 {
-                driftW.SetText("DRIFT " + IntToString(driftScore) + "  x" + FloatToStringPrec(driftMult, 1) + "  (" + IntToString(Cast<Int32>(slipDeg)) + " deg)");
-            } else {
-                driftW.SetText("");
-            }
+            driftW.SetText(this.m_lastDriftText);
         }
         let nosW: ref<inkText> = this.m_nitrousText;
         if IsDefined(nosW) {
-            nosW.SetText("NOS: " + IntToString(Cast<Int32>(nitrousPct)) + "%");
+            nosW.SetText(this.m_lastNitrousText);
         }
         let bustW: ref<inkText> = this.m_bustedText;
         if IsDefined(bustW) {
-            if bustedProg > 0.01 {
-                bustW.SetText("BUSTED: " + IntToString(Cast<Int32>(bustedProg * 100.0)) + "%");
-            } else {
-                bustW.SetText("");
-            }
+            bustW.SetText(this.m_lastBustedText);
         }
         let raceW: ref<inkText> = this.m_raceText;
         if IsDefined(raceW) {
-            raceW.SetText(raceStatus);
+            raceW.SetText(this.m_lastRaceText);
         }
     }
 }

@@ -163,6 +163,31 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
         }
         return t"Items.Preset_Knife_Default";
     }
+
+    // Thin CET 1.39 Lua-callable instance getters
+    public func GetPendingNpcCount() -> Int32 { return ArraySize(this.m_pendingNpcs); }
+    public func GetConvertedNpcCount() -> Int32 { return ArraySize(this.m_convertedNpcs); }
+    public func IsNpcConverted(entityId: EntityID) -> Bool { return ArrayContains(this.m_convertedNpcs, entityId); }
+    public func GetActiveDelayCount() -> Int32 { return ArraySize(this.m_activeDelays); }
+
+    public func GetPlayerTotalAmmoCount() -> Int32 {
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return 0;
+        }
+        let ts: ref<TransactionSystem> = GameInstance.GetTransactionSystem(gi);
+        if !IsDefined(ts) {
+            return 0;
+        }
+        let total: Int32 = 0;
+        total += ts.GetItemQuantity(player, ItemID.CreateQuery(t"Ammo.HandgunAmmo"));
+        total += ts.GetItemQuantity(player, ItemID.CreateQuery(t"Ammo.RifleAmmo"));
+        total += ts.GetItemQuantity(player, ItemID.CreateQuery(t"Ammo.ShotgunAmmo"));
+        total += ts.GetItemQuantity(player, ItemID.CreateQuery(t"Ammo.SniperAmmo"));
+        total += ts.GetItemQuantity(player, ItemID.CreateQuery(t"Ammo.Special"));
+        return total;
+    }
 }
 
 // One-shot ammo strip on player attach

@@ -75,7 +75,18 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             stateSys.SetFact(Cb2079Facts.SlotArmor(slot), 3);
         }
 
-        // Clean swap: revoke old tier records, enable & spawn upgraded tier record
+        // Clean unmount before revoking old beater chassis, then enable & spawn upgraded tier record
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if IsDefined(player) && veh.IsPlayerMounted() {
+            veh.ForceBrakesUntilStoppedOrFor(1.0);
+            let ws: ref<WorkspotGameSystem> = GameInstance.GetWorkspotSystem(gi);
+            if IsDefined(ws) {
+                let zeroPos: Vector4;
+                let identQuat: Quaternion;
+                identQuat.r = 1.0;
+                ws.UnmountFromVehicle(veh, player, true, zeroPos, identQuat, n"seat_front_left");
+            }
+        }
         stateSys.RevokeAllRecordsForSlot(slot);
         let nextRec: String = stateSys.GetRecordStringForSlotAndTier(slot, nextTier);
         let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
@@ -273,6 +284,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if slot >= 0 {
             let nextPaint: Int32 = (stateSys.GetFact(Cb2079Facts.SlotPaint(slot)) + 1) % 6;
             stateSys.SetFact(Cb2079Facts.SlotPaint(slot), nextPaint);
+            this.ApplyPaintPresetToVehicle(veh, nextPaint);
         }
         Cb2079Facts.SetCooldownSeconds(gi, Cb2079Facts.ResprayCdDay(), Cb2079Facts.ResprayCdSec(), 300);
         if IsDefined(prevSys) {
@@ -283,6 +295,16 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         if IsDefined(hudSys) { hudSys.ShowBanner("RESPRAY COMPLETE - NCPD HEAT CLEARED (-1000 E$)"); }
         return true;
+    }
+
+    public func ApplyPaintPresetToVehicle(veh: ref<VehicleObject>, paintIdx: Int32) -> Void {
+        if !IsDefined(veh) || paintIdx <= 0 {
+            return;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        if IsDefined(ps) {
+            ps.SetVehicleVisualCustomizationActive(true);
+        }
     }
 
     public func ApplyPersistedSlotCustomizations(veh: ref<VehicleObject>) -> Void {
@@ -296,6 +318,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
         if slot < 0 {
             return;
+        }
+        let paintIdx: Int32 = stateSys.GetFact(Cb2079Facts.SlotPaint(slot));
+        if paintIdx > 0 {
+            this.ApplyPaintPresetToVehicle(veh, paintIdx);
         }
         let lightPreset: Int32 = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot));
         if lightPreset > 0 {

@@ -1,0 +1,749 @@
+-- Cyberpunk 2079: Dev-Only CET 1.39 GITL Live Test Harness (Edgerunners2079Dev)
+-- File-RPC v2 (2.0.0) + Start-Screen / Save-Load Observers + SimTime Readiness Barrier + Manual ImGui Panel
+
+local MOD_MARKER = "Edgerunners2079Dev"
+local RPC_VERSION = "2.0.0"
+
+local FILE_CMD = "gitl_cmd.json"
+local FILE_RESULT = "gitl_result.json"
+local FILE_READY = "gitl_ready.json"
+local FILE_SS_REQ = "gitl_screenshot_req.json"
+local FILE_SS_ACK = "gitl_screenshot_ack.json"
+
+local Scenarios = nil
+local showOverlay = false
+local statusLines = {}
+
+local rpc = {
+    pollAccum = 0.0,
+    hbAccum = 0.0,
+    inEngagement = false,
+    inInitUser = false,
+    inInitialLoading = false,
+    loadingSkipReady = false,
+    onMainMenu = false,
+    simAdvancing = false,
+    simAdvancingTicks = 0,
+    lastSimStamp = -1.0,
+    saveController = nil,
+    systemRequestsHandler = nil,
+    savesList = {},
+    saveMetaByName = {},
+    saveMetaByIndex = {},
+    savesGen = 0,
+    activeTask = nil,
+    lastResultId = ""
+}
+
+local function logInfo(msg)
+    local line = string.format("[%s] %s", MOD_MARKER, tostring(msg))
+    print(line)
+    table.insert(statusLines, line)
+    if #statusLines > 40 then
+        table.remove(statusLines, 1)
+    end
+end
+
+local function isFiniteNumber(v)
+    return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function sanitizeForJson(val, depth)
+    depth = depth or 0
+    if depth > 8 then
+        return tostring(val)
+    end
+    local t = type(val)
+    if t == "nil" or t == "boolean" or t == "string" then
+        return val
+    elseif t == "number" then
+        if not isFiniteNumber(val) then return 0 end
+        return val
+    elseif t == "table" then
+        local out = {}
+        for k, v in pairs(val) do
+            local key = (type(k) == "number" or type(k) == "string") and k or tostring(k)
+            out[key] = sanitizeForJson(v, depth + 1)
+        end
+        return out
+    else
+        local okVec, x, y, z = pcall(function() return val.x, val.y, val.z end)
+        if okVec and isFiniteNumber(x) and isFiniteNumber(y) and isFiniteNumber(z) then
+            return { x = x, y = y, z = z }
+        end
+        return tostring(val)
+    end
+end
+
+local function writeJsonAtomic(path, payload)
+    local okEnc, encoded = pcall(function() return json.encode(sanitizeForJson(payload, 0)) end)
+    if not okEnc or type(encoded) ~= "string" then
+        return false
+    end
+    local tmpPath = path .. ".tmp"
+    local fh = io.open(tmpPath, "wb")
+    if not fh then
+        return false
+    end
+    fh:write(encoded)
+    fh:flush()
+    fh:close()
+    for _ = 1, 3 do
+        os.remove(path)
+        local okRen = os.rename(tmpPath, path)
+        if okRen then
+            return true
+        end
+    end
+    os.remove(tmpPath)
+    return false
+end
+
+local function readAndConsumeJsonFile(path)
+    local fh = io.open(path, "rb")
+    if not fh then
+        return nil
+    end
+    local raw = fh:read("*a")
+    fh:close()
+    os.remove(path)
+    if not raw or raw == "" then
+        return nil
+    end
+    local ok, parsed = pcall(function() return json.decode(raw) end)
+    if ok and type(parsed) == "table" then
+        return parsed
+    end
+    return nil
+end
+
+local function isPreGameNow()
+    local ok, val = pcall(function()
+        return Game.GetSystemRequestsHandler():IsPreGame()
+    end)
+    if ok then return val == true end
+    return true
+end
+
+local function isInMenuNow()
+    local ok, val = pcall(function()
+        local bb = Game.GetBlackboardSystem():Get(GetAllBlackboardDefs().UI_System)
+        return bb:GetBool(GetAllBlackboardDefs().UI_System.IsInMenu)
+    end)
+    if ok then return val == true end
+    return false
+end
+
+local function getSimTimeSec()
+    local ok, val = pcall(function()
+        return EngineTime.ToFloat(Game.GetSimTime())
+    end)
+    if ok and isFiniteNumber(val) then
+        return val
+    end
+    return -1.0
+end
+
+local function getSystem(shortName)
+    local ok, sys = pcall(function()
+        return Game.GetScriptableSystemsContainer():Get("Edgerunners2079." .. shortName)
+    end)
+    if ok then return sys end
+    return nil
+end
+
+local function getPlayerPosTable()
+    local ok, p = pcall(function()
+        local pl = Game.GetPlayer()
+        if not pl then return nil end
+        local pos = pl:GetWorldPosition()
+        return { x = pos.x, y = pos.y, z = pos.z }
+    end)
+    if ok then return p end
+    return nil
+end
+
+local function buildLiveSnapshot()
+    local stateSys = getSystem("Edgerunners2079StateSystem")
+    local driftSys = getSystem("Edgerunners2079DriftPhysicsSystem")
+    local hudSys = getSystem("Edgerunners2079HudSystem")
+    local lossSys = getSystem("Edgerunners2079LossAndPursuitSystem")
+    local blSys = getSystem("Edgerunners2079BlacklistSystem")
+    local meleeSys = getSystem("Edgerunners2079MeleeWorldSystem")
+    local uiSys = getSystem("Edgerunners2079GarageUI")
+
+    local snap = {
+        simTime = getSimTimeSec(),
+        isPreGame = isPreGameNow(),
+        inMenu = isInMenuNow(),
+        playerPos = getPlayerPosTable(),
+        systemsPresent = {
+            state = stateSys ~= nil,
+            drift = driftSys ~= nil,
+            hud = hudSys ~= nil,
+            loss = lossSys ~= nil,
+            blacklist = blSys ~= nil,
+            melee = meleeSys ~= nil,
+            garageUI = uiSys ~= nil,
+            garageTuning = getSystem("Edgerunners2079GarageTuningSystem") ~= nil
+        }
+    }
+    if stateSys then
+        pcall(function()
+            snap.blacklistRank = stateSys:GetBlacklistRank()
+            snap.driftMode = stateSys:IsDriftMode()
+            snap.activeOwnedSlots = stateSys:CountActiveOwnedSlots()
+            snap.activeVehSlot = stateSys:GetActivePlayerVehicleSlot()
+            snap.sceneTier = stateSys:GetPlayerSceneTier()
+        end)
+    end
+    if driftSys then
+        pcall(function()
+            snap.tickRunning = driftSys:IsTickLoopRunning()
+            snap.tickCount = driftSys:GetTickCount()
+            snap.nitrous = driftSys:GetNitrousCharge()
+        end)
+    end
+    if hudSys then
+        pcall(function()
+            snap.hudAttached = hudSys:IsOverlayAttached()
+            snap.hudRootHops = hudSys:GetRootHops()
+            snap.lastBanner = hudSys:GetLastBannerText()
+        end)
+    end
+    if meleeSys then
+        pcall(function()
+            snap.playerAmmo = meleeSys:GetPlayerTotalAmmoCount()
+            snap.convertedNpcs = meleeSys:GetConvertedNpcCount()
+        end)
+    end
+    if lossSys then
+        pcall(function()
+            snap.bustedTimer = lossSys:GetBustedTimer()
+            snap.submersionTimer = lossSys:GetSubmersionTimer()
+        end)
+    end
+    if blSys then
+        pcall(function()
+            snap.raceActive = blSys:IsRaceActive()
+            snap.activeBossRank = blSys:GetActiveBossRank()
+        end)
+    end
+    return snap
+end
+
+local function writeHeartbeat()
+    writeJsonAtomic(FILE_READY, {
+        ready = true,
+        mod = MOD_MARKER,
+        rpcVersion = RPC_VERSION,
+        scenariosLoaded = Scenarios ~= nil,
+        inEngagement = rpc.inEngagement,
+        inInitUser = rpc.inInitUser,
+        inInitialLoading = rpc.inInitialLoading,
+        loadingSkipReady = rpc.loadingSkipReady,
+        onMainMenu = rpc.onMainMenu,
+        simAdvancing = rpc.simAdvancing,
+        isPreGame = isPreGameNow(),
+        inMenu = isInMenuNow(),
+        pidTime = os.clock()
+    })
+end
+
+local function writeRpcResult(id, ok, message, extra)
+    local payload = {
+        id = tostring(id or ""),
+        ok = ok == true,
+        message = tostring(message or ""),
+        timestamp = os.clock(),
+        snapshot = buildLiveSnapshot()
+    }
+    if type(extra) == "table" then
+        for k, v in pairs(extra) do
+            payload[k] = v
+        end
+    end
+    rpc.lastResultId = payload.id
+    writeJsonAtomic(FILE_RESULT, payload)
+end
+
+local function startAsyncTask(id, name, steps, timeoutSec)
+    if rpc.activeTask ~= nil then
+        writeRpcResult(id, false, "Busy running active task: " .. tostring(rpc.activeTask.name))
+        return false
+    end
+    rpc.activeTask = {
+        id = tostring(id or ""),
+        name = tostring(name or "task"),
+        steps = steps or {},
+        stepIdx = 1,
+        elapsed = 0.0,
+        stepElapsed = 0.0,
+        timeoutSec = tonumber(timeoutSec) or 60.0,
+        data = {},
+        logs = {}
+    }
+    writeHeartbeat()
+    return true
+end
+
+local function tickActiveTask(dt)
+    local task = rpc.activeTask
+    if not task then
+        return
+    end
+    task.elapsed = task.elapsed + dt
+    task.stepElapsed = task.stepElapsed + dt
+
+    if task.elapsed > task.timeoutSec then
+        local tId = task.id
+        local tName = task.name
+        local logs = task.logs
+        rpc.activeTask = nil
+        writeRpcResult(tId, false, "Task timeout after " .. string.format("%.1fs", task.elapsed) .. " in " .. tName, { logs = logs })
+        writeHeartbeat()
+        return
+    end
+
+    local step = task.steps[task.stepIdx]
+    if not step then
+        local tId = task.id
+        local logs = task.logs
+        local data = task.data
+        rpc.activeTask = nil
+        writeRpcResult(tId, true, "OK", { logs = logs, data = data })
+        writeHeartbeat()
+        return
+    end
+
+    local okCall, status, msg = pcall(step.fn, task, dt)
+    if not okCall then
+        local tId = task.id
+        local logs = task.logs
+        rpc.activeTask = nil
+        writeRpcResult(tId, false, "Step exception (" .. tostring(step.name) .. "): " .. tostring(status), { logs = logs })
+        writeHeartbeat()
+        return
+    end
+
+    if status == "wait" then
+        if step.timeoutSec and task.stepElapsed > step.timeoutSec then
+            if step.abortOnTimeout ~= false then
+                local tId = task.id
+                local logs = task.logs
+                rpc.activeTask = nil
+                writeRpcResult(tId, false, "Step timeout (" .. tostring(step.name) .. ")", { logs = logs })
+                writeHeartbeat()
+                return
+            else
+                task.stepIdx = task.stepIdx + 1
+                task.stepElapsed = 0.0
+            end
+        end
+    elseif status == "abort" then
+        local tId = task.id
+        local logs = task.logs
+        rpc.activeTask = nil
+        writeRpcResult(tId, false, tostring(msg or ("Aborted in " .. tostring(step.name))), { logs = logs })
+        writeHeartbeat()
+    else
+        if msg then
+            table.insert(task.logs, tostring(step.name) .. ": " .. tostring(msg))
+        end
+        task.stepIdx = task.stepIdx + 1
+        task.stepElapsed = 0.0
+    end
+end
+
+local function makeHelpers()
+    return {
+        getSystem = getSystem,
+        isPreGameNow = isPreGameNow,
+        isInMenuNow = isInMenuNow,
+        getSimTimeSec = getSimTimeSec,
+        requestScreenshotStep = function(scenarioName, phase)
+            return {
+                name = "screenshot_" .. tostring(phase),
+                timeoutSec = 8.0,
+                abortOnTimeout = false,
+                fn = function(ctx, _)
+                    if not ctx.data._ssReqSent then
+                        ctx.data._ssReqSent = true
+                        ctx.data._ssReqId = tostring(ctx.id) .. "_" .. tostring(phase)
+                        os.remove(FILE_SS_ACK)
+                        writeJsonAtomic(FILE_SS_REQ, {
+                            id = ctx.data._ssReqId,
+                            scenario = tostring(scenarioName),
+                            phase = tostring(phase)
+                        })
+                        return "wait"
+                    end
+                    local ack = readAndConsumeJsonFile(FILE_SS_ACK)
+                    if ack and tostring(ack.id) == ctx.data._ssReqId then
+                        ctx.data._ssReqSent = nil
+                        return "done", "screenshot ack ok=" .. tostring(ack.ok)
+                    end
+                    if ctx.stepElapsed >= 7.0 then
+                        ctx.data._ssReqSent = nil
+                        return "done", "screenshot ack fallback"
+                    end
+                    return "wait"
+                end
+            }
+        end,
+        waitDelayStep = function(label, sec)
+            return {
+                name = label or "wait_delay",
+                timeoutSec = (sec or 1.0) + 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed >= (sec or 1.0) then
+                        return "done"
+                    end
+                    return "wait"
+                end
+            }
+        end,
+        waitGameplayReadyStep = function(label, minSec)
+            return {
+                name = label or "wait_gameplay_ready",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < (minSec or 0.5) then
+                        return "wait"
+                    end
+                    if not isPreGameNow() and not isInMenuNow() and rpc.simAdvancing and Game.GetPlayer() ~= nil then
+                        return "done"
+                    end
+                    return "wait"
+                end
+            }
+        end
+    }
+end
+
+local function buildLoadSaveSteps(saveName)
+    local target = tostring(saveName or "")
+    return {
+        {
+            name = "goto_main_menu_if_needed",
+            timeoutSec = 20.0,
+            fn = function(ctx, _)
+                if isPreGameNow() then
+                    return "done", "already pre-game"
+                end
+                if not ctx.data.sentMainMenu then
+                    ctx.data.sentMainMenu = true
+                    rpc.saveController = nil
+                    rpc.savesList = {}
+                    rpc.saveMetaByName = {}
+                    rpc.saveMetaByIndex = {}
+                    local h = rpc.systemRequestsHandler or Game.GetSystemRequestsHandler()
+                    if h then
+                        pcall(function() h:GotoMainMenu() end)
+                    end
+                end
+                return "wait"
+            end
+        },
+        {
+            name = "request_saves_for_load",
+            timeoutSec = 20.0,
+            fn = function(ctx, _)
+                if not ctx.data.requestedSaves then
+                    ctx.data.requestedSaves = true
+                    ctx.data.requestedGen = rpc.savesGen
+                    local h = rpc.systemRequestsHandler or Game.GetSystemRequestsHandler()
+                    if h then
+                        pcall(function() h:RequestSavesForLoad() end)
+                    end
+                end
+                if rpc.savesGen > ctx.data.requestedGen then
+                    return "done", "saves count=" .. tostring(#rpc.savesList)
+                end
+                return "wait"
+            end
+        },
+        {
+            name = "dispatch_load_save",
+            timeoutSec = 15.0,
+            fn = function(ctx, _)
+                local foundIdx = -1
+                for i, name in ipairs(rpc.savesList) do
+                    if tostring(name) == target then
+                        foundIdx = i - 1
+                        break
+                    end
+                end
+                if foundIdx < 0 then
+                    return "abort", "Save slot not found in savesList: " .. target
+                end
+                local h = rpc.systemRequestsHandler or Game.GetSystemRequestsHandler()
+                if not h then
+                    return "abort", "SystemRequestsHandler unavailable"
+                end
+                rpc.simAdvancing = false
+                rpc.simAdvancingTicks = 0
+                rpc.lastSimStamp = -1.0
+                local okLoad = pcall(function() h:LoadSavedGame(foundIdx) end)
+                if not okLoad then
+                    return "abort", "LoadSavedGame threw for index " .. tostring(foundIdx)
+                end
+                return "done", "dispatched LoadSavedGame(" .. tostring(foundIdx) .. ")"
+            end
+        },
+        {
+            name = "wait_sim_advancing_barrier",
+            timeoutSec = 90.0,
+            fn = function(ctx, _)
+                if ctx.stepElapsed < 2.0 then
+                    return "wait"
+                end
+                if not isPreGameNow() and not isInMenuNow() and not rpc.inInitialLoading and rpc.simAdvancing and Game.GetPlayer() ~= nil then
+                    return "done", "gameplay ready simTime=" .. string.format("%.2f", getSimTimeSec())
+                end
+                return "wait"
+            end
+        }
+    }
+end
+
+local function handleRpcCommand(cmd)
+    local id = cmd.id or tostring(os.clock())
+    local action = tostring(cmd.action or "")
+    if action == "ping" or action == "status" then
+        writeRpcResult(id, true, "pong", {
+            rpcVersion = RPC_VERSION,
+            scenarios = Scenarios and Scenarios.catalog or {}
+        })
+    elseif action == "cancel" then
+        rpc.activeTask = nil
+        writeRpcResult(id, true, "cancelled")
+    elseif action == "dump_live" then
+        writeRpcResult(id, true, "snapshot")
+    elseif action == "list_saves" then
+        writeRpcResult(id, true, "saves", { saves = rpc.savesList })
+    elseif action == "set_facts" then
+        local qs = Game.GetQuestsSystem()
+        if qs and type(cmd.facts) == "table" then
+            for k, v in pairs(cmd.facts) do
+                pcall(function() qs:SetFactStr(tostring(k), tonumber(v) or 0) end)
+            end
+            writeRpcResult(id, true, "facts updated")
+        else
+            writeRpcResult(id, false, "QuestsSystem or facts table missing")
+        end
+    elseif action == "teleport" then
+        local pl = Game.GetPlayer()
+        if pl and cmd.x and cmd.y and cmd.z then
+            local pos = Vector4.new(tonumber(cmd.x), tonumber(cmd.y), tonumber(cmd.z), 1.0)
+            local rot = EulerAngles.new(0, 0, tonumber(cmd.yaw) or 0)
+            pcall(function() Game.GetTeleportationFacility():Teleport(pl, pos, rot) end)
+            startAsyncTask(id, "teleport", { makeHelpers().waitGameplayReadyStep("wait_post_tp", 2.0) }, 25.0)
+        else
+            writeRpcResult(id, false, "Missing player or teleport coordinates")
+        end
+    elseif action == "load_save" then
+        startAsyncTask(id, "load_save:" .. tostring(cmd.saveName), buildLoadSaveSteps(cmd.saveName), tonumber(cmd.timeoutSec) or 120.0)
+    elseif action == "run_scenario" then
+        if not Scenarios then
+            writeRpcResult(id, false, "scenarios.lua not loaded")
+            return
+        end
+        local scName = tostring(cmd.scenario or "")
+        local steps, err = Scenarios.build(scName, makeHelpers(), cmd.params or {})
+        if not steps then
+            writeRpcResult(id, false, tostring(err or ("Unknown scenario: " .. scName)))
+            return
+        end
+        startAsyncTask(id, "scenario:" .. scName, steps, tonumber(cmd.timeoutSec) or 90.0)
+    elseif action == "exit_game" then
+        writeRpcResult(id, true, "exiting")
+        pcall(function() Game.GetSystemRequestsHandler():ExitGame() end)
+    else
+        writeRpcResult(id, false, "Unknown action: " .. action)
+    end
+end
+
+local function registerSaveLoadObservers()
+    -- Native RTTI name: gameuiInGameMenuGameController (NOT bare inGameMenuGameController)
+    Observe("gameuiInGameMenuGameController", "OnInitialize", function(self)
+        pcall(function() rpc.systemRequestsHandler = self:GetSystemRequestsHandler() end)
+    end)
+
+    Observe("SingleplayerMenuGameController", "OnInitialize", function(self)
+        rpc.onMainMenu = true
+        rpc.saveController = self
+        writeHeartbeat()
+    end)
+
+    Observe("SingleplayerMenuGameController", "OnUninitialize", function(_)
+        rpc.onMainMenu = false
+        rpc.saveController = nil
+        writeHeartbeat()
+    end)
+
+    Observe("LoadGameMenuGameController", "OnInitialize", function(self)
+        rpc.saveController = self
+    end)
+
+    Observe("LoadGameMenuGameController", "OnUninitialize", function(_)
+        rpc.saveController = nil
+    end)
+
+    -- Never let OnQuickLoadSavesReady overwrite savesList; only observe OnSavesForLoadReady
+    Observe("LoadGameMenuGameController", "OnSavesForLoadReady", function(_, saves)
+        rpc.savesList = {}
+        if saves then
+            for i = 1, #saves do
+                table.insert(rpc.savesList, tostring(saves[i]))
+            end
+        end
+        rpc.savesGen = rpc.savesGen + 1
+    end)
+
+    Observe("SingleplayerMenuGameController", "OnSavesForLoadReady", function(_, saves)
+        rpc.savesList = {}
+        if saves then
+            for i = 1, #saves do
+                table.insert(rpc.savesList, tostring(saves[i]))
+            end
+        end
+        rpc.savesGen = rpc.savesGen + 1
+    end)
+
+    Observe("EngagementScreenGameController", "OnInitialize", function(_)
+        rpc.inEngagement = true
+        writeHeartbeat()
+    end)
+
+    Observe("EngagementScreenGameController", "OnUninitialize", function(_)
+        rpc.inEngagement = false
+        writeHeartbeat()
+    end)
+
+    Observe("InitializeUserScreenGameController", "OnInitialize", function(_)
+        rpc.inInitUser = true
+        writeHeartbeat()
+    end)
+
+    Observe("InitializeUserScreenGameController", "OnUninitialize", function(_)
+        rpc.inInitUser = false
+        writeHeartbeat()
+    end)
+
+    Observe("InitialLoadingScreenLogicController", "OnInitialize", function(_)
+        rpc.inInitialLoading = true
+        rpc.loadingSkipReady = false
+        rpc.simAdvancing = false
+        rpc.simAdvancingTicks = 0
+        rpc.lastSimStamp = -1.0
+        writeHeartbeat()
+    end)
+
+    Observe("InitialLoadingScreenLogicController", "OnUninitialize", function(_)
+        rpc.inInitialLoading = false
+        rpc.loadingSkipReady = false
+        writeHeartbeat()
+    end)
+
+    Observe("InitialLoadingScreenLogicController", "OnAnimReadyForLoadingSkipEvent", function(self)
+        rpc.loadingSkipReady = true
+        pcall(function() self:OnAnimReadyForLoadingSkip() end)
+        writeHeartbeat()
+    end)
+
+    Observe("PatchNotesGameController", "OnInitialize", function(self)
+        pcall(function() self:Close() end)
+    end)
+end
+
+registerForEvent("onInit", function()
+    local okSc, mod = pcall(require, "scenarios")
+    if okSc and type(mod) == "table" then
+        Scenarios = mod
+        logInfo("Loaded scenarios.lua (" .. tostring(#(Scenarios.catalog or {})) .. " scenarios)")
+    else
+        logInfo("Failed to load scenarios.lua: " .. tostring(mod))
+    end
+    registerSaveLoadObservers()
+    writeHeartbeat()
+end)
+
+registerForEvent("onUpdate", function(rawDt)
+    local dt = tonumber(rawDt) or 0.016
+    if dt > 0.25 then dt = 0.25 end
+    if dt < 0.0 then dt = 0.0 end
+
+    -- Track post-load readiness via EngineTime.ToFloat(Game.GetSimTime())
+    if not isPreGameNow() and not isInMenuNow() and not rpc.inInitialLoading then
+        local simNow = getSimTimeSec()
+        if simNow > 0.0 and simNow > rpc.lastSimStamp then
+            rpc.lastSimStamp = simNow
+            rpc.simAdvancingTicks = rpc.simAdvancingTicks + 1
+            if rpc.simAdvancingTicks >= 3 then
+                rpc.simAdvancing = true
+            end
+        end
+    end
+
+    rpc.pollAccum = rpc.pollAccum + dt
+    if rpc.pollAccum >= 0.15 then
+        rpc.pollAccum = 0.0
+        local cmd = readAndConsumeJsonFile(FILE_CMD)
+        if cmd then
+            handleRpcCommand(cmd)
+        end
+    end
+
+    if rpc.activeTask ~= nil then
+        tickActiveTask(dt)
+    end
+
+    rpc.hbAccum = rpc.hbAccum + dt
+    local hbInterval = (rpc.inEngagement or rpc.inInitUser or rpc.inInitialLoading or rpc.loadingSkipReady or rpc.activeTask ~= nil) and 0.5 or 2.0
+    if rpc.hbAccum >= hbInterval then
+        rpc.hbAccum = 0.0
+        writeHeartbeat()
+    end
+end)
+
+registerForEvent("onOverlayOpen", function() showOverlay = true end)
+registerForEvent("onOverlayClose", function() showOverlay = false end)
+
+registerForEvent("onDraw", function()
+    if not showOverlay then return end
+    if ImGui.Begin("Cyberpunk 2079 Dev Harness (GITL v" .. RPC_VERSION .. ")") then
+        ImGui.Text("SimTime: " .. string.format("%.2f", getSimTimeSec()) .. " | Ready: " .. tostring(rpc.simAdvancing))
+        if ImGui.Button("Toggle Drift/Grip") then
+            local d = getSystem("Edgerunners2079DriftPhysicsSystem")
+            if d then pcall(function() d:ToggleDriftMode() end) end
+        end
+        ImGui.SameLine()
+        if ImGui.Button("Open Pit-Stop Hub") then
+            local u = getSystem("Edgerunners2079GarageUI")
+            if u then pcall(function() u:OpenPitStopHub(207901) end) end
+        end
+        ImGui.SameLine()
+        if ImGui.Button("Claim Loaner") then
+            local l = getSystem("Edgerunners2079LossAndPursuitSystem")
+            if l then pcall(function() l:ClaimLoanerBeater() end) end
+        end
+        if Scenarios and Scenarios.catalog then
+            ImGui.Separator()
+            ImGui.Text("Manual Scenarios:")
+            for _, scName in ipairs(Scenarios.catalog) do
+                if ImGui.Button("Run: " .. scName) then
+                    local steps = Scenarios.build(scName, makeHelpers(), {})
+                    if steps then
+                        startAsyncTask("imgui_" .. scName, scName, steps, 90.0)
+                    end
+                end
+            end
+        end
+        ImGui.Separator()
+        for _, ln in ipairs(statusLines) do
+            ImGui.Text(ln)
+        end
+    end
+    ImGui.End()
+end)

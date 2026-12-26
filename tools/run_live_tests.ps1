@@ -1,0 +1,878 @@
+<#
+.SYNOPSIS
+    Dev-only CET 1.39 Game-in-the-Loop (GITL) live test orchestrator for Cyberpunk 2079 (Patch 2.51).
+
+.DESCRIPTION
+    Coordinates File-RPC v2 with Edgerunners2079Dev, foreground-guarded VK_SPACE
+    ("Press Space to Continue", scancode 0x39) dismissal, fail-closed active_save_journal.json
+    (schemaVersion: 1) save staging/recovery, managed_game.json (pid, start_time_utc_ticks)
+    process ownership checks, DPI-aware 64-pixel black-frame screenshot checks, hang detection,
+    log/crash diffing, and an 8-check offline -SelfTest suite.
+#>
+
+[CmdletBinding()]
+param(
+    [string]$GameDir = '',
+    [string]$SavedGamesDir = '',
+    [string]$CetModName = 'Edgerunners2079Dev',
+    [string]$SaveFixture = '',
+    [string[]]$Scenarios = @('smoke_systems'),
+    [switch]$LaunchGame,
+    [switch]$ExitAfterRun,
+    [switch]$AllowDestructive,
+    [int]$TimeoutSec = 90,
+    [int]$HangThresholdSec = 25,
+    [int]$MaxRunSeconds = 0,
+    [switch]$SelfTest
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$BrokerRoot = Join-Path $env:LOCALAPPDATA 'cp_broker'
+$ActiveJournalPath = Join-Path (Join-Path $BrokerRoot 'saves') 'active_save_journal.json'
+$ManagedGamePath   = Join-Path (Join-Path $BrokerRoot 'state') 'managed_game.json'
+
+# Split comma-separated -Scenarios cleanly
+$ParsedScenarios = New-Object System.Collections.ArrayList
+foreach ($entry in $Scenarios) {
+    if (-not [string]::IsNullOrWhiteSpace($entry)) {
+        foreach ($tok in ($entry -split ',')) {
+            $trim = $tok.Trim()
+            if (-not [string]::IsNullOrWhiteSpace($trim)) {
+                [void]$ParsedScenarios.Add($trim)
+            }
+        }
+    }
+}
+$ScenariosList = @($ParsedScenarios)
+
+$DestructiveScenarios = @(
+    'beater_tuning_garage_ui',
+    'loss_submersion_busted_loaner',
+    'blacklist_progression_pinkslip'
+)
+
+$BenignLogErrorPatterns = @(
+    'Failed to open file.*user\.ini',
+    'RED4ext.*telemetry',
+    'TweakXL.*optional'
+)
+
+# ===========================================================================
+# Native Win32 Helper: DPI-Aware Window Capture, 64px Black-Frame & Foreground-Guarded VK_SPACE
+# ===========================================================================
+$nativeCs = @"
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+public static class Cb2079WindowCaptureV2 {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    public struct INPUTUNION {
+        [FieldOffset(0)] public KEYBDINPUT ki;
+        [FieldOffset(0)] public long pad1;
+        [FieldOffset(8)] public long pad2;
+        [FieldOffset(16)] public long pad3;
+        [FieldOffset(24)] public long pad4;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INPUT {
+        public uint type;
+        public INPUTUNION u;
+    }
+
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    private const uint INPUT_KEYBOARD = 1;
+    private const uint KEYEVENTF_SCANCODE = 0x0008;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
+    private const ushort SCAN_SPACE = 0x39;
+
+    // Strictly foreground-guarded VK_SPACE pulse (scancode 0x39).
+    // Returns false and sends ZERO input if hWnd is null or not the active foreground window.
+    public static bool SendSpacePulse(IntPtr hWnd, bool tryActivate) {
+        if (hWnd == IntPtr.Zero) return false;
+        if (tryActivate) {
+            if (IsIconic(hWnd)) ShowWindow(hWnd, 9);
+            SetForegroundWindow(hWnd);
+        }
+        if (GetForegroundWindow() != hWnd) {
+            return false;
+        }
+        INPUT[] inputs = new INPUT[2];
+        inputs[0].type = INPUT_KEYBOARD;
+        inputs[0].u.ki.wVk = 0;
+        inputs[0].u.ki.wScan = SCAN_SPACE;
+        inputs[0].u.ki.dwFlags = KEYEVENTF_SCANCODE;
+
+        inputs[1].type = INPUT_KEYBOARD;
+        inputs[1].u.ki.wVk = 0;
+        inputs[1].u.ki.wScan = SCAN_SPACE;
+        inputs[1].u.ki.dwFlags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP;
+
+        uint sent = SendInput(2, inputs, Marshal.SizeOf(typeof(INPUT)));
+        return sent == 2;
+    }
+
+    // 8x8 (64-pixel) black-frame check: returns true if all 64 sampled pixels have R<10 && G<10 && B<10
+    public static bool IsBlackFramePng(string pngPath) {
+        using (Bitmap bmp = new Bitmap(pngPath)) {
+            int w = bmp.Width;
+            int h = bmp.Height;
+            if (w <= 0 || h <= 0) return true;
+            for (int gx = 0; gx < 8; gx++) {
+                int x = Math.Min(w - 1, (int)((gx + 0.5) * w / 8.0));
+                for (int gy = 0; gy < 8; gy++) {
+                    int y = Math.Min(h - 1, (int)((gy + 0.5) * h / 8.0));
+                    Color px = bmp.GetPixel(x, y);
+                    if (px.R >= 10 || px.G >= 10 || px.B >= 10) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
+    public static bool CaptureWindowToPng(IntPtr hWnd, string dstPath) {
+        if (hWnd == IntPtr.Zero) return false;
+        SetProcessDPIAware();
+        if (IsIconic(hWnd)) ShowWindow(hWnd, 9);
+        SetForegroundWindow(hWnd);
+        RECT rc;
+        if (!GetWindowRect(hWnd, out rc)) return false;
+        int w = rc.Right - rc.Left;
+        int h = rc.Bottom - rc.Top;
+        if (w <= 16 || h <= 16) return false;
+        using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
+            using (Graphics g = Graphics.FromImage(bmp)) {
+                g.CopyFromScreen(rc.Left, rc.Top, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+            }
+            bmp.Save(dstPath, ImageFormat.Png);
+        }
+        return !IsBlackFramePng(dstPath);
+    }
+}
+"@
+
+if (-not ([System.Management.Automation.PSTypeName]'Cb2079WindowCaptureV2').Type) {
+    Add-Type -TypeDefinition $nativeCs -ReferencedAssemblies System.Drawing
+}
+
+# ===========================================================================
+# Utility Helpers
+# ===========================================================================
+function Normalize-FullDir {
+    param([string]$Path)
+    return [System.IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+}
+
+function Get-JsonProp {
+    param([object]$Obj, [string]$Name, [object]$Default = $null)
+    if ($null -eq $Obj) { return $Default }
+    $p = $Obj.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $Default }
+    return $p.Value
+}
+
+function Write-JsonAtomicHost {
+    param([string]$DstPath, [object]$Obj)
+    $parent = [System.IO.Path]::GetDirectoryName($DstPath)
+    if (-not [System.IO.Directory]::Exists($parent)) {
+        [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+    }
+    $tmp = "{0}.tmp.{1}.{2}" -f $DstPath, $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $json = $Obj | ConvertTo-Json -Depth 10
+    [System.IO.File]::WriteAllText($tmp, $json, $utf8)
+    try {
+        if ([System.IO.File]::Exists($DstPath)) {
+            [System.IO.File]::Replace($tmp, $DstPath, [NullString]::Value)
+        } else {
+            [System.IO.File]::Move($tmp, $DstPath)
+        }
+    } finally {
+        if ([System.IO.File]::Exists($tmp)) {
+            try { [System.IO.File]::Delete($tmp) } catch {}
+        }
+    }
+}
+
+function Resolve-CetHarnessModDir {
+    param(
+        [string]$CetModsRoot,
+        [string]$ExplicitModName = '',
+        [string]$Marker = 'Edgerunners2079Dev'
+    )
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitModName)) {
+        $cand = Join-Path $CetModsRoot $ExplicitModName
+        if ([System.IO.File]::Exists((Join-Path $cand 'init.lua'))) {
+            return $cand
+        }
+        throw "Specified CET mod folder missing init.lua: $cand"
+    }
+    if (-not [System.IO.Directory]::Exists($CetModsRoot)) {
+        throw "CET mods root does not exist: $CetModsRoot"
+    }
+    $found = New-Object System.Collections.ArrayList
+    foreach ($dir in @(Get-ChildItem -LiteralPath $CetModsRoot -Directory | Sort-Object Name)) {
+        $initPath = Join-Path $dir.FullName 'init.lua'
+        if ([System.IO.File]::Exists($initPath)) {
+            $txt = [System.IO.File]::ReadAllText($initPath)
+            if ($txt.IndexOf($Marker, [StringComparison]::Ordinal) -ge 0) {
+                [void]$found.Add($dir.FullName)
+            }
+        }
+    }
+    if ($found.Count -eq 0) {
+        throw "No CET harness folder containing marker '$Marker' found under $CetModsRoot"
+    }
+    if ($found.Count -gt 1) {
+        throw ("Multiple CET harness folders match marker '$Marker' under {0}: {1}" -f $CetModsRoot, ($found -join ', '))
+    }
+    return [string]$found[0]
+}
+
+function Assert-DestructiveGate {
+    param(
+        [string[]]$RequestedScenarios,
+        [bool]$AllowDestructiveFlag,
+        [bool]$HasStagedSaveFixture
+    )
+    foreach ($sc in $RequestedScenarios) {
+        if ($DestructiveScenarios -contains $sc) {
+            if (-not $AllowDestructiveFlag -and -not $HasStagedSaveFixture) {
+                throw "Refusing destructive scenario '$sc' without -AllowDestructive or a staged -SaveFixture."
+            }
+        }
+    }
+}
+
+function Test-ProcessHangState {
+    param(
+        [bool]$IsResponding,
+        [double]$UnresponsiveSec,
+        [bool]$CheckHeartbeat,
+        [double]$HeartbeatAgeSec,
+        [double]$ThresholdSec = 25.0
+    )
+    if ((-not $IsResponding) -and ($UnresponsiveSec -ge $ThresholdSec)) {
+        return @{ IsHung = $true; Reason = ("Window unresponsive for {0:N1}s >= {1:N1}s" -f $UnresponsiveSec, $ThresholdSec) }
+    }
+    if ($CheckHeartbeat -and ($HeartbeatAgeSec -ge $ThresholdSec)) {
+        return @{ IsHung = $true; Reason = ("Heartbeat stale for {0:N1}s >= {1:N1}s" -f $HeartbeatAgeSec, $ThresholdSec) }
+    }
+    return @{ IsHung = $false; Reason = '' }
+}
+
+function Test-ManagedGameOwnership {
+    param(
+        [int]$TargetPid,
+        [long]$TargetStartUtcTicks,
+        [string]$ManagedJsonPath = $ManagedGamePath
+    )
+    if (-not [System.IO.File]::Exists($ManagedJsonPath)) {
+        return $false
+    }
+    try {
+        $obj = Get-Content -Path $ManagedJsonPath -Raw | ConvertFrom-Json
+        $recPid   = [int](Get-JsonProp $obj 'pid' -1)
+        $recTicks = [long](Get-JsonProp $obj 'start_time_utc_ticks' -1)
+        return ($recPid -eq $TargetPid) -and ($recTicks -eq $TargetStartUtcTicks)
+    } catch {
+        return $false
+    }
+}
+
+function Stop-ManagedGameProcess {
+    param(
+        [System.Diagnostics.Process]$Proc,
+        [string]$ManagedJsonPath = $ManagedGamePath
+    )
+    if ($null -eq $Proc -or $Proc.HasExited) { return $true }
+    $ticks = $Proc.StartTime.ToUniversalTime().Ticks
+    if (-not (Test-ManagedGameOwnership -TargetPid $Proc.Id -TargetStartUtcTicks $ticks -ManagedJsonPath $ManagedJsonPath)) {
+        throw "Refusing to kill unmanaged Cyberpunk2077.exe PID $($Proc.Id) (not recorded in managed_game.json with matching start_time_utc_ticks)."
+    }
+    $Proc.Kill()
+    $Proc.WaitForExit(10000) | Out-Null
+    return $true
+}
+
+# ===========================================================================
+# Fail-Closed Save Journal (schemaVersion: 1) + ManualSave-9xx Zero-Overwrite Staging
+# ===========================================================================
+function Test-ZipSlipSafe {
+    param([string]$ZipPath, [string]$DestDir)
+    $destFull = (Normalize-FullDir $DestDir) + '\'
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        foreach ($entry in $zip.Entries) {
+            $target = [System.IO.Path]::GetFullPath((Join-Path $DestDir $entry.FullName))
+            if (-not $target.StartsWith($destFull, [StringComparison]::OrdinalIgnoreCase)) {
+                return $false
+            }
+        }
+        return $true
+    } finally {
+        $zip.Dispose()
+    }
+}
+
+function Stage-DisposableSaveFixture {
+    param(
+        [string]$FixtureDir,
+        [string]$TargetSavedGamesDir,
+        [string]$JournalPath = $ActiveJournalPath,
+        [string]$BackupsDir = ''
+    )
+    if ([System.IO.File]::Exists($JournalPath)) {
+        throw "Refusing save staging: existing active_save_journal.json found at $JournalPath (recover first)."
+    }
+    if (-not [System.IO.Directory]::Exists($FixtureDir)) {
+        throw "SaveFixture directory does not exist: $FixtureDir"
+    }
+    if (-not [System.IO.Directory]::Exists($TargetSavedGamesDir)) {
+        [System.IO.Directory]::CreateDirectory($TargetSavedGamesDir) | Out-Null
+    }
+    $sgNorm = Normalize-FullDir $TargetSavedGamesDir
+
+    # Pick first unused ManualSave-901..999 (zero-overwrite)
+    $slotName = ''
+    $slotDir = ''
+    for ($n = 901; $n -le 999; $n++) {
+        $candName = "ManualSave-$n"
+        $candDir = Join-Path $sgNorm $candName
+        if (-not [System.IO.Directory]::Exists($candDir)) {
+            $slotName = $candName
+            $slotDir = $candDir
+            break
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($slotName)) {
+        throw "No unused ManualSave-9xx slot available in $sgNorm"
+    }
+
+    $runId = "{0}_{1}" -f ([DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')), ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+    if ([string]::IsNullOrWhiteSpace($BackupsDir)) {
+        $BackupsDir = Join-Path ([System.IO.Path]::GetDirectoryName($JournalPath)) 'backups'
+    }
+    if (-not [System.IO.Directory]::Exists($BackupsDir)) {
+        [System.IO.Directory]::CreateDirectory($BackupsDir) | Out-Null
+    }
+    $backupZip = Join-Path $BackupsDir ($runId + '.zip')
+
+    # Snapshot pre-existing AutoSave-* / QuickSave-* into backup zip
+    $volatileDirs = @(Get-ChildItem -LiteralPath $sgNorm -Directory | Where-Object { $_.Name -match '^(AutoSave|QuickSave)-\d+$' } | Sort-Object Name)
+    $volatileNames = @($volatileDirs | ForEach-Object { $_.Name })
+    $zipTmp = Join-Path $env:TEMP ("cb2079_savebak_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
+    [System.IO.Directory]::CreateDirectory($zipTmp) | Out-Null
+    try {
+        foreach ($vd in $volatileDirs) {
+            Copy-Item -LiteralPath $vd.FullName -Destination (Join-Path $zipTmp $vd.Name) -Recurse -Force
+        }
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($zipTmp, $backupZip)
+    } finally {
+        if ([System.IO.Directory]::Exists($zipTmp)) { [System.IO.Directory]::Delete($zipTmp, $true) }
+    }
+
+    # Atomically write active_save_journal.json BEFORE mutating <SavedGames>
+    $journalObj = [ordered]@{
+        schemaVersion            = 1
+        runId                    = $runId
+        savedGamesDir            = $sgNorm
+        stagedSlotName           = $slotName
+        stagedSlotDir            = $slotDir
+        preExistingVolatileSaves = $volatileNames
+        backupZipPath            = $backupZip
+        runStartUtcTicks         = [DateTime]::UtcNow.Ticks
+    }
+    Write-JsonAtomicHost -DstPath $JournalPath -Obj $journalObj
+
+    # Copy fixture files into ManualSave-9xx
+    Copy-Item -LiteralPath $FixtureDir -Destination $slotDir -Recurse -Force
+    return $journalObj
+}
+
+function Invoke-SaveJournalRecovery {
+    param(
+        [string]$ExpectedSavedGamesDir,
+        [string]$JournalPath = $ActiveJournalPath,
+        [bool]$AssumeGameAlive = $false
+    )
+    if (-not [System.IO.File]::Exists($JournalPath)) {
+        return @{ Recovered = $false; Reason = 'NoJournal' }
+    }
+    if ($AssumeGameAlive) {
+        return @{ Recovered = $false; Reason = 'GameAlivePreserved' }
+    }
+
+    $j = Get-Content -Path $JournalPath -Raw | ConvertFrom-Json
+    $schema = [int](Get-JsonProp $j 'schemaVersion' 0)
+    if ($schema -ne 1) {
+        throw "Journal validation failed: unsupported schemaVersion=$schema (expected 1)."
+    }
+    $jSavedDir = Normalize-FullDir ([string](Get-JsonProp $j 'savedGamesDir' ''))
+    $expNorm   = Normalize-FullDir $ExpectedSavedGamesDir
+    if (-not $jSavedDir.Equals($expNorm, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Journal validation failed: savedGamesDir mismatch ('$jSavedDir' != '$expNorm')."
+    }
+    $slotName = [string](Get-JsonProp $j 'stagedSlotName' '')
+    $slotDir  = Normalize-FullDir ([string](Get-JsonProp $j 'stagedSlotDir' ''))
+    if ($slotName -notmatch '^ManualSave-9\d\d$') {
+        throw "Journal validation failed: stagedSlotName '$slotName' does not match ^ManualSave-9\d\d$."
+    }
+    $slotParent = Normalize-FullDir ([System.IO.Path]::GetDirectoryName($slotDir))
+    if (-not $slotParent.Equals($expNorm, [StringComparison]::OrdinalIgnoreCase) -or -not ([System.IO.Path]::GetFileName($slotDir)).Equals($slotName, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Journal validation failed: stagedSlotDir '$slotDir' is not direct child '$slotName' of '$expNorm'."
+    }
+
+    $backupZip = [string](Get-JsonProp $j 'backupZipPath' '')
+    $extractTmp = Join-Path $env:TEMP ("cb2079_saverec_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
+    [System.IO.Directory]::CreateDirectory($extractTmp) | Out-Null
+    try {
+        if (-not [string]::IsNullOrWhiteSpace($backupZip) -and [System.IO.File]::Exists($backupZip)) {
+            if (-not (Test-ZipSlipSafe -ZipPath $backupZip -DestDir $extractTmp)) {
+                throw "Journal validation failed: zip-slip path traversal detected in $backupZip"
+            }
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($backupZip, $extractTmp)
+        }
+
+        # Safe to mutate <SavedGames> now that all validations & temp extraction passed
+        if ([System.IO.Directory]::Exists($slotDir)) {
+            [System.IO.Directory]::Delete($slotDir, $true)
+        }
+        $runStartTicks = [long](Get-JsonProp $j 'runStartUtcTicks' 0)
+        $preVol = @(Get-JsonProp $j 'preExistingVolatileSaves' @())
+        foreach ($d in @(Get-ChildItem -LiteralPath $expNorm -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(AutoSave|QuickSave)-\d+$' })) {
+            if (($preVol -notcontains $d.Name) -and ($d.LastWriteTimeUtc.Ticks -ge $runStartTicks)) {
+                [System.IO.Directory]::Delete($d.FullName, $true)
+            }
+        }
+        foreach ($restDir in @(Get-ChildItem -LiteralPath $extractTmp -Directory -ErrorAction SilentlyContinue)) {
+            $dst = Join-Path $expNorm $restDir.Name
+            if ([System.IO.Directory]::Exists($dst)) { [System.IO.Directory]::Delete($dst, $true) }
+            Copy-Item -LiteralPath $restDir.FullName -Destination $dst -Recurse -Force
+        }
+        [System.IO.File]::Delete($JournalPath)
+        return @{ Recovered = $true; Reason = 'OK' }
+    } finally {
+        if ([System.IO.Directory]::Exists($extractTmp)) { [System.IO.Directory]::Delete($extractTmp, $true) }
+    }
+}
+
+# ===========================================================================
+# Log & Crash Diffing
+# ===========================================================================
+function Get-LogSnapshot {
+    param([string[]]$LogPaths, [string]$ReportQueueDir)
+    $snap = @{ Files = @{}; Crashes = @() }
+    foreach ($lp in $LogPaths) {
+        if ([System.IO.File]::Exists($lp)) {
+            $fi = New-Object System.IO.FileInfo($lp)
+            $firstLine = ''
+            try {
+                $sr = [System.IO.File]::OpenText($lp)
+                try { $firstLine = [string]$sr.ReadLine() } finally { $sr.Dispose() }
+            } catch {}
+            $snap.Files[$lp] = @{
+                Length               = $fi.Length
+                CreationTimeUtcTicks = $fi.CreationTimeUtc.Ticks
+                FirstLine            = $firstLine
+            }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ReportQueueDir) -and [System.IO.Directory]::Exists($ReportQueueDir)) {
+        $snap.Crashes = @(Get-ChildItem -LiteralPath $ReportQueueDir -Directory -Filter 'Cyberpunk2077-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+    }
+    return $snap
+}
+
+function Compare-LogSnapshots {
+    param($BeforeSnap, [string[]]$LogPaths, [string]$ReportQueueDir)
+    $errorsFound = New-Object System.Collections.ArrayList
+    foreach ($lp in $LogPaths) {
+        if (-not [System.IO.File]::Exists($lp)) { continue }
+        $fi = New-Object System.IO.FileInfo($lp)
+        $startOffset = 0L
+        if ($BeforeSnap.Files.ContainsKey($lp)) {
+            $prev = $BeforeSnap.Files[$lp]
+            $curFirst = ''
+            try {
+                $sr = [System.IO.File]::OpenText($lp)
+                try { $curFirst = [string]$sr.ReadLine() } finally { $sr.Dispose() }
+            } catch {}
+            if ($fi.Length -ge $prev.Length -and $fi.CreationTimeUtc.Ticks -eq $prev.CreationTimeUtcTicks -and $curFirst -eq $prev.FirstLine) {
+                $startOffset = $prev.Length
+            }
+        }
+        if ($fi.Length -gt $startOffset) {
+            $fs = [System.IO.File]::Open($lp, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            try {
+                $null = $fs.Seek($startOffset, [System.IO.SeekOrigin]::Begin)
+                $sr2 = New-Object System.IO.StreamReader($fs)
+                $delta = $sr2.ReadToEnd()
+                $sr2.Dispose()
+            } finally {
+                $fs.Dispose()
+            }
+            foreach ($ln in ($delta -split "`r?`n")) {
+                if ($ln -match '\b(ERROR|FATAL|EXCEPTION|CRITICAL)\b') {
+                    $benign = $false
+                    foreach ($bp in $BenignLogErrorPatterns) {
+                        if ($ln -match $bp) { $benign = $true; break }
+                    }
+                    if (-not $benign) {
+                        [void]$errorsFound.Add(("LOG_ERR [{0}] {1}" -f (Split-Path $lp -Leaf), $ln.Trim()))
+                    }
+                }
+            }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ReportQueueDir) -and [System.IO.Directory]::Exists($ReportQueueDir)) {
+        $nowCrashes = @(Get-ChildItem -LiteralPath $ReportQueueDir -Directory -Filter 'Cyberpunk2077-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        foreach ($nc in $nowCrashes) {
+            if ($BeforeSnap.Crashes -notcontains $nc) {
+                [void]$errorsFound.Add("NEW_CRASH_REPORT: $nc")
+            }
+        }
+    }
+    return @($errorsFound)
+}
+
+# ===========================================================================
+# File-RPC v2 Client
+# ===========================================================================
+function Invoke-CetRpc {
+    param(
+        [string]$CetModDir,
+        [hashtable]$Payload,
+        [int]$RpcTimeoutSec = 60,
+        [System.Diagnostics.Process]$GameProc = $null,
+        [switch]$RequireProcessAlive,
+        [string]$ScreenshotOutDir = ''
+    )
+    $cmdPath    = Join-Path $CetModDir 'gitl_cmd.json'
+    $resPath    = Join-Path $CetModDir 'gitl_result.json'
+    $ssReqPath  = Join-Path $CetModDir 'gitl_screenshot_req.json'
+    $ssAckPath  = Join-Path $CetModDir 'gitl_screenshot_ack.json'
+
+    $reqId = "rpc_" + ([Guid]::NewGuid().ToString('N').Substring(0, 10))
+    $Payload['id'] = $reqId
+    if ([System.IO.File]::Exists($resPath)) { [System.IO.File]::Delete($resPath) }
+    Write-JsonAtomicHost -DstPath $cmdPath -Obj $Payload
+
+    $deadline = [DateTime]::UtcNow.AddSeconds($RpcTimeoutSec)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if ($RequireProcessAlive -and ($null -eq $GameProc -or $GameProc.HasExited)) {
+            throw "Game process exited while awaiting RPC response for action '$($Payload['action'])'."
+        }
+        # Handle Lua screenshot handshake if requested
+        if ([System.IO.File]::Exists($ssReqPath)) {
+            try {
+                $ssReq = Get-Content -Path $ssReqPath -Raw | ConvertFrom-Json
+                [System.IO.File]::Delete($ssReqPath)
+                $ssOk = $false
+                if ($null -ne $GameProc -and -not $GameProc.HasExited -and -not [string]::IsNullOrWhiteSpace($ScreenshotOutDir)) {
+                    $pngName = "{0}_{1}.png" -f (Get-JsonProp $ssReq 'scenario' 'sc'), (Get-JsonProp $ssReq 'phase' 'p')
+                    $ssOk = [Cb2079WindowCaptureV2]::CaptureWindowToPng($GameProc.MainWindowHandle, (Join-Path $ScreenshotOutDir $pngName))
+                }
+                Write-JsonAtomicHost -DstPath $ssAckPath -Obj ([ordered]@{
+                    id    = (Get-JsonProp $ssReq 'id' '')
+                    phase = (Get-JsonProp $ssReq 'phase' '')
+                    ok    = $ssOk
+                })
+            } catch {}
+        }
+        if ([System.IO.File]::Exists($resPath)) {
+            Start-Sleep -Milliseconds 100
+            $res = Get-Content -Path $resPath -Raw | ConvertFrom-Json
+            if ([string](Get-JsonProp $res 'id' '') -eq $reqId) {
+                [System.IO.File]::Delete($resPath)
+                return $res
+            }
+        }
+        Start-Sleep -Milliseconds 150
+    }
+    throw "RPC timeout after ${RpcTimeoutSec}s waiting for action '$($Payload['action'])'."
+}
+
+# ===========================================================================
+# Offline -SelfTest Suite (8 Isolated Checks in Unique %TEMP% Dir)
+# ===========================================================================
+if ($SelfTest) {
+    $stRoot = Join-Path $env:TEMP ("cb2079_gitl_selftest_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
+    [System.IO.Directory]::CreateDirectory($stRoot) | Out-Null
+    $stFailures = New-Object System.Collections.ArrayList
+
+    try {
+        # Check 1: Resolve-CetHarnessModDir (0, 1, 2 matches)
+        $mods0 = Join-Path $stRoot 'mods0'; [System.IO.Directory]::CreateDirectory($mods0) | Out-Null
+        $threw0 = $false
+        try { $null = Resolve-CetHarnessModDir -CetModsRoot $mods0 } catch { $threw0 = $true }
+        if (-not $threw0) { [void]$stFailures.Add('ST1.0 Expected throw on 0 matches') }
+
+        $mods1 = Join-Path $stRoot 'mods1'
+        $m1a = Join-Path $mods1 'Edgerunners2079Dev'; [System.IO.Directory]::CreateDirectory($m1a) | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $m1a 'init.lua'), 'local MOD_MARKER = "Edgerunners2079Dev"')
+        $res1 = Resolve-CetHarnessModDir -CetModsRoot $mods1
+        if ($res1 -ne $m1a) { [void]$stFailures.Add("ST1.1 Expected $m1a got $res1") }
+
+        $m1b = Join-Path $mods1 'DuplicateMod'; [System.IO.Directory]::CreateDirectory($m1b) | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $m1b 'init.lua'), 'local MOD_MARKER = "Edgerunners2079Dev"')
+        $threw2 = $false
+        try { $null = Resolve-CetHarnessModDir -CetModsRoot $mods1 } catch { $threw2 = $true }
+        if (-not $threw2) { [void]$stFailures.Add('ST1.2 Expected throw on 2 matches') }
+
+        # Check 2: Log diff truncation/rotation + benign allowlist + ReportQueue
+        $logFile = Join-Path $stRoot 'test.log'
+        $rqDir   = Join-Path $stRoot 'ReportQueue'; [System.IO.Directory]::CreateDirectory($rqDir) | Out-Null
+        [System.IO.File]::WriteAllText($logFile, "INFO startup`nERROR old line`n")
+        $snap0 = Get-LogSnapshot -LogPaths @($logFile) -ReportQueueDir $rqDir
+        # Rotate/truncate + write benign error + real error + new crash folder
+        [System.IO.File]::WriteAllText($logFile, "INFO rotated`nERROR Failed to open file user.ini`nERROR real failure here`n")
+        [System.IO.Directory]::CreateDirectory((Join-Path $rqDir 'Cyberpunk2077-20261225-001')) | Out-Null
+        $diffs = Compare-LogSnapshots -BeforeSnap $snap0 -LogPaths @($logFile) -ReportQueueDir $rqDir
+        if ($diffs.Count -ne 2) { [void]$stFailures.Add("ST2 Expected 2 log/crash diffs (1 real error + 1 crash), got $($diffs.Count)") }
+
+        # Check 3: Fail-closed active_save_journal.json (schema, dir mismatch, regex, zip-slip, zero-overwrite, alive preserve, restore, existing-journal refusal)
+        $sgDir  = Join-Path $stRoot 'SavedGames'; [System.IO.Directory]::CreateDirectory($sgDir) | Out-Null
+        $fxDir  = Join-Path $stRoot 'Fixture'; [System.IO.Directory]::CreateDirectory($fxDir) | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $fxDir 'sav.dat'), 'FIXTURE_DATA')
+        # Pre-existing ManualSave-901 -> zero-overwrite must pick ManualSave-902
+        $ms901 = Join-Path $sgDir 'ManualSave-901'; [System.IO.Directory]::CreateDirectory($ms901) | Out-Null
+        $as0   = Join-Path $sgDir 'AutoSave-0'; [System.IO.Directory]::CreateDirectory($as0) | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $as0 'sav.dat'), 'ORIG_AUTOSAVE')
+
+        $jPath = Join-Path (Join-Path $stRoot 'broker_saves') 'active_save_journal.json'
+        $staged = Stage-DisposableSaveFixture -FixtureDir $fxDir -TargetSavedGamesDir $sgDir -JournalPath $jPath
+        if ($staged.stagedSlotName -ne 'ManualSave-902') { [void]$stFailures.Add("ST3.1 Expected ManualSave-902, got $($staged.stagedSlotName)") }
+
+        # Existing journal refusal
+        $refusedDup = $false
+        try { $null = Stage-DisposableSaveFixture -FixtureDir $fxDir -TargetSavedGamesDir $sgDir -JournalPath $jPath } catch { $refusedDup = $true }
+        if (-not $refusedDup) { [void]$stFailures.Add('ST3.2 Expected refusal when journal already exists') }
+
+        # Alive-game preservation
+        $aliveRes = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $sgDir -JournalPath $jPath -AssumeGameAlive $true
+        if ($aliveRes.Recovered -or -not [System.IO.File]::Exists($jPath)) { [void]$stFailures.Add('ST3.3 Alive game must preserve journal') }
+
+        # Mutate AutoSave-0 in-place & create new AutoSave-1, then recover
+        [System.IO.File]::WriteAllText((Join-Path $as0 'sav.dat'), 'MODIFIED_AUTOSAVE')
+        $as1 = Join-Path $sgDir 'AutoSave-1'; [System.IO.Directory]::CreateDirectory($as1) | Out-Null
+        $recRes = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $sgDir -JournalPath $jPath -AssumeGameAlive $false
+        if (-not $recRes.Recovered) { [void]$stFailures.Add('ST3.4 Recovery failed') }
+        if ([System.IO.Directory]::Exists((Join-Path $sgDir 'ManualSave-902'))) { [void]$stFailures.Add('ST3.5 Staged slot not deleted') }
+        if (([System.IO.File]::ReadAllText((Join-Path $as0 'sav.dat'))) -ne 'ORIG_AUTOSAVE') { [void]$stFailures.Add('ST3.6 AutoSave-0 not restored') }
+        if ([System.IO.Directory]::Exists($as1)) { [void]$stFailures.Add('ST3.7 New AutoSave-1 not removed') }
+
+        # Fail-closed checks: bad schemaVersion, savedGamesDir mismatch, bad slot regex, zip-slip
+        $badJ = Join-Path $stRoot 'bad_journal.json'
+        Write-JsonAtomicHost -DstPath $badJ -Obj @{ schemaVersion = 2; savedGamesDir = $sgDir; stagedSlotName = 'ManualSave-905'; stagedSlotDir = (Join-Path $sgDir 'ManualSave-905') }
+        $threwSchema = $false; try { $null = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $sgDir -JournalPath $badJ } catch { $threwSchema = $true }
+        if (-not $threwSchema) { [void]$stFailures.Add('ST3.8 Bad schemaVersion must fail-closed') }
+
+        Write-JsonAtomicHost -DstPath $badJ -Obj @{ schemaVersion = 1; savedGamesDir = (Join-Path $stRoot 'OtherDir'); stagedSlotName = 'ManualSave-905'; stagedSlotDir = (Join-Path $sgDir 'ManualSave-905') }
+        $threwDir = $false; try { $null = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $sgDir -JournalPath $badJ } catch { $threwDir = $true }
+        if (-not $threwDir) { [void]$stFailures.Add('ST3.9 savedGamesDir mismatch must fail-closed') }
+
+        Write-JsonAtomicHost -DstPath $badJ -Obj @{ schemaVersion = 1; savedGamesDir = $sgDir; stagedSlotName = 'ManualSave-001'; stagedSlotDir = (Join-Path $sgDir 'ManualSave-001') }
+        $threwRegex = $false; try { $null = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $sgDir -JournalPath $badJ } catch { $threwRegex = $true }
+        if (-not $threwRegex) { [void]$stFailures.Add('ST3.10 Non-9xx slot must fail-closed') }
+
+        # Zip-slip archive refusal
+        $slipZip = Join-Path $stRoot 'slip.zip'
+        $za = [System.IO.Compression.ZipFile]::Open($slipZip, [System.IO.Compression.ZipArchiveMode]::Create)
+        $ze = $za.CreateEntry('..\evil.txt')
+        $sw = New-Object System.IO.StreamWriter($ze.Open()); $sw.Write('x'); $sw.Dispose(); $za.Dispose()
+        Write-JsonAtomicHost -DstPath $badJ -Obj @{ schemaVersion = 1; savedGamesDir = $sgDir; stagedSlotName = 'ManualSave-905'; stagedSlotDir = (Join-Path $sgDir 'ManualSave-905'); backupZipPath = $slipZip }
+        $threwSlip = $false; try { $null = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $sgDir -JournalPath $badJ } catch { $threwSlip = $true }
+        if (-not $threwSlip) { [void]$stFailures.Add('ST3.11 Zip-slip archive must fail-closed') }
+
+        # Check 4: Assert-DestructiveGate
+        $threwDest = $false
+        try { Assert-DestructiveGate -RequestedScenarios @('loss_submersion_busted_loaner') -AllowDestructiveFlag $false -HasStagedSaveFixture $false } catch { $threwDest = $true }
+        if (-not $threwDest) { [void]$stFailures.Add('ST4.1 Destructive scenario should throw without flag or fixture') }
+        Assert-DestructiveGate -RequestedScenarios @('loss_submersion_busted_loaner') -AllowDestructiveFlag $true -HasStagedSaveFixture $false
+
+        # Check 5: 64-pixel black-frame vs non-black PNG check
+        $blkPng = Join-Path $stRoot 'black.png'
+        $litPng = Join-Path $stRoot 'lit.png'
+        $b1 = New-Object System.Drawing.Bitmap(64, 64)
+        $g1 = [System.Drawing.Graphics]::FromImage($b1); $g1.Clear([System.Drawing.Color]::Black); $g1.Dispose()
+        $b1.Save($blkPng, [System.Drawing.Imaging.ImageFormat]::Png); $b1.Dispose()
+
+        $b2 = New-Object System.Drawing.Bitmap(64, 64)
+        $g2 = [System.Drawing.Graphics]::FromImage($b2); $g2.Clear([System.Drawing.Color]::DarkCyan); $g2.Dispose()
+        $b2.Save($litPng, [System.Drawing.Imaging.ImageFormat]::Png); $b2.Dispose()
+
+        if (-not [Cb2079WindowCaptureV2]::IsBlackFramePng($blkPng)) { [void]$stFailures.Add('ST5.1 Black PNG not detected as black frame') }
+        if ([Cb2079WindowCaptureV2]::IsBlackFramePng($litPng)) { [void]$stFailures.Add('ST5.2 Non-black PNG falsely detected as black frame') }
+
+        # Check 6: Invoke-CetRpc dead-process fail-fast < 2s
+        $rpcDir = Join-Path $stRoot 'rpc_mod'; [System.IO.Directory]::CreateDirectory($rpcDir) | Out-Null
+        $deadProc = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c exit 0' -NoNewWindow -PassThru
+        $deadProc.WaitForExit(5000) | Out-Null
+        $swRpc = [System.Diagnostics.Stopwatch]::StartNew()
+        $rpcFailedFast = $false
+        try {
+            $null = Invoke-CetRpc -CetModDir $rpcDir -Payload @{ action = 'ping' } -RpcTimeoutSec 15 -GameProc $deadProc -RequireProcessAlive
+        } catch {
+            $rpcFailedFast = $true
+        }
+        $swRpc.Stop()
+        if (-not $rpcFailedFast -or $swRpc.Elapsed.TotalSeconds -ge 2.0) {
+            [void]$stFailures.Add(("ST6 Dead-process RPC fail-fast failed (failed={0}, sec={1:N2})" -f $rpcFailedFast, $swRpc.Elapsed.TotalSeconds))
+        }
+
+        # Check 7: Test-ProcessHangState fresh / stale / unresponsive
+        $hFresh = Test-ProcessHangState -IsResponding $true  -UnresponsiveSec 0  -CheckHeartbeat $true -HeartbeatAgeSec 2  -ThresholdSec 25
+        $hStale = Test-ProcessHangState -IsResponding $true  -UnresponsiveSec 0  -CheckHeartbeat $true -HeartbeatAgeSec 30 -ThresholdSec 25
+        $hUnres = Test-ProcessHangState -IsResponding $false -UnresponsiveSec 26 -CheckHeartbeat $false -HeartbeatAgeSec 0 -ThresholdSec 25
+        if ($hFresh.IsHung -or (-not $hStale.IsHung) -or (-not $hUnres.IsHung)) {
+            [void]$stFailures.Add('ST7 Test-ProcessHangState classification mismatch')
+        }
+
+        # Check 8: managed_game.json (pid, start_time_utc_ticks) refusal on unmanaged PID + SendSpacePulse foreground-mismatch rejection
+        $mgPath = Join-Path $stRoot 'managed_game.json'
+        Write-JsonAtomicHost -DstPath $mgPath -Obj @{ pid = 999999; start_time_utc_ticks = 123456789 }
+        if (Test-ManagedGameOwnership -TargetPid $PID -TargetStartUtcTicks ([DateTime]::UtcNow.Ticks) -ManagedJsonPath $mgPath) {
+            [void]$stFailures.Add('ST8.1 Unmanaged PID falsely accepted by managed_game.json check')
+        }
+        if ([Cb2079WindowCaptureV2]::SendSpacePulse([IntPtr]::Zero, $false)) {
+            [void]$stFailures.Add('ST8.2 SendSpacePulse must return false for zero HWND')
+        }
+        # Fake non-foreground HWND (0x12345) must return false and send zero input
+        if ([Cb2079WindowCaptureV2]::SendSpacePulse([IntPtr]0x12345, $false)) {
+            [void]$stFailures.Add('ST8.3 SendSpacePulse must return false when HWND is not foreground')
+        }
+
+        if ($stFailures.Count -gt 0) {
+            foreach ($f in $stFailures) { [Console]::Error.WriteLine("SELFTEST_FAIL: $f") }
+            exit 1
+        }
+        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8 failures=0'
+        exit 0
+    } finally {
+        if ([System.IO.Directory]::Exists($stRoot)) {
+            try { [System.IO.Directory]::Delete($stRoot, $true) } catch {}
+        }
+    }
+}
+
+# ===========================================================================
+# Live GITL Orchestration Path (Requires Explicit -GameDir & External cp_lock.ps1)
+# ===========================================================================
+if ([string]::IsNullOrWhiteSpace($GameDir)) {
+    [Console]::Error.WriteLine('Live mode requires -GameDir "<GameDir>" (or run -SelfTest for offline verification).')
+    exit 2
+}
+
+$GameFull = Normalize-FullDir $GameDir
+$CetModsRoot = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $GameFull 'bin') 'x64') 'plugins') 'cyber_engine_tweaks') 'mods'
+$CetModDir = Resolve-CetHarnessModDir -CetModsRoot $CetModsRoot -ExplicitModName $CetModName
+
+Assert-DestructiveGate -RequestedScenarios $ScenariosList -AllowDestructiveFlag ([bool]$AllowDestructive) -HasStagedSaveFixture (-not [string]::IsNullOrWhiteSpace($SaveFixture))
+
+$gameProc = $null
+$stagedJournal = $null
+$ssOutDir = Join-Path $env:TEMP ("cb2079_gitl_shots_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
+[System.IO.Directory]::CreateDirectory($ssOutDir) | Out-Null
+
+try {
+    if (-not [string]::IsNullOrWhiteSpace($SaveFixture)) {
+        if ([string]::IsNullOrWhiteSpace($SavedGamesDir)) {
+            $SavedGamesDir = Join-Path (Join-Path (Join-Path $env:USERPROFILE 'Saved Games') 'CD Projekt Red') 'Cyberpunk 2077'
+        }
+        $stagedJournal = Stage-DisposableSaveFixture -FixtureDir $SaveFixture -TargetSavedGamesDir $SavedGamesDir
+    }
+
+    if ($LaunchGame) {
+        $exePath = Join-Path (Join-Path (Join-Path $GameFull 'bin') 'x64') 'Cyberpunk2077.exe'
+        $gameProc = Start-Process -FilePath $exePath -PassThru
+        Write-JsonAtomicHost -DstPath $ManagedGamePath -Obj ([ordered]@{
+            pid                  = $gameProc.Id
+            start_time_utc_ticks = $gameProc.StartTime.ToUniversalTime().Ticks
+            launched_utc         = [DateTime]::UtcNow.ToString('o')
+        })
+    } else {
+        $gameProc = Get-Process -Name 'Cyberpunk2077' -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+
+    # Wait for gitl_ready.json heartbeat with foreground-guarded VK_SPACE dismissal during engagement/loading
+    $readyPath = Join-Path $CetModDir 'gitl_ready.json'
+    $bootDeadline = [DateTime]::UtcNow.AddSeconds(180)
+    $readyOk = $false
+    while ([DateTime]::UtcNow -lt $bootDeadline) {
+        if ($null -ne $gameProc -and $gameProc.HasExited) { throw 'Cyberpunk2077.exe exited during boot.' }
+        if ([System.IO.File]::Exists($readyPath)) {
+            $hb = Get-Content -Path $readyPath -Raw | ConvertFrom-Json
+            if ([bool](Get-JsonProp $hb 'inEngagement' $false) -or [bool](Get-JsonProp $hb 'loadingSkipReady' $false)) {
+                if ($null -ne $gameProc -and $gameProc.MainWindowHandle -ne [IntPtr]::Zero) {
+                    $null = [Cb2079WindowCaptureV2]::SendSpacePulse($gameProc.MainWindowHandle, $true)
+                }
+            }
+            if ([bool](Get-JsonProp $hb 'ready' $false) -and ([bool](Get-JsonProp $hb 'onMainMenu' $false) -or [bool](Get-JsonProp $hb 'simAdvancing' $false))) {
+                $readyOk = $true
+                break
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $readyOk) { throw 'Timed out waiting for Edgerunners2079Dev gitl_ready.json.' }
+
+    if ($null -ne $stagedJournal) {
+        $loadRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'load_save'; saveName = $stagedJournal.stagedSlotName; timeoutSec = 120 } -RpcTimeoutSec 130 -GameProc $gameProc -RequireProcessAlive
+        if (-not [bool](Get-JsonProp $loadRes 'ok' $false)) {
+            throw ("load_save failed: " + (Get-JsonProp $loadRes 'message' ''))
+        }
+    }
+
+    foreach ($sc in $ScenariosList) {
+        $scRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'run_scenario'; scenario = $sc; timeoutSec = $TimeoutSec } -RpcTimeoutSec ($TimeoutSec + 15) -GameProc $gameProc -RequireProcessAlive -ScreenshotOutDir $ssOutDir
+        if (-not [bool](Get-JsonProp $scRes 'ok' $false)) {
+            throw ("Scenario '$sc' failed: " + (Get-JsonProp $scRes 'message' ''))
+        }
+        Write-Output ("GITL_SCENARIO_PASS scenario={0}" -f $sc)
+    }
+
+    if ($ExitAfterRun -and $null -ne $gameProc -and -not $gameProc.HasExited) {
+        try { $null = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'exit_game' } -RpcTimeoutSec 10 -GameProc $gameProc } catch {}
+        if (-not $gameProc.WaitForExit(15000)) {
+            $null = Stop-ManagedGameProcess -Proc $gameProc
+        }
+    }
+    Write-Output ("GITL_LIVE_PASS scenarios={0}" -f ($ScenariosList -join ','))
+    exit 0
+} finally {
+    if ($null -ne $stagedJournal -and -not [string]::IsNullOrWhiteSpace($SavedGamesDir)) {
+        $alive = ($null -ne $gameProc -and -not $gameProc.HasExited)
+        $null = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $SavedGamesDir -AssumeGameAlive $alive
+    }
+}

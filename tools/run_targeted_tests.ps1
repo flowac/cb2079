@@ -1,0 +1,138 @@
+<#
+.SYNOPSIS
+    Changed-file test router for Cyberpunk 2079 (Patch 2.51).
+
+.DESCRIPTION
+    Maps changed files (from -Files or git status --porcelain) to offline verification
+    gates (verify_2079.ps1 -RunNegativeCompileTest, run_live_tests.ps1 -SelfTest) and
+    targeted live GITL scenario subsets wrapped through tools/cp_lock.ps1 -LockProfile gitl_live_test.
+#>
+
+[CmdletBinding()]
+param(
+    [string[]]$Files = @(),
+    [string]$GameDir = '',
+    [string]$SaveFixture = '',
+    [switch]$RunLive,
+    [switch]$DryRun
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+
+# Resolve changed file list
+$changedFiles = New-Object System.Collections.ArrayList
+if ($Files.Count -gt 0) {
+    foreach ($entry in $Files) {
+        if (-not [string]::IsNullOrWhiteSpace($entry)) {
+            foreach ($tok in ($entry -split ',')) {
+                $t = $tok.Trim().Replace('\', '/')
+                if (-not [string]::IsNullOrWhiteSpace($t)) {
+                    [void]$changedFiles.Add($t)
+                }
+            }
+        }
+    }
+} else {
+    $gitOut = @(& git -C $RepoRoot status --porcelain 2>$null)
+    foreach ($line in $gitOut) {
+        if ($line.Length -ge 4) {
+            $p = $line.Substring(3).Trim().Replace('\', '/')
+            if (-not [string]::IsNullOrWhiteSpace($p)) {
+                [void]$changedFiles.Add($p)
+            }
+        }
+    }
+}
+
+$needVerify2079 = $false
+$needGitlSelfTest = $false
+$scenarioSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+
+foreach ($f in $changedFiles) {
+    if ($f -like 'r6/scripts/Edgerunners2079/*' -or $f -like 'r6/tweaks/Edgerunners2079/*' -or $f -eq 'tools/verify_2079.ps1' -or $f -eq 'docs/ARCHITECTURE.md') {
+        $needVerify2079 = $true
+        [void]$scenarioSet.Add('smoke_systems')
+    }
+    if ($f -like 'tools/cet_dev_harness/*' -or $f -eq 'tools/run_live_tests.ps1' -or $f -eq 'tools/run_targeted_tests.ps1') {
+        $needVerify2079 = $true
+        $needGitlSelfTest = $true
+        [void]$scenarioSet.Add('smoke_systems')
+    }
+    if ($f -match 'MeleeWorldSystem|cb2079_zero_ammo') {
+        [void]$scenarioSet.Add('zero_ammo_melee')
+    }
+    if ($f -match 'DriftPhysicsSystem|HudSystem|cb2079_carbon_drift') {
+        [void]$scenarioSet.Add('drift_nitrous_hud')
+    }
+    if ($f -match 'GarageTuningSystem|GarageUI|cb2079_beater_upgrades') {
+        [void]$scenarioSet.Add('beater_tuning_garage_ui')
+    }
+    if ($f -match 'LossAndPursuitSystem|StateSystem') {
+        [void]$scenarioSet.Add('loss_submersion_busted_loaner')
+    }
+    if ($f -match 'BlacklistSystem') {
+        [void]$scenarioSet.Add('blacklist_progression_pinkslip')
+    }
+}
+
+if (-not $needVerify2079 -and -not $needGitlSelfTest) {
+    $needVerify2079 = $true
+    [void]$scenarioSet.Add('smoke_systems')
+}
+
+$selectedScenarios = @($scenarioSet | Sort-Object)
+$scenariosCsv = $selectedScenarios -join ','
+
+$plannedCommands = New-Object System.Collections.ArrayList
+if ($needVerify2079) {
+    [void]$plannedCommands.Add('powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\verify_2079.ps1 -RunNegativeCompileTest')
+}
+if ($needGitlSelfTest) {
+    [void]$plannedCommands.Add('powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_live_tests.ps1 -SelfTest')
+}
+
+$liveCmdArgs = @()
+if ($RunLive -or $DryRun) {
+    $gameArg = if ([string]::IsNullOrWhiteSpace($GameDir)) { '<GameDir>' } else { $GameDir }
+    $heldLocks = [string]$env:CP_LOCK_HELD_RESOURCES
+    if ([string]::IsNullOrWhiteSpace($heldLocks)) {
+        $liveCmdDisplay = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 run -LockProfile gitl_live_test -Worktree `"$RepoRoot`" -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 -Command powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,.\tools\run_live_tests.ps1,-GameDir,$gameArg,-LaunchGame,-ExitAfterRun,-Scenarios,$scenariosCsv"
+        $liveCmdArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'cp_lock.ps1'), 'run', '-LockProfile', 'gitl_live_test', '-Worktree', $RepoRoot, '-AcquireTimeoutSeconds', '600', '-MaxRunSeconds', '900', '-Command', "powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,.\tools\run_live_tests.ps1,-GameDir,$gameArg,-LaunchGame,-ExitAfterRun,-Scenarios,$scenariosCsv")
+    } else {
+        $liveCmdDisplay = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_live_tests.ps1 -GameDir `"$gameArg`" -LaunchGame -ExitAfterRun -Scenarios $scenariosCsv"
+        $liveCmdArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_live_tests.ps1'), '-GameDir', $gameArg, '-LaunchGame', '-ExitAfterRun', '-Scenarios', $scenariosCsv)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($SaveFixture)) {
+        $liveCmdDisplay += " -SaveFixture `"$SaveFixture`""
+    }
+}
+
+if ($DryRun) {
+    Write-Output ("TARGETED_DRYRUN files={0} scenarios={1}" -f $changedFiles.Count, $scenariosCsv)
+    foreach ($c in $plannedCommands) { Write-Output ("  OFFLINE: $c") }
+    Write-Output ("  LIVE:    $liveCmdDisplay")
+    exit 0
+}
+
+if ($needVerify2079) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify_2079.ps1') -RunNegativeCompileTest
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+if ($needGitlSelfTest) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_live_tests.ps1') -SelfTest
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+if ($RunLive) {
+    if ([string]::IsNullOrWhiteSpace($GameDir)) {
+        [Console]::Error.WriteLine('-GameDir is required when -RunLive is specified.')
+        exit 2
+    }
+    & powershell.exe @liveCmdArgs
+    exit $LASTEXITCODE
+}
+
+Write-Output ("TARGETED_OFFLINE_PASS scenarios={0}" -f $scenariosCsv)
+exit 0

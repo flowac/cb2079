@@ -60,6 +60,8 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
     private let m_bustInProgress: Bool;
     private let m_submersionTimer: Float;
     private let m_submergedVehicle: wref<VehicleObject>;
+    private let m_waterEventSubmerged: Bool;
+    private let m_lastPrecinctIndex: Int32;
     private let m_precinctDelayId: DelayID;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079LossAndPursuitSystem> {
@@ -71,6 +73,8 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         this.m_bustInProgress = false;
         this.m_submersionTimer = 0.0;
         this.m_submergedVehicle = null;
+        this.m_waterEventSubmerged = false;
+        this.m_lastPrecinctIndex = -1;
     }
 
     public func OnDetach() -> Void {
@@ -82,10 +86,29 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         this.m_bustInProgress = false;
         this.m_submersionTimer = 0.0;
         this.m_submergedVehicle = null;
+        this.m_waterEventSubmerged = false;
     }
 
     public func GetBustedProgress() -> Float {
         return ClampF(this.m_bustedTimer / 5.0, 0.0, 1.0);
+    }
+
+    public func GetBustedTimer() -> Float { return this.m_bustedTimer; }
+    public func IsBustInProgress() -> Bool { return this.m_bustInProgress; }
+    public func GetSubmersionTimer() -> Float { return this.m_submersionTimer; }
+    public func HasSubmergedVehicle() -> Bool { return this.m_waterEventSubmerged || IsDefined(this.m_submergedVehicle); }
+    public func GetLastPrecinctIndex() -> Int32 { return this.m_lastPrecinctIndex; }
+
+    public func GetPrecinctPos(idx: Int32) -> Vector4 {
+        let p: Vector4;
+        p.W = 1.0;
+        switch idx {
+            case 0: p.X = -1348.0; p.Y = 1808.0;  p.Z = 18.0; return p; // Watson Kabuki
+            case 1: p.X = -1206.0; p.Y = -960.0;  p.Z = 11.5; return p; // Heywood Vista Del Rey
+            case 2: p.X = -770.0;  p.Y = -1870.0; p.Z = 8.5;  return p; // Santo Domingo Arroyo
+            case 3: p.X = -275.0;  p.Y = 195.0;   p.Z = 27.5; return p; // Westbrook Charter Hill
+            default: p.X = 1665.0; p.Y = -790.0;  p.Z = 49.5; return p; // Badlands Sunset Drop
+        }
     }
 
     public func NotifyWaterEvent(veh: ref<VehicleObject>, isInWater: Bool) -> Void {
@@ -94,11 +117,13 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         }
         if isInWater {
             this.m_submergedVehicle = veh;
+            this.m_waterEventSubmerged = true;
         } else {
             let cur: ref<VehicleObject> = this.m_submergedVehicle;
-            if IsDefined(cur) && cur.GetEntityID() == veh.GetEntityID() {
+            if !IsDefined(cur) || cur.GetEntityID() == veh.GetEntityID() {
                 this.m_submersionTimer = 0.0;
                 this.m_submergedVehicle = null;
+                this.m_waterEventSubmerged = false;
             }
         }
     }
@@ -160,12 +185,16 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
             return;
         }
 
-        // 1. 3.0s continuous submersion debounce
+        // 1. 3.0s continuous submersion debounce (unified with NotifyWaterEvent)
         let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
-        if IsDefined(ps) && ps.GetIsSubmerged() {
+        let subVeh: ref<VehicleObject> = this.m_submergedVehicle;
+        let waterEvtMatches: Bool = this.m_waterEventSubmerged && IsDefined(subVeh) && subVeh.GetEntityID() == veh.GetEntityID();
+        if (IsDefined(ps) && ps.GetIsSubmerged()) || waterEvtMatches {
             this.m_submersionTimer += dt;
             if this.m_submersionTimer >= 3.0 {
                 this.m_submersionTimer = 0.0;
+                this.m_waterEventSubmerged = false;
+                this.m_submergedVehicle = null;
                 this.TriggerPermanentLoss(veh, false);
                 return;
             }
@@ -286,29 +315,21 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
     }
 
     private func FindNearestPrecinctPos(fromPos: Vector4) -> Vector4 {
-        let precincts: array<Vector4>;
-        // Watson Kabuki
-        let p0: Vector4; p0.X = -1348.0; p0.Y = 1808.0; p0.Z = 18.0; p0.W = 1.0; ArrayPush(precincts, p0);
-        // Heywood Vista Del Rey
-        let p1: Vector4; p1.X = -1206.0; p1.Y = -960.0; p1.Z = 11.5; p1.W = 1.0; ArrayPush(precincts, p1);
-        // Santo Domingo Arroyo
-        let p2: Vector4; p2.X = -770.0; p2.Y = -1870.0; p2.Z = 8.5; p2.W = 1.0; ArrayPush(precincts, p2);
-        // Westbrook Charter Hill
-        let p3: Vector4; p3.X = -275.0; p3.Y = 195.0; p3.Z = 27.5; p3.W = 1.0; ArrayPush(precincts, p3);
-        // Badlands Sunset Drop
-        let p4: Vector4; p4.X = 1665.0; p4.Y = -790.0; p4.Z = 49.5; p4.W = 1.0; ArrayPush(precincts, p4);
-
-        let best: Vector4 = precincts[0];
+        let bestIdx: Int32 = 0;
+        let best: Vector4 = this.GetPrecinctPos(0);
         let bestDistSq: Float = Vector4.DistanceSquared(fromPos, best);
         let i: Int32 = 1;
-        while i < ArraySize(precincts) {
-            let dSq: Float = Vector4.DistanceSquared(fromPos, precincts[i]);
+        while i < 5 {
+            let candidate: Vector4 = this.GetPrecinctPos(i);
+            let dSq: Float = Vector4.DistanceSquared(fromPos, candidate);
             if dSq < bestDistSq {
                 bestDistSq = dSq;
-                best = precincts[i];
+                best = candidate;
+                bestIdx = i;
             }
             i += 1;
         }
+        this.m_lastPrecinctIndex = bestIdx;
         return best;
     }
 

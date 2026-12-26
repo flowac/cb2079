@@ -477,4 +477,86 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         let ts: ref<TransactionSystem> = GameInstance.GetTransactionSystem(gi);
         ts.GiveItem(player, MarketSystem.Money(), amount);
     }
+
+    // Thin CET 1.39 Lua-callable instance wrappers (no module-scoped enums or static-on-instance calls)
+    public func IsPlayerCombatExempt() -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        return Cb2079QuestExemptions.IsExemptSceneForCombat(gi, GetPlayer(gi));
+    }
+
+    public func IsPlayerDrivingPenaltyExempt() -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        return Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, GetPlayer(gi));
+    }
+
+    public func GetPlayerSceneTier() -> Int32 {
+        return Cb2079QuestExemptions.GetSceneTier(GetPlayer(this.GetGameInstance()));
+    }
+
+    public func IsVehicleRecordExempt(recordID: TweakDBID) -> Bool {
+        return Cb2079QuestExemptions.IsExemptVehicle(recordID);
+    }
+
+    public func GetSlotKindId(slot: Int32) -> Int32 {
+        if slot == 0 { return 1; }
+        if slot >= 1 && slot <= 4 { return 2; }
+        if slot >= 5 && slot <= 14 { return 3; }
+        return 0;
+    }
+
+    public func IsSlotLost(slot: Int32) -> Bool {
+        if slot < 0 || slot > 14 { return false; }
+        return this.GetFact(Cb2079Facts.SlotLost(slot)) > 0;
+    }
+
+    public func IsSlotImpounded(slot: Int32) -> Bool {
+        if slot < 0 || slot > 14 { return false; }
+        return this.GetFact(Cb2079Facts.SlotImpounded(slot)) > 0;
+    }
+
+    public func GetSlotTier(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 14 { return 0; }
+        return this.GetFact(Cb2079Facts.SlotTier(slot));
+    }
+
+    public func GetSlotCamber(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 14 { return 0; }
+        return this.GetFact(Cb2079Facts.SlotCamber(slot));
+    }
+
+    public func GetSlotBodykit(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 14 { return 0; }
+        return this.GetFact(Cb2079Facts.SlotBodykit(slot));
+    }
+
+    public func GetSlotPaint(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 14 { return 0; }
+        return this.GetFact(Cb2079Facts.SlotPaint(slot));
+    }
+
+    public func GetSlotLightPreset(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 14 { return 0; }
+        return this.GetFact(Cb2079Facts.SlotLightPreset(slot));
+    }
+
+    public func GetSlotArmor(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 14 { return 0; }
+        return this.GetFact(Cb2079Facts.SlotArmor(slot));
+    }
+
+    public func IsResprayCooldownActive() -> Bool {
+        return Cb2079Facts.IsCooldownActive(this.GetGameInstance(), Cb2079Facts.ResprayCdDay(), Cb2079Facts.ResprayCdSec());
+    }
+
+    public func GetActivePlayerVehicleSlot() -> Int32 {
+        let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
+        if !IsDefined(player) {
+            return -1;
+        }
+        let veh: ref<VehicleObject> = player.GetMountedVehicle();
+        if !IsDefined(veh) {
+            return -1;
+        }
+        return this.GetSlotForRecord(veh.GetRecordID());
+    }
 }

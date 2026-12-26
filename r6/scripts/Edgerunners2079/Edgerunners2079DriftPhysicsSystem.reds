@@ -86,6 +86,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func GetNitrousCharge() -> Float { return this.m_nitrousCharge; }
     public func GetRaceSessionDriftScore() -> Int32 { return Cast<Int32>(this.m_raceSessionDriftScore); }
     public func ResetRaceSessionDriftScore() -> Void { this.m_raceSessionDriftScore = 0.0; }
+    public func IsTickLoopRunning() -> Bool { return this.m_tickRunning; }
+    public func GetTickCount() -> Int32 { return this.m_tickCount; }
+    public func IsDrifting() -> Bool { return this.m_isDrifting; }
+    public func GetNitrousActiveTimer() -> Float { return this.m_nitrousActiveTimer; }
+    public func SetNitrousChargeForTest(val: Float) -> Void { this.m_nitrousCharge = ClampF(val, 0.0, 100.0); }
+    public func AddRaceSessionDriftScoreForTest(delta: Int32) -> Void { this.m_raceSessionDriftScore += Cast<Float>(delta); }
 
     public func ToggleDriftMode() -> Bool {
         let gi: GameInstance = this.GetGameInstance();

@@ -189,7 +189,13 @@ if ([System.IO.Directory]::Exists($TweaksDir)) {
     foreach ($tf in @(Get-ChildItem -LiteralPath $TweaksDir -Filter '*.yaml' -File)) { [void]$scanTargets.Add($tf.FullName) }
 }
 foreach ($pf in $ps1Files) { [void]$scanTargets.Add($pf.FullName) }
+$cetHarnessDir = Join-Path $ToolsDir 'cet_dev_harness'
+if ([System.IO.Directory]::Exists($cetHarnessDir)) {
+    foreach ($lf in @(Get-ChildItem -LiteralPath $cetHarnessDir -Filter '*.lua' -File)) { [void]$scanTargets.Add($lf.FullName) }
+}
 if ([System.IO.File]::Exists($ArchDoc)) { [void]$scanTargets.Add($ArchDoc) }
+$liveDoc = Join-Path (Join-Path $RepoRoot 'docs') 'LIVE_TEST_HARNESS.md'
+if ([System.IO.File]::Exists($liveDoc)) { [void]$scanTargets.Add($liveDoc) }
 
 foreach ($st in $scanTargets) {
     $txt = [System.IO.File]::ReadAllText($st)
@@ -576,8 +582,35 @@ if ([System.IO.File]::Exists($blFile)) {
     }
 }
 
+# 2.5 CET 1.39 Dev Harness Parity Check
+$cetInitLua      = Join-Path (Join-Path $ToolsDir 'cet_dev_harness') 'init.lua'
+$cetScenariosLua = Join-Path (Join-Path $ToolsDir 'cet_dev_harness') 'scenarios.lua'
+if (-not [System.IO.File]::Exists($cetInitLua)) {
+    Add-Failure 'Check2' "Missing CET harness file: $cetInitLua"
+} else {
+    $initTxt = [System.IO.File]::ReadAllText($cetInitLua)
+    foreach ($reqTok in @('Edgerunners2079Dev', 'gameuiInGameMenuGameController', 'EngineTime.ToFloat(Game.GetSimTime())', '0.25')) {
+        if ($initTxt -notmatch [regex]::Escape($reqTok)) {
+            Add-Failure 'Check2' "tools/cet_dev_harness/init.lua missing required marker/guard: $reqTok"
+        }
+    }
+}
+if (-not [System.IO.File]::Exists($cetScenariosLua)) {
+    Add-Failure 'Check2' "Missing CET harness file: $cetScenariosLua"
+} else {
+    $scTxt = [System.IO.File]::ReadAllText($cetScenariosLua)
+    foreach ($badEnum in @('Cb2079SlotKind', 'Cb2079GarageCommand', 'Cb2079RaceDiscipline')) {
+        if ($scTxt -match ("\b" + $badEnum + "\b")) {
+            Add-Failure 'Check2' "tools/cet_dev_harness/scenarios.lua must not reference module-scoped enum: $badEnum"
+        }
+    }
+    if ($scTxt -match 'Edgerunners2079[A-Za-z0-9_]*\.Get\s*\(') {
+        Add-Failure 'Check2' 'tools/cet_dev_harness/scenarios.lua must not call static .Get() on REDscript systems (use ScriptableSystemsContainer:Get).'
+    }
+}
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check2' 'TweakXL YAML, 27 vehicle_list records, 12 disarms (Basilisk intact), Fact Registry, Precinct Table, and Blacklist order verified.'
+    Write-CheckOk 'Check2' 'TweakXL YAML, 27 vehicle_list records, 12 disarms (Basilisk intact), Fact Registry, Precinct Table, Blacklist order, and CET 1.39 harness parity verified.'
 }
 
 # ===========================================================================

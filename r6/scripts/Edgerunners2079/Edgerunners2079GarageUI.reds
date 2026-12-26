@@ -37,6 +37,29 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         return this.m_hubOpen && this.m_activeHubId >= 207901 && this.m_activeHubId <= 207999;
     }
 
+    public func GetActiveHubId() -> Int32 { return this.m_activeHubId; }
+    public func GetSelectedIndex() -> Int32 { return this.m_selectedIdx; }
+
+    public func ExecuteCommandById(cmdId: Int32) -> Bool {
+        switch cmdId {
+            case 1:  return this.ExecuteCommand(Cb2079GarageCommand.ToggleDriftMode);
+            case 2:  return this.ExecuteCommand(Cb2079GarageCommand.TriggerNitrous);
+            case 3:  return this.ExecuteCommand(Cb2079GarageCommand.UpgradeBeaterTier);
+            case 4:  return this.ExecuteCommand(Cb2079GarageCommand.RepairBodywork);
+            case 5:  return this.ExecuteCommand(Cb2079GarageCommand.CycleNeonLights);
+            case 6:  return this.ExecuteCommand(Cb2079GarageCommand.CycleCamber);
+            case 7:  return this.ExecuteCommand(Cb2079GarageCommand.CycleBodykit);
+            case 8:  return this.ExecuteCommand(Cb2079GarageCommand.ResprayHeatDrop);
+            case 9:  return this.ExecuteCommand(Cb2079GarageCommand.LaunchNextBlacklist);
+            case 10: return this.ExecuteCommand(Cb2079GarageCommand.RebuyMaiMai);
+            case 11: return this.ExecuteCommand(Cb2079GarageCommand.RebuyGalena);
+            case 12: return this.ExecuteCommand(Cb2079GarageCommand.RebuyHella);
+            case 13: return this.ExecuteCommand(Cb2079GarageCommand.RebuyHozuki);
+            case 14: return this.ExecuteCommand(Cb2079GarageCommand.ClaimLoaner);
+            default: return false;
+        }
+    }
+
     // Authoritative Command Dispatcher (shared by DialogChoiceHubs AND Computer OS "2079 GARAGE" tab)
     public func ExecuteCommand(cmd: Cb2079GarageCommand) -> Bool {
         let gi: GameInstance = this.GetGameInstance();
