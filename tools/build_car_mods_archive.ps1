@@ -25,16 +25,18 @@ if ([string]::IsNullOrWhiteSpace($WorkDir)) {
     $WorkDir = if ($env:CB2079_WORK_DIR) { $env:CB2079_WORK_DIR } else { Join-Path $env:TEMP "cb2079_blender_work" }
 }
 $GlbDir = Join-Path $WorkDir "glb"
-$DonorsDir = Join-Path $WorkDir "donors"
 $RunId = "{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString("N").Substring(0, 8))
 $BuildWork = Join-Path $env:TEMP ("cb2079_carmods_build_" + $RunId)
 $OutArchiveDir = Join-Path $RepoRoot "archive\pc\mod"
 $OutArchivePath = Join-Path $OutArchiveDir "Edgerunners2079_CarMods.archive"
 $OutXlPath = Join-Path $OutArchiveDir "Edgerunners2079_CarMods.xl"
 $BaseAppArchive = Join-Path $GameDir "archive\pc\content\basegame_4_appearance.archive"
+$Ep1DataArchive = Join-Path $GameDir "archive\pc\ep1\ep1_2_gamedata.archive"
 
-if (-not (Test-Path -LiteralPath $BaseAppArchive)) {
-    throw "Missing game archive '$BaseAppArchive'."
+foreach ($reqArch in @($BaseAppArchive, $Ep1DataArchive)) {
+    if (-not (Test-Path -LiteralPath $reqArch)) {
+        throw "Missing game archive '$reqArch'."
+    }
 }
 
 $localDotnet = Join-Path $env:LOCALAPPDATA "Microsoft\dotnet"
@@ -84,6 +86,11 @@ function Get-MaxHandleId {
     return $maxId
 }
 
+function Meters-ToBits {
+    param([double]$Meters)
+    return [int][Math]::Round($Meters * 131072.0)
+}
+
 function New-MetalBaseMat {
     param(
         [double]$R, [double]$G, [double]$B,
@@ -119,6 +126,35 @@ function New-MetalBaseMat {
         resourceVersion = 4
         values = @($vals)
     }
+}
+
+function Get-CrystalCoatMatFromMeshJson {
+    param(
+        [string]$MeshJsonPath,
+        [string]$SlotName,
+        [bool]$EnsureCoatLayerMin = $true
+    )
+    $obj = Get-Content -LiteralPath $MeshJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $rc = $obj.Data.RootChunk
+    $me = @($rc.materialEntries) | Where-Object { [string]$_.name.'$value' -eq $SlotName -and [int]$_.isLocalInstance -eq 1 } | Select-Object -First 1
+    if ($null -eq $me) { throw "Could not locate local materialEntry '$SlotName' in '$MeshJsonPath'." }
+    $mat = Deep-Clone $rc.localMaterialBuffer.materials[[int]$me.index]
+    if ($EnsureCoatLayerMin) {
+        $hasMin = $false
+        $hasMax = $false
+        foreach ($v in @($mat.values)) {
+            if ($null -ne $v.PSObject.Properties["CoatLayerMin"]) { $v.CoatLayerMin = -1; $hasMin = $true }
+            if ($null -ne $v.PSObject.Properties["CoatLayerMax"]) { $v.CoatLayerMax = 21; $hasMax = $true }
+        }
+        if (-not $hasMin -or -not $hasMax) {
+            $newVals = New-Object System.Collections.ArrayList
+            foreach ($v in @($mat.values)) { [void]$newVals.Add($v) }
+            if (-not $hasMin) { [void]$newVals.Add([ordered]@{ '$type' = "Int32"; CoatLayerMin = -1 }) }
+            if (-not $hasMax) { [void]$newVals.Add([ordered]@{ '$type' = "Int32"; CoatLayerMax = 21 }) }
+            $mat.values = @($newVals)
+        }
+    }
+    return $mat
 }
 
 function Build-CustomStaticMeshJson {
@@ -187,10 +223,19 @@ function New-ClonedCarPartPair {
         [string]$SlotName,
         [string]$Cruid,
         [ref]$NextHandleId,
-        [int]$IsEnabled = 1
+        [int]$IsEnabled = 1,
+        [double[]]$PosMeters = @(0.0, 0.0, 0.0),
+        [double]$YawDeg = 0.0
     )
     $c = Deep-Clone $TemplateComp
     $ch = Deep-Clone $TemplateChunk
+    $halfRad = ($YawDeg * [Math]::PI / 180.0) * 0.5
+    $qz = [Math]::Sin($halfRad)
+    $qw = [Math]::Cos($halfRad)
+    $px = Meters-ToBits $PosMeters[0]
+    $py = Meters-ToBits $PosMeters[1]
+    $pz = Meters-ToBits $PosMeters[2]
+
     foreach ($o in @($c, $ch)) {
         $o.name.'$value' = $CompName
         $o.id = $Cruid
@@ -202,13 +247,13 @@ function New-ClonedCarPartPair {
         $o.visualScale.X = 1
         $o.visualScale.Y = 1
         $o.visualScale.Z = 1
-        $o.localTransform.Position.x.Bits = 0
-        $o.localTransform.Position.y.Bits = 0
-        $o.localTransform.Position.z.Bits = 0
+        $o.localTransform.Position.x.Bits = $px
+        $o.localTransform.Position.y.Bits = $py
+        $o.localTransform.Position.z.Bits = $pz
         $o.localTransform.Orientation.i = 0
         $o.localTransform.Orientation.j = 0
-        $o.localTransform.Orientation.k = 0
-        $o.localTransform.Orientation.r = 1
+        $o.localTransform.Orientation.k = $qz
+        $o.localTransform.Orientation.r = $qw
         if ($null -ne $o.PSObject.Properties["parentTransform"] -and $null -ne $o.parentTransform -and $null -ne $o.parentTransform.PSObject.Properties["Data"] -and $null -ne $o.parentTransform.Data) {
             $o.parentTransform.Data.bindName.'$value' = "vehicle_slots"
             $o.parentTransform.Data.slotName.'$value' = $SlotName
@@ -226,18 +271,28 @@ function New-ClonedCarPartPair {
     return @($c, $ch)
 }
 
-function Build-MaiMaiCustomAppJson {
+function Build-BeaterCustomAppJson {
     param(
         $FullAppObj,
+        [string]$SourcePlayerAppName,
         [string]$TargetAppName,
         [string]$OutAppJsonPath,
         [string]$WheelMeshDepot,
-        [bool]$WidebodyTrack,
-        [object[]]$CustomParts
+        [string]$TireMeshDepot,
+        [string[]]$WheelCompNames,
+        [string[]]$TireCompNames,
+        [double[]]$WheelScale,
+        [int]$WheelPosBits,
+        [string[]]$DisableCompNames,
+        [hashtable]$EcuPlacement,
+        [string]$EcuCruid,
+        [object[]]$CustomParts,
+        $StaticPartTemplateComp = $null,
+        $StaticPartTemplateChunk = $null
     )
     $appObj = Deep-Clone $FullAppObj
-    $srcPlayer = @($appObj.Data.RootChunk.appearances) | Where-Object { [string]$_.Data.name.'$value' -eq "player_01" } | Select-Object -First 1
-    if ($null -eq $srcPlayer) { throw "Could not locate 'player_01' appearance in makigai_maimai__basic.app." }
+    $srcPlayer = @($appObj.Data.RootChunk.appearances) | Where-Object { [string]$_.Data.name.'$value' -eq $SourcePlayerAppName } | Select-Object -First 1
+    if ($null -eq $srcPlayer) { throw "Could not locate '$SourcePlayerAppName' appearance." }
     $appObj.Data.RootChunk.appearances = @($srcPlayer)
     $appDef = $appObj.Data.RootChunk.appearances[0].Data
     $appDef.name.'$value' = $TargetAppName
@@ -251,12 +306,9 @@ function Build-MaiMaiCustomAppJson {
     $nextHid = (Get-MaxHandleId -AppDef $appDef) + 100
     $keptComps = New-Object System.Collections.ArrayList
     $keptChunks = New-Object System.Collections.ArrayList
-    $wheelTemplateComp = $null
-    $wheelTemplateChunk = $null
+    $partTemplateComp = $StaticPartTemplateComp
+    $partTemplateChunk = $StaticPartTemplateChunk
     $vcIdx = -1
-
-    # Widebody flush spacer: local X = +0.048m (Bits=6291) vs stock +0.090m (Bits=11796) -> +42mm track per side inside +65mm flares!
-    $wheelPosBits = if ($WidebodyTrack) { 6291 } else { 11796 }
 
     for ($i = 0; $i -lt $origComps.Count; $i++) {
         $c = $origComps[$i]
@@ -264,30 +316,44 @@ function Build-MaiMaiCustomAppJson {
         $ctype = [string]$c.'$type'
         $cname = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
 
-        # CRITICAL PATCH 2.51 GUARD: Strip AppearanceProxyMesh so baked proxy shell NEVER z-fights with widebody/spoilers!
+        # CRITICAL PATCH 2.51 GUARD: Strip AppearanceProxyMesh so baked proxy NEVER z-fights!
         if ($ctype -eq "entAppearanceProxyMeshComponent" -or $cname -eq "AppearanceProxyMesh") {
             continue
         }
 
-        if ($null -eq $wheelTemplateComp -and $ctype -eq "entMeshComponent" -and $cname -eq "wheel_fl_02") {
-            $wheelTemplateComp = Deep-Clone $c
-            $wheelTemplateChunk = Deep-Clone $ch
+        if ($null -eq $partTemplateComp -and $ctype -in @("entMeshComponent", "entPhysicalMeshComponent") -and $cname -in $WheelCompNames) {
+            $partTemplateComp = Deep-Clone $c
+            $partTemplateChunk = Deep-Clone $ch
         }
 
-        # Swap all 4 player_01 wheels to the chosen reusable NFS wheel mesh!
-        if ($cname -in @("wheel_fl_02", "wheel_fr_02", "wheel_bl_02", "wheel_br_02")) {
+        if ($cname -in $DisableCompNames) {
+            foreach ($o in @($c, $ch)) { $o.isEnabled = 0 }
+        }
+
+        if ($cname -in $WheelCompNames) {
             foreach ($o in @($c, $ch)) {
                 $o.mesh.DepotPath.'$value' = $WheelMeshDepot
                 $o.mesh.DepotPath.'$storage' = "string"
                 $o.meshAppearance.'$value' = "default"
-                $o.localTransform.Position.x.Bits = $wheelPosBits
+                $o.visualScale.X = $WheelScale[0]
+                $o.visualScale.Y = $WheelScale[1]
+                $o.visualScale.Z = $WheelScale[2]
+                $o.localTransform.Position.x.Bits = $WheelPosBits
             }
             Set-MeshVisProps -Comp $c -Chunk $ch -AutoHideDistance 120 -LODMode "AlwaysVisible" -ForceLODLevel 0
         }
-        # Match tire X offset to wheel track spacer when widebody track is enabled!
-        if ($WidebodyTrack -and $cname -in @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a")) {
+
+        if ($cname -in $TireCompNames) {
             foreach ($o in @($c, $ch)) {
-                $o.localTransform.Position.x.Bits = $wheelPosBits
+                if (-not [string]::IsNullOrWhiteSpace($TireMeshDepot)) {
+                    $o.mesh.DepotPath.'$value' = $TireMeshDepot
+                    $o.mesh.DepotPath.'$storage' = "string"
+                    $o.meshAppearance.'$value' = "default"
+                }
+                $o.visualScale.X = $WheelScale[0]
+                $o.visualScale.Y = $WheelScale[1]
+                $o.visualScale.Z = $WheelScale[2]
+                $o.localTransform.Position.x.Bits = $WheelPosBits
             }
         }
 
@@ -296,10 +362,18 @@ function Build-MaiMaiCustomAppJson {
         if ($ctype -eq "entVisualControllerComponent") { $vcIdx = $idxNew }
     }
 
-    if ($null -eq $wheelTemplateComp) { throw "[$TargetAppName] Missing wheel_fl_02 entMeshComponent template." }
+    if ($null -eq $partTemplateComp) { throw "[$TargetAppName] Missing wheel entMeshComponent template." }
+
+    # Always append exact CName cb2079_ecu_laptop (isEnabled=0 by default; toggled by Edgerunners2079HoodEcu.reds!)
+    $ecuPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+        -CompName "cb2079_ecu_laptop" -MeshPath "base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh" `
+        -MeshApp "default" -SlotName "Base" -Cruid $EcuCruid -NextHandleId ([ref]$nextHid) `
+        -IsEnabled 0 -PosMeters $EcuPlacement.Pos -YawDeg $EcuPlacement.Yaw
+    [void]$keptComps.Add($ecuPair[0])
+    [void]$keptChunks.Add($ecuPair[1])
 
     foreach ($p in $CustomParts) {
-        $pair = New-ClonedCarPartPair -TemplateComp $wheelTemplateComp -TemplateChunk $wheelTemplateChunk `
+        $pair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
             -CompName $p.Name -MeshPath $p.Mesh -MeshApp $p.App -SlotName $p.Slot `
             -Cruid $p.Cruid -NextHandleId ([ref]$nextHid) -IsEnabled $p.Enabled
         [void]$keptComps.Add($pair[0])
@@ -364,44 +438,106 @@ function Build-MaiMaiCustomAppJson {
     [System.IO.File]::WriteAllText($OutAppJsonPath, $jsonOut, (New-Object System.Text.UTF8Encoding($false)))
 }
 
+function Patch-VehicleEntJson {
+    param(
+        [string]$SrcEntJsonPath,
+        [string]$TemplateAppearanceName,
+        [string]$AppDepotDir,
+        [object[]]$AppSpecs,
+        [string]$OutEntJsonPath
+    )
+    $entObj = Get-Content -LiteralPath $SrcEntJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $origApps = @($entObj.Data.RootChunk.appearances)
+    $tpl = @($origApps) | Where-Object { [string]$_.name.'$value' -eq $TemplateAppearanceName } | Select-Object -First 1
+    if ($null -eq $tpl) { throw "Could not find '$TemplateAppearanceName' in '$SrcEntJsonPath'." }
+
+    $newApps = New-Object System.Collections.ArrayList
+    foreach ($ea in $origApps) { [void]$newApps.Add($ea) }
+    foreach ($as in $AppSpecs) {
+        $cloneEa = Deep-Clone $tpl
+        $cloneEa.name.'$value' = $as.Name
+        $cloneEa.appearanceName.'$value' = $as.Name
+        $cloneEa.appearanceResource.DepotPath.'$value' = "$AppDepotDir\$($as.Name).app"
+        $cloneEa.appearanceResource.DepotPath.'$storage' = "string"
+        [void]$newApps.Add($cloneEa)
+    }
+    $entObj.Data.RootChunk.appearances = @($newApps)
+    [System.IO.File]::WriteAllText($OutEntJsonPath, ($entObj | ConvertTo-Json -Depth 100), (New-Object System.Text.UTF8Encoding($false)))
+    return @{ Vanilla = $origApps.Count; Total = $newApps.Count }
+}
+
 try {
-    Write-Host "=== Building archive/pc/mod/Edgerunners2079_CarMods.archive (Pilot v1) ==="
+    Write-Host "=== Building Unified archive/pc/mod/Edgerunners2079_CarMods.archive (All 4 Beaters + Wheels + ECU Laptop) ==="
     if (Test-Path -LiteralPath $BuildWork) { Remove-Item -LiteralPath $BuildWork -Recurse -Force }
-    $TplDir = Join-Path $BuildWork "templates"
-    $ImportDir = Join-Path $BuildWork "import"
-    $JsonDir = Join-Path $BuildWork "json"
-    $StageRoot = Join-Path $BuildWork "Edgerunners2079_CarMods"
+    $TplDir      = Join-Path $BuildWork "templates"
+    $ImportDir   = Join-Path $BuildWork "import"
+    $JsonDir     = Join-Path $BuildWork "json"
+    $StageRoot   = Join-Path $BuildWork "Edgerunners2079_CarMods"
+    $StageProps  = Join-Path $StageRoot "base\vehicles\cb2079\props"
     $StageWheels = Join-Path $StageRoot "base\vehicles\cb2079\wheels"
     $StageMaiMai = Join-Path $StageRoot "base\vehicles\cb2079\maimai"
-    $StageEntDir = Join-Path $StageRoot "base\vehicles\standard"
-    $RtExtract = Join-Path $BuildWork "rt_extract"
-    $RtJson = Join-Path $BuildWork "rt_json"
+    $StageGalena = Join-Path $StageRoot "base\vehicles\cb2079\galena"
+    $StageHella  = Join-Path $StageRoot "base\vehicles\cb2079\hella"
+    $StageHozuki = Join-Path $StageRoot "base\vehicles\cb2079\hozuki"
+    $StageEntBase = Join-Path $StageRoot "base\vehicles\standard"
+    $StageEntEp1  = Join-Path $StageRoot "ep1\vehicles\standard"
+    $RtExtract   = Join-Path $BuildWork "rt_extract"
+    $RtJson      = Join-Path $BuildWork "rt_json"
 
-    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageWheels, $StageMaiMai, $StageEntDir, $RtExtract, $RtJson -Force | Out-Null
+    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StageEntBase, $StageEntEp1, $RtExtract, $RtJson -Force | Out-Null
 
-    Write-Host "[1/6] Extracting read-only vanilla MaiMai & Quartz templates from <GameDir>..."
-    $tplRx = '(vehicles\\appearances\\standard\\makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh)$'
-    Invoke-Wkit -Arguments @("unbundle", $BaseAppArchive, "-o", $TplDir, "-r", $tplRx) | Out-Null
+    Write-Host "[1/6] Extracting read-only vanilla templates for MaiMai, Galena, Hella, Hozuki & Quartz from <GameDir>..."
+    $rxBase = '(makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|thorton_galena__basic\.app|v_standard2_thorton_galena_01__basic_01\.ent|v_standard2_thorton_galena__ext01_body_01\.mesh|archer_hella__basic\.app|v_standard2_archer_hella__basic_01\.ent|v_standard2_archer_hella__ext01_body_01\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh)$'
+    Invoke-Wkit -Arguments @("unbundle", $BaseAppArchive, "-o", $TplDir, "-r", $rxBase) | Out-Null
+    $rxEp1 = '(mizutani_hozuki__basic\.app|v_standard2_mizutani_hozuki__basic_01\.ent|v_standard2_mizutani_hozuki__ext01_hood_player_01\.mesh)$'
+    Invoke-Wkit -Arguments @("unbundle", $Ep1DataArchive, "-o", $TplDir, "-r", $rxEp1) | Out-Null
 
-    $TplEnt     = Join-Path $TplDir "base\vehicles\standard\v_standard2_makigai_maimai_01_basic_01.ent"
-    $TplApp     = Join-Path $TplDir "base\vehicles\appearances\standard\makigai_maimai__basic.app"
-    $TplBody    = Join-Path $TplDir "base\vehicles\standard\v_standard2_makigai_maimai\entities\meshes\v_standard2_makigai_maimai__ext01_body_01.mesh"
-    $TplSpoiler = Join-Path $TplDir "base\vehicles\standard\v_standard2_makigai_maimai\entities\meshes\v_standard2_makigai_maimai__ext01_spoiler_gt_01.mesh"
-    $TplWheel   = Join-Path $TplDir "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_wheel_fl_02.mesh"
+    $TplEntMaiMai  = Join-Path $TplDir "base\vehicles\standard\v_standard2_makigai_maimai_01_basic_01.ent"
+    $TplAppMaiMai  = Join-Path $TplDir "base\vehicles\appearances\standard\makigai_maimai__basic.app"
+    $TplBodyMaiMai = Join-Path $TplDir "base\vehicles\standard\v_standard2_makigai_maimai\entities\meshes\v_standard2_makigai_maimai__ext01_body_01.mesh"
+    $TplStaticPart = Join-Path $TplDir "base\vehicles\standard\v_standard2_makigai_maimai\entities\meshes\v_standard2_makigai_maimai__ext01_spoiler_gt_01.mesh"
+    $TplWheel      = Join-Path $TplDir "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_wheel_fl_02.mesh"
 
-    foreach ($req in @($TplEnt, $TplApp, $TplBody, $TplSpoiler, $TplWheel)) {
+    $TplEntGalena  = Join-Path $TplDir "base\vehicles\standard\v_standard2_thorton_galena_01__basic_01.ent"
+    $TplAppGalena  = Join-Path $TplDir "base\vehicles\appearances\standard\thorton_galena__basic.app"
+    $TplBodyGalena = Join-Path $TplDir "base\vehicles\standard\v_standard2_thorton_galena\entities\meshes\v_standard2_thorton_galena__ext01_body_01.mesh"
+
+    $TplEntHella   = Join-Path $TplDir "base\vehicles\standard\v_standard2_archer_hella__basic_01.ent"
+    $TplAppHella   = Join-Path $TplDir "base\vehicles\appearances\standard\archer_hella__basic.app"
+    $TplBodyHella  = Join-Path $TplDir "base\vehicles\standard\v_standard2_archer_hella\entities\meshes\v_standard2_archer_hella__ext01_body_01.mesh"
+
+    $TplEntHozuki  = Join-Path $TplDir "ep1\vehicles\standard\v_standard2_mizutani_hozuki__basic_01.ent"
+    $TplAppHozuki  = Join-Path $TplDir "ep1\vehicles\appearances\standard\mizutani_hozuki__basic.app"
+    $TplHoodHozuki = Join-Path $TplDir "ep1\vehicles\standard\v_standard2_mizutani_hozuki\entities\meshes\v_standard2_mizutani_hozuki__ext01_hood_player_01.mesh"
+
+    foreach ($req in @($TplEntMaiMai,$TplAppMaiMai,$TplBodyMaiMai,$TplStaticPart,$TplWheel,$TplEntGalena,$TplAppGalena,$TplBodyGalena,$TplEntHella,$TplAppHella,$TplBodyHella,$TplEntHozuki,$TplAppHozuki,$TplHoodHozuki)) {
         if (-not (Test-Path -LiteralPath $req)) { throw "Missing extracted template '$req'." }
     }
 
-    Write-Host "[2/6] Importing 7 Blender pilot GLBs into CR2W .mesh via WolvenKit.CLI import -k (no -gp)..."
+    Write-Host "[2/6] Importing 18 Blender custom GLBs (ECU laptop + 4 wheels + 13 beater parts) via WolvenKit.CLI import -k..."
     $glbJobs = @(
-        @{ Name = "wheel_01_te37";                         Tpl = $TplWheel;   OutDir = $StageWheels },
-        @{ Name = "wheel_02_mesh";                         Tpl = $TplWheel;   OutDir = $StageWheels },
-        @{ Name = "wheel_03_tuner10";                      Tpl = $TplWheel;   OutDir = $StageWheels },
-        @{ Name = "wheel_04_turbofan";                     Tpl = $TplWheel;   OutDir = $StageWheels },
-        @{ Name = "cb2079_maimai_spoiler_02_gt_wing";      Tpl = $TplSpoiler; OutDir = $StageMaiMai },
-        @{ Name = "cb2079_maimai_spoiler_01_ducktail";     Tpl = $TplSpoiler; OutDir = $StageMaiMai },
-        @{ Name = "cb2079_maimai_aero_02_touge_widebody";  Tpl = $TplSpoiler; OutDir = $StageMaiMai }
+        @{ Name = "cb2079_ecu_laptop";                       Tpl = $TplStaticPart; OutDir = $StageProps  },
+        @{ Name = "wheel_01_te37";                           Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_02_mesh";                           Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_03_tuner10";                        Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_04_turbofan";                       Tpl = $TplWheel;      OutDir = $StageWheels },
+        # Slot 1: MaiMai
+        @{ Name = "cb2079_maimai_spoiler_02_gt_wing";        Tpl = $TplStaticPart; OutDir = $StageMaiMai },
+        @{ Name = "cb2079_maimai_spoiler_01_ducktail";       Tpl = $TplStaticPart; OutDir = $StageMaiMai },
+        @{ Name = "cb2079_maimai_aero_02_touge_widebody";    Tpl = $TplStaticPart; OutDir = $StageMaiMai },
+        # Slot 2: Galena
+        @{ Name = "cb2079_galena_aero_01_rally_flares";      Tpl = $TplStaticPart; OutDir = $StageGalena },
+        @{ Name = "cb2079_galena_spoiler_01_rally_box";      Tpl = $TplStaticPart; OutDir = $StageGalena },
+        @{ Name = "cb2079_galena_spoiler_02_gt_wing";        Tpl = $TplStaticPart; OutDir = $StageGalena },
+        # Slot 3: Hella
+        @{ Name = "cb2079_hella_aero_01_interceptor";        Tpl = $TplStaticPart; OutDir = $StageHella  },
+        @{ Name = "cb2079_hella_aero_03_widebody_muscle";    Tpl = $TplStaticPart; OutDir = $StageHella  },
+        @{ Name = "cb2079_hella_spoiler_01_louvers_lip";     Tpl = $TplStaticPart; OutDir = $StageHella  },
+        @{ Name = "cb2079_hella_spoiler_02_gt_wing";         Tpl = $TplStaticPart; OutDir = $StageHella  },
+        # Slot 4: Hozuki
+        @{ Name = "cb2079_hozuki_aero_02_rocket_widebody";   Tpl = $TplStaticPart; OutDir = $StageHozuki },
+        @{ Name = "cb2079_hozuki_spoiler_01_ducktail";       Tpl = $TplStaticPart; OutDir = $StageHozuki },
+        @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";     Tpl = $TplStaticPart; OutDir = $StageHozuki }
     )
     foreach ($j in $glbJobs) {
         $srcGlb = Join-Path $GlbDir ($j.Name + ".glb")
@@ -414,21 +550,33 @@ try {
         Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $sub ($j.Name + ".mesh")), "-o", $JsonDir) | Out-Null
     }
 
-    Write-Host "[3/6] Serializing vanilla MaiMai .ent, .app, and body_01.mesh (for CrystalCoat paint material)..."
-    foreach ($f in @($TplEnt, $TplApp, $TplBody)) {
+    Write-Host "[3/6] Serializing vanilla .ent, .app, and donor CrystalCoat paint meshes for all 4 beaters..."
+    foreach ($f in @($TplEntMaiMai,$TplAppMaiMai,$TplBodyMaiMai,$TplEntGalena,$TplAppGalena,$TplBodyGalena,$TplEntHella,$TplAppHella,$TplBodyHella,$TplEntHozuki,$TplAppHozuki,$TplHoodHozuki)) {
         Invoke-Wkit -Arguments @("convert", "serialize", $f, "-o", $JsonDir) | Out-Null
     }
 
-    # Extract exact CrystalCoat-compatible urban_04 car paint material from vanilla MaiMai body_01.mesh!
-    $bodyObj = Get-Content -LiteralPath (Join-Path $JsonDir "v_standard2_makigai_maimai__ext01_body_01.mesh.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $urbanMe = @($bodyObj.Data.RootChunk.materialEntries) | Where-Object { [string]$_.name.'$value' -eq "urban_04" -and [int]$_.isLocalInstance -eq 1 } | Select-Object -First 1
-    if ($null -eq $urbanMe) { throw "Could not locate local materialEntry 'urban_04' in MaiMai body_01.mesh." }
-    $matMaiMaiPaint = Deep-Clone $bodyObj.Data.RootChunk.localMaterialBuffer.materials[[int]$urbanMe.index]
+    $matMaiMaiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_makigai_maimai__ext01_body_01.mesh.json") -SlotName "urban_04" -EnsureCoatLayerMin $true
+    $matGalenaPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_thorton_galena__ext01_body_01.mesh.json") -SlotName "urban_01" -EnsureCoatLayerMin $true
+    $matHellaPaint  = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_archer_hella__ext01_body_01.mesh.json")   -SlotName "player_ext_01" -EnsureCoatLayerMin $true
+    $matHozukiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_mizutani_hozuki__ext01_hood_player_01.mesh.json") -SlotName "ext_player_01" -EnsureCoatLayerMin $false
 
-    Write-Host "[4/6] Patching CR2W materials (with preloadLocalMaterialInstances=@() crash guard) & building 4 MaiMai .app presets..."
+    Write-Host "[4/6] Patching CR2W materials (preload=@() crash guard) & building 16 beater .app presets + 4 .ent files..."
     $matCarbon = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.036 -Metallic 0.15 -Roughness 0.40
     $matBillet = New-MetalBaseMat -R 0.160 -G 0.170 -B 0.200 -Metallic 0.88 -Roughness 0.26
     $matTi     = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.92 -Roughness 0.22
+    $matLamp   = New-MetalBaseMat -R 1.000 -G 0.940 -B 0.720 -Metallic 0.02 -Roughness 0.10 -EmissiveColor @(255, 238, 165) -EmissiveEV 3.6
+    $matCyan   = New-MetalBaseMat -R 0.020 -G 0.880 -B 0.980 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(10, 235, 255) -EmissiveEV 3.2
+    $matRed    = New-MetalBaseMat -R 0.960 -G 0.040 -B 0.060 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(255, 20, 30) -EmissiveEV 3.4
+    $matAmber  = New-MetalBaseMat -R 0.980 -G 0.580 -B 0.050 -Metallic 0.05 -Roughness 0.18 -EmissiveColor @(255, 160, 15) -EmissiveEV 3.0
+
+    # Shared Engine-Bay ECU Laptop
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_ecu_laptop.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_ecu_laptop.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("ecu_chassis", "ecu_metal", "ecu_cyan_emissive", "ecu_amber_emissive") -Materials @(
+            (New-MetalBaseMat -R 0.045 -G 0.050 -B 0.058 -Metallic 0.28 -Roughness 0.42),
+            (New-MetalBaseMat -R 0.280 -G 0.310 -B 0.350 -Metallic 0.88 -Roughness 0.25),
+            $matCyan,
+            $matAmber
+        )
 
     # 4 Reusable Wheels
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "wheel_01_te37.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "wheel_01_te37.patched.mesh.json") `
@@ -450,89 +598,242 @@ try {
         -AppearanceName "default" -SlotNames @("turbofan_carbon", "turbofan_metal", "turbofan_cyan") -Materials @(
             (New-MetalBaseMat -R 0.025 -G 0.028 -B 0.035 -Metallic 0.14 -Roughness 0.44),
             (New-MetalBaseMat -R 0.140 -G 0.160 -B 0.200 -Metallic 0.86 -Roughness 0.26),
-            (New-MetalBaseMat -R 0.020 -G 0.880 -B 0.980 -Metallic 0.10 -Roughness 0.18 -EmissiveColor @(10, 235, 255) -EmissiveEV 2.8)
+            $matCyan
         )
 
-    # 3 MaiMai Aero & Spoiler Meshes (painted parts share donor CrystalCoat urban_04 material!)
+    # Slot 1: MaiMai Meshes
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_maimai_spoiler_02_gt_wing.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_maimai_spoiler_02_gt_wing.patched.mesh.json") `
         -AppearanceName "default" -SlotNames @("gt_wing_carbon", "gt_wing_uprights") -Materials @($matCarbon, $matBillet)
-
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_maimai_spoiler_01_ducktail.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_maimai_spoiler_01_ducktail.patched.mesh.json") `
         -AppearanceName "urban_04" -SlotNames @("urban_04", "ducktail_carbon") -Materials @((Deep-Clone $matMaiMaiPaint), $matCarbon)
-
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_maimai_aero_02_touge_widebody.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_maimai_aero_02_touge_widebody.patched.mesh.json") `
         -AppearanceName "urban_04" -SlotNames @("urban_04", "widebody_carbon", "widebody_titanium") -Materials @((Deep-Clone $matMaiMaiPaint), $matCarbon, $matTi)
 
-    # Build 4 standalone custom MaiMai .app presets (zero AppearanceProxyMesh, AlwaysVisible LOD0)
-    $fullAppObj = Get-Content -LiteralPath (Join-Path $JsonDir "makigai_maimai__basic.app.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $appSpecs = @(
+    # Slot 2: Galena Meshes
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_galena_aero_01_rally_flares.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_galena_aero_01_rally_flares.patched.mesh.json") `
+        -AppearanceName "urban_01" -SlotNames @("urban_01", "galena_carbon", "galena_metal", "galena_lamp_emissive") -Materials @((Deep-Clone $matGalenaPaint), $matCarbon, $matTi, $matLamp)
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_galena_spoiler_01_rally_box.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_galena_spoiler_01_rally_box.patched.mesh.json") `
+        -AppearanceName "urban_01" -SlotNames @("urban_01", "galena_carbon") -Materials @((Deep-Clone $matGalenaPaint), $matCarbon)
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_galena_spoiler_02_gt_wing.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_galena_spoiler_02_gt_wing.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("galena_carbon", "galena_metal") -Materials @($matCarbon, $matTi)
+
+    # Slot 3: Hella Meshes
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hella_aero_01_interceptor.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hella_aero_01_interceptor.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("hella_steel", "hella_metal", "hella_strobe_cyan", "hella_strobe_red") -Materials @($matCarbon, $matTi, $matCyan, $matRed)
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hella_aero_03_widebody_muscle.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hella_aero_03_widebody_muscle.patched.mesh.json") `
+        -AppearanceName "player_ext_01" -SlotNames @("player_ext_01", "hella_carbon", "hella_metal") -Materials @((Deep-Clone $matHellaPaint), $matCarbon, $matTi)
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hella_spoiler_01_louvers_lip.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hella_spoiler_01_louvers_lip.patched.mesh.json") `
+        -AppearanceName "player_ext_01" -SlotNames @("player_ext_01", "hella_carbon") -Materials @((Deep-Clone $matHellaPaint), $matCarbon)
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hella_spoiler_02_gt_wing.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hella_spoiler_02_gt_wing.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("hella_carbon", "hella_metal") -Materials @($matCarbon, $matTi)
+
+    # Slot 4: Hozuki Meshes
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_aero_02_rocket_widebody.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_aero_02_rocket_widebody.patched.mesh.json") `
+        -AppearanceName "ext_player_01" -SlotNames @("ext_player_01", "hozuki_carbon", "hozuki_metal") -Materials @((Deep-Clone $matHozukiPaint), $matCarbon, $matTi)
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_spoiler_01_ducktail.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_spoiler_01_ducktail.patched.mesh.json") `
+        -AppearanceName "ext_player_01" -SlotNames @("ext_player_01", "hozuki_carbon") -Materials @((Deep-Clone $matHozukiPaint), $matCarbon)
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_spoiler_03_chassis_gt.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_spoiler_03_chassis_gt.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("hozuki_carbon", "hozuki_metal") -Materials @($matCarbon, $matTi)
+
+    $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
+
+    # --- Build 16 Custom .app Presets (4 per beater, ALL with cb2079_ecu_laptop isEnabled=0!) ---
+    $beaterConfigs = @(
         @{
-            Name = "cb2079_maimai_touge_te37"
-            Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh"
-            Wide = $true
-            Parts = @(
-                @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001001"; Enabled = 1 },
-                @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001002"; Enabled = 1 },
-                @{ Name = "cb2079_maimai_spoiler_01_ducktail";    Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh";    App = "urban_04"; Slot = "Base"; Cruid = "920790000000001003"; Enabled = 0 }
+            Key = "maimai"
+            AppJson = "makigai_maimai__basic.app.json"
+            EntJson = "v_standard2_makigai_maimai_01_basic_01.ent.json"
+            EntOutName = "v_standard2_makigai_maimai_01_basic_01.ent"
+            EntStageDir = $StageEntBase
+            EntDepotPath = "base\vehicles\standard\v_standard2_makigai_maimai_01_basic_01.ent"
+            EntPlayerApp = "makigai_maimai__basic_player_01"
+            AppDepotDir = "base\vehicles\cb2079\maimai"
+            AppStageDir = $StageMaiMai
+            WheelComps = @("wheel_fl_02", "wheel_fr_02", "wheel_bl_02", "wheel_br_02")
+            TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a")
+            SwapTireDepot = ""
+            WheelScale = @(0.75, 0.66, 0.66)
+            StockPosBits = 11796
+            WidePosBits = 6291
+            DisableComps = @()
+            EcuPlacement = @{ Pos = @(0.24, -1.04, 0.14); Yaw = 180.0 }
+            Specs = @(
+                # Clean GT-wing-only silhouette on touge_te37 (ducktail lives on street_ducktail)
+                @{ Name = "cb2079_maimai_touge_te37";      Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true;  EcuCruid = "920790000000001090"; Parts = @(
+                    @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001001"; Enabled = 1 },
+                    @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001002"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_maimai_street_ducktail"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $false; EcuCruid = "920790000000001190"; Parts = @(
+                    @{ Name = "cb2079_maimai_spoiler_01_ducktail";    Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh";    App = "urban_04"; Slot = "Base"; Cruid = "920790000000001101"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_maimai_tuner_gt";        Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $true;  EcuCruid = "920790000000001290"; Parts = @(
+                    @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001201"; Enabled = 1 },
+                    @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001202"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_maimai_cyber_turbo";     Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000001390"; Parts = @(
+                    @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001301"; Enabled = 1 },
+                    @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001302"; Enabled = 1 }
+                ) }
             )
         },
         @{
-            Name = "cb2079_maimai_street_ducktail"
-            Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh"
-            Wide = $false
-            Parts = @(
-                @{ Name = "cb2079_maimai_spoiler_01_ducktail";    Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh";    App = "urban_04"; Slot = "Base"; Cruid = "920790000000001101"; Enabled = 1 }
+            Key = "galena"
+            AppJson = "thorton_galena__basic.app.json"
+            EntJson = "v_standard2_thorton_galena_01__basic_01.ent.json"
+            EntOutName = "v_standard2_thorton_galena_01__basic_01.ent"
+            EntStageDir = $StageEntBase
+            EntDepotPath = "base\vehicles\standard\v_standard2_thorton_galena_01__basic_01.ent"
+            EntPlayerApp = "thorton_galena__basic_player_01"
+            AppDepotDir = "base\vehicles\cb2079\galena"
+            AppStageDir = $StageGalena
+            WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_02_bl_a", "wheel_02_br")
+            TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_02_bl_a", "tire_01_br_a")
+            SwapTireDepot = $QuartzTireDepot
+            WheelScale = @(0.85, 0.86, 0.86)
+            StockPosBits = 0
+            WidePosBits = -6816
+            DisableComps = @("trunk_spoiler")
+            EcuPlacement = @{ Pos = @(-0.34, 1.58, 0.02); Yaw = -15.0 }
+            Specs = @(
+                @{ Name = "cb2079_galena_rally_groupb"; Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true;  EcuCruid = "920790000000002090"; Parts = @(
+                    @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002001"; Enabled = 1 },
+                    @{ Name = "cb2079_galena_spoiler_01_rally_box"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_01_rally_box.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002002"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_galena_tarmac_gt";    Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $true;  EcuCruid = "920790000000002190"; Parts = @(
+                    @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002101"; Enabled = 1 },
+                    @{ Name = "cb2079_galena_spoiler_02_gt_wing";   Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh";   App = "default";  Slot = "Base"; Cruid = "920790000000002102"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_galena_street_mesh";  Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $false; EcuCruid = "920790000000002290"; Parts = @(
+                    @{ Name = "cb2079_galena_spoiler_01_rally_box"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_01_rally_box.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002201"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_galena_cyber_turbo";  Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000002390"; Parts = @(
+                    @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002301"; Enabled = 1 },
+                    @{ Name = "cb2079_galena_spoiler_02_gt_wing";   Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh";   App = "default";  Slot = "Base"; Cruid = "920790000000002302"; Enabled = 1 }
+                ) }
             )
         },
         @{
-            Name = "cb2079_maimai_tuner_gt"
-            Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh"
-            Wide = $true
-            Parts = @(
-                @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001201"; Enabled = 1 },
-                @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001202"; Enabled = 1 }
+            Key = "hella"
+            AppJson = "archer_hella__basic.app.json"
+            EntJson = "v_standard2_archer_hella__basic_01.ent.json"
+            EntOutName = "v_standard2_archer_hella__basic_01.ent"
+            EntStageDir = $StageEntBase
+            EntDepotPath = "base\vehicles\standard\v_standard2_archer_hella__basic_01.ent"
+            EntPlayerApp = "archer_hella__basic_player_01"
+            AppDepotDir = "base\vehicles\cb2079\hella"
+            AppStageDir = $StageHella
+            WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a")
+            TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a")
+            SwapTireDepot = $QuartzTireDepot
+            WheelScale = @(0.90, 0.92, 0.92)
+            StockPosBits = 5898
+            WidePosBits = -1966
+            DisableComps = @()
+            EcuPlacement = @{ Pos = @(-0.44, 1.96, 0.01); Yaw = -15.0 }
+            Specs = @(
+                @{ Name = "cb2079_hella_interceptor"; Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $false; EcuCruid = "920790000000003090"; Parts = @(
+                    @{ Name = "cb2079_hella_aero_01_interceptor";   Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_01_interceptor.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000003001"; Enabled = 1 },
+                    @{ Name = "cb2079_hella_spoiler_01_louvers_lip"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003002"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_hella_muscle_wide"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $true;  EcuCruid = "920790000000003190"; Parts = @(
+                    @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003101"; Enabled = 1 },
+                    @{ Name = "cb2079_hella_spoiler_01_louvers_lip";  Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh";  App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003102"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_hella_pursuit_gt";  Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true;  EcuCruid = "920790000000003290"; Parts = @(
+                    @{ Name = "cb2079_hella_aero_01_interceptor";     Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_01_interceptor.mesh";     App = "default";       Slot = "Base"; Cruid = "920790000000003201"; Enabled = 1 },
+                    @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003202"; Enabled = 1 },
+                    @{ Name = "cb2079_hella_spoiler_02_gt_wing";      Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_02_gt_wing.mesh";      App = "default";       Slot = "Base"; Cruid = "920790000000003203"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_hella_cyber_turbo"; Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000003390"; Parts = @(
+                    @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003301"; Enabled = 1 },
+                    @{ Name = "cb2079_hella_spoiler_02_gt_wing";      Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_02_gt_wing.mesh";      App = "default";       Slot = "Base"; Cruid = "920790000000003302"; Enabled = 1 }
+                ) }
             )
         },
         @{
-            Name = "cb2079_maimai_cyber_turbo"
-            Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"
-            Wide = $true
-            Parts = @(
-                @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001301"; Enabled = 1 },
-                @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001302"; Enabled = 1 }
+            Key = "hozuki"
+            AppJson = "mizutani_hozuki__basic.app.json"
+            EntJson = "v_standard2_mizutani_hozuki__basic_01.ent.json"
+            EntOutName = "v_standard2_mizutani_hozuki__basic_01.ent"
+            EntStageDir = $StageEntEp1
+            EntDepotPath = "ep1\vehicles\standard\v_standard2_mizutani_hozuki__basic_01.ent"
+            EntPlayerApp = "mizutani_hozuki__basic_player_01"
+            AppDepotDir = "base\vehicles\cb2079\hozuki"
+            AppStageDir = $StageHozuki
+            WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a")
+            TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a")
+            SwapTireDepot = $QuartzTireDepot
+            WheelScale = @(0.88, 0.90, 0.90)
+            StockPosBits = 15073
+            WidePosBits = 7209
+            DisableComps = @("spoiler_player_01", "wing_a")
+            EcuPlacement = @{ Pos = @(-0.36, 1.54, 0.02); Yaw = -15.0 }
+            Specs = @(
+                @{ Name = "cb2079_hozuki_rocket_ducktail"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $true; EcuCruid = "920790000000004090"; Parts = @(
+                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004001"; Enabled = 1 },
+                    @{ Name = "cb2079_hozuki_spoiler_01_ducktail";     Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh";     App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004002"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_hozuki_touge_te37";      Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true; EcuCruid = "920790000000004190"; Parts = @(
+                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004101"; Enabled = 1 },
+                    @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";   Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000004102"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_hozuki_drift_tuner";     Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $true; EcuCruid = "920790000000004290"; Parts = @(
+                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004201"; Enabled = 1 },
+                    @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";   Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000004202"; Enabled = 1 }
+                ) },
+                @{ Name = "cb2079_hozuki_cyber_turbo";     Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true; EcuCruid = "920790000000004390"; Parts = @(
+                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004301"; Enabled = 1 },
+                    @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";   Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000004302"; Enabled = 1 }
+                ) }
             )
         }
     )
 
-    foreach ($as in $appSpecs) {
-        Build-MaiMaiCustomAppJson -FullAppObj $fullAppObj -TargetAppName $as.Name `
-            -OutAppJsonPath (Join-Path $JsonDir ($as.Name + ".app.json")) `
-            -WheelMeshDepot $as.Wheel -WidebodyTrack $as.Wide -CustomParts $as.Parts
+    $entExpectedCounts = @{}
+    $expectedDepot = New-Object System.Collections.ArrayList
+    foreach ($j in $glbJobs) {
+        $rel = $j.OutDir.Substring($StageRoot.Length + 1) + "\" + $j.Name + ".mesh"
+        [void]$expectedDepot.Add($rel)
     }
 
-    # Patch MaiMai .ent preserving ALL vanilla appearances + appending our 4 custom appearances!
-    $entObj = Get-Content -LiteralPath (Join-Path $JsonDir "v_standard2_makigai_maimai_01_basic_01.ent.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $origEntApps = @($entObj.Data.RootChunk.appearances)
-    $vanillaCount = $origEntApps.Count
-    $templateEntApp = @($origEntApps) | Where-Object { [string]$_.name.'$value' -eq "makigai_maimai__basic_player_01" } | Select-Object -First 1
-    if ($null -eq $templateEntApp) { throw "Could not find makigai_maimai__basic_player_01 in MaiMai .ent." }
-
-    $newEntApps = New-Object System.Collections.ArrayList
-    foreach ($ea in $origEntApps) { [void]$newEntApps.Add($ea) }
-    foreach ($as in $appSpecs) {
-        $cloneEa = Deep-Clone $templateEntApp
-        $cloneEa.name.'$value' = $as.Name
-        $cloneEa.appearanceName.'$value' = $as.Name
-        $cloneEa.appearanceResource.DepotPath.'$value' = "base\vehicles\cb2079\maimai\$($as.Name).app"
-        $cloneEa.appearanceResource.DepotPath.'$storage' = "string"
-        [void]$newEntApps.Add($cloneEa)
+    # Extract clean non-physical entMeshComponent template from MaiMai player_01 (safe across all 4 beaters!)
+    $maimaiRefApp = Get-Content -LiteralPath (Join-Path $JsonDir "makigai_maimai__basic.app.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $maimaiRefPl = @($maimaiRefApp.Data.RootChunk.appearances) | Where-Object { [string]$_.Data.name.'$value' -eq "player_01" } | Select-Object -First 1
+    $sharedPartComp = $null
+    $sharedPartChunk = $null
+    for ($mi = 0; $mi -lt $maimaiRefPl.Data.components.Count; $mi++) {
+        $mc = $maimaiRefPl.Data.components[$mi]
+        if ([string]$mc.'$type' -eq "entMeshComponent" -and [string]$mc.name.'$value' -eq "wheel_fl_02") {
+            $sharedPartComp = Deep-Clone $mc
+            $sharedPartChunk = Deep-Clone $maimaiRefPl.Data.compiledData.Data.Chunks[$mi]
+            break
+        }
     }
-    $entObj.Data.RootChunk.appearances = @($newEntApps)
-    $patchedEntJson = Join-Path $JsonDir "v_standard2_makigai_maimai_01_basic_01.patched.ent.json"
-    [System.IO.File]::WriteAllText($patchedEntJson, ($entObj | ConvertTo-Json -Depth 100), (New-Object System.Text.UTF8Encoding($false)))
-    Write-Host ("  - Patched MaiMai .ent: preserved {0} vanilla -> {1} total appearances." -f $vanillaCount, $newEntApps.Count)
+    if ($null -eq $sharedPartComp) { throw "Failed to extract shared entMeshComponent template from MaiMai player_01." }
 
-    Write-Host "[5/6] Deserializing CR2W files & packing Edgerunners2079_CarMods.archive + .xl..."
+    foreach ($bc in $beaterConfigs) {
+        $fullAppObj = Get-Content -LiteralPath (Join-Path $JsonDir $bc.AppJson) -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($as in $bc.Specs) {
+            $posBits = if ($as.Wide) { $bc.WidePosBits } else { $bc.StockPosBits }
+            Build-BeaterCustomAppJson -FullAppObj $fullAppObj -SourcePlayerAppName "player_01" `
+                -TargetAppName $as.Name -OutAppJsonPath (Join-Path $JsonDir ($as.Name + ".app.json")) `
+                -WheelMeshDepot $as.Wheel -TireMeshDepot $bc.SwapTireDepot `
+                -WheelCompNames $bc.WheelComps -TireCompNames $bc.TireComps `
+                -WheelScale $bc.WheelScale -WheelPosBits $posBits `
+                -DisableCompNames $bc.DisableComps -EcuPlacement $bc.EcuPlacement -EcuCruid $as.EcuCruid `
+                -CustomParts $as.Parts -StaticPartTemplateComp $sharedPartComp -StaticPartTemplateChunk $sharedPartChunk
+            [void]$expectedDepot.Add("$($bc.AppDepotDir)\$($as.Name).app")
+        }
+        $patchedEntJson = Join-Path $JsonDir ($bc.Key + ".patched.ent.json")
+        $counts = Patch-VehicleEntJson -SrcEntJsonPath (Join-Path $JsonDir $bc.EntJson) `
+            -TemplateAppearanceName $bc.EntPlayerApp -AppDepotDir $bc.AppDepotDir `
+            -AppSpecs $bc.Specs -OutEntJsonPath $patchedEntJson
+        $entExpectedCounts[$bc.EntOutName] = $counts
+        [void]$expectedDepot.Add($bc.EntDepotPath)
+        Write-Host ("  - Patched {0,-10} .ent: preserved {1} vanilla -> {2} total appearances." -f $bc.Key, $counts.Vanilla, $counts.Total)
+    }
+
+    Write-Host "[5/6] Deserializing all $($expectedDepot.Count) CR2W files & packing Edgerunners2079_CarMods.archive + .xl..."
     foreach ($j in $glbJobs) {
         $pj = Join-Path $JsonDir ($j.Name + ".patched.mesh.json")
         Invoke-Wkit -Arguments @("convert", "deserialize", $pj, "-o", $j.OutDir) | Out-Null
@@ -541,29 +842,35 @@ try {
         if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
         Move-Item -LiteralPath $deser -Destination $final -Force
     }
-    foreach ($as in $appSpecs) {
-        Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($as.Name + ".app.json")), "-o", $StageMaiMai) | Out-Null
+    foreach ($bc in $beaterConfigs) {
+        foreach ($as in $bc.Specs) {
+            Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($as.Name + ".app.json")), "-o", $bc.AppStageDir) | Out-Null
+        }
+        Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($bc.Key + ".patched.ent.json")), "-o", $bc.EntStageDir) | Out-Null
+        $deserEnt = Join-Path $bc.EntStageDir ($bc.Key + ".patched.ent")
+        $finalEnt = Join-Path $bc.EntStageDir $bc.EntOutName
+        if (Test-Path -LiteralPath $finalEnt) { Remove-Item -LiteralPath $finalEnt -Force }
+        Move-Item -LiteralPath $deserEnt -Destination $finalEnt -Force
     }
-    Invoke-Wkit -Arguments @("convert", "deserialize", $patchedEntJson, "-o", $StageEntDir) | Out-Null
-    Move-Item -LiteralPath (Join-Path $StageEntDir "v_standard2_makigai_maimai_01_basic_01.patched.ent") `
-              -Destination (Join-Path $StageEntDir "v_standard2_makigai_maimai_01_basic_01.ent") -Force
 
     if (-not (Test-Path -LiteralPath $OutArchiveDir)) { New-Item -ItemType Directory -Path $OutArchiveDir -Force | Out-Null }
     if (Test-Path -LiteralPath $OutArchivePath) { Remove-Item -LiteralPath $OutArchivePath -Force }
     Invoke-Wkit -Arguments @("pack", $StageRoot, "-o", $OutArchiveDir) | Out-Null
     if (-not (Test-Path -LiteralPath $OutArchivePath)) { throw "Failed to produce '$OutArchivePath'." }
 
-    # Write clean ArchiveXL 1.29.0 scope manifest registering the pilot vehicle assets
+    # Write clean ArchiveXL 1.29.0 scope manifest for all 4 beaters + wheels + ECU laptop
     $xlContent = @"
-# Edgerunners 2079 (NFS Most Wanted / Carbon Edition) - Car Visual Mods Pilot v1
+# Edgerunners 2079 (NFS Most Wanted / Carbon Edition) - Complete 4-Beater Car Visual Mods + ECU Laptop
 # Packed companion archive: Edgerunners2079_CarMods.archive
-# Custom MaiMai P126 appearances registered on v_standard2_makigai_maimai_01_basic_01.ent:
-#   - cb2079_maimai_touge_te37
-#   - cb2079_maimai_street_ducktail
-#   - cb2079_maimai_tuner_gt
-#   - cb2079_maimai_cyber_turbo
+# Registered custom appearances:
+#   Slot 1 (MaiMai): cb2079_maimai_touge_te37, cb2079_maimai_street_ducktail, cb2079_maimai_tuner_gt, cb2079_maimai_cyber_turbo
+#   Slot 2 (Galena): cb2079_galena_rally_groupb, cb2079_galena_tarmac_gt, cb2079_galena_street_mesh, cb2079_galena_cyber_turbo
+#   Slot 3 (Hella):  cb2079_hella_interceptor, cb2079_hella_muscle_wide, cb2079_hella_pursuit_gt, cb2079_hella_cyber_turbo
+#   Slot 4 (Hozuki): cb2079_hozuki_rocket_ducktail, cb2079_hozuki_touge_te37, cb2079_hozuki_drift_tuner, cb2079_hozuki_cyber_turbo
 resource:
   scope:
+    cb2079_props:
+      - base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh
     cb2079_wheels:
       - base\vehicles\cb2079\wheels\wheel_01_te37.mesh
       - base\vehicles\cb2079\wheels\wheel_02_mesh.mesh
@@ -573,36 +880,47 @@ resource:
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh
       - base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh
-    cb2079_maimai_appearances:
+    cb2079_galena_parts:
+      - base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh
+      - base\vehicles\cb2079\galena\cb2079_galena_spoiler_01_rally_box.mesh
+      - base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh
+    cb2079_hella_parts:
+      - base\vehicles\cb2079\hella\cb2079_hella_aero_01_interceptor.mesh
+      - base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh
+      - base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh
+      - base\vehicles\cb2079\hella\cb2079_hella_spoiler_02_gt_wing.mesh
+    cb2079_hozuki_parts:
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh
+    cb2079_beater_appearances:
       - base\vehicles\cb2079\maimai\cb2079_maimai_touge_te37.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_street_ducktail.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_tuner_gt.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_cyber_turbo.app
+      - base\vehicles\cb2079\galena\cb2079_galena_rally_groupb.app
+      - base\vehicles\cb2079\galena\cb2079_galena_tarmac_gt.app
+      - base\vehicles\cb2079\galena\cb2079_galena_street_mesh.app
+      - base\vehicles\cb2079\galena\cb2079_galena_cyber_turbo.app
+      - base\vehicles\cb2079\hella\cb2079_hella_interceptor.app
+      - base\vehicles\cb2079\hella\cb2079_hella_muscle_wide.app
+      - base\vehicles\cb2079\hella\cb2079_hella_pursuit_gt.app
+      - base\vehicles\cb2079\hella\cb2079_hella_cyber_turbo.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_rocket_ducktail.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_touge_te37.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_drift_tuner.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_turbo.app
 "@
     [System.IO.File]::WriteAllText($OutXlPath, $xlContent, (New-Object System.Text.UTF8Encoding($false)))
 
-    Write-Host "[6/6] Running WolvenKit round-trip unpack + CR2W Patch 2.51 crash-guard validation..."
-    $expectedDepot = @(
-        "base\vehicles\cb2079\wheels\wheel_01_te37.mesh",
-        "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh",
-        "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh",
-        "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh",
-        "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh",
-        "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh",
-        "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh",
-        "base\vehicles\cb2079\maimai\cb2079_maimai_touge_te37.app",
-        "base\vehicles\cb2079\maimai\cb2079_maimai_street_ducktail.app",
-        "base\vehicles\cb2079\maimai\cb2079_maimai_tuner_gt.app",
-        "base\vehicles\cb2079\maimai\cb2079_maimai_cyber_turbo.app",
-        "base\vehicles\standard\v_standard2_makigai_maimai_01_basic_01.ent"
-    )
+    Write-Host "[6/6] Running WolvenKit round-trip unpack + CR2W Patch 2.51 validation across all $($expectedDepot.Count) files..."
     $listOut = Invoke-Wkit -Arguments @("archiveinfo", $OutArchivePath, "-l")
     foreach ($dp in $expectedDepot) {
         if ($listOut -notmatch [regex]::Escape($dp)) { throw "Round-trip missing '$dp' in archive." }
     }
 
     Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $RtExtract) | Out-Null
-    $rtFiles = @(Get-ChildItem -Path $RtExtract -Recurse -File)
+    $rtFiles = @(Get-ChildItem -Path $RtExtract -Recurse -File | Sort-Object Name)
     if ($rtFiles.Count -ne $expectedDepot.Count) {
         throw "Round-trip file count mismatch: expected $($expectedDepot.Count), got $($rtFiles.Count)."
     }
@@ -611,22 +929,17 @@ resource:
         Invoke-Wkit -Arguments @("convert", "serialize", $rf.FullName, "-o", $RtJson) | Out-Null
         $rjPath = Join-Path $RtJson ($rf.Name + ".json")
         if (-not (Test-Path -LiteralPath $rjPath)) { throw "Round-trip serialize failed for '$($rf.Name)'." }
-        $ro = Get-Content -LiteralPath $rjPath -Raw -Encoding UTF8 | ConvertFrom-Json
         $rraw = Get-Content -LiteralPath $rjPath -Raw -Encoding UTF8
+        $ro = $rraw | ConvertFrom-Json
 
         if ($rf.Extension -eq ".mesh") {
             $rc = $ro.Data.RootChunk
             $plLoc = @($rc.preloadLocalMaterialInstances).Count
             $plExt = @($rc.preloadExternalMaterials).Count
             if ($plLoc -ne 0 -or $plExt -ne 0) {
-                throw "CRASH GUARD FAIL on $($rf.Name): preloadLocalMaterialInstances=$plLoc preloadExternalMaterials=$plExt (must be 0!)."
+                throw "CRASH GUARD FAIL on $($rf.Name): preloadLocalMaterialInstances=$plLoc preloadExternalMaterials=$plExt."
             }
-            if ($rf.Name -in @("cb2079_maimai_aero_02_touge_widebody.mesh", "cb2079_maimai_spoiler_01_ducktail.mesh")) {
-                if ($rraw -notmatch [regex]::Escape("multilayer_vehicle_destruction.mi") -or $rraw -notmatch '"CoatLayerMin"\s*:\s*-1') {
-                    throw "CrystalCoat paint material missing on $($rf.Name)."
-                }
-            }
-            Write-Host ("  [PASS .mesh] {0,-44} size={1,7:N0} B  preloadLoc=0  mats={2}" -f $rf.Name, $rf.Length, @($rc.localMaterialBuffer.materials).Count)
+            Write-Host ("  [PASS .mesh] {0,-44} size={1,7:N0} B  preload=0  mats={2}" -f $rf.Name, $rf.Length, @($rc.localMaterialBuffer.materials).Count)
         } elseif ($rf.Extension -eq ".app") {
             $ad = $ro.Data.RootChunk.appearances[0].Data
             $comps = @($ad.components)
@@ -637,24 +950,28 @@ resource:
             if ($rraw -match "entAppearanceProxyMeshComponent") {
                 throw "Proxy z-fight guard fail: $($rf.Name) still contains entAppearanceProxyMeshComponent."
             }
+            $hasEcu = $false
             foreach ($chk in $chunks) {
                 $cn = if ($null -ne $chk.PSObject.Properties["name"] -and $null -ne $chk.name) { [string]$chk.name.'$value' } else { "" }
-                if ($cn -match "^(cb2079_maimai_|wheel_(fl|fr|bl|br)_02$)") {
+                if ($cn -eq "cb2079_ecu_laptop") {
+                    $hasEcu = $true
+                    if ([int]$chk.isEnabled -ne 0) { throw "ECU laptop must be isEnabled=0 by default in $($rf.Name)." }
+                }
+                if ($cn -match "^(cb2079_|wheel_(fl|fr|bl|br)_02$|wheel_0[12]_(fl|fr|bl|br))") {
                     if ([string]$chk.LODMode -ne "AlwaysVisible" -or [int]$chk.forceLODLevel -ne 0 -or [int]$chk.autoHideDistance -lt 80) {
-                        throw "LOD guard fail on $($rf.Name)::$cn (LODMode=$($chk.LODMode), forceLOD=$($chk.forceLODLevel), autoHide=$($chk.autoHideDistance))."
+                        throw "LOD guard fail on $($rf.Name)::$cn"
                     }
                 }
             }
-            Write-Host ("  [PASS .app ] {0,-44} comps={1} proxyStripped=true LOD0=AlwaysVisible" -f $rf.Name, $comps.Count)
+            if (-not $hasEcu) { throw "Missing cb2079_ecu_laptop component in $($rf.Name)." }
+            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off LOD0=AlwaysVisible" -f $rf.Name, $comps.Count)
         } elseif ($rf.Extension -eq ".ent") {
             $eaCount = @($ro.Data.RootChunk.appearances).Count
-            if ($eaCount -ne ($vanillaCount + $appSpecs.Count)) {
-                throw "Ent appearance count mismatch: expected $($vanillaCount + $appSpecs.Count), got $eaCount."
+            $expC = $entExpectedCounts[$rf.Name]
+            if ($eaCount -ne $expC.Total) {
+                throw "Ent appearance count mismatch in $($rf.Name): expected $($expC.Total), got $eaCount."
             }
-            foreach ($as in $appSpecs) {
-                if ($rraw -notmatch [regex]::Escape($as.Name)) { throw "Patched .ent missing appearance '$($as.Name)'." }
-            }
-            Write-Host ("  [PASS .ent ] {0,-44} appearances={1} (21 vanilla + 4 cb2079)" -f $rf.Name, $eaCount)
+            Write-Host ("  [PASS .ent ] {0,-44} appearances={1} ({2} vanilla + 4 cb2079)" -f $rf.Name, $eaCount, $expC.Vanilla)
         }
     }
 

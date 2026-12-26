@@ -69,21 +69,23 @@ Each beater supports **independent mix-and-match** via named `entMeshComponent` 
 
 ---
 
-## 5. Pilot v1 Deliverable Status (Built & Round-Trip Verified)
+## 5. Complete 4-Beater + ECU Laptop Deliverable Status (Built & Round-Trip Verified)
 
-Packed into `archive/pc/mod/Edgerunners2079_CarMods.archive` + `archive/pc/mod/Edgerunners2079_CarMods.xl` via `tools/build_car_mods_archive.ps1` (see `docs/CAR_VISUAL_MOD_DESIGN.md` and `skills/cp2077-blender-car/SKILL.md` for full engineering notes):
+All 4 beaters, 4 reusable wheels, and the toggleable engine-bay ECU laptop prop are packed into a single unified `archive/pc/mod/Edgerunners2079_CarMods.archive` + `archive/pc/mod/Edgerunners2079_CarMods.xl` via `tools/build_car_mods_archive.ps1` (see `docs/CAR_VISUAL_MOD_DESIGN.md` and `skills/cp2077-blender-car/SKILL.md`):
 
+- **Engine-Bay ECU Laptop Prop (`cb2079_ecu_laptop`, `isEnabled = 0` by default on all 16 custom `.app` presets, auto-toggled by `Edgerunners2079HoodEcu.reds`):**
+  - `base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh` (`assets/car_mods/blender_scripts/build_ecu_laptop.py`, QA: `assets/car_mods/samples/ecu_laptop_render.png`)
 - **Reusable 4-Style Wheel Pack** (`assets/car_mods/blender_scripts/build_wheels_pack.py`, QA: `assets/car_mods/samples/wheels_pack_render.png`):
-  - `base\vehicles\cb2079\wheels\wheel_01_te37.mesh`
-  - `base\vehicles\cb2079\wheels\wheel_02_mesh.mesh`
-  - `base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh`
-  - `base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh`
-- **Makigai MaiMai P126 Pilot Aero & Spoilers** (`assets/car_mods/blender_scripts/build_maimai_kits.py`, QA: `assets/car_mods/samples/maimai_touge_widebody_turnaround.png` & `maimai_touge_widebody_clearance.png`, worst-case `±30°` steer / `+10cm` bump clearance `14.5 mm`):
-  - `base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh`
-  - `base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh` (CrystalCoat `urban_04` paint)
-  - `base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh` (CrystalCoat `urban_04` paint, `+65mm` widebody overfenders, `+42mm` flush wheel spacer)
-- **Custom MaiMai `.app` Presets Registered on `v_standard2_makigai_maimai_01_basic_01.ent`** (`21` vanilla preserved + `4` custom, `AppearanceProxyMesh` stripped, `LODMode = AlwaysVisible`):
-  - `cb2079_maimai_touge_te37` (Widebody + GT Wing + TE37 + toggleable `spoiler_01_ducktail`)
-  - `cb2079_maimai_street_ducktail` (Stock track + Ducktail + Deep-Dish Mesh)
-  - `cb2079_maimai_tuner_gt` (Widebody + GT Wing + Arasaka 10-Spoke Forged)
-  - `cb2079_maimai_cyber_turbo` (Widebody + GT Wing + Night City Aero Turbofan)
+  - `base\vehicles\cb2079\wheels\wheel_01_te37.mesh`, `wheel_02_mesh.mesh`, `wheel_03_tuner10.mesh`, `wheel_04_turbofan.mesh`
+- **Slot 1 — Makigai MaiMai P126** (`build_maimai_kits.py`, QA: `maimai_touge_widebody_{turnaround,clearance}.png`, worst steer/bump clearance `14.5 mm`):
+  - Meshes: `cb2079_maimai_spoiler_02_gt_wing`, `cb2079_maimai_spoiler_01_ducktail`, `cb2079_maimai_aero_02_touge_widebody`
+  - Appearances (`v_standard2_makigai_maimai_01_basic_01.ent`): `cb2079_maimai_touge_te37` (clean GT-wing-only silhouette), `cb2079_maimai_street_ducktail`, `cb2079_maimai_tuner_gt`, `cb2079_maimai_cyber_turbo`
+- **Slot 2 — Thorton Galena G240** (`build_galena_kits.py`, QA: `galena_rally_groupb_{turnaround,clearance}.png`, worst steer/bump clearance `29.5 mm`):
+  - Meshes: `cb2079_galena_aero_01_rally_flares` (Group-B boxy flares + 4-lamp rally light pod + skidplate + mudflaps), `cb2079_galena_spoiler_01_rally_box`, `cb2079_galena_spoiler_02_gt_wing`
+  - Appearances (`v_standard2_thorton_galena_01__basic_01.ent`): `cb2079_galena_rally_groupb`, `cb2079_galena_tarmac_gt`, `cb2079_galena_street_mesh`, `cb2079_galena_cyber_turbo`
+- **Slot 3 — Archer Hella EC-D** (`build_hella_kits.py`, QA: `hella_muscle_pursuit_{turnaround,clearance}.png`, worst steer/bump clearance `27.2 mm`):
+  - Meshes: `cb2079_hella_aero_01_interceptor` (pursuit push-bar + LED strobes + splitter), `cb2079_hella_aero_03_widebody_muscle` (widebody flares + hood cowl scoop + side-exit exhausts + diffuser), `cb2079_hella_spoiler_01_louvers_lip`, `cb2079_hella_spoiler_02_gt_wing`
+  - Appearances (`v_standard2_archer_hella__basic_01.ent`): `cb2079_hella_interceptor`, `cb2079_hella_muscle_wide`, `cb2079_hella_pursuit_gt`, `cb2079_hella_cyber_turbo`
+- **Slot 4 — Mizutani Hozuki** (`build_hozuki_kits.py`, QA: `hozuki_rocket_widebody_{turnaround,clearance}.png`, worst steer/bump clearance `41.8 mm`):
+  - Meshes: `cb2079_hozuki_aero_02_rocket_widebody` (Rocket Bunny riveted widebody + drift splitter/canards + skirts + 5-fin diffuser + twin titanium blast-pipes), `cb2079_hozuki_spoiler_01_ducktail`, `cb2079_hozuki_spoiler_03_chassis_gt`
+  - Appearances (`ep1\vehicles\standard\v_standard2_mizutani_hozuki__basic_01.ent`): `cb2079_hozuki_rocket_ducktail`, `cb2079_hozuki_touge_te37`, `cb2079_hozuki_drift_tuner`, `cb2079_hozuki_cyber_turbo`

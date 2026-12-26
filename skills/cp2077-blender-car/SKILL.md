@@ -20,8 +20,8 @@ Follow this playbook whenever creating, refining, visually verifying, importing,
 
 ### Phase A — Donor Extraction & Exact Rig Measurement
 1. Unbundle the target vehicle's `.ent`, `.app`, `.rig`, `ext01_body_01.mesh`, `ext02_*` bumpers/hood/trunk, all door panels (`door_*_a/b/c`), and wheel/tire meshes (`v_standard2_archer_quartz__ext01_wheel_fl_02.mesh` + `tire_fl_01.mesh` for standard 4-lug/tuner rims) into `%TEMP%\<work>\donors\`.
-2. Export donor `.mesh` files to `.glb` and serialize `.app`, `.ent`, `.rig`, and `body_01.mesh` to JSON via `WolvenKit.CLI`.
-3. Measure exact `Base`-local coordinates from the `.rig` (remember: `Base` bone often has a non-zero `Z` offset such as `+0.270 m` on MaiMai; offset all sub-parts by `bone_pos - Base_pos` in Blender so custom `Base`-bound meshes align 1:1 in-game!).
+2. Export donor `.mesh` files to `.glb` via **`WolvenKit.CLI.exe export <files...> -o <glb_dir> -gp "<GameDir>"`** (`export` requires `-gp`; `import` forbids `-gp`!) and serialize `.app`, `.ent`, `.rig`, and donor paint `.mesh` files to JSON. Note: Phantom Liberty (`ep1`) vehicles like Hozuki live in `archive\pc\ep1\ep1_2_gamedata.archive`.
+3. Measure exact `Base`-local coordinates from the `.rig` (remember: `Base` bone has a non-zero `Z` offset such as `+0.270 m` on MaiMai or `+0.400 m` on Galena/Hozuki; offset all sub-parts by `bone_pos - Base_pos` in Blender, and ALWAYS mount preview bumpers on **`bumper_front_b` / `bumper_back_b`**, never `_a`!).
 
 ### Phase B — Reusable Wheel Pack Pattern (Single Static Mesh -> All 4 Corners)
 1. Author rims as **0-bone static meshes** in the vanilla Archer Quartz wheel envelope:
@@ -34,7 +34,10 @@ Follow this playbook whenever creating, refining, visually verifying, importing,
 1. **Body-Raycasted Overfenders:** Build a `BVHTree` over combined donor `body + bumpers + doors`, raycast inward along the arch angle to sample `x_body(theta)`, apply 2-pass neighbor smoothing, tuck inner flange `sec[0]` `-28 mm` inside the body skin, flare `+65 mm` outward, and keep arch outer crown below the fender/hood beltline so it never floats.
 2. **CrystalCoat Paint Inheritance:** Put painted overfenders/ducktail faces on material slot 0 (`urban_04` or chassis's `player_01` paint slot) and pack UV0 into a solid-paint region of the donor body `mlmask` (e.g., `u in [0.08, 0.24], v in [0.58, 0.74]`). Put matte carbon, billet metal, titanium rivets/exhausts, and emissives on slots `1..N`.
 3. **Mandatory `±30 deg` Steer x `+10 cm` Bump Clearance Gate:** In `bpy`, transform the front wheel + tire across all 6 `(steer in [-30°, 0°, +30°]) x (bump in [0 cm, +10 cm])` poses at widebody track offset and assert minimum BVH clearance `>= 10 mm` against the overfender before exporting.
-4. **UV & Export Gate:** `<= 2` UV layers (`UVMap`, `UVMap_1`), 1 submesh chunk per material slot, clean bevels/weighted normals, export via `bpy.ops.export_scene.gltf`.
+4. **UV, Submesh Split & Tangents Export Gate (Critical!):**
+   - Split every multi-material mesh by `material_index` into separate Blender objects named **`submesh_00_LOD_1`, `submesh_01_LOD_1`, ...** (1 material per object — a single multi-material object collapses to 1 CR2W chunk!).
+   - Triangulate every submesh (`bmesh.ops.triangulate`), keep `<= 2` UV layers (`UVMap`, `UVMap_1`), and export via `bpy.ops.export_scene.gltf(..., export_tangents=True)`.
+   - For engine-bay toggle props (e.g. `cb2079_ecu_laptop`), place feet on `Z = 0` facing `+Y`, add as `entMeshComponent` with `isEnabled = 0`, `LODMode = AlwaysVisible`, bound to `vehicle_slots :: Base` with exact per-chassis engine-bay `Position`/`Orientation`.
 
 ### Phase D — Mandatory Visual QA Gate
 Render and **visually inspect directly** (`read_file`) before packing:

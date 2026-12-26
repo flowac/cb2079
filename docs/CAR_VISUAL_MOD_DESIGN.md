@@ -43,6 +43,8 @@ In CP2077 vehicle `.app` appearances, body panels (`body_01`, bumpers, hoods, tr
     - `door_fl/fr_b_01` (mid door skin): `(±0.7010, +0.2174, +0.3705)`
     - `door_fl/fr_c_01` (lower rocker door panel): `(±0.7850, +0.0700, -0.2562)`
 - **Always load ALL body + `ext02` + lower door (`_a`, `_b`, `_c`) proxies** into the Blender preview scene so gaps, rocker transitions, and bumper contours are verified accurately against the true `player_01` vehicle appearance.
+- **Bumper Bone Gotcha (`bumper_front_b` / `bumper_back_b`):** Across CP2077 vehicles (MaiMai, Galena, Hella, Hozuki), bumper meshes start near local `X = 0` and span `+X` (`0 .. +1.8 m`). Always position preview bumpers at **`bumper_front_b`** and **`bumper_back_b`** (the `-X` side bones), never `_a`!
+- **EP1 (Phantom Liberty) Vehicles:** Vehicles introduced in Phantom Liberty (such as Mizutani Hozuki at `ep1\vehicles\standard\v_standard2_mizutani_hozuki__basic_01.ent`) live in `<GameDir>\archive\pc\ep1\ep1_2_gamedata.archive` rather than `basegame_4_appearance.archive`, and their CrystalCoat paint material lives on `ext01_hood_player_01.mesh` (`ext_player_01.mi`).
 
 ---
 
@@ -62,6 +64,17 @@ Inspecting vanilla `.app` files reveals that CP2077 reuses a single left-side st
   - In `WorldPosition`, fixed-point `Bits` scales at `131072` ticks per meter (`1 m = 2^17`).
   - Stock MaiMai `player_01` places `wheel_*_02` and `tire_01_*_a` at `Position.x.Bits = 11796` (`+0.090 m` inboard toward center).
   - Shifting `Position.x.Bits` to `6291` (`+0.048 m`) on **both** `wheel_*_02` and `tire_01_*_a` pushes every wheel **`+42 mm` outward per side**, sitting dead-flush inside `+65 mm` widebody overfenders without touching physics wheel-collider radii!
+
+- **Cross-Chassis Tire Matching (Mismatched Stock Junk Wheels):** When a vehicle's stock `player_01` appearance uses mismatched junk wheels/tires (e.g. Galena mixes front and rear Quadra Turbo wheels/tires), swap **both** the 4 wheel components (`wheel_01_te37..wheel_04_turbofan.mesh`) **and** all 4 tire components to vanilla `v_standard2_archer_quartz__ext01_tire_fl_01.mesh` (`meshAppearance = "default"`) with identical `visualScale` and `Position.x.Bits` — guaranteeing zero bead gap across every chassis:
+  - **MaiMai:** `scale=(0.75, 0.66, 0.66)`, stock `Bits=+11796`, widebody `Bits=+6291`
+  - **Galena:** `scale=(0.85, 0.86, 0.86)`, stock `Bits=0`, widebody `Bits=-6816`
+  - **Hella:** `scale=(0.90, 0.92, 0.92)`, stock `Bits=+5898`, widebody `Bits=-1966`
+  - **Hozuki:** `scale=(0.88, 0.90, 0.90)`, stock `Bits=+15073`, widebody `Bits=+7209`
+
+### Engine-Bay Toggle Props (`cb2079_ecu_laptop`)
+- Author toggleable engine-bay props as 0-bone static `.mesh` files resting on `Z = 0` with screen/front facing `+Y`.
+- Attach in every custom `.app` as an `entMeshComponent` with the exact `CName` (`cb2079_ecu_laptop`), **`isEnabled = 0`** by default, `LODMode = AlwaysVisible`, bound to `vehicle_slots :: Base`, with per-chassis `localTransform.Position` + `Orientation` (`Yaw = 180°` for rear-engine MaiMai, `Yaw = -15°` for front-engine Galena/Hella/Hozuki).
+- REDscript hooks (`OnOpenHood` / `OnCloseHood` / `OnVehicleFinishedMountingEvent`) toggle it dynamically via `FindComponentByName(n"cb2079_ecu_laptop").Toggle(visible)`.
 
 ---
 
@@ -102,10 +115,14 @@ Before exporting any widebody kit, run an automated BVH minimum-distance check i
 
 ## 6. Patch 2.51 WolvenKit CLI Import, CR2W Crash Guards & Packing
 
-### Exact Import Invocation
-- Always run **`WolvenKit.CLI.exe import <part.glb> -o <out_dir> -k` WITHOUT `-gp`/`--gamepath`** (passing `-gp` crashes with `Could not resolve game depot`).
-- Seed `<out_dir>/<part>.mesh` from a matching 0-bone vanilla donor template (`v_standard2_archer_quartz__ext01_wheel_fl_02.mesh` for wheels; `v_standard2_makigai_maimai__ext01_spoiler_gt_01.mesh` for static body aero parts).
-- Ensure every GLB has **`<= 2` UV layers** (`UVMap`, `UVMap_1`) and **1 submesh per material slot** (verified against `renderResourceBlob.Data.header.renderChunkInfos.Count`).
+### Exact Import & Export Invocations (Critical Rules!)
+- **Exporting vanilla donor meshes to GLB:** `WolvenKit.CLI.exe export <m1.mesh> <m2.mesh> ... -o <out_dir> -gp "<GameDir>"` (`-gp` IS required by `export` to resolve materials!).
+- **Importing custom GLBs into CR2W `.mesh`:** Always run **`WolvenKit.CLI.exe import <part.glb> -o <out_dir> -k` WITHOUT `-gp`/`--gamepath`** (passing `-gp` to `import` crashes with `Could not resolve game depot`).
+- **Mandatory GLB Multi-Submesh + Triangulation + Tangents Rule:**
+  1. Split every multi-material Blender mesh by `material_index` into separate Blender objects named **`submesh_00_LOD_1`**, **`submesh_01_LOD_1`**, ..., **`submesh_NN_LOD_1`** (1 material slot per object). Exporting a single multi-material object causes WolvenKit CLI to collapse it into 1 submesh chunk!
+  2. Triangulate every submesh (`bmesh.ops.triangulate(bm, faces=bm.faces)`) and pass **`export_tangents=True`** to `bpy.ops.export_scene.gltf` (otherwise WolvenKit CLI fails with *"One or more geometry entries in GLTF do not contain Tangents data"*).
+  3. Keep `<= 2` UV layers (`UVMap`, `UVMap_1`) and verify `renderResourceBlob.Data.header.renderChunkInfos.Count == SlotNames.Count`.
+- Seed `<out_dir>/<part>.mesh` from a matching 0-bone vanilla donor template (`v_standard2_archer_quartz__ext01_wheel_fl_02.mesh` for wheels; `v_standard2_makigai_maimai__ext01_spoiler_gt_01.mesh` for static body aero parts & props).
 
 ### Non-Negotiable Patch 2.51 CR2W Crash Guards
 1. **`.mesh` Preload Crash Guard (`Cyberpunk2077.exe+0xDA3207`):** Whenever replacing `localMaterialBuffer.materials` or `materialEntries`, ALWAYS clear:

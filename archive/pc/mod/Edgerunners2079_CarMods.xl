@@ -1,12 +1,14 @@
-# Edgerunners 2079 (NFS Most Wanted / Carbon Edition) - Car Visual Mods Pilot v1
+# Edgerunners 2079 (NFS Most Wanted / Carbon Edition) - Complete 4-Beater Car Visual Mods + ECU Laptop
 # Packed companion archive: Edgerunners2079_CarMods.archive
-# Custom MaiMai P126 appearances registered on v_standard2_makigai_maimai_01_basic_01.ent:
-#   - cb2079_maimai_touge_te37
-#   - cb2079_maimai_street_ducktail
-#   - cb2079_maimai_tuner_gt
-#   - cb2079_maimai_cyber_turbo
+# Registered custom appearances:
+#   Slot 1 (MaiMai): cb2079_maimai_touge_te37, cb2079_maimai_street_ducktail, cb2079_maimai_tuner_gt, cb2079_maimai_cyber_turbo
+#   Slot 2 (Galena): cb2079_galena_rally_groupb, cb2079_galena_tarmac_gt, cb2079_galena_street_mesh, cb2079_galena_cyber_turbo
+#   Slot 3 (Hella):  cb2079_hella_interceptor, cb2079_hella_muscle_wide, cb2079_hella_pursuit_gt, cb2079_hella_cyber_turbo
+#   Slot 4 (Hozuki): cb2079_hozuki_rocket_ducktail, cb2079_hozuki_touge_te37, cb2079_hozuki_drift_tuner, cb2079_hozuki_cyber_turbo
 resource:
   scope:
+    cb2079_props:
+      - base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh
     cb2079_wheels:
       - base\vehicles\cb2079\wheels\wheel_01_te37.mesh
       - base\vehicles\cb2079\wheels\wheel_02_mesh.mesh
@@ -16,8 +18,33 @@ resource:
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh
       - base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh
-    cb2079_maimai_appearances:
+    cb2079_galena_parts:
+      - base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh
+      - base\vehicles\cb2079\galena\cb2079_galena_spoiler_01_rally_box.mesh
+      - base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh
+    cb2079_hella_parts:
+      - base\vehicles\cb2079\hella\cb2079_hella_aero_01_interceptor.mesh
+      - base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh
+      - base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh
+      - base\vehicles\cb2079\hella\cb2079_hella_spoiler_02_gt_wing.mesh
+    cb2079_hozuki_parts:
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh
+    cb2079_beater_appearances:
       - base\vehicles\cb2079\maimai\cb2079_maimai_touge_te37.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_street_ducktail.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_tuner_gt.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_cyber_turbo.app
+      - base\vehicles\cb2079\galena\cb2079_galena_rally_groupb.app
+      - base\vehicles\cb2079\galena\cb2079_galena_tarmac_gt.app
+      - base\vehicles\cb2079\galena\cb2079_galena_street_mesh.app
+      - base\vehicles\cb2079\galena\cb2079_galena_cyber_turbo.app
+      - base\vehicles\cb2079\hella\cb2079_hella_interceptor.app
+      - base\vehicles\cb2079\hella\cb2079_hella_muscle_wide.app
+      - base\vehicles\cb2079\hella\cb2079_hella_pursuit_gt.app
+      - base\vehicles\cb2079\hella\cb2079_hella_cyber_turbo.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_rocket_ducktail.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_touge_te37.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_drift_tuner.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_turbo.app
