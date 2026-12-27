@@ -13,15 +13,15 @@ Modding workspace and REDengine (Patch 2.51) engineering learnings for **Cyberpu
 | Path | Purpose |
 | --- | --- |
 | `AGENTS.md` | Repository agent playbook, Patch 2.51 guardrails, multi-agent timeshare rules, and commit hygiene. |
-| `docs/REDENGINE_251_QUIRKS.md` | Reusable Cyberpunk 2077 Patch 2.51 REDscript, UI/HUD, thread-safety, ArchiveXL, WolvenKit, rigging, audio, and CET engineering reference. |
-| `docs/TIMESHARE_ARCHITECTURE.md` | OS-kernel multi-agent timeshare & resource-broker architecture (`%LOCALAPPDATA%\cp_broker`). |
+| `../cp-devkit/docs/REDENGINE_251_QUIRKS.md` | Reusable Cyberpunk 2077 Patch 2.51 REDscript, UI/HUD, thread-safety, ArchiveXL, WolvenKit, rigging, audio, and CET engineering reference (canonical in `../cp-devkit`). |
+| `../cp-devkit/docs/TIMESHARE_ARCHITECTURE.md` | OS-kernel multi-agent timeshare & resource-broker architecture (`%LOCALAPPDATA%\cp_broker`, canonical in `../cp-devkit`). |
 | `docs/BLENDER_CHAR_STEERING.md` | Blender MCP + WolvenKit CP2077 character, outfit, ragdoll stress-test, and packing steering rules. |
 | `docs/CAR_VISUAL_MOD_DESIGN.md` | Blender + WolvenKit CP2077 (Patch 2.51) custom vehicle visual mod design guide (wheels, widebody aero, clearance gates, CR2W guards). |
 | `docs/VOICE_TTS_LEARNINGS.md` | Offline Qwen3-TTS VoiceDesign and FFmpeg Wwise voice mastering learnings. |
-| `tools/cp_lock.ps1` | OS-kernel (`FileShare.None` + Win32 Job Object) FIFO resource lock broker, Option 1 direct-launch autodetect + 30s cooldown, pre-acquire reconciler, and lease runner sharing `%LOCALAPPDATA%\cp_broker`. |
-| `tools/deploy_to_gamedir.ps1` | Guarded, content-hashed mod deployment helper for `<GameDir>` with broker `HUMAN_PAUSE`/cooldown guards, stale-archive cleanup, and CET state preservation. |
-| `tools/init_vanilla_cache.ps1` | Populates and verifies the immutable `%LOCALAPPDATA%\cp_broker\vanilla_251_cache` for offline REDscript compilation. |
-| `tools/test_cp_lock.ps1` | Self-contained, sandboxed offline test suite for `cp_lock.ps1`, `deploy_to_gamedir.ps1`, and `init_vanilla_cache.ps1`. |
+| `tools/cp_lock.ps1` | Thin typed forwarding shim -> `../cp-devkit/tools/cp_lock.ps1` (OS-kernel FIFO lock broker, Option 1 autodetect + 30s cooldown, pre-acquire reconciler). |
+| `tools/deploy_to_gamedir.ps1` | Thin typed forwarding shim -> `../cp-devkit/tools/deploy_to_gamedir.ps1` (`Edgerunners2079` defaults + `-Uninstall`). |
+| `tools/init_vanilla_cache.ps1` | Thin typed forwarding shim -> `../cp-devkit/tools/init_vanilla_cache.ps1` (immutable `%LOCALAPPDATA%\cp_broker\vanilla_251_cache`). |
+| `../cp-devkit/tools/test_cp_lock.ps1` | Self-contained, sandboxed offline test suite for `cp_lock.ps1`, `deploy_to_gamedir.ps1`, `init_vanilla_cache.ps1`, and repo shims. |
 | `../cp-devkit/{skills,agents,rules}` | Canonical sibling repo hosting portable Antigravity skills, `/pi` Swarm agent specs, and global routing rules. |
 
 ## Shared Host Timeshare (`tools/cp_lock.ps1`)
@@ -42,14 +42,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 stat
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\init_vanilla_cache.ps1 -VerifyOnly
 
 # Run the isolated offline self-test suite (strictly inside %TEMP%\cp_lock_test_*)
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\test_cp_lock.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ..\cp-devkit\tools\test_cp_lock.ps1
 ```
 
 ## Documentation
 
 - [AGENTS.md](AGENTS.md)
-- [docs/REDENGINE_251_QUIRKS.md](docs/REDENGINE_251_QUIRKS.md)
-- [docs/TIMESHARE_ARCHITECTURE.md](docs/TIMESHARE_ARCHITECTURE.md)
+- [../cp-devkit/docs/REDENGINE_251_QUIRKS.md](../cp-devkit/docs/REDENGINE_251_QUIRKS.md)
+- [../cp-devkit/docs/TIMESHARE_ARCHITECTURE.md](../cp-devkit/docs/TIMESHARE_ARCHITECTURE.md)
 - [docs/BLENDER_CHAR_STEERING.md](docs/BLENDER_CHAR_STEERING.md)
 - [docs/CAR_VISUAL_MOD_DESIGN.md](docs/CAR_VISUAL_MOD_DESIGN.md)
 - [docs/VOICE_TTS_LEARNINGS.md](docs/VOICE_TTS_LEARNINGS.md)
