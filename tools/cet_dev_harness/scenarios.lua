@@ -22,7 +22,8 @@ Scenarios.catalog = {
     "wheel_offset_and_tire_sidewalls_ecu",
     "burnout_street_race_and_ncpd_star",
     "pursuit_hud_roadblock_spikes",
-    "police_db_and_chase_cam"
+    "police_db_and_chase_cam",
+    "cyberware_barrier_hop_and_spike_reflex"
 }
 
 Scenarios.isDestructive = {
@@ -43,7 +44,8 @@ Scenarios.isDestructive = {
     wheel_offset_and_tire_sidewalls_ecu = true,
     burnout_street_race_and_ncpd_star = true,
     pursuit_hud_roadblock_spikes = true,
-    police_db_and_chase_cam = true
+    police_db_and_chase_cam = true,
+    cyberware_barrier_hop_and_spike_reflex = true
 }
 
 Scenarios.metadata = {
@@ -64,7 +66,8 @@ Scenarios.metadata = {
     decals_and_wheel_size_ecu = { desc = "Verify live ECU decals (stock toggle + custom plate + live U/V/ROT positioning) and wheel size (SM/STOCK/LG + _wlg physics re-summon) with visual QA PNGs" },
     wheel_offset_and_tire_sidewalls_ecu = { desc = "Verify live Wheel Offset (-5..+5) on Hella Dub Spinner & Slot 15 Javelina plus 4 Tire Sidewall profiles (Normal/UltraThin/Thick/Off-Road Knobbies + _wkn lifted physics) via real ECU with zoomed visual QA PNGs" },
     burnout_street_race_and_ncpd_star = { desc = "Verify intersection burnout trigger, same-direction traffic vs NCPD cruiser fallback, Drag/Sprint finish, and exact +1 wanted star on beating NCPD" },
-    pursuit_hud_roadblock_spikes = { desc = "Verify NFS MW Pursuit HUD, infractions & Cost-to-State, dynamic NCPD roadblock + 3D holo spike strip, flat-tire puncture, knobby spike immunity, and evade summary" }
+    pursuit_hud_roadblock_spikes = { desc = "Verify NFS MW Pursuit HUD, infractions & Cost-to-State, dynamic NCPD roadblock + 3D holo spike strip, flat-tire puncture, knobby spike immunity, and evade summary" },
+    cyberware_barrier_hop_and_spike_reflex = { desc = "Verify cyberware-gated driving slow-mo, spike-strip auto-Kerenzikov reflex, and anime Edgerunners S1 lateral car/barrier hop with upright 4-wheel touchdown" }
 }
 
 local function assertTrue(cond, msg)
@@ -3941,6 +3944,13 @@ function Scenarios.build(name, helpers, params)
                     if not pursuitSys or not v or not v:IsAttached() then
                         return "abort", "Missing pursuitSys or normalVeh"
                     end
+                    if not ctx.data.driveStripRefreshed then
+                        ctx.data.driveStripRefreshed = true
+                        if pursuitSys:GetActiveSpikeStripCount() >= 1 then
+                            local cLive = pursuitSys:GetActiveSpikeStripCenter(0)
+                            ctx.data.stripCenter = { x = cLive.x, y = cLive.y, z = cLive.z }
+                        end
+                    end
                     local c = ctx.data.stripCenter
                     local n = ctx.data.stripNorm
                     local yaw = ctx.data.approachYaw or 0.0
@@ -4445,6 +4455,513 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             helpers.waitDelayStep("wait_post_police_db", 1.2)
+        }
+    end
+
+    if name == "cyberware_barrier_hop_and_spike_reflex" then
+        return {
+            helpers.waitGameplayReadyStep("wait_gameplay_ready"),
+            {
+                name = "stage_road_and_mount_hella",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if not stateSys or not garageSys or not pursuitSys or not driftSys then
+                        return "abort", "Missing required systems for cyberware_barrier_hop_and_spike_reflex"
+                    end
+                    if not ctx.data.staged then
+                        ctx.data.staged = true
+                        local pl = Game.GetPlayer()
+                        if pl then
+                            local op = pl:GetWorldPosition()
+                            ctx.data.savedPos = Vector4.new(op.x, op.y, op.z, 1.0)
+                            ctx.data.savedYaw = pl:GetWorldYaw()
+                        end
+                        pursuitSys:ClearWantedLevelForTest()
+                        stateSys:ResetSlotCustomFacts(3)
+                        driftSys:StopDriveSlowMoForTest()
+                        driftSys:ResetDriveSlowMoCooldownForTest()
+                        driftSys:ResetHopTelemetryForTest()
+                        driftSys:SetSteerTestOverride(false, 0.0)
+                        driftSys:SetCyberwareTestOverride(0)
+                        if not garageSys:PrepareShowcaseStage() then
+                            return "abort", "PrepareShowcaseStage() failed"
+                        end
+                        garageSys:SetShowcaseTime(14, 0)
+                        driftSys:EnsureTickLoopStarted()
+                        ctx.data.stageT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.stageT or 0.0)) < 1.0 then
+                        return "wait"
+                    end
+                    if not ctx.data.spawned then
+                        ctx.data.spawned = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand
+                            ctx.data.veh = v
+                            garageSys:StageShowcaseVehicle(v, 3, 0, 5.0, 0.0)
+                            v:ForceBrakesUntilStoppedOrFor(1.0)
+                            garageSys:MountPlayerInVehicle(v)
+                            ctx.data.mountT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if not v:IsPlayerMounted() then
+                        garageSys:MountPlayerInVehicle(v)
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.mountT or 0.0)) < 0.8 then
+                        return "wait"
+                    end
+                    local rf = v:GetWorldForward()
+                    local rLen = math.sqrt(rf.x * rf.x + rf.y * rf.y)
+                    ctx.data.roadFwd = { x = rLen > 0.001 and (rf.x / rLen) or 0.0, y = rLen > 0.001 and (rf.y / rLen) or 1.0 }
+                    ctx.data.roadYaw = v:GetWorldYaw()
+                    pcall(function()
+                        local pl = Game.GetPlayer()
+                        if pl then
+                            local ce = vehicleRequestCameraPerspectiveEvent.new()
+                            ce.cameraPerspective = vehicleCameraPerspective.TPPMedium
+                            pl:QueueEvent(ce)
+                        end
+                    end)
+                    return "done", "Mounted Slot 3 Hella in TPPMedium on showcase road"
+                end
+            },
+            {
+                name = "verify_unequipped_cyberware_gate_blocks_slowmo_and_spike_reflex",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local v = ctx.data.veh
+                    if not driftSys or not pursuitSys or not v or not v:IsAttached() then
+                        return "abort", "Missing refs for unequipped gate check"
+                    end
+                    if not ctx.data.gateChecked then
+                        ctx.data.gateChecked = true
+                        driftSys:SetCyberwareTestOverride(-1)
+                        driftSys:ResetDriveSlowMoCooldownForTest()
+                        local manualOk = driftSys:TriggerManualDriveSlowMoForTest()
+                        local dil = driftSys:GetGlobalTimeDilationForTest()
+                        if manualOk or driftSys:IsDriveSlowMoActive() or driftSys:IsDriveSlowMoDilationActiveInEngine() or dil < 0.95 then
+                            return "abort", string.format("Unequipped driver unexpectedly entered slow-mo! manualOk=%s active=%s dil=%.2f", tostring(manualOk), tostring(driftSys:IsDriveSlowMoActive()), dil)
+                        end
+                        pursuitSys:ResetSpikeAutoKerenzikovCountForTest()
+                        return "wait"
+                    end
+                    if pursuitSys:GetActiveSpikeStripCount() < 1 then
+                        if not pursuitSys:IsRoadblockSpawnPending() then
+                            ctx.data.rbAtt = (ctx.data.rbAtt or 0) + 1
+                            if ctx.data.rbAtt > 5 then
+                                return "abort", "SpawnRoadblockForTest failed after 5 attempts"
+                            end
+                            pursuitSys:SpawnRoadblockForTest(22.0, 75.0)
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.unequipApproachStart then
+                        ctx.data.unequipApproachStart = ctx.stepElapsed
+                        local c = pursuitSys:GetActiveSpikeStripCenter(0)
+                        local vFwd = v:GetWorldForward()
+                        local fLen = math.sqrt(vFwd.x * vFwd.x + vFwd.y * vFwd.y)
+                        local fx = fLen > 0.001 and (vFwd.x / fLen) or 0.0
+                        local fy = fLen > 0.001 and (vFwd.y / fLen) or 1.0
+                        ctx.data.stripCenter = { x = c.x, y = c.y, z = c.z }
+                        ctx.data.stripFwd = { x = fx, y = fy }
+                        ctx.data.approachYaw = math.deg(math.atan2(fy, fx)) - 90.0
+                        -- Place 8.5m ahead of strip facing it and give 10 m/s push (within 10m & >=6 m/s)
+                        Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 8.5, c.y - fy * 8.5, c.z + 0.25, 1.0), EulerAngles.new(0.0, 0.0, ctx.data.approachYaw))
+                        return "wait"
+                    end
+                    local el = ctx.stepElapsed - ctx.data.unequipApproachStart
+                    if el < 0.35 then
+                        local fx = ctx.data.stripFwd.x
+                        local fy = ctx.data.stripFwd.y
+                        local vp = v:GetWorldPosition()
+                        local imp = PhysicalImpulseEvent.new()
+                        imp.radius = 1.5
+                        imp.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.35)
+                        imp.worldImpulse = Vector3.new(fx * 6500.0, fy * 6500.0, 0.0)
+                        v:QueueEvent(imp)
+                        return "wait"
+                    end
+                    v:ForceBrakesUntilStoppedOrFor(0.8)
+                    local cnt = pursuitSys:GetSpikeAutoKerenzikovCount()
+                    if cnt ~= 0 or driftSys:IsDriveSlowMoActive() then
+                        return "abort", string.format("Unequipped driver triggered spike auto-Kerenzikov! count=%d active=%s", cnt, tostring(driftSys:IsDriveSlowMoActive()))
+                    end
+                    return "done", "Unequipped cyberware gate blocked manual slow-mo and spike-strip auto-Kerenzikov (count=0, dil=1.0)"
+                end
+            },
+            {
+                name = "verify_manual_slowmo_toggle_and_unmount_failsafe",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.veh
+                    if not driftSys or not garageSys or not v or not v:IsAttached() then
+                        return "abort", "Missing refs for manual slow-mo test"
+                    end
+                    if not ctx.data.mStep then
+                        ctx.data.mStep = 1
+                        driftSys:SetCyberwareTestOverride(1)
+                        driftSys:ResetDriveSlowMoCooldownForTest()
+                        local okOn = driftSys:TriggerManualDriveSlowMoForTest()
+                        local tsAct = driftSys:IsDriveSlowMoDilationActiveInEngine()
+                        if not okOn or not driftSys:IsDriveSlowMoActive() or not tsAct then
+                            return "abort", string.format("Manual slow-mo failed to engage: okOn=%s active=%s tsAct=%s", tostring(okOn), tostring(driftSys:IsDriveSlowMoActive()), tostring(tsAct))
+                        end
+                        ctx.data.mT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if ctx.data.mStep == 1 then
+                        local el1 = ctx.stepElapsed - ctx.data.mT
+                        local dil = driftSys:GetDriveSlowMoDilationForTest()
+                        if dil >= 0.5 then
+                            if el1 < 1.0 then return "wait" end
+                            return "abort", string.format("Manual slow-mo dilation did not drop < 0.5 within 1.0s: dil=%.2f active=%s tsAct=%s", dil, tostring(driftSys:IsDriveSlowMoActive()), tostring(driftSys:IsDriveSlowMoDilationActiveInEngine()))
+                        end
+                        if el1 < 0.15 then return "wait" end
+                        local okOff = driftSys:TriggerManualDriveSlowMoForTest()
+                        if not okOff or driftSys:IsDriveSlowMoActive() then
+                            return "abort", string.format("Manual slow-mo toggle OFF failed: okOff=%s active=%s", tostring(okOff), tostring(driftSys:IsDriveSlowMoActive()))
+                        end
+                        ctx.data.mStep = 15
+                        ctx.data.mT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if ctx.data.mStep == 15 then
+                        -- Allow KerenzikovEaseOut curve to finish ramping back to 1.0
+                        if driftSys:IsDriveSlowMoDilationActiveInEngine() then
+                            if (ctx.stepElapsed - ctx.data.mT) < 1.5 then return "wait" end
+                            return "abort", "Manual slow-mo toggle OFF: cb2079_drv_slowmo stayed active > 1.5s after UnsetTimeDilation"
+                        end
+                        -- Now test unmount fail-safe
+                        driftSys:ResetDriveSlowMoCooldownForTest()
+                        local okOn2 = driftSys:TriggerManualDriveSlowMoForTest()
+                        if not okOn2 or not driftSys:IsDriveSlowMoDilationActiveInEngine() then
+                            return "abort", "Failed to re-engage manual slow-mo for unmount fail-safe test"
+                        end
+                        garageSys:UnmountPlayerFromVehicle(v)
+                        ctx.data.mStep = 2
+                        ctx.data.mT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if ctx.data.mStep == 2 then
+                        local el2 = ctx.stepElapsed - ctx.data.mT
+                        if el2 < 0.4 then return "wait" end
+                        if driftSys:IsDriveSlowMoActive() or driftSys:IsDriveSlowMoDilationActiveInEngine() then
+                            if el2 < 2.0 then return "wait" end
+                            return "abort", string.format("Unmount fail-safe did NOT clear cb2079_drv_slowmo within 2.0s! active=%s tsAct=%s", tostring(driftSys:IsDriveSlowMoActive()), tostring(driftSys:IsDriveSlowMoDilationActiveInEngine()))
+                        end
+                        garageSys:MountPlayerInVehicle(v)
+                        ctx.data.mStep = 3
+                        ctx.data.mT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not v:IsPlayerMounted() or (ctx.stepElapsed - ctx.data.mT) < 0.6 then
+                        return "wait"
+                    end
+                    return "done", "Manual slow-mo engage (0.30x), manual toggle-off, and unmount fail-safe all verified clean"
+                end
+            },
+            {
+                name = "verify_spike_strip_auto_kerenzikov_reflex",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local v = ctx.data.veh
+                    if not driftSys or not pursuitSys or not v or not v:IsAttached() then
+                        return "abort", "Missing refs for spike auto-Kerenzikov"
+                    end
+                    if pursuitSys:GetActiveSpikeStripCount() < 1 then
+                        if not pursuitSys:IsRoadblockSpawnPending() then
+                            ctx.data.rbAtt2 = (ctx.data.rbAtt2 or 0) + 1
+                            if ctx.data.rbAtt2 > 5 then
+                                return "abort", "Respawn roadblock for auto-Kerenzikov failed after 5 attempts"
+                            end
+                            pursuitSys:SpawnRoadblockForTest(22.0, 75.0)
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.spikeInit then
+                        ctx.data.spikeInit = true
+                        driftSys:SetCyberwareTestOverride(1)
+                        driftSys:StopDriveSlowMoForTest()
+                        driftSys:ResetDriveSlowMoCooldownForTest()
+                        pursuitSys:ResetActiveSpikeStripsForTest()
+                        pursuitSys:ResetSpikeAutoKerenzikovCountForTest()
+                        local c = pursuitSys:GetActiveSpikeStripCenter(0)
+                        local fx = ctx.data.roadFwd.x
+                        local fy = ctx.data.roadFwd.y
+                        local yaw = math.deg(math.atan2(fy, fx)) - 90.0
+                        ctx.data.stripCenter = { x = c.x, y = c.y, z = c.z }
+                        ctx.data.stripFwd = { x = fx, y = fy }
+                        ctx.data.approachYaw = yaw
+                        Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 16.0, c.y - fy * 16.0, c.z + 0.25, 1.0), EulerAngles.new(0.0, 0.0, yaw))
+                        ctx.data.spikeStartT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    local elSpike = ctx.stepElapsed - ctx.data.spikeStartT
+                    if elSpike < 0.25 then
+                        return "wait"
+                    end
+                    if not ctx.data.spikePostTpReset then
+                        ctx.data.spikePostTpReset = true
+                        pursuitSys:ResetActiveSpikeStripsForTest()
+                    end
+                    local cnt = pursuitSys:GetSpikeAutoKerenzikovCount()
+                    if cnt >= 1 and driftSys:IsDriveSlowMoActive() and driftSys:IsDriveSlowMoDilationActiveInEngine() then
+                        v:ForceBrakesUntilStoppedOrFor(1.2)
+                        local dil = driftSys:GetDriveSlowMoDilationForTest()
+                        return "done", string.format("Spike-strip auto-Kerenzikov triggered! count=%d dil=%.2f", cnt, dil)
+                    end
+                    -- Smooth capped ~14 m/s cruise directly toward live strip center from 16m out
+                    local cLive = pursuitSys:GetActiveSpikeStripCenter(0)
+                    local vp = v:GetWorldPosition()
+                    if driftSys:GetCurrentVehicleSpeed() < 14.0 then
+                        local tx = cLive.x - vp.x
+                        local ty = cLive.y - vp.y
+                        local tLen = math.sqrt(tx * tx + ty * ty)
+                        local dirX = tLen > 0.1 and (tx / tLen) or ctx.data.roadFwd.x
+                        local dirY = tLen > 0.1 and (ty / tLen) or ctx.data.roadFwd.y
+                        local imp = PhysicalImpulseEvent.new()
+                        imp.radius = 1.5
+                        imp.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.35)
+                        imp.worldImpulse = Vector3.new(dirX * 8000.0, dirY * 8000.0, 0.0)
+                        v:QueueEvent(imp)
+                    end
+                    if (ctx.stepElapsed - ctx.data.spikeStartT) > 4.5 then
+                        local cNow = pursuitSys:GetActiveSpikeStripCenter(0)
+                        local dx = cNow.x - vp.x
+                        local dy = cNow.y - vp.y
+                        local dNow = math.sqrt(dx * dx + dy * dy)
+                        return "abort", string.format("Spike-strip auto-Kerenzikov did not trigger (count=%d active=%s spd=%.1f strips=%d dist=%.1f dbg=[%s])", cnt, tostring(driftSys:IsDriveSlowMoActive()), driftSys:GetCurrentVehicleSpeed(), pursuitSys:GetActiveSpikeStripCount(), dNow, pursuitSys:GetLastSpikeReflexDebug())
+                    end
+                    return "wait"
+                end
+            },
+            helpers.requestScreenshotStep(name, "spike_reflex_kerenzikov", { requireCapture = true }),
+            {
+                name = "stage_adjacent_car_and_launch_anime_hop",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.veh
+                    if not stateSys or not garageSys or not driftSys or not v or not v:IsAttached() then
+                        return "abort", "Missing refs for anime barrier hop"
+                    end
+                    if not ctx.data.hopObsSpawned then
+                        ctx.data.hopObsSpawned = true
+                        driftSys:StopDriveSlowMoForTest()
+                        if not garageSys:SpawnBeaterForShowcase(2) then
+                            return "abort", "SpawnBeaterForShowcase(2) failed for obstacle car"
+                        end
+                        return "wait"
+                    end
+                    local obs = ctx.data.obsVeh
+                    if not obs or not obs:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 2 then
+                            obs = cand
+                            ctx.data.obsVeh = obs
+                            -- Stage player car cleanly back along the open showcase road (clear of roadblock) and obstacle Galena +2.35m to its RIGHT
+                            local c = ctx.data.stripCenter
+                            local fx = ctx.data.stripFwd.x
+                            local fy = ctx.data.stripFwd.y
+                            local yaw = ctx.data.approachYaw or v:GetWorldYaw()
+                            local clearPos = Vector4.new(c.x - fx * 24.0, c.y - fy * 24.0, c.z + 0.25, 1.0)
+                            Game.GetTeleportationFacility():Teleport(v, clearPos, EulerAngles.new(0.0, 0.0, yaw))
+                            v:ForceBrakesUntilStoppedOrFor(0.5)
+                            local rx = fy
+                            local ry = -fx
+                            -- Place obstacle Galena +2.25m right and +1.2m ahead (at 0.25x Sandevistan dilation, 0.14s hold travels ~0.43m forward right alongside Galena's door!)
+                            local obsPos = Vector4.new(clearPos.x + rx * 2.25 + fx * 1.2, clearPos.y + ry * 2.25 + fy * 1.2, clearPos.z, 1.0)
+                            Game.GetTeleportationFacility():Teleport(obs, obsPos, EulerAngles.new(0.0, 0.0, yaw))
+                            obs:ForceBrakesUntilStoppedOrFor(5.0)
+                            ctx.data.hopStageT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.hopStageT or 0.0)) < 0.7 then
+                        return "wait"
+                    end
+                    if not ctx.data.hopObsPlaced then
+                        -- Re-snap obstacle Galena directly beside player car after VehicleSystem summon-arrival settles
+                        local sp = v:GetWorldPosition()
+                        local sr = v:GetWorldRight()
+                        local sf = v:GetWorldForward()
+                        local yaw = v:GetWorldYaw()
+                        local targetObsPos = Vector4.new(sp.x + sr.x * 2.25 + sf.x * 1.4, sp.y + sr.y * 2.25 + sf.y * 1.4, sp.z + 0.15, 1.0)
+                        Game.GetTeleportationFacility():Teleport(obs, targetObsPos, EulerAngles.new(0.0, 0.0, yaw))
+                        obs:ForceBrakesUntilStoppedOrFor(6.0)
+                        obs:TurnEngineOn(false)
+                        ctx.data.hopObsPlaced = true
+                        ctx.data.hopObsPlaceT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.hopObsPlaceT or 0.0)) < 0.35 then
+                        return "wait"
+                    end
+                    if not ctx.data.hopArmed then
+                        local sp = v:GetWorldPosition()
+                        local op = obs:GetWorldPosition()
+                        local distObs = math.sqrt((op.x - sp.x)^2 + (op.y - sp.y)^2)
+                        if distObs > 6.0 then
+                            -- One more snap if summon AI still dragged it
+                            local sr = v:GetWorldRight()
+                            local sf = v:GetWorldForward()
+                            Game.GetTeleportationFacility():Teleport(obs, Vector4.new(sp.x + sr.x * 2.25 + sf.x * 1.4, sp.y + sr.y * 2.25 + sf.y * 1.4, sp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, v:GetWorldYaw()))
+                            obs:ForceBrakesUntilStoppedOrFor(6.0)
+                            ctx.data.hopObsPlaceT = ctx.stepElapsed
+                            return "wait"
+                        end
+                        ctx.data.hopArmed = true
+                        local sr = v:GetWorldRight()
+                        local sf = v:GetWorldForward()
+                        ctx.data.hopStartPos = { x = sp.x, y = sp.y, z = sp.z }
+                        ctx.data.hopStartRight = { x = sr.x, y = sr.y }
+                        ctx.data.hopStartFwd = { x = sf.x, y = sf.y }
+                        driftSys:SetCyberwareTestOverride(2)
+                        driftSys:ResetDriveSlowMoCooldownForTest()
+                        driftSys:ResetHopTelemetryForTest()
+                        local okSm = driftSys:TriggerManualDriveSlowMoForTest()
+                        if not okSm then
+                            return "abort", "Failed to engage Sandevistan driving slow-mo for barrier hop"
+                        end
+                        driftSys:SetSteerTestOverride(true, 1.0)
+                        ctx.data.hopArmT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    local hopCnt = driftSys:GetBarrierHopCount()
+                    local curPos = v:GetWorldPosition()
+                    local dz = curPos.z - ctx.data.hopStartPos.z
+                    if hopCnt >= 1 and dz >= 1.40 then
+                        driftSys:SetSteerTestOverride(false, 0.0)
+                        return "done", string.format("Anime barrier hop soaring mid-air! count=%d dz=+%.2fm inAir=%s isVeh=%s dbg=[%s]", hopCnt, dz, tostring(v:IsInAir()), tostring(driftSys:GetLastHopWasVehicle()), driftSys:GetLastHopDebug())
+                    end
+                    if hopCnt == 0 then
+                        -- Maintain steady ~11-13 m/s alongside obstacle Galena while steering RIGHT (+1.0)
+                        if driftSys:GetCurrentVehicleSpeed() < 12.0 then
+                            local sf = ctx.data.hopStartFwd
+                            local imp = PhysicalImpulseEvent.new()
+                            imp.radius = 1.5
+                            imp.worldPosition = Vector3.new(curPos.x, curPos.y, curPos.z + 0.35)
+                            imp.worldImpulse = Vector3.new(sf.x * 7500.0, sf.y * 7500.0, 0.0)
+                            v:QueueEvent(imp)
+                        end
+                    end
+                    if (ctx.stepElapsed - ctx.data.hopArmT) > 5.0 then
+                        driftSys:SetSteerTestOverride(false, 0.0)
+                        local op = obs:GetWorldPosition()
+                        local dR = (op.x - curPos.x) * ctx.data.hopStartRight.x + (op.y - curPos.y) * ctx.data.hopStartRight.y
+                        local dF = (op.x - curPos.x) * ctx.data.hopStartFwd.x + (op.y - curPos.y) * ctx.data.hopStartFwd.y
+                        return "abort", string.format("Anime barrier hop did not launch! count=%d spd=%.1f dz=%.2f obsRel=(R=%.2f,F=%.2f) dbg=[%s]", hopCnt, driftSys:GetCurrentVehicleSpeed(), dz, dR, dF, driftSys:GetLastHopDebug())
+                    end
+                    return "wait"
+                end
+            },
+            helpers.requestScreenshotStep(name, "anime_barrier_hop_midair", { requireCapture = true }),
+            {
+                name = "verify_hop_peak_lateral_vault_and_upright_landing",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.veh
+                    if not driftSys or not v or not v:IsAttached() then
+                        return "abort", "Missing refs for landing check"
+                    end
+                    if not ctx.data.landStartT then
+                        ctx.data.landStartT = ctx.stepElapsed
+                        -- End slow-mo after mid-air capture so touchdown completes briskly
+                        driftSys:StopDriveSlowMoForTest()
+                    end
+                    if v:IsInAir() or driftSys:IsHopAirActive() then
+                        if (ctx.stepElapsed - ctx.data.landStartT) > 6.0 then
+                            return "abort", "Vehicle stayed airborne > 6s after barrier hop"
+                        end
+                        return "wait"
+                    end
+                    local peakZ = driftSys:GetLastHopPeakZ()
+                    local startZ = ctx.data.hopStartPos.z
+                    local gainZ = peakZ - startZ
+                    local lp = v:GetWorldPosition()
+                    local dx = lp.x - ctx.data.hopStartPos.x
+                    local dy = lp.y - ctx.data.hopStartPos.y
+                    local latVault = dx * ctx.data.hopStartRight.x + dy * ctx.data.hopStartRight.y
+                    local flipped = v:IsFlippedOver()
+                    if gainZ < 1.2 then
+                        return "abort", string.format("Hop peakZ gain too low: +%.2fm (expected >= +1.20m)", gainZ)
+                    end
+                    if latVault < 1.5 then
+                        return "abort", string.format("Lateral vault along +right too small: %.2fm (expected >= 1.50m; check TurnX sign!)", latVault)
+                    end
+                    if flipped then
+                        return "abort", "Vehicle flipped over on barrier hop touchdown!"
+                    end
+                    return "done", string.format("Clean upright 4-wheel touchdown! peakZ=+%.2fm latVault=+%.2fm flipped=false", gainZ, latVault)
+                end
+            },
+            {
+                name = "cleanup_cyberware_hop_scenario",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not ctx.data.cleanStarted then
+                        ctx.data.cleanStarted = true
+                        ctx.data.cleanT = ctx.stepElapsed
+                        if driftSys then
+                            driftSys:StopDriveSlowMoForTest()
+                            driftSys:SetCyberwareTestOverride(0)
+                            driftSys:SetSteerTestOverride(false, 0.0)
+                        end
+                        if pursuitSys then
+                            pursuitSys:ClearWantedLevelForTest()
+                        end
+                        if garageSys then
+                            if ctx.data.veh and ctx.data.veh:IsAttached() then
+                                garageSys:UnmountPlayerFromVehicle(ctx.data.veh)
+                            end
+                            garageSys:DespawnShowcaseVehicle(2)
+                            garageSys:DespawnShowcaseVehicle(3)
+                        end
+                        if stateSys then
+                            stateSys:ResetSlotCustomFacts(3)
+                        end
+                        local pl = Game.GetPlayer()
+                        if pl and ctx.data.savedPos then
+                            Game.GetTeleportationFacility():Teleport(pl, ctx.data.savedPos, EulerAngles.new(0.0, 0.0, ctx.data.savedYaw or 0.0))
+                        end
+                        return "wait"
+                    end
+                    if driftSys and driftSys:IsDriveSlowMoDilationActiveInEngine() then
+                        if (ctx.stepElapsed - ctx.data.cleanT) < 2.0 then return "wait" end
+                        return "abort", "cb2079_drv_slowmo remained active > 2.0s after cleanup!"
+                    end
+                    return "done", "Cleaned up cyberware_barrier_hop_and_spike_reflex with 0 stuck dilation"
+                end
+            },
+            helpers.waitDelayStep("wait_post_hop_cleanup", 1.8)
         }
     end
 

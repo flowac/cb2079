@@ -75,7 +75,8 @@ $DestructiveScenarios = @(
     'decals_and_wheel_size_ecu',
     'burnout_street_race_and_ncpd_star',
     'pursuit_hud_roadblock_spikes',
-    'police_db_and_chase_cam'
+    'police_db_and_chase_cam',
+    'cyberware_barrier_hop_and_spike_reflex'
 )
 
 $BenignLogErrorPatterns = @(

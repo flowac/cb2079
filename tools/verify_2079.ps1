@@ -713,7 +713,8 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_steelie_sm_fl', 'cb2079_steelie_sm_fr', 'cb2079_steelie_sm_bl', 'cb2079_steelie_sm_br',
         'cb2079_steelie_kn_fl', 'cb2079_steelie_kn_fr', 'cb2079_steelie_kn_bl', 'cb2079_steelie_kn_br',
         'cb2079_wheel_kn_fl',   'cb2079_wheel_kn_fr',   'cb2079_wheel_kn_bl',   'cb2079_wheel_kn_br',
-        'cb2079_spike_strip_f', 'cb2079_spike_strip_b', 'cb2079_spike_light_f', 'cb2079_spike_light_b'
+        'cb2079_spike_strip_f', 'cb2079_spike_strip_b', 'cb2079_spike_light_f', 'cb2079_spike_light_b',
+        'cb2079_drv_slowmo'
     )
     foreach ($fName in $usedFacts) {
         if ($nonFactCNames -contains $fName) {
@@ -1789,8 +1790,89 @@ Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $false 20
 Assert-Eq (Eval-ChaseCamShouldSoftReset $true $true 10.50 10.00 $true $false 20.0 25.0 12.0 9.00) $false '3q.15 VehicleInverseCameraToggle hold blocks soft-reset'
 Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $true 20.0 25.0 12.0 9.00) $false '3q.16 DriverCombat perspective blocks soft-reset'
 
+# 3r. Cyberware-Gated Driving Slow-Mo, Spike-Strip Auto-Kerenzikov & 3-Ray Anime Barrier/Car Hop
+function Eval-HasReflexCyberware {
+    param([bool]$HasKerenzikov, [bool]$HasSandevistan)
+    return ($HasKerenzikov -or $HasSandevistan)
+}
+function Eval-DriveSlowMoScale {
+    param([bool]$IsSpikeReflex, [bool]$HasSandevistan)
+    if (-not $IsSpikeReflex -and $HasSandevistan) { return 0.25 }
+    return 0.30
+}
+function Eval-SpikeReflexTrigger {
+    param(
+        [bool]$AlreadyTriggered,
+        [bool]$HasCyberware,
+        [double]$Speed2D,
+        [double]$Vx, [double]$Vy,
+        [double]$FwdX, [double]$FwdY,
+        [double]$Cx, [double]$Cy,
+        [double]$Ux, [double]$Uy,
+        [double]$HalfLen
+    )
+    if ($AlreadyTriggered -or -not $HasCyberware -or $Speed2D -lt 6.0) { return $false }
+    $dx = $Vx - $Cx
+    $dy = $Vy - $Cy
+    $projU = [Math]::Max(-$HalfLen, [Math]::Min($HalfLen, ($dx * $Ux + $dy * $Uy)))
+    $qx = $Cx + $Ux * $projU
+    $qy = $Cy + $Uy * $projU
+    $toQx = $qx - $Vx
+    $toQy = $qy - $Vy
+    $distQ = [Math]::Sqrt($toQx * $toQx + $toQy * $toQy)
+    if ($distQ -gt 10.0 -or $distQ -le 0.1) { return $false }
+    $dot = ($FwdX * $toQx + $FwdY * $toQy) / $distQ
+    return ($dot -ge 0.65)
+}
+function Eval-BarrierHop3Ray {
+    param(
+        [bool]$LowHit,
+        [double]$LowDist,
+        [bool]$IsVehicle,
+        [bool]$HighHit,
+        [bool]$HasFarLanding,
+        [double]$LandingDeltaZ
+    )
+    if (-not $LowHit -or $LowDist -lt 0.15 -or $LowDist -gt 3.4) { return 'REJECT_NO_LOW_HIT' }
+    if ($HighHit) { return 'REJECT_HIGH_WALL' }
+    if (-not $HasFarLanding) { return 'REJECT_NO_LANDING' }
+    if ([Math]::Abs($LandingDeltaZ) -gt 1.6) { return 'REJECT_DROP_OFF' }
+    if ($IsVehicle) { return 'LAUNCH_VEH_8.4' }
+    return 'LAUNCH_BARRIER_7.4'
+}
+
+Assert-Eq (Eval-HasReflexCyberware $false $false) $false '3r.1 Unequipped driver (no Kerenzikov/Sandevistan) is blocked'
+Assert-Eq (Eval-HasReflexCyberware $true  $false) $true  '3r.2 Kerenzikov-only driver unlocks reflex slow-mo & hops'
+Assert-Eq (Eval-HasReflexCyberware $false $true)  $true  '3r.3 Sandevistan-only driver unlocks reflex slow-mo & hops'
+Assert-Eq (Eval-HasReflexCyberware $true  $true)  $true  '3r.4 Dual Kerenzikov+Sandevistan driver unlocks reflex slow-mo & hops'
+Assert-Eq (Eval-DriveSlowMoScale $false $true)  0.25 '3r.5 Manual driving slow-mo uses 0.25x scale with Sandevistan'
+Assert-Eq (Eval-DriveSlowMoScale $false $false) 0.30 '3r.6 Manual driving slow-mo uses 0.30x scale with Kerenzikov'
+Assert-Eq (Eval-DriveSlowMoScale $true  $true)  0.30 '3r.7 Spike-strip auto-Kerenzikov always uses 0.30x scale'
+
+# Spike strip at center (0,0), axis u=(1,0) halfLen=2.1; car at (1.8, -8.5) heading +Y (0,1) -> closest point Q=(1.8, 0), dist=8.5 <= 10, dot=1.0
+Assert-Eq (Eval-SpikeReflexTrigger $false $true  12.0 1.8 -8.5 0.0 1.0 0.0 0.0 1.0 0.0 2.1) $true  '3r.8 Approaching strip end within 10m at >=6 m/s triggers auto-Kerenzikov'
+Assert-Eq (Eval-SpikeReflexTrigger $true  $true  12.0 1.8 -8.5 0.0 1.0 0.0 0.0 1.0 0.0 2.1) $false '3r.9 One-shot latch prevents re-triggering on same strip'
+Assert-Eq (Eval-SpikeReflexTrigger $false $false 12.0 1.8 -8.5 0.0 1.0 0.0 0.0 1.0 0.0 2.1) $false '3r.10 Unequipped driver never triggers spike auto-Kerenzikov'
+Assert-Eq (Eval-SpikeReflexTrigger $false $true   4.5 0.0 -8.0 0.0 1.0 0.0 0.0 1.0 0.0 2.1) $false '3r.11 Slow crawl (<6 m/s) does not trigger spike auto-Kerenzikov'
+Assert-Eq (Eval-SpikeReflexTrigger $false $true  12.0 0.0 -8.0 0.0 -1.0 0.0 0.0 1.0 0.0 2.1) $false '3r.12 Driving away from strip (dot=-1.0 < 0.65) does not trigger'
+Assert-Eq (Eval-SpikeReflexTrigger $false $true  12.0 0.0 -12.0 0.0 1.0 0.0 0.0 1.0 0.0 2.1) $false '3r.13 Outside 10m proximity (12m) does not trigger yet'
+
+# 3-ray hop matrix
+Assert-Eq (Eval-BarrierHop3Ray $true  1.8 $false $false $true  0.2) 'LAUNCH_BARRIER_7.4' '3r.14 Low barrier + clear high + valid landing launches vZ=7.4'
+Assert-Eq (Eval-BarrierHop3Ray $true  2.1 $true  $false $true -0.4) 'LAUNCH_VEH_8.4'     '3r.15 Adjacent car + clear high + valid landing launches vZ=8.4'
+Assert-Eq (Eval-BarrierHop3Ray $true  1.8 $false $true  $true  0.0) 'REJECT_HIGH_WALL'   '3r.16 Tall building/tunnel wall (high ray hit) rejected'
+Assert-Eq (Eval-BarrierHop3Ray $true  1.8 $false $false $false 0.0) 'REJECT_NO_LANDING'  '3r.17 Missing far-side road (overpass void) rejected'
+Assert-Eq (Eval-BarrierHop3Ray $true  1.8 $false $false $true  2.4) 'REJECT_DROP_OFF'    '3r.18 Steep drop-off (|dZ|=2.4 > 1.6m) rejected'
+
+# Static invariant: StopDriveSlowMo must ONLY unset cb2079_drv_slowmo (never vanilla sandevistan/kereznikov)
+$driftFile = Join-Path $ScriptsDir 'Edgerunners2079DriftPhysicsSystem.reds'
+$driftTxt = [System.IO.File]::ReadAllText($driftFile)
+Assert-Eq ($driftTxt -match 'UnsetTimeDilation\(n"cb2079_drv_slowmo"') $true  '3r.19 StopDriveSlowMo unsets dedicated cb2079_drv_slowmo key'
+Assert-Eq ($driftTxt -match 'UnsetTimeDilation\([^)]*(sandevistan|kereznikov|GetSandevistanKey|GetKerenzikovKey)') $false '3r.20 Never unsets vanilla sandevistan/kereznikov time dilation keys'
+Assert-Eq ($driftTxt -match 'GetEngineTime\(') $true '3r.21 Real-time un-dilated GetEngineTime drives slow-mo and hop timers'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3q) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3r) passed.'
 }
 
 # ===========================================================================

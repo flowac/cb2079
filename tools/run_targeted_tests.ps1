@@ -76,6 +76,7 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('drift_nitrous_hud')
         [void]$scenarioSet.Add('perf_scaling_and_routes')
         [void]$scenarioSet.Add('neon_underglow_and_nos_purge')
+        [void]$scenarioSet.Add('cyberware_barrier_hop_and_spike_reflex')
     }
     if ($f -match 'AiDriftSystem|cb2079_carbon_drift|cb2079_beater_upgrades|Edgerunners2079Requests') {
         [void]$scenarioSet.Add('ai_rival_drift_prototype')
@@ -101,6 +102,7 @@ foreach ($f in $changedFiles) {
     if ($f -match 'PursuitSystem|cb2079_pursuit_roadblocks|build_spike_strip') {
         [void]$scenarioSet.Add('pursuit_hud_roadblock_spikes')
         [void]$scenarioSet.Add('police_db_and_chase_cam')
+        [void]$scenarioSet.Add('cyberware_barrier_hop_and_spike_reflex')
     }
     if ($f -match 'StateSystem|BrowserShopUI|EcuLaptopUI|DriftPhysicsSystem|cb2079_carbon_drift') {
         [void]$scenarioSet.Add('police_db_and_chase_cam')

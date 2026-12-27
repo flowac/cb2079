@@ -85,6 +85,43 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_nosWheelieVehicle: wref<VehicleObject>;
     private let m_nosWheelieImpulseCount: Int32;
 
+    // Cyberware-gated driving slow-mo & anime Edgerunners S1 barrier/car hop state (un-dilated GetEngineTime)
+    private let m_lastEngineTime: Float;
+    private let m_testCyberwareOverride: Int32;
+    private let m_driveSlowMoActive: Bool;
+    private let m_driveSlowMoIsSpike: Bool;
+    private let m_driveSlowMoEndEng: Float;
+    private let m_driveSlowMoCooldownUntilEng: Float;
+
+    private let m_steerInput: Float;
+    private let m_testSteerActive: Bool;
+    private let m_testSteerVal: Float;
+    private let m_hopSteerHoldReal: Float;
+    private let m_hopSteerSign: Int32;
+    private let m_hopCooldownUntilEng: Float;
+    private let m_hopBannerUntilEng: Float;
+    private let m_hopAirActive: Bool;
+    private let m_hopAirVehicle: wref<VehicleObject>;
+    private let m_hopAirStartEng: Float;
+    private let m_hopAirElapsedReal: Float;
+    private let m_hopLeftGround: Bool;
+    private let m_hopPeakZ: Float;
+    private let m_hopStartPos: Vector4;
+    private let m_hopSideDir: Vector4;
+    private let m_hopFwdVec: Vector4;
+    private let m_hopStartYaw: Float;
+    private let m_hopSideSign: Float;
+    private let m_hopPeakHeight: Float;
+    private let m_hopLatDist: Float;
+    private let m_hopFwdDist: Float;
+    private let m_hopTargetLandZ: Float;
+    private let m_hopArcDurReal: Float;
+    private let m_hopLaunchSpeed: Float;
+    private let m_barrierHopCount: Int32;
+    private let m_lastHopPeakZ: Float;
+    private let m_lastHopWasVehicle: Bool;
+    private let m_lastHopDebug: String;
+
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079DriftPhysicsSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079DriftPhysicsSystem") as Edgerunners2079DriftPhysicsSystem;
     }
@@ -101,6 +138,29 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_lastChaseCamSoftResetTime = -999.0;
         this.m_chaseCamSoftResetCount = 0;
         this.m_hasPrevVehFwd = false;
+        this.m_lastEngineTime = 0.0;
+        this.m_testCyberwareOverride = 0;
+        this.m_driveSlowMoActive = false;
+        this.m_driveSlowMoIsSpike = false;
+        this.m_driveSlowMoEndEng = -999.0;
+        this.m_driveSlowMoCooldownUntilEng = -999.0;
+        this.m_steerInput = 0.0;
+        this.m_testSteerActive = false;
+        this.m_testSteerVal = 0.0;
+        this.m_hopSteerHoldReal = 0.0;
+        this.m_hopSteerSign = 0;
+        this.m_hopCooldownUntilEng = -999.0;
+        this.m_hopBannerUntilEng = -999.0;
+        this.m_hopAirActive = false;
+        this.m_hopAirVehicle = null;
+        this.m_hopAirStartEng = 0.0;
+        this.m_hopAirElapsedReal = 0.0;
+        this.m_hopLeftGround = false;
+        this.m_hopPeakZ = 0.0;
+        this.m_barrierHopCount = 0;
+        this.m_lastHopPeakZ = 0.0;
+        this.m_lastHopWasVehicle = false;
+        this.m_lastHopDebug = "";
         this.CacheSiblingSystems();
     }
 
@@ -124,7 +184,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
+        let gi: GameInstance = this.GetGameInstance();
         this.StopTickLoop();
+        this.StopDriveSlowMo(gi, GetPlayer(gi), false);
         this.UnregisterDrivingInput();
         this.StopNosPurge();
         this.SetNosExhaustLightState(null, false);
@@ -145,12 +207,27 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_lastChaseCamSoftResetTime = -999.0;
         this.m_chaseCamSoftResetCount = 0;
         this.m_hasPrevVehFwd = false;
+        this.m_lastEngineTime = EngineTime.ToFloat(GameInstance.GetEngineTime(gi));
+        this.m_testCyberwareOverride = 0;
+        this.m_driveSlowMoCooldownUntilEng = -999.0;
+        this.m_steerInput = 0.0;
+        this.m_testSteerActive = false;
+        this.m_testSteerVal = 0.0;
+        this.m_hopSteerHoldReal = 0.0;
+        this.m_hopSteerSign = 0;
+        this.m_hopCooldownUntilEng = -999.0;
+        this.m_hopBannerUntilEng = -999.0;
+        this.m_hopAirActive = false;
+        this.m_hopAirVehicle = null;
+        this.m_hopLeftGround = false;
         this.m_subTickAccum = 0.0;
         this.EnsureTickLoopStarted();
     }
 
     public func OnDetach() -> Void {
+        let gi: GameInstance = this.GetGameInstance();
         this.StopTickLoop();
+        this.StopDriveSlowMo(gi, GetPlayer(gi), false);
         this.m_tickCallback = null;
         this.m_inputListeningPlayer = null;
         this.m_nosExhaustVehicle = null;
@@ -161,6 +238,14 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieVehicle = null;
         this.m_inverseCamHeld = false;
         this.m_hasPrevVehFwd = false;
+        this.m_steerInput = 0.0;
+        this.m_testSteerActive = false;
+        this.m_testSteerVal = 0.0;
+        this.m_hopSteerHoldReal = 0.0;
+        this.m_hopSteerSign = 0;
+        this.m_hopAirActive = false;
+        this.m_hopAirVehicle = null;
+        this.m_hopLeftGround = false;
     }
 
     public func RegisterDrivingInput(player: ref<PlayerPuppet>) -> Void {
@@ -181,6 +266,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         player.RegisterInputListener(this, n"CameraX");
         player.RegisterInputListener(this, n"CameraY");
         player.RegisterInputListener(this, n"VehicleInverseCameraToggle");
+        player.RegisterInputListener(this, n"TurnX");
+        player.RegisterInputListener(this, n"IconicCyberware");
         this.m_inputListeningPlayer = player;
         this.m_nosButtonHeld = false;
         this.m_accelHeld = false;
@@ -188,6 +275,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_handbrakeHeld = false;
         this.m_inverseCamHeld = false;
         this.m_hasPrevVehFwd = false;
+        this.m_steerInput = 0.0;
+        this.m_hopSteerHoldReal = 0.0;
+        this.m_hopSteerSign = 0;
     }
 
     public func UnregisterDrivingInput() -> Void {
@@ -202,6 +292,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_handbrakeHeld = false;
         this.m_inverseCamHeld = false;
         this.m_hasPrevVehFwd = false;
+        this.m_steerInput = 0.0;
+        this.m_hopSteerHoldReal = 0.0;
+        this.m_hopSteerSign = 0;
     }
 
     public func SetTestBurnoutInputs(active: Bool) -> Void {
@@ -305,6 +398,18 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             }
             return false;
         }
+        if Equals(actName, n"TurnX") {
+            this.m_steerInput = ClampF(ListenerAction.GetValue(action), -1.0, 1.0);
+            return false;
+        }
+        if Equals(actName, n"IconicCyberware") {
+            if ListenerAction.IsButtonJustPressed(action) {
+                let giIc: GameInstance = this.GetGameInstance();
+                let plIc: ref<PlayerPuppet> = GetPlayer(giIc);
+                this.HandleManualDriveSlowMoPress(giIc, plIc);
+            }
+            return false;
+        }
         if !Equals(actName, n"LeanFB") && !Equals(actName, n"VehicleHorn") {
             return false;
         }
@@ -354,6 +459,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_tickGen += 1;
         this.m_tickRunning = true;
         this.m_lastSimTime = nowSim;
+        this.m_lastEngineTime = EngineTime.ToFloat(GameInstance.GetEngineTime(gi));
         this.ScheduleNextTick(this.m_tickGen);
     }
 
@@ -705,6 +811,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let nowSim: Float = EngineTime.ToFloat(GameInstance.GetSimTime(gi));
         let dt: Float = ClampF(nowSim - this.m_lastSimTime, 0.005, 0.1);
         this.m_lastSimTime = nowSim;
+        let nowEng: Float = EngineTime.ToFloat(GameInstance.GetEngineTime(gi));
+        let realDt: Float = ClampF(nowEng - this.m_lastEngineTime, 0.005, 0.12);
+        this.m_lastEngineTime = nowEng;
         this.m_tickCount += 1;
 
         let player: ref<PlayerPuppet> = GetPlayer(gi);
@@ -756,6 +865,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     }
                 }
                 this.StepVehiclePhysicsAndDrift(veh, this.m_cachedSlot, stateSys, lossSys, blSys, hudSys, garageSys, dt);
+                this.StepDriveSlowMoAndBarrierHop(gi, player, veh, nowEng, realDt);
                 this.StepChaseCamFollowAssist(player, veh, nowSim, dt);
                 this.m_subTickAccum += dt;
                 if (this.m_tickCount % 6) == 0 {
@@ -767,8 +877,21 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 if IsDefined(blSys) && blSys.IsRaceActive() {
                     blSys.OnDrivingTick(player, veh, dt);
                 }
+            } else {
+                if this.m_driveSlowMoActive {
+                    this.StopDriveSlowMo(gi, player, false);
+                }
+                this.m_hopSteerHoldReal = 0.0;
+                this.m_hopSteerSign = 0;
             }
         } else {
+            if this.m_driveSlowMoActive {
+                this.StopDriveSlowMo(gi, player, false);
+            }
+            this.m_hopSteerHoldReal = 0.0;
+            this.m_hopSteerSign = 0;
+            this.m_hopAirActive = false;
+            this.m_hopAirVehicle = null;
             if this.m_nosButtonHeld {
                 this.ReleaseNitrousHold();
             }
@@ -1133,6 +1256,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     raceStatus = stSysHud.GetHudStatusLine();
                 }
             }
+            let nowEngHud: Float = EngineTime.ToFloat(GameInstance.GetEngineTime(this.GetGameInstance()));
+            if this.m_hopBannerUntilEng > nowEngHud {
+                raceStatus = Equals(raceStatus, "") ? "[BARRIER HOP!]" : (raceStatus + "  [BARRIER HOP!]");
+            } else if this.IsAnyDrivingReflexActive(this.GetGameInstance()) {
+                raceStatus = Equals(raceStatus, "") ? "[REFLEX SLOW-MO]" : (raceStatus + "  [REFLEX SLOW-MO]");
+            }
             hudSys.UpdateTelemetry(
                 true,
                 driftMode,
@@ -1157,6 +1286,662 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
     public func GetKnobbyDebugState() -> String {
         return "tick=" + IntToString(this.m_tickCount) + " run=" + ToString(this.m_tickRunning) + " cachedKn=" + ToString(this.m_cachedIsKnobby) + " act=" + ToString(this.m_knobbyAsphaltActive);
+    }
+
+    // =========================================================================
+    // Cyberware-Gated Driving Slow-Mo, Spike-Strip Auto-Kerenzikov & Anime Hop
+    // =========================================================================
+
+    public func HasReflexCyberware(player: ref<PlayerPuppet>) -> Bool {
+        if this.m_testCyberwareOverride < 0 {
+            return false;
+        }
+        if this.m_testCyberwareOverride > 0 {
+            return true;
+        }
+        if !IsDefined(player) || !player.IsAttached() {
+            return false;
+        }
+        return RPGManager.HasStatFlag(player, gamedataStatType.HasKerenzikov)
+            || RPGManager.HasStatFlag(player, gamedataStatType.HasSandevistan);
+    }
+
+    public func HasSandevistanEquipped(player: ref<PlayerPuppet>) -> Bool {
+        if this.m_testCyberwareOverride == 2 {
+            return true;
+        }
+        if this.m_testCyberwareOverride != 0 {
+            return false;
+        }
+        if !IsDefined(player) || !player.IsAttached() {
+            return false;
+        }
+        return RPGManager.HasStatFlag(player, gamedataStatType.HasSandevistan);
+    }
+
+    private func IsVanillaReflexActive(ts: ref<TimeSystem>) -> Bool {
+        if !IsDefined(ts) {
+            return false;
+        }
+        return ts.IsTimeDilationActive(TimeDilationHelper.GetSandevistanKey())
+            || ts.IsTimeDilationActive(TimeDilationHelper.GetKerenzikovKey());
+    }
+
+    public func IsAnyDrivingReflexActive(gi: GameInstance) -> Bool {
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+        if !IsDefined(ts) {
+            return false;
+        }
+        if this.IsVanillaReflexActive(ts) {
+            return true;
+        }
+        return this.m_driveSlowMoActive && ts.IsTimeDilationActive(n"cb2079_drv_slowmo");
+    }
+
+    private func IsScannerOrMenuOpen(gi: GameInstance) -> Bool {
+        let bbSys: ref<BlackboardSystem> = GameInstance.GetBlackboardSystem(gi);
+        if !IsDefined(bbSys) {
+            return false;
+        }
+        let uiBb: ref<IBlackboard> = bbSys.Get(GetAllBlackboardDefs().UI_System);
+        if IsDefined(uiBb) && uiBb.GetBool(GetAllBlackboardDefs().UI_System.IsInMenu) {
+            return true;
+        }
+        let scanBb: ref<IBlackboard> = bbSys.Get(GetAllBlackboardDefs().UI_Scanner);
+        if IsDefined(scanBb) && scanBb.GetBool(GetAllBlackboardDefs().UI_Scanner.UIVisible) {
+            return true;
+        }
+        return false;
+    }
+
+    private func StartDriveSlowMo(gi: GameInstance, player: ref<PlayerPuppet>, realDuration: Float, isSpikeReflex: Bool) -> Bool {
+        if !IsDefined(player) || !player.IsAttached() {
+            return false;
+        }
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+        if !IsDefined(ts) {
+            return false;
+        }
+        let nowEng: Float = EngineTime.ToFloat(GameInstance.GetEngineTime(gi));
+        let dilation: Float = (!isSpikeReflex && this.HasSandevistanEquipped(player)) ? 0.25 : 0.30;
+        let dur: Float = ClampF(realDuration, 0.5, 6.0);
+        // Instant reflex snap-in (n"") so 10m spike-strip auto-Kerenzikov & manual reflex engage immediately, with smooth KerenzikovEaseOut
+        ts.SetTimeDilation(n"cb2079_drv_slowmo", dilation, dur, n"", n"KerenzikovEaseOut");
+        this.m_driveSlowMoActive = true;
+        this.m_driveSlowMoIsSpike = isSpikeReflex;
+        this.m_driveSlowMoEndEng = nowEng + dur;
+        if !isSpikeReflex {
+            this.m_driveSlowMoCooldownUntilEng = nowEng + dur + 4.5;
+        }
+        GameObject.PlaySoundEvent(player, n"time_dilation_focused_enter");
+        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
+        if IsDefined(hudSys) {
+            hudSys.ShowBanner(isSpikeReflex ? "KERENZIKOV REFLEX - SPIKE STRIP AHEAD!" : "REFLEX SLOW-MO ENGAGED");
+        }
+        return true;
+    }
+
+    public func StopDriveSlowMo(gi: GameInstance, player: ref<PlayerPuppet>, playExitSound: Bool) -> Void {
+        let wasActive: Bool = this.m_driveSlowMoActive;
+        this.m_driveSlowMoActive = false;
+        this.m_driveSlowMoIsSpike = false;
+        this.m_driveSlowMoEndEng = -999.0;
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+        if IsDefined(ts) && ts.IsTimeDilationActive(n"cb2079_drv_slowmo") {
+            ts.UnsetTimeDilation(n"cb2079_drv_slowmo", n"");
+            wasActive = true;
+        }
+        if wasActive && playExitSound && IsDefined(player) && player.IsAttached() {
+            GameObject.PlaySoundEvent(player, n"time_dilation_focused_exit");
+        }
+    }
+
+    private func HandleManualDriveSlowMoPress(gi: GameInstance, player: ref<PlayerPuppet>) -> Bool {
+        if !IsDefined(player) || !player.IsAttached() {
+            return false;
+        }
+        if Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) || this.IsScannerOrMenuOpen(gi) {
+            return false;
+        }
+        let veh: ref<VehicleObject> = player.GetMountedVehicle();
+        if !IsDefined(veh) || !veh.IsPlayerDriver() {
+            return false;
+        }
+        if !this.HasReflexCyberware(player) {
+            return false;
+        }
+        if this.m_driveSlowMoActive {
+            let nowEngOff: Float = EngineTime.ToFloat(GameInstance.GetEngineTime(gi));
+            this.m_driveSlowMoCooldownUntilEng = nowEngOff + 4.5;
+            this.StopDriveSlowMo(gi, player, true);
+            return true;
+        }
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+        if !IsDefined(ts) || this.IsVanillaReflexActive(ts) {
+            return false;
+        }
+        // Yield cleanly to vanilla Sandevistan when player has Sandevistan AND vanilla CanUseTimeDilation passes
+        if this.m_testCyberwareOverride == 0 && this.HasSandevistanEquipped(player) && TimeDilationHelper.CanUseTimeDilation(player) {
+            return false;
+        }
+        let nowEng: Float = EngineTime.ToFloat(GameInstance.GetEngineTime(gi));
+        if nowEng < this.m_driveSlowMoCooldownUntilEng {
+            return false;
+        }
+        return this.StartDriveSlowMo(gi, player, 3.0, false);
+    }
+
+    public func TriggerSpikeReflexSlowMo(gi: GameInstance, player: ref<PlayerPuppet>) -> Bool {
+        if !IsDefined(player) || !player.IsAttached() {
+            return false;
+        }
+        if Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) || this.IsScannerOrMenuOpen(gi) {
+            return false;
+        }
+        if !this.HasReflexCyberware(player) {
+            return false;
+        }
+        if this.IsAnyDrivingReflexActive(gi) {
+            let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
+            if IsDefined(hudSys) {
+                hudSys.ShowBanner("KERENZIKOV REFLEX - SPIKE STRIP AHEAD!");
+            }
+            return true;
+        }
+        // Bypasses manual cooldown so an incoming roadblock spike strip always triggers reflex
+        return this.StartDriveSlowMo(gi, player, 2.2, true);
+    }
+
+    // Zero-net-force roll couple at +/-0.9m along axisDir (+Z at +axisDir, -Z at -axisDir)
+    private func ApplyHopRollCouple(veh: ref<VehicleObject>, axisDir: Vector4, rollDv: Float) -> Void {
+        if !IsDefined(veh) || AbsF(rollDv) <= 0.0005 {
+            return;
+        }
+        let mass: Float = ClampF(veh.GetTotalMass(), 650.0, 2600.0);
+        let impZ: Float = rollDv * mass;
+        let pos: Vector4 = veh.GetWorldPosition();
+
+        let pPlus: Vector4;
+        pPlus.X = pos.X + axisDir.X * 0.90;
+        pPlus.Y = pos.Y + axisDir.Y * 0.90;
+        pPlus.Z = pos.Z + 0.35;
+        pPlus.W = 1.0;
+
+        let pMinus: Vector4;
+        pMinus.X = pos.X - axisDir.X * 0.90;
+        pMinus.Y = pos.Y - axisDir.Y * 0.90;
+        pMinus.Z = pos.Z + 0.35;
+        pMinus.W = 1.0;
+
+        let upImp: Vector4;
+        upImp.X = 0.0; upImp.Y = 0.0; upImp.Z = impZ; upImp.W = 0.0;
+        let dnImp: Vector4;
+        dnImp.X = 0.0; dnImp.Y = 0.0; dnImp.Z = -impZ; dnImp.W = 0.0;
+
+        let evtPlus: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+        evtPlus.radius = 1.2;
+        evtPlus.worldPosition = Vector4.Vector4To3(pPlus);
+        evtPlus.worldImpulse = Vector4.Vector4To3(upImp);
+        veh.QueueEvent(evtPlus);
+
+        let evtMinus: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+        evtMinus.radius = 1.2;
+        evtMinus.worldPosition = Vector4.Vector4To3(pMinus);
+        evtMinus.worldImpulse = Vector4.Vector4To3(dnImp);
+        veh.QueueEvent(evtMinus);
+    }
+
+    private func QueryObstacleRay(
+        sqs: ref<SpatialQueriesSystem>,
+        staticFilter: QueryFilter,
+        startPt: Vector4,
+        endPt: Vector4,
+        out hitDist: Float,
+        out hitPos: Vector4,
+        out isVehicle: Bool
+    ) -> Bool {
+        hitDist = 999.0;
+        isVehicle = false;
+        let found: Bool = false;
+
+        let sTrace: TraceResult;
+        if sqs.SyncRaycastByQueryFilter(startPt, endPt, staticFilter, sTrace, false, false) && TraceResult.IsValid(sTrace) {
+            let sx: Float = sTrace.position.X - startPt.X;
+            let sy: Float = sTrace.position.Y - startPt.Y;
+            let sz: Float = sTrace.position.Z - startPt.Z;
+            let dStatic: Float = SqrtF(sx * sx + sy * sy + sz * sz);
+            if dStatic >= 0.15 {
+                hitDist = dStatic;
+                hitPos.X = sTrace.position.X;
+                hitPos.Y = sTrace.position.Y;
+                hitPos.Z = sTrace.position.Z;
+                hitPos.W = 1.0;
+                isVehicle = false;
+                found = true;
+            }
+        }
+
+        let vTrace: TraceResult;
+        let vHit: Bool = sqs.SyncRaycastByCollisionPreset(startPt, endPt, n"Vehicle Chassis", vTrace, false, false) && TraceResult.IsValid(vTrace);
+        if !vHit {
+            vHit = sqs.SyncRaycastByCollisionGroup(startPt, endPt, n"Vehicle", vTrace, false, true) && TraceResult.IsValid(vTrace);
+        }
+        if vHit {
+            let vx: Float = vTrace.position.X - startPt.X;
+            let vy: Float = vTrace.position.Y - startPt.Y;
+            let vz: Float = vTrace.position.Z - startPt.Z;
+            let dVeh: Float = SqrtF(vx * vx + vy * vy + vz * vz);
+            if dVeh >= 0.15 && dVeh < hitDist {
+                hitDist = dVeh;
+                hitPos.X = vTrace.position.X;
+                hitPos.Y = vTrace.position.Y;
+                hitPos.Z = vTrace.position.Z;
+                hitPos.W = 1.0;
+                isVehicle = true;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    private func TryDetectAndLaunchBarrierHop(gi: GameInstance, player: ref<PlayerPuppet>, veh: ref<VehicleObject>, effSteer: Float, nowEng: Float) -> Bool {
+        let sqs: ref<SpatialQueriesSystem> = GameInstance.GetSpatialQueriesSystem(gi);
+        if !IsDefined(sqs) {
+            return false;
+        }
+        let pos: Vector4 = veh.GetWorldPosition();
+        let fwdRaw: Vector4 = veh.GetWorldForward();
+        let rightRaw: Vector4 = veh.GetWorldRight();
+        let fLen: Float = SqrtF(fwdRaw.X * fwdRaw.X + fwdRaw.Y * fwdRaw.Y);
+        let rLen: Float = SqrtF(rightRaw.X * rightRaw.X + rightRaw.Y * rightRaw.Y);
+        if fLen <= 0.001 || rLen <= 0.001 {
+            return false;
+        }
+        let fwdVec: Vector4;
+        fwdVec.X = fwdRaw.X / fLen; fwdVec.Y = fwdRaw.Y / fLen; fwdVec.Z = 0.0; fwdVec.W = 0.0;
+        let sideSign: Float = effSteer > 0.0 ? 1.0 : -1.0;
+        let sideDir: Vector4;
+        sideDir.X = (rightRaw.X / rLen) * sideSign;
+        sideDir.Y = (rightRaw.Y / rLen) * sideSign;
+        sideDir.Z = 0.0;
+        sideDir.W = 0.0;
+
+        let diagRawX: Float = sideDir.X * 0.78 + fwdVec.X * 0.62;
+        let diagRawY: Float = sideDir.Y * 0.78 + fwdVec.Y * 0.62;
+        let dLen: Float = SqrtF(diagRawX * diagRawX + diagRawY * diagRawY);
+        let diagDir: Vector4;
+        diagDir.X = dLen > 0.001 ? (diagRawX / dLen) : sideDir.X;
+        diagDir.Y = dLen > 0.001 ? (diagRawY / dLen) : sideDir.Y;
+        diagDir.Z = 0.0;
+        diagDir.W = 0.0;
+
+        let fwdDiagRawX: Float = sideDir.X * 0.55 + fwdVec.X * 0.84;
+        let fwdDiagRawY: Float = sideDir.Y * 0.55 + fwdVec.Y * 0.84;
+        let fdLen: Float = SqrtF(fwdDiagRawX * fwdDiagRawX + fwdDiagRawY * fwdDiagRawY);
+        let fwdDiagDir: Vector4;
+        fwdDiagDir.X = fdLen > 0.001 ? (fwdDiagRawX / fdLen) : diagDir.X;
+        fwdDiagDir.Y = fdLen > 0.001 ? (fwdDiagRawY / fdLen) : diagDir.Y;
+        fwdDiagDir.Z = 0.0;
+        fwdDiagDir.W = 0.0;
+
+        let staticFilter: QueryFilter;
+        QueryFilter.AddGroup(staticFilter, n"Static");
+        QueryFilter.AddGroup(staticFilter, n"Terrain");
+        QueryFilter.AddGroup(staticFilter, n"Collider");
+        QueryFilter.AddGroup(staticFilter, n"PlayerBlocker");
+        QueryFilter.AddGroup(staticFilter, n"Dynamic");
+
+        // Ray 1: Low flank + 2 forward-diagonal obstacle rays at mid-door/barrier height (+0.75m Z)
+        let lowStart: Vector4;
+        lowStart.X = pos.X + sideDir.X * 1.15;
+        lowStart.Y = pos.Y + sideDir.Y * 1.15;
+        lowStart.Z = pos.Z + 0.75;
+        lowStart.W = 1.0;
+
+        let latEnd: Vector4;
+        latEnd.X = lowStart.X + sideDir.X * 3.8;
+        latEnd.Y = lowStart.Y + sideDir.Y * 3.8;
+        latEnd.Z = lowStart.Z;
+        latEnd.W = 1.0;
+
+        let diagEnd: Vector4;
+        diagEnd.X = lowStart.X + diagDir.X * 4.0;
+        diagEnd.Y = lowStart.Y + diagDir.Y * 4.0;
+        diagEnd.Z = lowStart.Z;
+        diagEnd.W = 1.0;
+
+        let fwdDiagEnd: Vector4;
+        fwdDiagEnd.X = lowStart.X + fwdDiagDir.X * 4.2;
+        fwdDiagEnd.Y = lowStart.Y + fwdDiagDir.Y * 4.2;
+        fwdDiagEnd.Z = lowStart.Z;
+        fwdDiagEnd.W = 1.0;
+
+        let bestDist: Float = 999.0;
+        let bestHitPos: Vector4;
+        let bestIsVeh: Bool = false;
+        let winDir: Vector4 = sideDir;
+        let hasLowHit: Bool = false;
+
+        let d1: Float = 999.0;
+        let hp1: Vector4;
+        let iv1: Bool = false;
+        if this.QueryObstacleRay(sqs, staticFilter, lowStart, latEnd, d1, hp1, iv1) && d1 <= 3.8 {
+            bestDist = d1;
+            bestHitPos = hp1;
+            bestIsVeh = iv1;
+            winDir = sideDir;
+            hasLowHit = true;
+        }
+        let d2: Float = 999.0;
+        let hp2: Vector4;
+        let iv2: Bool = false;
+        if this.QueryObstacleRay(sqs, staticFilter, lowStart, diagEnd, d2, hp2, iv2) && d2 <= 4.0 && d2 < bestDist {
+            bestDist = d2;
+            bestHitPos = hp2;
+            bestIsVeh = iv2;
+            winDir = diagDir;
+            hasLowHit = true;
+        }
+        let d3: Float = 999.0;
+        let hp3: Vector4;
+        let iv3: Bool = false;
+        if this.QueryObstacleRay(sqs, staticFilter, lowStart, fwdDiagEnd, d3, hp3, iv3) && d3 <= 4.2 && d3 < bestDist {
+            bestDist = d3;
+            bestHitPos = hp3;
+            bestIsVeh = iv3;
+            winDir = fwdDiagDir;
+            hasLowHit = true;
+        }
+        if !hasLowHit {
+            this.m_lastHopDebug = "no_low_hit";
+            return false;
+        }
+
+        // Ray 2: High clearance check (+2.05m Z) out to obstacleDist + 1.8m (rejects walls & tall trucks)
+        let highStart: Vector4;
+        highStart.X = pos.X + sideDir.X * 1.15;
+        highStart.Y = pos.Y + sideDir.Y * 1.15;
+        highStart.Z = pos.Z + 2.05;
+        highStart.W = 1.0;
+
+        let clearLen: Float = bestDist + 1.8;
+        let highEnd: Vector4;
+        highEnd.X = highStart.X + winDir.X * clearLen;
+        highEnd.Y = highStart.Y + winDir.Y * clearLen;
+        highEnd.Z = highStart.Z;
+        highEnd.W = 1.0;
+
+        let hd: Float = 999.0;
+        let hhp: Vector4;
+        let hiv: Bool = false;
+        if this.QueryObstacleRay(sqs, staticFilter, highStart, highEnd, hd, hhp, hiv) {
+            this.m_lastHopDebug = "blocked_high dist=" + FloatToStringPrec(hd, 2);
+            return false;
+        }
+
+        // Ray 3: Far-side landing probe (tight +2.0m..-3.0m vertical ray, rejects overpass drop-offs)
+        let landTop: Vector4;
+        landTop.X = bestHitPos.X + sideDir.X * 2.6 + fwdVec.X * 2.0;
+        landTop.Y = bestHitPos.Y + sideDir.Y * 2.6 + fwdVec.Y * 2.0;
+        landTop.Z = pos.Z + 2.0;
+        landTop.W = 1.0;
+
+        let landBot: Vector4;
+        landBot.X = landTop.X;
+        landBot.Y = landTop.Y;
+        landBot.Z = pos.Z - 3.0;
+        landBot.W = 1.0;
+
+        let landTrace: TraceResult;
+        if !sqs.SyncRaycastByQueryFilter(landTop, landBot, staticFilter, landTrace, false, false) || !TraceResult.IsValid(landTrace) {
+            this.m_lastHopDebug = "no_far_landing";
+            return false;
+        }
+        let landDeltaZ: Float = AbsF(landTrace.position.Z - pos.Z);
+        if landDeltaZ > 1.6 {
+            this.m_lastHopDebug = "landing_dz=" + FloatToStringPrec(landDeltaZ, 2);
+            return false;
+        }
+
+        this.ExecuteAnimeBarrierHop(gi, player, veh, sideDir, fwdVec, sideSign, bestIsVeh, bestDist, landTrace.position.Z, nowEng);
+        return true;
+    }
+
+    private func ExecuteAnimeBarrierHop(
+        gi: GameInstance,
+        player: ref<PlayerPuppet>,
+        veh: ref<VehicleObject>,
+        sideDir: Vector4,
+        fwdVec: Vector4,
+        sideSign: Float,
+        isVehicleObstacle: Bool,
+        obstacleDist: Float,
+        targetLandZ: Float,
+        nowEng: Float
+    ) -> Void {
+        let pos: Vector4 = veh.GetWorldPosition();
+        let launchSpeed: Float = Vector4.Length2D(veh.GetLinearVelocity());
+        let peakH: Float = isVehicleObstacle ? 2.35 : 1.85;
+        let latDist: Float = isVehicleObstacle ? 4.8 : 4.2;
+        let fwdDist: Float = ClampF(launchSpeed * 0.48, 5.5, 16.0);
+        let arcDur: Float = 0.90;
+
+        // Initial physics kick for suspension/exhaust feel (kinematic vault arc drives clean obstacle clearance)
+        let mass: Float = ClampF(veh.GetTotalMass(), 650.0, 2600.0);
+        let impVec: Vector4;
+        impVec.X = (sideDir.X * 6.2 + fwdVec.X * 1.5) * mass;
+        impVec.Y = (sideDir.Y * 6.2 + fwdVec.Y * 1.5) * mass;
+        impVec.Z = (isVehicleObstacle ? 8.4 : 7.4) * mass;
+        impVec.W = 0.0;
+
+        let evt: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+        evt.radius = 1.5;
+        evt.worldPosition.X = pos.X;
+        evt.worldPosition.Y = pos.Y;
+        evt.worldPosition.Z = pos.Z + 0.35;
+        evt.worldImpulse = Vector4.Vector4To3(impVec);
+        veh.QueueEvent(evt);
+
+        // Stylized ~15-20 deg anime bank couple (zero net force)
+        this.ApplyHopRollCouple(veh, sideDir, 0.72);
+
+        GameObjectEffectHelper.StartEffectEvent(veh, n"cooler_destro_fx", false);
+        GameObject.PlaySoundEvent(player, n"time_dilation_focused_enter");
+
+        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
+        if IsDefined(hudSys) {
+            let tsHop: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+            let isSandy: Bool = this.HasSandevistanEquipped(player) || (IsDefined(tsHop) && tsHop.IsTimeDilationActive(TimeDilationHelper.GetSandevistanKey()));
+            hudSys.ShowBanner(isSandy ? "SANDEVISTAN BARRIER HOP!" : "KERENZIKOV BARRIER HOP!");
+        }
+
+        this.m_hopSteerHoldReal = 0.0;
+        this.m_hopSteerSign = 0;
+        this.m_hopCooldownUntilEng = nowEng + 1.6;
+        this.m_hopBannerUntilEng = nowEng + 1.5;
+        this.m_hopAirActive = true;
+        this.m_hopAirVehicle = veh;
+        this.m_hopAirStartEng = nowEng;
+        this.m_hopAirElapsedReal = 0.0;
+        this.m_hopLeftGround = false;
+        this.m_hopStartPos = pos;
+        this.m_hopSideDir = sideDir;
+        this.m_hopFwdVec = fwdVec;
+        this.m_hopStartYaw = veh.GetWorldYaw();
+        this.m_hopSideSign = sideSign;
+        this.m_hopPeakHeight = peakH;
+        this.m_hopLatDist = latDist;
+        this.m_hopFwdDist = fwdDist;
+        this.m_hopTargetLandZ = targetLandZ;
+        this.m_hopArcDurReal = arcDur;
+        this.m_hopLaunchSpeed = ClampF(launchSpeed, 8.0, 22.0);
+        this.m_hopPeakZ = pos.Z;
+        this.m_lastHopPeakZ = pos.Z;
+        this.m_lastHopWasVehicle = isVehicleObstacle;
+        this.m_barrierHopCount += 1;
+        this.m_lastHopDebug = "LAUNCHED veh=" + BoolToString(isVehicleObstacle)
+            + " dist=" + FloatToStringPrec(obstacleDist, 2)
+            + " peakH=" + FloatToStringPrec(peakH, 2);
+    }
+
+    private func StepDriveSlowMoAndBarrierHop(gi: GameInstance, player: ref<PlayerPuppet>, veh: ref<VehicleObject>, nowEng: Float, realDt: Float) -> Void {
+        // 1. Fail-safe slow-mo timer & menu guard (un-dilated engine clock)
+        if this.m_driveSlowMoActive {
+            let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+            if nowEng >= this.m_driveSlowMoEndEng
+                || !IsDefined(ts)
+                || !ts.IsTimeDilationActive(n"cb2079_drv_slowmo")
+                || this.IsScannerOrMenuOpen(gi) {
+                this.StopDriveSlowMo(gi, player, true);
+            }
+        }
+
+        // 2. Hybrid parabolic anime vault arc + stylized bank + level 4-wheel touchdown (un-dilated real-time)
+        if this.m_hopAirActive {
+            let airVeh: ref<VehicleObject> = this.m_hopAirVehicle;
+            if !IsDefined(airVeh) || !airVeh.IsAttached() || !Equals(airVeh, veh) {
+                this.m_hopAirActive = false;
+                this.m_hopAirVehicle = null;
+            } else {
+                this.m_hopAirElapsedReal = nowEng - this.m_hopAirStartEng;
+                let dur: Float = MaxF(this.m_hopArcDurReal, 0.35);
+                let t: Float = ClampF(this.m_hopAirElapsedReal / dur, 0.0, 1.0);
+                let sinArc: Float = SinF(t * 3.1415926);
+                let endZ: Float = this.m_hopTargetLandZ + 0.14;
+                let baseZ: Float = this.m_hopStartPos.Z + (endZ - this.m_hopStartPos.Z) * t;
+                let arcZ: Float = 4.0 * this.m_hopPeakHeight * t * (1.0 - t);
+
+                let targetPos: Vector4;
+                targetPos.X = this.m_hopStartPos.X + this.m_hopSideDir.X * (this.m_hopLatDist * t) + this.m_hopFwdVec.X * (this.m_hopFwdDist * t);
+                targetPos.Y = this.m_hopStartPos.Y + this.m_hopSideDir.Y * (this.m_hopLatDist * t) + this.m_hopFwdVec.Y * (this.m_hopFwdDist * t);
+                targetPos.Z = baseZ + arcZ;
+                targetPos.W = 1.0;
+
+                let targetRot: EulerAngles;
+                targetRot.Yaw = this.m_hopStartYaw;
+                targetRot.Pitch = t < 1.0 ? (6.0 * sinArc) : 0.0;
+                targetRot.Roll = t < 1.0 ? (this.m_hopSideSign * 18.0 * sinArc) : 0.0;
+
+                let tp: ref<TeleportationFacility> = GameInstance.GetTeleportationFacility(gi);
+                if IsDefined(tp) {
+                    tp.Teleport(airVeh, targetPos, targetRot);
+                }
+
+                if targetPos.Z > this.m_hopPeakZ {
+                    this.m_hopPeakZ = targetPos.Z;
+                    this.m_lastHopPeakZ = targetPos.Z;
+                }
+                if t > 0.08 {
+                    this.m_hopLeftGround = true;
+                }
+
+                if t >= 1.0 {
+                    // Touchdown: restore forward highway momentum cleanly on all 4 wheels
+                    let landMass: Float = ClampF(airVeh.GetTotalMass(), 650.0, 2600.0);
+                    let landImp: Vector4;
+                    landImp.X = this.m_hopFwdVec.X * (this.m_hopLaunchSpeed * 0.55) * landMass;
+                    landImp.Y = this.m_hopFwdVec.Y * (this.m_hopLaunchSpeed * 0.55) * landMass;
+                    landImp.Z = -0.8 * landMass;
+                    landImp.W = 0.0;
+                    let landEvt: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+                    landEvt.radius = 1.5;
+                    landEvt.worldPosition = Vector4.Vector4To3(targetPos);
+                    landEvt.worldImpulse = Vector4.Vector4To3(landImp);
+                    airVeh.QueueEvent(landEvt);
+                    GameObjectEffectHelper.StartEffectEvent(airVeh, n"cooler_destro_fx", false);
+                    this.m_hopAirActive = false;
+                    this.m_hopAirVehicle = null;
+                }
+            }
+            return;
+        }
+
+        // 3. Steer-hold accumulation & 3-ray hop launch check
+        let effSteer: Float = this.m_testSteerActive ? this.m_testSteerVal : this.m_steerInput;
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        let grounded: Bool = !veh.IsInAir() && !veh.IsFlippedOver() && (!IsDefined(ps) || !ps.GetIsSubmerged()) && !IsDefined(veh as TankObject);
+        let speed2D: Float = Vector4.Length2D(veh.GetLinearVelocity());
+        if this.IsAnyDrivingReflexActive(gi)
+            && this.HasReflexCyberware(player)
+            && grounded
+            && speed2D >= 8.0
+            && AbsF(effSteer) >= 0.45
+            && nowEng >= this.m_hopCooldownUntilEng {
+            let curSign: Int32 = effSteer > 0.0 ? 1 : -1;
+            if curSign != this.m_hopSteerSign {
+                this.m_hopSteerSign = curSign;
+                this.m_hopSteerHoldReal = realDt;
+            } else {
+                this.m_hopSteerHoldReal += realDt;
+            }
+            if this.m_hopSteerHoldReal >= 0.14 {
+                this.TryDetectAndLaunchBarrierHop(gi, player, veh, effSteer, nowEng);
+            }
+        } else {
+            this.m_hopSteerHoldReal = 0.0;
+            this.m_hopSteerSign = 0;
+        }
+    }
+
+    // Public GITL / Telemetry accessors for driving slow-mo & barrier hop
+    public func SetCyberwareTestOverride(mode: Int32) -> Void { this.m_testCyberwareOverride = mode; }
+    public func GetCyberwareTestOverride() -> Int32 { return this.m_testCyberwareOverride; }
+    public func SetSteerTestOverride(active: Bool, steerVal: Float) -> Void {
+        this.m_testSteerActive = active;
+        this.m_testSteerVal = ClampF(steerVal, -1.0, 1.0);
+        if !active {
+            this.m_hopSteerHoldReal = 0.0;
+            this.m_hopSteerSign = 0;
+        }
+    }
+    public func TriggerManualDriveSlowMoForTest() -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        return this.HandleManualDriveSlowMoPress(gi, GetPlayer(gi));
+    }
+    public func StopDriveSlowMoForTest() -> Void {
+        let gi: GameInstance = this.GetGameInstance();
+        this.StopDriveSlowMo(gi, GetPlayer(gi), false);
+    }
+    public func ResetDriveSlowMoCooldownForTest() -> Void {
+        this.m_driveSlowMoCooldownUntilEng = -999.0;
+        this.m_hopCooldownUntilEng = -999.0;
+    }
+    public func IsDriveSlowMoActive() -> Bool { return this.m_driveSlowMoActive; }
+    public func IsAnyDrivingReflexActivePublic() -> Bool { return this.IsAnyDrivingReflexActive(this.GetGameInstance()); }
+    public func IsDriveSlowMoDilationActiveInEngine() -> Bool {
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(this.GetGameInstance());
+        return IsDefined(ts) && ts.IsTimeDilationActive(n"cb2079_drv_slowmo");
+    }
+    public func GetDriveSlowMoDilationForTest() -> Float {
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(this.GetGameInstance());
+        if !IsDefined(ts) {
+            return 1.0;
+        }
+        return ts.GetActiveTimeDilation(n"cb2079_drv_slowmo", false);
+    }
+    public func GetGlobalTimeDilationForTest() -> Float {
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(this.GetGameInstance());
+        if !IsDefined(ts) {
+            return 1.0;
+        }
+        return ts.GetActiveTimeDilation(n"", false);
+    }
+    public func GetBarrierHopCount() -> Int32 { return this.m_barrierHopCount; }
+    public func GetLastHopPeakZ() -> Float { return this.m_lastHopPeakZ; }
+    public func GetLastHopWasVehicle() -> Bool { return this.m_lastHopWasVehicle; }
+    public func GetLastHopDebug() -> String { return this.m_lastHopDebug; }
+    public func IsHopAirActive() -> Bool { return this.m_hopAirActive; }
+    public func GetLastSteerInput() -> Float { return this.m_steerInput; }
+    public func ResetHopTelemetryForTest() -> Void {
+        this.m_barrierHopCount = 0;
+        this.m_lastHopPeakZ = 0.0;
+        this.m_lastHopWasVehicle = false;
+        this.m_lastHopDebug = "";
+        this.m_hopCooldownUntilEng = -999.0;
+        this.m_hopSteerHoldReal = 0.0;
+        this.m_hopSteerSign = 0;
+        this.m_hopAirActive = false;
+        this.m_hopAirVehicle = null;
     }
 }
 
@@ -1211,6 +1996,9 @@ protected cb func OnUnmountingEvent(evt: ref<UnmountingEvent>) -> Bool {
         }
         let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
         if IsDefined(driftSys) {
+            if isPlayerUnmounting {
+                driftSys.StopDriveSlowMo(gi, GetPlayer(gi), true);
+            }
             driftSys.UnregisterDrivingInput();
             driftSys.StopNosPurge();
             driftSys.StopNosWheelie();

@@ -12,6 +12,7 @@ public class Cb2079SpikeStripEntry {
     public let cruiser: wref<WheeledObject>;
     public let cruiserId: EntityID;
     public let spawnPos: Vector4;
+    public let spawnFwd: Vector4;
     public let sideSign: Float;
     public let stripCenterOffset: Float;
     public let halfLength: Float;
@@ -22,6 +23,7 @@ public class Cb2079SpikeStripEntry {
     public let breached: Bool;
     public let hitAnyTire: Bool;
     public let deflectedByKnobbies: Bool;
+    public let autoKerenzikovTriggered: Bool;
     public let createdSimTime: Float;
 }
 
@@ -75,6 +77,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
     private let m_spikeStripsHit: Int32;
     private let m_spikeStripsDeflected: Int32;
     private let m_brokenTiresPopped: Int32;
+    private let m_spikeAutoKerenzikovCount: Int32;
     private let m_newRecordEarned: Bool;
 
     // Per-chase Police DB tracking
@@ -89,6 +92,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
     private let m_tickerTimer: Float;
     private let m_lastHudGateDebug: String;
     private let m_lastTireToggleDebug: String;
+    private let m_lastSpikeReflexDebug: String;
 
     // Continuous infraction cooldowns (simTime)
     private let m_cdSpeeding: Float;
@@ -164,6 +168,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         this.m_spikeStripsHit = 0;
         this.m_spikeStripsDeflected = 0;
         this.m_brokenTiresPopped = 0;
+        this.m_spikeAutoKerenzikovCount = 0;
         this.m_newRecordEarned = false;
         this.ClearChaseViolCounts();
         this.m_chasePropCost = 0;
@@ -205,6 +210,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         this.m_spikeStripsHit = 0;
         this.m_spikeStripsDeflected = 0;
         this.m_brokenTiresPopped = 0;
+        this.m_spikeAutoKerenzikovCount = 0;
         this.m_newRecordEarned = false;
         this.ClearChaseViolCounts();
         this.m_chasePropCost = 0;
@@ -238,6 +244,8 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
     public func GetSpikeStripsHitCount() -> Int32 { return this.m_spikeStripsHit; }
     public func GetSpikeStripsDeflectedCount() -> Int32 { return this.m_spikeStripsDeflected; }
     public func GetBrokenTiresPoppedCount() -> Int32 { return this.m_brokenTiresPopped; }
+    public func GetSpikeAutoKerenzikovCount() -> Int32 { return this.m_spikeAutoKerenzikovCount; }
+    public func ResetSpikeAutoKerenzikovCountForTest() -> Void { this.m_spikeAutoKerenzikovCount = 0; }
     public func GetActiveSpikeStripCount() -> Int32 { return ArraySize(this.m_spikeStrips); }
 
     public func ResetActiveSpikeStripsForTest() -> Void {
@@ -246,15 +254,19 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
             this.m_spikeStrips[i].poppedMask = 0;
             this.m_spikeStrips[i].hitAnyTire = false;
             this.m_spikeStrips[i].deflectedByKnobbies = false;
+            this.m_spikeStrips[i].autoKerenzikovTriggered = false;
+            this.m_spikeStrips[i].hasSideSample = false;
             this.m_spikeStrips[i].breached = false;
             i += 1;
         }
+        this.m_hasPrevWheels = false;
     }
     public func IsRoadblockSpawnPending() -> Bool { return this.m_pendingRoadblockActive; }
     public func GetPendingRoadblockReqId() -> Uint32 { return this.m_pendingRoadblockReqId; }
     public func GetLastTickerText() -> String { return this.m_tickerText; }
     public func GetHudGateDebug() -> String { return this.m_lastHudGateDebug; }
     public func GetLastTireToggleDebug() -> String { return this.m_lastTireToggleDebug; }
+    public func GetLastSpikeReflexDebug() -> String { return this.m_lastSpikeReflexDebug; }
 
     public func GetActiveSpikeStripCenter(idx: Int32) -> Vector4 {
         let zero: Vector4;
@@ -268,6 +280,10 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         }
         let cPos: Vector4 = cruiser.GetWorldPosition();
         let cFwd: Vector4 = cruiser.GetWorldForward();
+        if Vector4.Distance2D(cPos, e.spawnPos) > 8.0 {
+            cPos = e.spawnPos;
+            cFwd = e.spawnFwd;
+        }
         let outPos: Vector4;
         outPos.X = cPos.X + cFwd.X * (e.sideSign * e.stripCenterOffset);
         outPos.Y = cPos.Y + cFwd.Y * (e.sideSign * e.stripCenterOffset);
@@ -945,6 +961,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                 entry.cruiser = cruiser;
                 entry.cruiserId = cId;
                 entry.spawnPos = cPos;
+                entry.spawnFwd = cFwd;
                 entry.sideSign = sideSign;
                 entry.stripCenterOffset = 4.65;
                 entry.halfLength = 2.10;
@@ -955,6 +972,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                 entry.breached = false;
                 entry.hitAnyTire = false;
                 entry.deflectedByKnobbies = false;
+                entry.autoKerenzikovTriggered = false;
                 entry.createdSimTime = nowSim;
                 ArrayPush(this.m_spikeStrips, entry);
                 registeredAny = true;
@@ -1085,7 +1103,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
             curW3.X = vPos.X - vFwd.X * wbHalf + vRight.X * trkHalf;
             curW3.Y = vPos.Y - vFwd.Y * wbHalf + vRight.Y * trkHalf;
             curW3.Z = vPos.Z;
-            if !this.m_hasPrevWheels || this.m_prevWheelVehId != veh.GetEntityID() {
+            if !this.m_hasPrevWheels || this.m_prevWheelVehId != veh.GetEntityID() || Vector4.Distance2D(this.m_prevWheel0, curW0) > 8.0 {
                 this.m_prevWheel0 = curW0;
                 this.m_prevWheel1 = curW1;
                 this.m_prevWheel2 = curW2;
@@ -1107,7 +1125,8 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
             let prune: Bool = !IsDefined(cruiser) || !cruiser.IsAttached() || cruiser.IsDestroyed();
             if !prune {
                 let cPos: Vector4 = cruiser.GetWorldPosition();
-                if Vector4.Distance2D(cPos, e.spawnPos) > 8.0 || Vector4.Distance2D(cPos, playerPos) > 400.0 {
+                let stripAge: Float = EngineTime.ToFloat(GameInstance.GetSimTime(gi)) - e.createdSimTime;
+                if (stripAge > 1.0 && Vector4.Distance2D(cPos, e.spawnPos) > 8.0) || Vector4.Distance2D(cPos, playerPos) > 400.0 {
                     prune = true;
                 } else if hasVeh {
                     let cFwd: Vector4 = cruiser.GetWorldForward();
@@ -1120,6 +1139,45 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
 
                     let cx: Float = cPos.X + ux * (e.sideSign * e.stripCenterOffset);
                     let cy: Float = cPos.Y + uy * (e.sideSign * e.stripCenterOffset);
+
+                    // Spike-strip auto-Kerenzikov reflex (<= 10m to closest point Q on strip segment, heading or velocity Dot2D >= 0.65, speed >= 6 m/s, cyberware-gated)
+                    if !e.autoKerenzikovTriggered && !e.hitAnyTire && !e.breached && veh.IsPlayerDriver() && !veh.IsInAir() && !veh.IsFlippedOver() && AbsF(playerPos.Z - cPos.Z) <= 2.8 {
+                        let vVelNow: Vector4 = veh.GetLinearVelocity();
+                        let spd2D: Float = Vector4.Length2D(vVelNow);
+                        if spd2D >= 6.0 {
+                            let vPosNow: Vector4 = veh.GetWorldPosition();
+                            let vFwdNow: Vector4 = veh.GetWorldForward();
+                            let vfLen: Float = SqrtF(vFwdNow.X * vFwdNow.X + vFwdNow.Y * vFwdNow.Y);
+                            let vfx: Float = vfLen > 0.001 ? (vFwdNow.X / vfLen) : 0.0;
+                            let vfy: Float = vfLen > 0.001 ? (vFwdNow.Y / vfLen) : 1.0;
+
+                            let dxC: Float = vPosNow.X - cx;
+                            let dyC: Float = vPosNow.Y - cy;
+                            let projU: Float = ClampF(dxC * ux + dyC * uy, -e.halfLength, e.halfLength);
+                            let qx: Float = cx + ux * projU;
+                            let qy: Float = cy + uy * projU;
+                            let toQx: Float = qx - vPosNow.X;
+                            let toQy: Float = qy - vPosNow.Y;
+                            let distQ: Float = SqrtF(toQx * toQx + toQy * toQy);
+                            if distQ <= 10.0 && distQ > 0.1 {
+                                let fwdDot: Float = (vfx * toQx + vfy * toQy) / distQ;
+                                let velDot: Float = (vVelNow.X * toQx + vVelNow.Y * toQy) / (spd2D * distQ);
+                                let bestDot: Float = MaxF(fwdDot, velDot);
+                                let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
+                                let pl: ref<PlayerPuppet> = GetPlayer(gi);
+                                let hasCw: Bool = IsDefined(driftSys) && IsDefined(pl) && driftSys.HasReflexCyberware(pl);
+                                this.m_lastSpikeReflexDebug = "d=" + FloatToStringPrec(distQ, 1)
+                                    + " dot=" + FloatToStringPrec(bestDot, 2)
+                                    + " spd=" + FloatToStringPrec(spd2D, 1)
+                                    + " cw=" + BoolToString(hasCw);
+                                if bestDot >= 0.65 && hasCw {
+                                    e.autoKerenzikovTriggered = true;
+                                    this.m_spikeAutoKerenzikovCount += 1;
+                                    driftSys.TriggerSpikeReflexSlowMo(gi, pl);
+                                }
+                            }
+                        }
+                    }
 
                     // Swept per-wheel 2D OBB test
                     if AbsF(playerPos.Z - cPos.Z) <= 2.8 && e.poppedMask != 15 {
