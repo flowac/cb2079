@@ -1767,7 +1767,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         switch sw {
             case 1: return "ULTRA THIN (0.88x)";
             case 2: return "THICK (1.10x)";
-            case 3: return "OFF-ROAD KNOBBIES (1.24x)";
+            case 3: return "OFF-ROAD KNOBBIES (1.24x) [SPIKE-PROOF]";
             default: return "NORMAL (1.00x)";
         }
     }

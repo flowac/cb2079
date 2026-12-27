@@ -18,6 +18,10 @@ public class Cb2079Facts {
     public static func ResprayCdSec() -> CName { return n"cb2079_respray_cd_sec"; }
     public static func LoanerCdDay() -> CName { return n"cb2079_loaner_cd_day"; }
     public static func LoanerCdSec() -> CName { return n"cb2079_loaner_cd_sec"; }
+    public static func BestPursuitBounty() -> CName { return n"cb2079_best_pursuit_bounty"; }
+    public static func BestCostToState() -> CName { return n"cb2079_best_cost_to_state"; }
+    public static func TotalInfractions() -> CName { return n"cb2079_total_infractions"; }
+    public static func TotalRoadblocksBreached() -> CName { return n"cb2079_total_roadblocks_breached"; }
 
     public static func BlacklistDefeatedFact(rank: Int32) -> CName {
         switch rank {

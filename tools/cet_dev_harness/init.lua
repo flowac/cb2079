@@ -181,6 +181,7 @@ local function buildLiveSnapshot()
     local uiSys = getSystem("Edgerunners2079GarageUI")
     local aiSys = getSystem("Edgerunners2079AiDriftSystem")
     local streetSys = getSystem("Edgerunners2079StreetRaceSystem")
+    local pursuitSys = getSystem("Edgerunners2079PursuitSystem")
 
     local snap = {
         simTime = getSimTimeSec(),
@@ -197,7 +198,8 @@ local function buildLiveSnapshot()
             garageUI = uiSys ~= nil,
             garageTuning = getSystem("Edgerunners2079GarageTuningSystem") ~= nil,
             aiDrift = aiSys ~= nil,
-            streetRace = streetSys ~= nil
+            streetRace = streetSys ~= nil,
+            pursuit = pursuitSys ~= nil
         }
     }
     if stateSys then
@@ -221,6 +223,22 @@ local function buildLiveSnapshot()
             snap.hudAttached = hudSys:IsOverlayAttached()
             snap.hudRootHops = hudSys:GetRootHops()
             snap.lastBanner = hudSys:GetLastBannerText()
+            snap.pursuitHudVisible = hudSys:IsPursuitHudVisible()
+            snap.pursuitHudOpacity = hudSys:GetPursuitHudOpacity()
+            snap.pursuitHeader = hudSys:GetPursuitHeaderText()
+            snap.pursuitStats = hudSys:GetPursuitStatsText()
+            snap.pursuitTicker = hudSys:GetPursuitTickerText()
+        end)
+    end
+    if pursuitSys then
+        pcall(function()
+            snap.pursuitState = pursuitSys:GetPursuitStateInt()
+            snap.pursuitCost = pursuitSys:GetCostToState()
+            snap.pursuitBounty = pursuitSys:GetBounty()
+            snap.pursuitInfractions = pursuitSys:GetInfractionsCount()
+            snap.pursuitActiveStrips = pursuitSys:GetActiveSpikeStripCount()
+            snap.pursuitSpikesHit = pursuitSys:GetSpikeStripsHitCount()
+            snap.pursuitSpikesDeflected = pursuitSys:GetSpikeStripsDeflectedCount()
         end)
     end
     if meleeSys then

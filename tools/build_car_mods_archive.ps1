@@ -756,13 +756,152 @@ function Build-BeaterCustomAppJson {
     for ($i = 0; $i -lt $keptComps.Count; $i++) {
         $c = $keptComps[$i]
         $cid = [string]$c.id
-        if (-not $seenCruids.Add($cid)) { throw "[$TargetAppName] Duplicate CRUID '$cid' at index $i." }
+        $cname = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
+        if (-not $seenCruids.Add($cid) -and $cname -like "cb2079_*") { throw "[$TargetAppName] Duplicate custom CRUID '$cid' on '$cname' at index $i." }
         $cruidDict[$i.ToString()] = $cid
 
         $compName = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
         if ($compName -in $DisableCompNames) {
             continue
         }
+
+        if ($null -ne $c.PSObject.Properties["mesh"] -and $null -ne $c.mesh -and $null -ne $c.mesh.DepotPath) {
+            $dp = [string]$c.mesh.DepotPath.'$value'
+            if (-not [string]::IsNullOrWhiteSpace($dp) -and $dp -ne "0") {
+                if ($depPaths.Add($dp)) {
+                    [void]$resolvedDeps.Add([ordered]@{
+                        DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = $dp }
+                        Flags = "Soft"
+                    })
+                }
+                $mApp = if ($null -ne $c.PSObject.Properties["meshAppearance"] -and $null -ne $c.meshAppearance) { [string]$c.meshAppearance.'$value' } else { "default" }
+                [void]$vcDeps.Add([ordered]@{
+                    '$type' = "entVisualControllerDependency"
+                    appearanceName = [ordered]@{ '$type' = "CName"; '$storage' = "string"; '$value' = $mApp }
+                    componentName = [ordered]@{ '$type' = "CName"; '$storage' = "string"; '$value' = [string]$c.name.'$value' }
+                    mesh = [ordered]@{
+                        DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = $dp }
+                        Flags = "Default"
+                    }
+                })
+            }
+        }
+    }
+
+    if ($vcIdx -ge 0) {
+        foreach ($vco in @($keptComps[$vcIdx], $keptChunks[$vcIdx])) {
+            Set-JsonProp -Obj $vco -Name "appearanceDependency" -Value @($vcDeps)
+        }
+    }
+    $appDef.components = @($keptComps)
+    $appDef.compiledData.Data.Chunks = @($keptChunks)
+    $appDef.compiledData.Data.CruidDict = $cruidDict
+    Set-JsonProp -Obj $appDef -Name "resolvedDependencies" -Value @($resolvedDeps)
+
+    $jsonOut = $appObj | ConvertTo-Json -Depth 100
+    [System.IO.File]::WriteAllText($OutAppJsonPath, $jsonOut, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function Build-PoliceSpikeAppJson {
+    param(
+        $FullAppObj,
+        [string]$SourceAppName,
+        [string]$TargetAppName,
+        [string]$OutAppJsonPath,
+        $StaticPartTemplateComp,
+        $StaticPartTemplateChunk
+    )
+    $appObj = Deep-Clone $FullAppObj
+    $srcApp = @($appObj.Data.RootChunk.appearances) | Where-Object { [string]$_.Data.name.'$value' -eq $SourceAppName } | Select-Object -First 1
+    if ($null -eq $srcApp) { throw "Could not locate '$SourceAppName' appearance in police donor .app." }
+    $appObj.Data.RootChunk.appearances = @($srcApp)
+    $appDef = $appObj.Data.RootChunk.appearances[0].Data
+    $appDef.name.'$value' = $TargetAppName
+
+    $origComps = @($appDef.components)
+    $origChunks = @($appDef.compiledData.Data.Chunks)
+    if ($origComps.Count -ne $origChunks.Count) {
+        throw "[$TargetAppName] Component/Chunk mismatch ($($origComps.Count) vs $($origChunks.Count))."
+    }
+
+    $nextHid = (Get-MaxHandleId -AppDef $appDef) + 100
+    $keptComps = New-Object System.Collections.ArrayList
+    $keptChunks = New-Object System.Collections.ArrayList
+    $lightTemplateComp = $null
+    $lightTemplateChunk = $null
+    $vcIdx = -1
+
+    for ($i = 0; $i -lt $origComps.Count; $i++) {
+        $c = $origComps[$i]
+        $ch = $origChunks[$i]
+        $ctype = [string]$c.'$type'
+        if ($ctype -eq "entAppearanceProxyMeshComponent") {
+            continue
+        }
+        if ($ctype -eq "vehicleLightComponent" -and $null -eq $lightTemplateComp) {
+            $lightTemplateComp = Deep-Clone $c
+            $lightTemplateChunk = Deep-Clone $ch
+        }
+        if ($ctype -eq "entVisualControllerComponent") {
+            $vcIdx = $keptComps.Count
+        }
+        [void]$keptComps.Add($c)
+        [void]$keptChunks.Add($ch)
+    }
+
+    if ($null -eq $lightTemplateComp) {
+        throw "[$TargetAppName] Missing vanilla vehicleLightComponent template in '$SourceAppName'."
+    }
+
+    $spikeMeshDepot = "base\vehicles\cb2079\props\cb2079_spike_strip.mesh"
+    $stripSpecs = @(
+        @{ Name = "cb2079_spike_strip_f"; Pos = @(0.0,  4.65, -0.60); Cruid = "920790000000009001" },
+        @{ Name = "cb2079_spike_strip_b"; Pos = @(0.0, -4.65, -0.60); Cruid = "920790000000009002" }
+    )
+    foreach ($ss in $stripSpecs) {
+        $sPair = New-ClonedCarPartPair -TemplateComp $StaticPartTemplateComp -TemplateChunk $StaticPartTemplateChunk `
+            -CompName $ss.Name -MeshPath $spikeMeshDepot -MeshApp "default" -SlotName "Base" `
+            -Cruid $ss.Cruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+            -PosMeters $ss.Pos -YawDeg 0.0 -ScaleXYZ @(1.0, 1.0, 1.0)
+        [void]$keptComps.Add($sPair[0])
+        [void]$keptChunks.Add($sPair[1])
+    }
+
+    $spikeLights = @(
+        @{ Name = "cb2079_spike_light_f"; Pos = @(0.0,  4.65, -0.15); Cruid = "920790000000009011" },
+        @{ Name = "cb2079_spike_light_b"; Pos = @(0.0, -4.65, -0.15); Cruid = "920790000000009012" }
+    )
+    foreach ($sl in $spikeLights) {
+        $lPair = New-ClonedVehicleLightPair -TemplateComp $lightTemplateComp -TemplateChunk $lightTemplateChunk `
+            -CompName $sl.Name -LightType "Default" -Cruid $sl.Cruid -NextHandleId ([ref]$nextHid) `
+            -PosMeters $sl.Pos -Radius 6.5 -Intensity 1200.0 -ScaleVolFog 45 `
+            -ColorRGB @(255, 20, 30) -FlickerStrength 0.35 -FlickerPeriod 0.22
+        Set-JsonProp -Obj $lPair[0] -Name "isEnabled" -Value 0
+        Set-JsonProp -Obj $lPair[1] -Name "isEnabled" -Value 0
+        [void]$keptComps.Add($lPair[0])
+        [void]$keptChunks.Add($lPair[1])
+    }
+
+    if ($null -ne $appDef.PSObject.Properties["proxyMesh"] -and $null -ne $appDef.proxyMesh) {
+        $appDef.proxyMesh.DepotPath.'$storage' = "uint64"
+        $appDef.proxyMesh.DepotPath.'$value' = "0"
+    }
+    if ($null -ne $appDef.PSObject.Properties["parametersBuffer"] -and $null -ne $appDef.parametersBuffer) {
+        Set-JsonProp -Obj $appDef.parametersBuffer -Name "parameterBuffers" -Value @()
+    }
+
+    $cruidDict = [ordered]@{}
+    $seenCruids = New-Object 'System.Collections.Generic.HashSet[string]'
+    $depPaths = New-Object 'System.Collections.Generic.HashSet[string]'
+    $resolvedDeps = New-Object System.Collections.ArrayList
+    $vcDeps = New-Object System.Collections.ArrayList
+
+    for ($i = 0; $i -lt $keptComps.Count; $i++) {
+        $c = $keptComps[$i]
+        $cid = [string]$c.id
+        $cname = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
+        if (-not $seenCruids.Add($cid) -and $cname -like "cb2079_*") { throw "[$TargetAppName] Duplicate custom CRUID '$cid' on '$cname' at index $i." }
+        $cruidDict[$i.ToString()] = $cid
 
         if ($null -ne $c.PSObject.Properties["mesh"] -and $null -ne $c.mesh -and $null -ne $c.mesh.DepotPath) {
             $dp = [string]$c.mesh.DepotPath.'$value'
@@ -852,15 +991,16 @@ try {
     $StageGalena = Join-Path $StageRoot "base\vehicles\cb2079\galena"
     $StageHella  = Join-Path $StageRoot "base\vehicles\cb2079\hella"
     $StageHozuki = Join-Path $StageRoot "base\vehicles\cb2079\hozuki"
+    $StagePolice = Join-Path $StageRoot "base\vehicles\cb2079\police"
     $StageEntBase = Join-Path $StageRoot "base\vehicles\standard"
     $StageEntEp1  = Join-Path $StageRoot "ep1\vehicles\standard"
     $RtExtract   = Join-Path $BuildWork "rt_extract"
     $RtJson      = Join-Path $BuildWork "rt_json"
 
-    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StageEntBase, $StageEntEp1, $RtExtract, $RtJson -Force | Out-Null
+    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StagePolice, $StageEntBase, $StageEntEp1, $RtExtract, $RtJson -Force | Out-Null
 
-    Write-Host "[1/6] Extracting read-only vanilla templates for MaiMai, Galena, Hella, Hozuki & Quartz from <GameDir>..."
-    $rxBase = '(makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|thorton_galena__basic\.app|v_standard2_thorton_galena_01__basic_01\.ent|v_standard2_thorton_galena__ext01_body_01\.mesh|archer_hella__basic\.app|v_standard2_archer_hella__basic_01\.ent|v_standard2_archer_hella__ext01_body_01\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh)$'
+    Write-Host "[1/6] Extracting read-only vanilla templates for MaiMai, Galena, Hella (+Police), Hozuki & Quartz from <GameDir>..."
+    $rxBase = '(makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|thorton_galena__basic\.app|v_standard2_thorton_galena_01__basic_01\.ent|v_standard2_thorton_galena__ext01_body_01\.mesh|archer_hella__basic\.app|v_standard2_archer_hella__(basic|police)_01\.ent|v_standard2_archer_hella__ext01_body_01\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh)$'
     Invoke-Wkit -Arguments @("unbundle", $BaseAppArchive, "-o", $TplDir, "-r", $rxBase) | Out-Null
     $rxEp1 = '(mizutani_hozuki__basic\.app|v_standard2_mizutani_hozuki__basic_01\.ent|v_standard2_mizutani_hozuki__ext01_hood_player_01\.mesh)$'
     Invoke-Wkit -Arguments @("unbundle", $Ep1DataArchive, "-o", $TplDir, "-r", $rxEp1) | Out-Null
@@ -876,6 +1016,7 @@ try {
     $TplBodyGalena = Join-Path $TplDir "base\vehicles\standard\v_standard2_thorton_galena\entities\meshes\v_standard2_thorton_galena__ext01_body_01.mesh"
 
     $TplEntHella   = Join-Path $TplDir "base\vehicles\standard\v_standard2_archer_hella__basic_01.ent"
+    $TplEntPolice  = Join-Path $TplDir "base\vehicles\standard\v_standard2_archer_hella__police_01.ent"
     $TplAppHella   = Join-Path $TplDir "base\vehicles\appearances\standard\archer_hella__basic.app"
     $TplBodyHella  = Join-Path $TplDir "base\vehicles\standard\v_standard2_archer_hella\entities\meshes\v_standard2_archer_hella__ext01_body_01.mesh"
 
@@ -883,7 +1024,7 @@ try {
     $TplAppHozuki  = Join-Path $TplDir "ep1\vehicles\appearances\standard\mizutani_hozuki__basic.app"
     $TplHoodHozuki = Join-Path $TplDir "ep1\vehicles\standard\v_standard2_mizutani_hozuki\entities\meshes\v_standard2_mizutani_hozuki__ext01_hood_player_01.mesh"
 
-    foreach ($req in @($TplEntMaiMai,$TplAppMaiMai,$TplBodyMaiMai,$TplStaticPart,$TplWheel,$TplEntGalena,$TplAppGalena,$TplBodyGalena,$TplEntHella,$TplAppHella,$TplBodyHella,$TplEntHozuki,$TplAppHozuki,$TplHoodHozuki)) {
+    foreach ($req in @($TplEntMaiMai,$TplAppMaiMai,$TplBodyMaiMai,$TplStaticPart,$TplWheel,$TplEntGalena,$TplAppGalena,$TplBodyGalena,$TplEntHella,$TplEntPolice,$TplAppHella,$TplBodyHella,$TplEntHozuki,$TplAppHozuki,$TplHoodHozuki)) {
         if (-not (Test-Path -LiteralPath $req)) { throw "Missing extracted template '$req'." }
     }
 
@@ -930,6 +1071,9 @@ try {
         @{ Name = "tire_02_thick_shadow";     Tpl = $TplWheel; OutDir = $StageWheels },
         @{ Name = "tire_03_knobby_shadow";    Tpl = $TplWheel; OutDir = $StageWheels }
     )
+    $spikeGlbJobs = @(
+        @{ Name = "cb2079_spike_strip";       Tpl = $TplStaticPart; OutDir = $StageProps }
+    )
     $usePackedMeshes = [bool]$ReusePackedMeshes
     if (-not $usePackedMeshes) {
         $missingGlb = $false
@@ -968,6 +1112,18 @@ try {
         foreach ($tj in $tireSidewallGlbJobs) {
             if (-not (Test-Path -LiteralPath (Join-Path $GlbDir ($tj.Name + ".glb")))) {
                 $importTireSidewallsFromGlb = $false
+                break
+            }
+        }
+    }
+
+    $importSpikeFromGlb = $true
+    if (-not (Test-Path -LiteralPath $GlbDir)) {
+        $importSpikeFromGlb = $false
+    } else {
+        foreach ($sj in $spikeGlbJobs) {
+            if (-not (Test-Path -LiteralPath (Join-Path $GlbDir ($sj.Name + ".glb")))) {
+                $importSpikeFromGlb = $false
                 break
             }
         }
@@ -1066,8 +1222,39 @@ try {
         Write-Host "[2c/6] Reused all 6 verified tire sidewall .mesh files from existing archive."
     }
 
-    Write-Host "[3/6] Serializing vanilla .ent, .app, and donor CrystalCoat paint meshes for all 4 beaters..."
-    foreach ($f in @($TplEntMaiMai,$TplAppMaiMai,$TplBodyMaiMai,$TplEntGalena,$TplAppGalena,$TplBodyGalena,$TplEntHella,$TplAppHella,$TplBodyHella,$TplEntHozuki,$TplAppHozuki,$TplHoodHozuki)) {
+    if ($importSpikeFromGlb) {
+        Write-Host "[2d/6] Importing Blender NCPD spike strip + holo-barrier GLB via WolvenKit.CLI import -k..."
+        foreach ($sj in $spikeGlbJobs) {
+            $srcGlb = Join-Path $GlbDir ($sj.Name + ".glb")
+            $sub = Join-Path $ImportDir $sj.Name
+            New-Item -ItemType Directory -Path $sub -Force | Out-Null
+            Copy-Item -LiteralPath $sj.Tpl -Destination (Join-Path $sub ($sj.Name + ".mesh")) -Force
+            Copy-Item -LiteralPath $srcGlb -Destination (Join-Path $sub ($sj.Name + ".glb")) -Force
+            Invoke-Wkit -Arguments @("import", (Join-Path $sub ($sj.Name + ".glb")), "-o", $sub, "-k") | Out-Null
+            Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $sub ($sj.Name + ".mesh")), "-o", $JsonDir) | Out-Null
+        }
+    } else {
+        if (-not $didUnbundleReuse) {
+            if (-not (Test-Path -LiteralPath $OutArchivePath)) {
+                throw "Missing cb2079_spike_strip.glb in '$GlbDir' and no existing archive '$OutArchivePath' to reuse from. Run build_spike_strip.py first."
+            }
+            New-Item -ItemType Directory -Path $ReuseExtract -Force | Out-Null
+            Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $ReuseExtract, "-r", '\.mesh$') | Out-Null
+            $didUnbundleReuse = $true
+        }
+        foreach ($sj in $spikeGlbJobs) {
+            $rel = $sj.OutDir.Substring($StageRoot.Length + 1) + "\" + $sj.Name + ".mesh"
+            $srcMesh = Join-Path $ReuseExtract $rel
+            if (-not (Test-Path -LiteralPath $srcMesh)) {
+                throw "Missing spike strip GLB '$($sj.Name).glb' in '$GlbDir' and missing '$rel' in '$OutArchivePath'. Run build_spike_strip.py first."
+            }
+            Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $sj.OutDir ($sj.Name + ".mesh")) -Force
+        }
+        Write-Host "[2d/6] Reused verified cb2079_spike_strip.mesh from existing archive."
+    }
+
+    Write-Host "[3/6] Serializing vanilla .ent, .app, and donor CrystalCoat paint meshes for all 4 beaters + NCPD police cruiser..."
+    foreach ($f in @($TplEntMaiMai,$TplAppMaiMai,$TplBodyMaiMai,$TplEntGalena,$TplAppGalena,$TplBodyGalena,$TplEntHella,$TplEntPolice,$TplAppHella,$TplBodyHella,$TplEntHozuki,$TplAppHozuki,$TplHoodHozuki)) {
         Invoke-Wkit -Arguments @("convert", "serialize", $f, "-o", $JsonDir) | Out-Null
     }
 
@@ -1217,6 +1404,20 @@ try {
             Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir ($shName + ".mesh.json")) -OutMeshJsonPath (Join-Path $JsonDir ($shName + ".patched.mesh.json")) `
                 -AppearanceName "default" -SlotNames @("tire_shadow") -Materials @($matTireShadow)
         }
+    }
+
+    if ($importSpikeFromGlb) {
+        $matSpikeFrame    = New-MetalBaseMat -R 0.140 -G 0.150 -B 0.175 -Metallic 0.68 -Roughness 0.34
+        $matSpikeSteel    = New-MetalBaseMat -R 0.760 -G 0.800 -B 0.850 -Metallic 0.95 -Roughness 0.18
+        $matSpikeHoloRed  = New-MetalBaseMat -R 0.980 -G 0.040 -B 0.070 -Metallic 0.04 -Roughness 0.14 -EmissiveColor @(255, 16, 26) -EmissiveEV 5.2
+        $matSpikeHoloText = New-MetalBaseMat -R 1.000 -G 0.860 -B 0.580 -Metallic 0.02 -Roughness 0.12 -EmissiveColor @(255, 224, 150) -EmissiveEV 6.4
+        Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_spike_strip.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_spike_strip.patched.mesh.json") `
+            -AppearanceName "default" -SlotNames @("mat_frame", "mat_spikes", "mat_holo_red", "mat_holo_text") -Materials @(
+                $matSpikeFrame,
+                $matSpikeSteel,
+                $matSpikeHoloRed,
+                $matSpikeHoloText
+            )
     }
 
     $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
@@ -1475,6 +1676,10 @@ try {
         $rel = $tj.OutDir.Substring($StageRoot.Length + 1) + "\" + $tj.Name + ".mesh"
         [void]$expectedDepot.Add($rel)
     }
+    foreach ($sj in $spikeGlbJobs) {
+        $rel = $sj.OutDir.Substring($StageRoot.Length + 1) + "\" + $sj.Name + ".mesh"
+        [void]$expectedDepot.Add($rel)
+    }
 
     # Extract clean non-physical entMeshComponent template from MaiMai player_01 (safe across all 4 beaters!)
     $maimaiRefApp = Get-Content -LiteralPath (Join-Path $JsonDir "makigai_maimai__basic.app.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -1526,6 +1731,26 @@ try {
         Write-Host ("  - Patched {0,-10} .ent: preserved {1} vanilla (player_01 -> {3}) -> {2} total appearances." -f $bc.Key, $counts.Vanilla, $counts.Total, $bc.StockAppName)
     }
 
+    # Build NCPD Roadblock Spike-Strip Police .app + patched v_standard2_archer_hella__police_01.ent (ALL vanilla police appearances intact!)
+    $hellaFullAppObj = Get-Content -LiteralPath (Join-Path $JsonDir "archer_hella__basic.app.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    Build-PoliceSpikeAppJson -FullAppObj $hellaFullAppObj -SourceAppName "police_01" `
+        -TargetAppName "cb2079_ncpd_roadblock_spike" `
+        -OutAppJsonPath (Join-Path $JsonDir "cb2079_ncpd_roadblock_spike.app.json") `
+        -StaticPartTemplateComp $sharedPartComp -StaticPartTemplateChunk $sharedPartChunk
+    [void]$expectedDepot.Add("base\vehicles\cb2079\police\cb2079_ncpd_roadblock_spike.app")
+
+    $policeEntOutName = "v_standard2_archer_hella__police_01.ent"
+    $policePatchedEntJson = Join-Path $JsonDir "police_hella.patched.ent.json"
+    $policeCounts = Patch-VehicleEntJson -SrcEntJsonPath (Join-Path $JsonDir "v_standard2_archer_hella__police_01.ent.json") `
+        -TemplateAppearanceName "archer_hella__basic_police_01" `
+        -AppDepotDir "base\vehicles\cb2079\police" `
+        -StockAppName "" `
+        -AppSpecs @(@{ Name = "cb2079_ncpd_roadblock_spike" }) `
+        -OutEntJsonPath $policePatchedEntJson
+    $entExpectedCounts[$policeEntOutName] = $policeCounts
+    [void]$expectedDepot.Add("base\vehicles\standard\v_standard2_archer_hella__police_01.ent")
+    Write-Host ("  - Patched police     .ent: preserved ALL {0} vanilla appearances + 1 cb2079_ncpd_roadblock_spike -> {1} total." -f $policeCounts.Vanilla, $policeCounts.Total)
+
     Write-Host "[5/6] Deserializing CR2W files & packing Edgerunners2079_CarMods.archive + .xl ($($expectedDepot.Count) total files)..."
     if (-not $usePackedMeshes) {
         foreach ($j in $glbJobs) {
@@ -1557,6 +1782,22 @@ try {
             Move-Item -LiteralPath $deser -Destination $final -Force
         }
     }
+    if ($importSpikeFromGlb) {
+        foreach ($sj in $spikeGlbJobs) {
+            $pj = Join-Path $JsonDir ($sj.Name + ".patched.mesh.json")
+            Invoke-Wkit -Arguments @("convert", "deserialize", $pj, "-o", $sj.OutDir) | Out-Null
+            $deser = Join-Path $sj.OutDir ($sj.Name + ".patched.mesh")
+            $final = Join-Path $sj.OutDir ($sj.Name + ".mesh")
+            if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
+            Move-Item -LiteralPath $deser -Destination $final -Force
+        }
+    }
+    Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir "cb2079_ncpd_roadblock_spike.app.json"), "-o", $StagePolice) | Out-Null
+    Invoke-Wkit -Arguments @("convert", "deserialize", $policePatchedEntJson, "-o", $StageEntBase) | Out-Null
+    $deserPoliceEnt = Join-Path $StageEntBase "police_hella.patched.ent"
+    $finalPoliceEnt = Join-Path $StageEntBase $policeEntOutName
+    if (Test-Path -LiteralPath $finalPoliceEnt) { Remove-Item -LiteralPath $finalPoliceEnt -Force }
+    Move-Item -LiteralPath $deserPoliceEnt -Destination $finalPoliceEnt -Force
     foreach ($bc in $beaterConfigs) {
         Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($bc.StockAppName + ".app.json")), "-o", $bc.AppStageDir) | Out-Null
         foreach ($as in $bc.Specs) {
@@ -1587,6 +1828,7 @@ resource:
   scope:
     cb2079_props:
       - base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh
+      - base\vehicles\cb2079\props\cb2079_spike_strip.mesh
     cb2079_decals:
       - base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh
       - base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh
@@ -1649,6 +1891,8 @@ resource:
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_drift_tuner.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_turbo.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_spinner.app
+    cb2079_police_appearances:
+      - base\vehicles\cb2079\police\cb2079_ncpd_roadblock_spike.app
 "@
     [System.IO.File]::WriteAllText($OutXlPath, $xlContent, (New-Object System.Text.UTF8Encoding($false)))
 
@@ -1691,6 +1935,31 @@ resource:
             }
             if ($rraw -match "entAppearanceProxyMeshComponent") {
                 throw "Proxy z-fight guard fail: $($rf.Name) still contains entAppearanceProxyMeshComponent."
+            }
+            if ($rf.Name -eq "cb2079_ncpd_roadblock_spike.app") {
+                $foundStrips = New-Object 'System.Collections.Generic.HashSet[string]'
+                $foundSpikeLights = New-Object 'System.Collections.Generic.HashSet[string]'
+                foreach ($chk in $chunks) {
+                    $cn = if ($null -ne $chk.PSObject.Properties["name"] -and $null -ne $chk.name) { [string]$chk.name.'$value' } else { "" }
+                    if ($cn -in @("cb2079_spike_strip_f", "cb2079_spike_strip_b")) {
+                        if ([int]$chk.isEnabled -ne 0) { throw "Spike strip $cn must be isEnabled=0 in $($rf.Name)." }
+                        if ([string]$chk.LODMode -ne "AlwaysVisible" -or [int]$chk.forceLODLevel -ne 0 -or [int]$chk.autoHideDistance -lt 80) {
+                            throw "LOD guard fail on $($rf.Name)::$cn"
+                        }
+                        [void]$foundStrips.Add($cn)
+                    }
+                    if ($cn -in @("cb2079_spike_light_f", "cb2079_spike_light_b")) {
+                        if ([int]$chk.isEnabled -ne 0 -or [int]$chk.emissiveOnly -ne 0 -or [int]$chk.turnOnByDefault -ne 0 -or [string]$chk.lightType -ne "Default") {
+                            throw "Spike light guard fail on $($rf.Name)::$cn"
+                        }
+                        [void]$foundSpikeLights.Add($cn)
+                    }
+                }
+                if ($foundStrips.Count -ne 2 -or $foundSpikeLights.Count -ne 2) {
+                    throw "Police spike app $($rf.Name) missing components (strips=$($foundStrips.Count)/2, lights=$($foundSpikeLights.Count)/2)."
+                }
+                Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true spikeStrips=2/2(off) spikeLights=2/2(off,Default) LOD0=AlwaysVisible" -f $rf.Name, $comps.Count)
+                continue
             }
             $hasEcu = $false
             $foundSpinners = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -1776,14 +2045,26 @@ resource:
             if ($eaCount -ne $expC.Total) {
                 throw "Ent appearance count mismatch in $($rf.Name): expected $($expC.Total), got $eaCount."
             }
-            $plEntry = @($entApps) | Where-Object { [string]$_.name.'$value' -eq $expC.PlayerApp } | Select-Object -First 1
-            if ($null -eq $plEntry) {
-                throw "Ent $($rf.Name) missing redirected player appearance '$($expC.PlayerApp)'."
+            if ([string]::IsNullOrWhiteSpace($expC.StockApp)) {
+                $vanEntry = @($entApps) | Where-Object { [string]$_.name.'$value' -eq $expC.PlayerApp } | Select-Object -First 1
+                if ($null -eq $vanEntry) {
+                    throw "Ent $($rf.Name) missing preserved vanilla appearance '$($expC.PlayerApp)'."
+                }
+                $customEntry = @($entApps) | Where-Object { [string]$_.name.'$value' -eq "cb2079_ncpd_roadblock_spike" } | Select-Object -First 1
+                if ($null -eq $customEntry) {
+                    throw "Ent $($rf.Name) missing custom appearance 'cb2079_ncpd_roadblock_spike'."
+                }
+                Write-Host ("  [PASS .ent ] {0,-44} appearances={1} ({2} vanilla intact + {3} cb2079)" -f $rf.Name, $eaCount, $expC.Vanilla, ($expC.Total - $expC.Vanilla))
+            } else {
+                $plEntry = @($entApps) | Where-Object { [string]$_.name.'$value' -eq $expC.PlayerApp } | Select-Object -First 1
+                if ($null -eq $plEntry) {
+                    throw "Ent $($rf.Name) missing redirected player appearance '$($expC.PlayerApp)'."
+                }
+                if ([string]$plEntry.appearanceName.'$value' -ne $expC.StockApp -or [string]$plEntry.appearanceResource.DepotPath.'$value' -ne $expC.StockAppDepot) {
+                    throw "Ent $($rf.Name) player_01 redirect mismatch: got app='$($plEntry.appearanceName.'$value')' res='$($plEntry.appearanceResource.DepotPath.'$value')', expected '$($expC.StockApp)' / '$($expC.StockAppDepot)'."
+                }
+                Write-Host ("  [PASS .ent ] {0,-44} appearances={1} ({2} vanilla [player_01->{4}] + {3} cb2079)" -f $rf.Name, $eaCount, $expC.Vanilla, ($expC.Total - $expC.Vanilla), $expC.StockApp)
             }
-            if ([string]$plEntry.appearanceName.'$value' -ne $expC.StockApp -or [string]$plEntry.appearanceResource.DepotPath.'$value' -ne $expC.StockAppDepot) {
-                throw "Ent $($rf.Name) player_01 redirect mismatch: got app='$($plEntry.appearanceName.'$value')' res='$($plEntry.appearanceResource.DepotPath.'$value')', expected '$($expC.StockApp)' / '$($expC.StockAppDepot)'."
-            }
-            Write-Host ("  [PASS .ent ] {0,-44} appearances={1} ({2} vanilla [player_01->{4}] + {3} cb2079)" -f $rf.Name, $eaCount, $expC.Vanilla, ($expC.Total - $expC.Vanilla), $expC.StockApp)
         }
     }
 

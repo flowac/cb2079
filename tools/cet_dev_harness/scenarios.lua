@@ -20,7 +20,8 @@ Scenarios.catalog = {
     "neon_underglow_and_nos_purge",
     "decals_and_wheel_size_ecu",
     "wheel_offset_and_tire_sidewalls_ecu",
-    "burnout_street_race_and_ncpd_star"
+    "burnout_street_race_and_ncpd_star",
+    "pursuit_hud_roadblock_spikes"
 }
 
 Scenarios.isDestructive = {
@@ -39,7 +40,8 @@ Scenarios.isDestructive = {
     neon_underglow_and_nos_purge = true,
     decals_and_wheel_size_ecu = true,
     wheel_offset_and_tire_sidewalls_ecu = true,
-    burnout_street_race_and_ncpd_star = true
+    burnout_street_race_and_ncpd_star = true,
+    pursuit_hud_roadblock_spikes = true
 }
 
 Scenarios.metadata = {
@@ -58,7 +60,8 @@ Scenarios.metadata = {
     neon_underglow_and_nos_purge = { desc = "Nighttime (23:30) visual QA for 4-zone RGB neon underglow, standstill NFS U2 NOS purge smoke/glow, and rear NOS exhaust glow" },
     decals_and_wheel_size_ecu = { desc = "Verify live ECU decals (stock toggle + custom plate + live U/V/ROT positioning) and wheel size (SM/STOCK/LG + _wlg physics re-summon) with visual QA PNGs" },
     wheel_offset_and_tire_sidewalls_ecu = { desc = "Verify live Wheel Offset (-5..+5) on Hella Dub Spinner & Slot 15 Javelina plus 4 Tire Sidewall profiles (Normal/UltraThin/Thick/Off-Road Knobbies + _wkn lifted physics) via real ECU with zoomed visual QA PNGs" },
-    burnout_street_race_and_ncpd_star = { desc = "Verify intersection burnout trigger, same-direction traffic vs NCPD cruiser fallback, Drag/Sprint finish, and exact +1 wanted star on beating NCPD" }
+    burnout_street_race_and_ncpd_star = { desc = "Verify intersection burnout trigger, same-direction traffic vs NCPD cruiser fallback, Drag/Sprint finish, and exact +1 wanted star on beating NCPD" },
+    pursuit_hud_roadblock_spikes = { desc = "Verify NFS MW Pursuit HUD, infractions & Cost-to-State, dynamic NCPD roadblock + 3D holo spike strip, flat-tire puncture, knobby spike immunity, and evade summary" }
 }
 
 local function assertTrue(cond, msg)
@@ -86,7 +89,8 @@ function Scenarios.build(name, helpers, params)
                         "Edgerunners2079BlacklistSystem",
                         "Edgerunners2079GarageUI",
                         "Edgerunners2079HudSystem",
-                        "Edgerunners2079AiDriftSystem"
+                        "Edgerunners2079AiDriftSystem",
+                        "Edgerunners2079PursuitSystem"
                     }
                     for _, sName in ipairs(names) do
                         local sys = helpers.getSystem(sName)
@@ -3631,6 +3635,302 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             helpers.waitDelayStep("wait_post_wo_tsw", 0.8)
+        }
+    end
+
+    if name == "pursuit_hud_roadblock_spikes" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.6),
+            {
+                name = "prepare_pursuit_stage",
+                fn = function(_, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not stateSys or not garageSys then
+                        return "abort", "Missing StateSystem or GarageTuningSystem"
+                    end
+                    stateSys:EnsureInitialized()
+                    stateSys:ResetSlotCustomFacts(3)
+                    stateSys:SetSlotTireSidewall(3, 0)
+                    local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                    if prevSys and prevSys:GetHeatStageAsInt() > 0 then
+                        local deesc = PreventionForceDeescalateRequest.new()
+                        deesc.fakeBlinkingDuration = 0.0
+                        deesc.telemetryInfo = "Cb2079PursuitPreReset"
+                        prevSys:QueueRequest(deesc)
+                    end
+                    if not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage() failed for pursuit_hud_roadblock_spikes"
+                    end
+                    garageSys:SetShowcaseTime(16, 30)
+                    return "done", "Prepared verified city road stage at 16:30"
+                end
+            },
+            helpers.waitDelayStep("wait_stage_stream", 1.2),
+            {
+                name = "setup_pursuit_stage_and_spawn_car",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if not stateSys or not garageSys or not pursuitSys or not driftSys then
+                        return "abort", "Missing required systems for pursuit_hud_roadblock_spikes"
+                    end
+                    if not ctx.data.inited then
+                        ctx.data.inited = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    local v = ctx.data.normalVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand
+                            ctx.data.normalVeh = v
+                            garageSys:StageShowcaseVehicle(v, 3, 0, 5.0, 0.0)
+                            v:ForceBrakesUntilStoppedOrFor(1.5)
+                            garageSys:MountPlayerInVehicle(v)
+                            driftSys:EnsureTickLoopStarted()
+                            return "wait"
+                        end
+                        return "wait"
+                    end
+                    if not v:IsPlayerMounted() then
+                        garageSys:MountPlayerInVehicle(v)
+                        return "wait"
+                    end
+                    if pursuitSys:IsPlayerVehicleSpikeProof(v) then
+                        return "abort", "Normal tire Hella unexpectedly flagged spike-proof"
+                    end
+                    return "done", "Mounted normal-tire Hella on verified city road"
+                end
+            },
+            helpers.waitDelayStep("wait_after_mount", 0.6),
+            {
+                name = "trigger_heat2_and_verify_pursuit_hud",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                    if not pursuitSys or not hudSys or not prevSys then
+                        return "abort", "Missing pursuit/hud/prevention system"
+                    end
+                    if not ctx.data.heatQueued then
+                        ctx.data.heatQueued = true
+                        pursuitSys:TriggerWantedLevelForTest(2)
+                        return "wait"
+                    end
+                    if not pursuitSys:IsPursuitActive() or not hudSys:IsPursuitHudVisible() then
+                        if ctx.stepElapsed > 10.0 then
+                            return "abort", string.format("Pursuit HUD did not activate: heat=%d active=%s hudVis=%s hudAtt=%s pRoot=%s state=%d gate=[%s]", prevSys:GetHeatStageAsInt(), tostring(pursuitSys:IsPursuitActive()), tostring(hudSys:IsPursuitHudVisible()), tostring(hudSys:IsOverlayAttached()), tostring(hudSys:IsPursuitRootDefined()), pursuitSys:GetPursuitStateInt(), pursuitSys:GetHudGateDebug())
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.recordedInfractions then
+                        ctx.data.recordedInfractions = true
+                        pursuitSys:RecordInfraction("SPEEDING", 500)
+                        pursuitSys:RecordInfraction("DAMAGE TO PROPERTY", 1250)
+                        pursuitSys:RecordInfraction("RAMMING NCPD", 2500)
+                        return "wait"
+                    end
+                    local op = hudSys:GetPursuitHudOpacity()
+                    local infr = pursuitSys:GetInfractionsCount()
+                    local cost = pursuitSys:GetCostToState()
+                    local bounty = pursuitSys:GetBounty()
+                    if op < 0.95 then
+                        return "abort", string.format("Pursuit HUD opacity too low: %.2f", op)
+                    end
+                    if infr < 3 or cost < 4250 or bounty <= cost then
+                        return "abort", string.format("Infraction/Cost/Bounty mismatch: infr=%d cost=%d bounty=%d", infr, cost, bounty)
+                    end
+                    return "done", string.format("Pursuit HUD visible (op=%.2f) header='%s' infr=%d cost=$%d bounty=$%d", op, hudSys:GetPursuitHeaderText(), infr, cost, bounty)
+                end
+            },
+            helpers.waitDelayStep("wait_pursuit_hud_render", 0.6),
+            helpers.requestScreenshotStep(name, "pursuit_hud_active", { requireCapture = true }),
+            {
+                name = "spawn_dynamic_roadblock_and_stage_view",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local v = ctx.data.normalVeh
+                    if not pursuitSys or not v or not v:IsAttached() then
+                        return "abort", "Missing pursuitSys or mounted car"
+                    end
+                    if pursuitSys:GetActiveSpikeStripCount() < 1 then
+                        if not pursuitSys:IsRoadblockSpawnPending() then
+                            ctx.data.rbAttempts = (ctx.data.rbAttempts or 0) + 1
+                            if ctx.data.rbAttempts > 5 then
+                                return "abort", "SpawnRoadblockForTest failed after 5 attempts"
+                            end
+                            local reqId = pursuitSys:SpawnRoadblockForTest(22.0, 75.0)
+                            if reqId == 0 then
+                                return "abort", "SpawnRoadblockForTest returned requestID=0"
+                            end
+                        end
+                        return "wait"
+                    end
+                    -- Cruiser & 3D spike strip are already placed broadside 16m directly ahead of player car (no long teleport fade!)
+                    local c = pursuitSys:GetActiveSpikeStripCenter(0)
+                    local vFwd = v:GetWorldForward()
+                    local fLen = math.sqrt(vFwd.x * vFwd.x + vFwd.y * vFwd.y)
+                    local fx = fLen > 0.001 and (vFwd.x / fLen) or 0.0
+                    local fy = fLen > 0.001 and (vFwd.y / fLen) or 1.0
+                    ctx.data.stripCenter = { x = c.x, y = c.y, z = c.z }
+                    ctx.data.stripNorm = { x = fx, y = fy }
+                    ctx.data.approachYaw = math.deg(math.atan2(fy, fx)) - 90.0
+                    v:ForceBrakesUntilStoppedOrFor(0.5)
+                    return "done", string.format("Roadblock spawned 16m ahead (activeStrips=%d, side=%.0f, center=%.1f,%.1f,%.1f)", pursuitSys:GetActiveSpikeStripCount(), pursuitSys:GetActiveSpikeStripSideSign(0), c.x, c.y, c.z)
+                end
+            },
+            helpers.waitDelayStep("wait_roadblock_visual_settle", 1.5),
+            helpers.requestScreenshotStep(name, "roadblock_spike_strip_3d", { requireCapture = true }),
+            {
+                name = "drive_normal_car_across_spike_strip",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local v = ctx.data.normalVeh
+                    if not pursuitSys or not v or not v:IsAttached() then
+                        return "abort", "Missing pursuitSys or normalVeh"
+                    end
+                    local c = ctx.data.stripCenter
+                    local n = ctx.data.stripNorm
+                    local yaw = ctx.data.approachYaw or 0.0
+                    -- Smooth real-time 4.5 m/s roll right across the spike strip (stop immediately on puncture so car stays upright!)
+                    local dist = -3.8 + (ctx.stepElapsed * 4.5)
+                    if dist <= 4.2 then
+                        local pos = Vector4.new(c.x + n.x * dist, c.y + n.y * dist, c.z + 0.18, 1.0)
+                        Game.GetTeleportationFacility():Teleport(v, pos, EulerAngles.new(0.0, 0.0, yaw))
+                    end
+                    local hits = pursuitSys:GetSpikeStripsHitCount()
+                    local popped = pursuitSys:GetBrokenTiresPoppedCount()
+                    if hits >= 1 and popped >= 1 then
+                        ctx.data.poppedBeforeKnobby = popped
+                        v:ForceBrakesUntilStoppedOrFor(3.0)
+                        return "done", string.format("Swept OBB punctured normal tires! hits=%d popped=%d dbg=[%s] ticker='%s'", hits, popped, pursuitSys:GetLastTireToggleDebug(), pursuitSys:GetLastTickerText())
+                    end
+                    if ctx.stepElapsed > 3.5 then
+                        return "abort", string.format("Normal car crossed strip without puncture (hits=%d popped=%d activeStrips=%d tireDbg=[%s])", hits, popped, pursuitSys:GetActiveSpikeStripCount(), pursuitSys:GetLastTireToggleDebug())
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_flat_tire_render", 0.9),
+            helpers.requestScreenshotStep(name, "spike_strip_flat_tire", { requireCapture = true }),
+            {
+                name = "verify_knobby_spike_immunity",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local kv = ctx.data.normalVeh
+                    if not stateSys or not garageSys or not pursuitSys or not kv or not kv:IsAttached() then
+                        return "abort", "Missing systems or mounted vehicle for knobby immunity test"
+                    end
+                    if not ctx.data.equippedKnobbies then
+                        ctx.data.equippedKnobbies = true
+                        stateSys:SetSlotTireSidewall(3, 3)
+                        garageSys:ApplyPersistedSlotCustomizations(kv)
+                        if not pursuitSys:IsPlayerVehicleSpikeProof(kv) then
+                            return "abort", "Knobby-equipped Slot 3 Hella not recognized as spike-proof"
+                        end
+                        return "wait"
+                    end
+                    -- Reuse existing active roadblock strip (resetting its poppedMask) or spawn one if pruned!
+                    local curStrips = pursuitSys:GetActiveSpikeStripCount()
+                    if curStrips < 1 then
+                        if not pursuitSys:IsRoadblockSpawnPending() then
+                            ctx.data.kRbAttempts = (ctx.data.kRbAttempts or 0) + 1
+                            if ctx.data.kRbAttempts > 5 then
+                                return "abort", "Knobby roadblock spawn failed after 5 attempts"
+                            end
+                            pursuitSys:SpawnRoadblockForTest(22.0, 75.0)
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.kStripReset then
+                        ctx.data.kStripReset = true
+                        pursuitSys:ResetActiveSpikeStripsForTest()
+                        ctx.data.kCrossStart = ctx.stepElapsed
+                        local c0 = pursuitSys:GetActiveSpikeStripCenter(0)
+                        ctx.data.kCenter = { x = c0.x, y = c0.y, z = c0.z }
+                        return "wait"
+                    end
+                    local c = ctx.data.kCenter or ctx.data.stripCenter
+                    local n = ctx.data.stripNorm
+                    local yaw = ctx.data.approachYaw or 0.0
+                    local kElapsed = ctx.stepElapsed - (ctx.data.kCrossStart or ctx.stepElapsed)
+                    local dist = -3.8 + (kElapsed * 4.5)
+                    if dist <= 4.2 then
+                        Game.GetTeleportationFacility():Teleport(kv, Vector4.new(c.x + n.x * dist, c.y + n.y * dist, c.z + 0.22, 1.0), EulerAngles.new(0.0, 0.0, yaw))
+                    end
+                    local poppedNow = pursuitSys:GetBrokenTiresPoppedCount()
+                    local poppedBefore = ctx.data.poppedBeforeKnobby or 0
+                    if poppedNow > poppedBefore then
+                        return "abort", string.format("Knobby-equipped vehicle suffered a flat tire! popped=%d->%d", poppedBefore, poppedNow)
+                    end
+                    local defl = pursuitSys:GetSpikeStripsDeflectedCount()
+                    if defl >= 1 then
+                        return "done", string.format("Off-Road Knobbies rolled over spikes with 0 new punctures! deflected=%d ticker='%s'", defl, pursuitSys:GetLastTickerText())
+                    end
+                    if kElapsed > 3.5 then
+                        return "abort", string.format("Knobby car crossed strip without triggering deflection (activeStrips=%d)", curStrips)
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "evade_and_verify_summary_and_facts",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                    if not pursuitSys or not hudSys or not stateSys or not prevSys then
+                        return "abort", "Missing systems for evade check"
+                    end
+                    if not ctx.data.deescSent or (prevSys:GetHeatStageAsInt() > 0 and ctx.stepElapsed > (ctx.data.lastDeescT or 0.0) + 1.0) then
+                        ctx.data.deescSent = true
+                        ctx.data.lastDeescT = ctx.stepElapsed
+                        pursuitSys:ClearWantedLevelForTest()
+                        return "wait"
+                    end
+                    if not hudSys:GetPursuitSummaryVisible() then
+                        return "wait"
+                    end
+                    local bestB = stateSys:GetFact(CName.new("cb2079_best_pursuit_bounty"))
+                    local totInfr = stateSys:GetFact(CName.new("cb2079_total_infractions"))
+                    if bestB <= 0 or totInfr <= 0 then
+                        return "abort", string.format("Pursuit facts did not persist: bestBounty=%d totalInfr=%d", bestB, totInfr)
+                    end
+                    return "done", string.format("PURSUIT EVADED summary visible! bestBounty=$%d totalInfr=%d header='%s'", bestB, totInfr, hudSys:GetPursuitHeaderText())
+                end
+            },
+            {
+                name = "cleanup_pursuit_scenario",
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(3)
+                    end
+                    if garageSys then
+                        garageSys:DespawnShowcaseVehicle(3)
+                    end
+                    ctx.data.normalVeh = nil
+                    ctx.data.knobbyVeh = nil
+                    return "done", "Cleaned up pursuit_hud_roadblock_spikes"
+                end
+            },
+            helpers.waitDelayStep("wait_post_pursuit", 0.8)
         }
     end
 

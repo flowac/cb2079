@@ -597,6 +597,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 hudSys.ShowBanner("DRIFT WIPED - COLLISION");
             }
         }
+        let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(this.GetGameInstance());
+        if IsDefined(pursuitSys) {
+            pursuitSys.QueueForwardPlayerImpact(veh);
+        }
     }
 
     private func ApplyVehicleDeltaV(veh: ref<VehicleObject>, deltaVel: Vector4) -> Void {
@@ -744,6 +748,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         }
         if IsDefined(garageSys) {
             garageSys.TryWakeSpinnerIfWithinRange(player);
+        }
+        let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(gi);
+        if IsDefined(pursuitSys) {
+            pursuitSys.OnPursuitTick(player, veh, this.m_driftAngleDeg, dt);
         }
 
         // Tick standstill NOS purge outside player-mounted branch so GITL tests tick down cleanly on foot too

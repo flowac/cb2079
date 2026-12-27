@@ -9,6 +9,7 @@ resource:
   scope:
     cb2079_props:
       - base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh
+      - base\vehicles\cb2079\props\cb2079_spike_strip.mesh
     cb2079_decals:
       - base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh
       - base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh
@@ -71,3 +72,5 @@ resource:
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_drift_tuner.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_turbo.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_spinner.app
+    cb2079_police_appearances:
+      - base\vehicles\cb2079\police\cb2079_ncpd_roadblock_spike.app

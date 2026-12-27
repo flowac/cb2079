@@ -33,6 +33,23 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     private let m_lastSlipInt: Int32;
     private let m_lastNosInt: Int32;
     private let m_lastBustPct: Int32;
+    private let m_pursuitRoot: ref<inkCanvas>;
+    private let m_pursuitTopBar: ref<inkRectangle>;
+    private let m_pursuitHeaderText: ref<inkText>;
+    private let m_pursuitStatsText: ref<inkText>;
+    private let m_pursuitBarTrack: ref<inkRectangle>;
+    private let m_pursuitBarFill: ref<inkRectangle>;
+    private let m_pursuitBarLabel: ref<inkText>;
+    private let m_pursuitTickerText: ref<inkText>;
+    private let m_pursuitVisible: Bool;
+    private let m_pursuitSummaryMode: Bool;
+    private let m_pursuitOpacity: Float;
+    private let m_lastPursuitHeader: String;
+    private let m_lastPursuitStats: String;
+    private let m_lastPursuitBarLabel: String;
+    private let m_lastPursuitTicker: String;
+    private let m_lastPursuitBarWidth: Float;
+    private let m_lastPursuitBarMode: Int32;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079HudSystem> {
         let sc: ref<ScriptableSystemsContainer> = GameInstance.GetScriptableSystemsContainer(gi);
@@ -59,6 +76,12 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
                 hParent.RemoveChild(this.m_ecuHintRoot);
             }
         }
+        if IsDefined(this.m_pursuitRoot) {
+            let pParent: wref<inkCompoundWidget> = this.m_pursuitRoot.GetParentWidget() as inkCompoundWidget;
+            if IsDefined(pParent) {
+                pParent.RemoveChild(this.m_pursuitRoot);
+            }
+        }
         this.m_rootCanvas = null;
         this.m_rootHops = 0;
         this.m_regCalls = 0;
@@ -79,6 +102,23 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         this.m_ecuHintLastText = "";
         this.m_overlayVisible = false;
         this.m_hasRenderedTelemetry = false;
+        this.m_pursuitRoot = null;
+        this.m_pursuitTopBar = null;
+        this.m_pursuitHeaderText = null;
+        this.m_pursuitStatsText = null;
+        this.m_pursuitBarTrack = null;
+        this.m_pursuitBarFill = null;
+        this.m_pursuitBarLabel = null;
+        this.m_pursuitTickerText = null;
+        this.m_pursuitVisible = false;
+        this.m_pursuitSummaryMode = false;
+        this.m_pursuitOpacity = 0.0;
+        this.m_lastPursuitHeader = "";
+        this.m_lastPursuitStats = "";
+        this.m_lastPursuitBarLabel = "";
+        this.m_lastPursuitTicker = "";
+        this.m_lastPursuitBarWidth = -1.0;
+        this.m_lastPursuitBarMode = -1;
     }
 
     public func ShowBanner(messageText: String) -> Void {
@@ -138,6 +178,12 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
             let oldHParent: wref<inkCompoundWidget> = this.m_ecuHintRoot.GetParentWidget() as inkCompoundWidget;
             if IsDefined(oldHParent) {
                 oldHParent.RemoveChild(this.m_ecuHintRoot);
+            }
+        }
+        if IsDefined(this.m_pursuitRoot) {
+            let oldPParent: wref<inkCompoundWidget> = this.m_pursuitRoot.GetParentWidget() as inkCompoundWidget;
+            if IsDefined(oldPParent) {
+                oldPParent.RemoveChild(this.m_pursuitRoot);
             }
         }
         this.m_rootCanvas = topCompound;
@@ -267,6 +313,82 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         this.m_ecuHintText = hintTxt;
         this.m_ecuHintVisible = false;
         this.m_ecuHintLastText = "";
+
+        // NFS MW-style Tactical Pursuit HUD Strip (TopCenter, clear of minimap/wanted stars/hud2079_root/subtitles)
+        let existingPursuit: ref<inkWidget> = parentRoot.GetWidgetByPathName(n"hud2079_pursuit_root");
+        if IsDefined(existingPursuit) {
+            parentRoot.RemoveChild(existingPursuit);
+        }
+        let pRoot: ref<inkCanvas> = new inkCanvas();
+        pRoot.SetName(n"hud2079_pursuit_root");
+        pRoot.SetAnchor(inkEAnchor.TopCenter);
+        let pAp: Vector2;
+        pAp.X = 0.5;
+        pAp.Y = 0.0;
+        pRoot.SetAnchorPoint(pAp);
+        pRoot.SetMargin(this.MakeMargin(0.0, 28.0, 0.0, 0.0));
+        pRoot.SetSize(660.0, 148.0);
+        pRoot.SetOpacity(1.0);
+        pRoot.SetVisible(false);
+
+        let pBg: ref<inkRectangle> = new inkRectangle();
+        pBg.SetName(n"hud2079_pursuit_bg");
+        pBg.SetAnchor(inkEAnchor.TopLeft);
+        pBg.SetSize(660.0, 148.0);
+        pBg.SetTintColor(this.MakeColor(0.03, 0.04, 0.08, 0.84));
+        pBg.Reparent(pRoot);
+
+        let pTopBar: ref<inkRectangle> = new inkRectangle();
+        pTopBar.SetName(n"hud2079_pursuit_topbar");
+        pTopBar.SetAnchor(inkEAnchor.TopLeft);
+        pTopBar.SetSize(660.0, 4.0);
+        pTopBar.SetTintColor(this.MakeColor(1.0, 0.16, 0.22, 0.98));
+        pTopBar.Reparent(pRoot);
+        this.m_pursuitTopBar = pTopBar;
+
+        let pBotBar: ref<inkRectangle> = new inkRectangle();
+        pBotBar.SetName(n"hud2079_pursuit_botbar");
+        pBotBar.SetAnchor(inkEAnchor.TopLeft);
+        pBotBar.SetMargin(this.MakeMargin(0.0, 146.0, 0.0, 0.0));
+        pBotBar.SetSize(660.0, 2.0);
+        pBotBar.SetTintColor(this.MakeColor(1.0, 0.58, 0.12, 0.72));
+        pBotBar.Reparent(pRoot);
+
+        this.m_pursuitHeaderText = this.CreateHudLine(pRoot, n"hud2079_pursuit_header", 10.0, 23, this.MakeColor(1.0, 0.94, 0.72, 1.0));
+        this.m_pursuitStatsText = this.CreateHudLine(pRoot, n"hud2079_pursuit_stats", 42.0, 20, this.MakeColor(0.24, 0.94, 1.0, 1.0));
+
+        let pTrack: ref<inkRectangle> = new inkRectangle();
+        pTrack.SetName(n"hud2079_pursuit_bar_track");
+        pTrack.SetAnchor(inkEAnchor.TopLeft);
+        pTrack.SetMargin(this.MakeMargin(18.0, 74.0, 0.0, 0.0));
+        pTrack.SetSize(624.0, 20.0);
+        pTrack.SetTintColor(this.MakeColor(0.06, 0.08, 0.14, 0.94));
+        pTrack.Reparent(pRoot);
+        this.m_pursuitBarTrack = pTrack;
+
+        let pFill: ref<inkRectangle> = new inkRectangle();
+        pFill.SetName(n"hud2079_pursuit_bar_fill");
+        pFill.SetAnchor(inkEAnchor.TopLeft);
+        pFill.SetMargin(this.MakeMargin(18.0, 74.0, 0.0, 0.0));
+        pFill.SetSize(0.0, 20.0);
+        pFill.SetTintColor(this.MakeColor(1.0, 0.58, 0.08, 0.96));
+        pFill.Reparent(pRoot);
+        this.m_pursuitBarFill = pFill;
+
+        this.m_pursuitBarLabel = this.CreateHudLine(pRoot, n"hud2079_pursuit_bar_label", 74.0, 16, this.MakeColor(1.0, 1.0, 1.0, 1.0));
+        this.m_pursuitTickerText = this.CreateHudLine(pRoot, n"hud2079_pursuit_ticker", 104.0, 22, this.MakeColor(1.0, 0.68, 0.14, 1.0));
+
+        parentRoot.AddChildWidget(pRoot);
+        this.m_pursuitRoot = pRoot;
+        this.m_pursuitVisible = false;
+        this.m_pursuitSummaryMode = false;
+        this.m_pursuitOpacity = 0.0;
+        this.m_lastPursuitHeader = "";
+        this.m_lastPursuitStats = "";
+        this.m_lastPursuitBarLabel = "";
+        this.m_lastPursuitTicker = "";
+        this.m_lastPursuitBarWidth = -1.0;
+        this.m_lastPursuitBarMode = -1;
     }
 
     private func CreateHudLine(parent: ref<inkCanvas>, name: CName, yOffset: Float, fontSize: Int32, color: HDRColor) -> ref<inkText> {
@@ -318,6 +440,100 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     public func GetNosBarFillWidth() -> Float { return this.m_nosBarFillWidth; }
     public func IsNosBarVisible() -> Bool { return this.m_overlayVisible && IsDefined(this.m_nosBarFill); }
     public func IsNosBarActive() -> Bool { return this.m_nosBarActive; }
+    public func IsPursuitHudVisible() -> Bool { return this.m_pursuitVisible && IsDefined(this.m_pursuitRoot); }
+    public func IsPursuitRootDefined() -> Bool { return IsDefined(this.m_pursuitRoot); }
+    public func GetPursuitHudOpacity() -> Float { return this.m_pursuitOpacity; }
+    public func GetPursuitHeaderText() -> String { return this.m_lastPursuitHeader; }
+    public func GetPursuitStatsText() -> String { return this.m_lastPursuitStats; }
+    public func GetPursuitTickerText() -> String { return this.m_lastPursuitTicker; }
+    public func GetPursuitSummaryVisible() -> Bool { return this.m_pursuitVisible && this.m_pursuitSummaryMode; }
+    public func GetPursuitBarWidth() -> Float { return this.m_lastPursuitBarWidth; }
+
+    public func HidePursuitHud() -> Void {
+        if !this.m_pursuitVisible {
+            return;
+        }
+        this.m_pursuitVisible = false;
+        this.m_pursuitSummaryMode = false;
+        this.m_pursuitOpacity = 0.0;
+        let root: ref<inkCanvas> = this.m_pursuitRoot;
+        if IsDefined(root) {
+            root.SetVisible(false);
+        }
+    }
+
+    public func UpdatePursuitHud(
+        visible: Bool,
+        summaryMode: Bool,
+        headerText: String,
+        statsText: String,
+        barLabel: String,
+        barFrac: Float,
+        barMode: Int32,
+        tickerText: String
+    ) -> Void {
+        if !visible {
+            this.HidePursuitHud();
+            return;
+        }
+        let root: ref<inkCanvas> = this.m_pursuitRoot;
+        if !IsDefined(root) {
+            return;
+        }
+        let visChanged: Bool = !this.m_pursuitVisible || (summaryMode != this.m_pursuitSummaryMode);
+        this.m_pursuitVisible = true;
+        this.m_pursuitSummaryMode = summaryMode;
+        this.m_pursuitOpacity = 1.0;
+        if visChanged {
+            root.SetOpacity(1.0);
+            root.SetVisible(true);
+        }
+        if visChanged || NotEquals(headerText, this.m_lastPursuitHeader) {
+            this.m_lastPursuitHeader = headerText;
+            let hw: ref<inkText> = this.m_pursuitHeaderText;
+            if IsDefined(hw) { hw.SetText(headerText); }
+        }
+        if visChanged || NotEquals(statsText, this.m_lastPursuitStats) {
+            this.m_lastPursuitStats = statsText;
+            let sw: ref<inkText> = this.m_pursuitStatsText;
+            if IsDefined(sw) { sw.SetText(statsText); }
+        }
+        if visChanged || NotEquals(barLabel, this.m_lastPursuitBarLabel) {
+            this.m_lastPursuitBarLabel = barLabel;
+            let blw: ref<inkText> = this.m_pursuitBarLabel;
+            if IsDefined(blw) { blw.SetText(barLabel); }
+        }
+        if visChanged || NotEquals(tickerText, this.m_lastPursuitTicker) {
+            this.m_lastPursuitTicker = tickerText;
+            let tw: ref<inkText> = this.m_pursuitTickerText;
+            if IsDefined(tw) { tw.SetText(tickerText); }
+        }
+        let fillW: Float = ClampF(barFrac, 0.0, 1.0) * 624.0;
+        if visChanged || AbsF(fillW - this.m_lastPursuitBarWidth) >= 1.0 {
+            this.m_lastPursuitBarWidth = fillW;
+            let fw: ref<inkRectangle> = this.m_pursuitBarFill;
+            if IsDefined(fw) { fw.SetSize(MaxF(0.0, fillW), 20.0); }
+        }
+        if visChanged || barMode != this.m_lastPursuitBarMode {
+            this.m_lastPursuitBarMode = barMode;
+            let fw2: ref<inkRectangle> = this.m_pursuitBarFill;
+            let tb: ref<inkRectangle> = this.m_pursuitTopBar;
+            let barCol: HDRColor = this.MakeColor(1.0, 0.58, 0.08, 0.96);
+            let topCol: HDRColor = this.MakeColor(1.0, 0.22, 0.24, 0.98);
+            if barMode == 1 {
+                barCol = this.MakeColor(0.10, 0.92, 0.68, 0.96);
+                topCol = this.MakeColor(0.10, 0.92, 0.78, 0.98);
+            } else if barMode == 2 {
+                barCol = this.MakeColor(1.0, 0.14, 0.18, 1.0);
+                topCol = this.MakeColor(1.0, 0.10, 0.14, 1.0);
+            } else if barMode == 3 {
+                barCol = this.MakeColor(0.22, 1.0, 0.44, 0.96);
+                topCol = this.MakeColor(0.22, 1.0, 0.44, 0.98);
+            }
+            if IsDefined(fw2) { fw2.SetTintColor(barCol); }
+            if IsDefined(tb) { tb.SetTintColor(topCol); }
+        }
+    }
 
     public func UpdateNosBar(nosCharge: Float, maxNos: Float, nosActive: Bool) -> Void {
         let denom: Float = maxNos > 1.0 ? maxNos : 100.0;

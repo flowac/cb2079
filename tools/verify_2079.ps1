@@ -71,6 +71,15 @@ if (-not [System.IO.File]::Exists($reqFile)) {
     if ($reqText -notmatch 'class\s+Cb2079AiRivalSpawnedRequest\s+extends\s+ScriptableSystemRequest') {
         Add-Failure 'Check0' 'Edgerunners2079Requests.reds missing Cb2079AiRivalSpawnedRequest.'
     }
+    if ($reqText -notmatch 'class\s+Cb2079PursuitDamageRequest\s+extends\s+ScriptableSystemRequest') {
+        Add-Failure 'Check0' 'Edgerunners2079Requests.reds missing Cb2079PursuitDamageRequest.'
+    }
+    if ($reqText -notmatch 'class\s+Cb2079PursuitVehicleEventRequest\s+extends\s+ScriptableSystemRequest') {
+        Add-Failure 'Check0' 'Edgerunners2079Requests.reds missing Cb2079PursuitVehicleEventRequest.'
+    }
+    if ($reqText -notmatch 'class\s+Cb2079RoadblockSpawnedRequest\s+extends\s+ScriptableSystemRequest') {
+        Add-Failure 'Check0' 'Edgerunners2079Requests.reds missing Cb2079RoadblockSpawnedRequest.'
+    }
 }
 
 $structNames = @(
@@ -469,7 +478,8 @@ $ammoYaml   = Join-Path $TweaksDir 'cb2079_zero_ammo.yaml'
 $ecuYaml    = Join-Path $TweaksDir 'cb2079_ecu_interactions.yaml'
 
 $wheelSizeYaml = Join-Path $TweaksDir 'cb2079_wheel_sizes.yaml'
-foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml)) {
+$pursuitRbYaml = Join-Path $TweaksDir 'cb2079_pursuit_roadblocks.yaml'
+foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml, $pursuitRbYaml)) {
     if (-not [System.IO.File]::Exists($yf)) {
         Add-Failure 'Check2' "Missing TweakXL YAML file: $yf"
     } else {
@@ -534,6 +544,15 @@ if ([System.IO.File]::Exists($beaterYaml)) {
     }
     if ($beaterText -notmatch '(?m)^Vehicle\.cb2079_ai_rival_ncpd:\s*$') {
         Add-Failure 'Check2' 'cb2079_beater_upgrades.yaml missing non-ownable Vehicle.cb2079_ai_rival_ncpd.'
+    }
+}
+if ([System.IO.File]::Exists($pursuitRbYaml)) {
+    $prbText = [System.IO.File]::ReadAllText($pursuitRbYaml)
+    if ($prbText -notmatch '(?m)^Vehicle\.cb2079_ncpd_roadblock_spike:\s*$') {
+        Add-Failure 'Check2' 'cb2079_pursuit_roadblocks.yaml missing Vehicle.cb2079_ncpd_roadblock_spike.'
+    }
+    if ($prbText -match 'Vehicle\.vehicle_list\.list') {
+        Add-Failure 'Check2' 'cb2079_pursuit_roadblocks.yaml MUST NOT append non-ownable police cruiser to Vehicle.vehicle_list.list.'
     }
 }
 
@@ -667,7 +686,8 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_tsw_thick_fl',  'cb2079_tsw_thick_fr',  'cb2079_tsw_thick_bl',  'cb2079_tsw_thick_br',
         'cb2079_tswsh_thick_fl','cb2079_tswsh_thick_fr','cb2079_tswsh_thick_bl','cb2079_tswsh_thick_br',
         'cb2079_tsw_knob_fl',   'cb2079_tsw_knob_fr',   'cb2079_tsw_knob_bl',   'cb2079_tsw_knob_br',
-        'cb2079_tswsh_knob_fl', 'cb2079_tswsh_knob_fr', 'cb2079_tswsh_knob_bl', 'cb2079_tswsh_knob_br'
+        'cb2079_tswsh_knob_fl', 'cb2079_tswsh_knob_fr', 'cb2079_tswsh_knob_bl', 'cb2079_tswsh_knob_br',
+        'cb2079_spike_strip_f', 'cb2079_spike_strip_b', 'cb2079_spike_light_f', 'cb2079_spike_light_b'
     )
     foreach ($fName in $usedFacts) {
         if ($nonFactCNames -contains $fName) {
@@ -1579,8 +1599,77 @@ Assert-Eq (Eval-SlotConfigRec 'Vehicle.cb2079_hella_t1' 2 0 2) 'Vehicle.cb2079_h
 Assert-Eq (Eval-SidewallZPreviewMm 3 0 0.35) 84 '3o.8 Knobby zPreview on stock Hella lifts +84mm before re-summon'
 Assert-Eq (Eval-SidewallZPreviewMm 3 3 0.35) 0 '3o.9 Knobby zPreview is 0mm once spawned on _wkn record'
 
+# 3p. NFS MW Pursuit State Machine, Dedupe, Swept 2D OBB Spike Intersection & Knobby Spike Immunity
+function Eval-PursuitTransition {
+    param([string]$CurState, [bool]$IsChasing, [int]$Heat, [bool]$IsBlinking, [bool]$BustedLatched)
+    if ($IsChasing -and $Heat -gt 0) {
+        if ($IsBlinking) { return 'Evading' }
+        return 'Active'
+    }
+    if ($CurState -eq 'Active' -or $CurState -eq 'Evading') {
+        if ($BustedLatched) { return 'Busted' }
+        return 'Escaped'
+    }
+    return $CurState
+}
+function Eval-EntityDedupe {
+    param([double]$LastTime, [double]$NowTime, [double]$Cooldown)
+    return (($NowTime - $LastTime) -ge $Cooldown)
+}
+function Eval-SweptObb2D {
+    param(
+        [double]$P0x, [double]$P0y, [double]$P1x, [double]$P1y,
+        [double]$Cx, [double]$Cy, [double]$Ux, [double]$Uy, [double]$Vx, [double]$Vy,
+        [double]$HalfU, [double]$HalfV
+    )
+    $u0 = ($P0x - $Cx) * $Ux + ($P0y - $Cy) * $Uy
+    $v0 = ($P0x - $Cx) * $Vx + ($P0y - $Cy) * $Vy
+    $u1 = ($P1x - $Cx) * $Ux + ($P1y - $Cy) * $Uy
+    $v1 = ($P1x - $Cx) * $Vx + ($P1y - $Cy) * $Vy
+    $tMin = 0.0; $tMax = 1.0
+    $du = $u1 - $u0
+    if ([Math]::Abs($du) -lt 0.00001) {
+        if ($u0 -lt -$HalfU -or $u0 -gt $HalfU) { return $false }
+    } else {
+        $tu1 = (-$HalfU - $u0) / $du; $tu2 = ($HalfU - $u0) / $du
+        if ($tu1 -gt $tu2) { $tmp = $tu1; $tu1 = $tu2; $tu2 = $tmp }
+        $tMin = [Math]::Max($tMin, $tu1); $tMax = [Math]::Min($tMax, $tu2)
+        if ($tMin -gt $tMax) { return $false }
+    }
+    $dv = $v1 - $v0
+    if ([Math]::Abs($dv) -lt 0.00001) {
+        if ($v0 -lt -$HalfV -or $v0 -gt $HalfV) { return $false }
+    } else {
+        $tv1 = (-$HalfV - $v0) / $dv; $tv2 = ($HalfV - $v0) / $dv
+        if ($tv1 -gt $tv2) { $tmp = $tv1; $tv1 = $tv2; $tv2 = $tmp }
+        $tMin = [Math]::Max($tMin, $tv1); $tMax = [Math]::Min($tMax, $tv2)
+        if ($tMin -gt $tMax) { return $false }
+    }
+    return ($tMax -ge $tMin -and $tMax -ge 0.0 -and $tMin -le 1.0)
+}
+function Eval-SpikeTireOutcome {
+    param([bool]$HitObb, [int]$TireSidewall, [int]$PhysicsRadiusClass)
+    if (-not $HitObb) { return 'NONE' }
+    if ($TireSidewall -eq 3 -or $PhysicsRadiusClass -eq 3) { return 'DEFLECTED_KNOBBY' }
+    return 'POPPED'
+}
+
+Assert-Eq (Eval-PursuitTransition 'Idle' $true 2 $false $false) 'Active' '3p.1 Direct Heat_2+ jump enters Active pursuit immediately'
+Assert-Eq (Eval-PursuitTransition 'Active' $true 2 $true $false) 'Evading' '3p.2 Blinking stars transition pursuit to Evading'
+Assert-Eq (Eval-PursuitTransition 'Evading' $false 0 $false $false) 'Escaped' '3p.3 De-escalation without bust latch transitions to Escaped'
+Assert-Eq (Eval-PursuitTransition 'Active' $false 0 $false $true) 'Busted' '3p.4 Busted latch blocks false Escaped on PreventionForceDeescalateRequest'
+Assert-Eq (Eval-EntityDedupe 10.0 11.0 1.5) $false '3p.5 Same-EntityID impact within 1.5s is deduplicated'
+Assert-Eq (Eval-EntityDedupe 10.0 11.6 1.5) $true '3p.6 Same-EntityID impact after 1.5s is accepted'
+# High-speed 50 m/s (2.0m per 0.04s tick) crossing strip at center (0,0), axis u=(0,1), v=(1,0), halfU=2.1, halfV=0.28
+Assert-Eq (Eval-SweptObb2D -1.0 0.0 1.0 0.0 0.0 0.0 0.0 1.0 1.0 0.0 2.1 0.28) $true '3p.7 Swept 2D OBB catches 50 m/s wheel crossing without tunneling'
+Assert-Eq (Eval-SweptObb2D -1.0 2.6 1.0 2.6 0.0 0.0 0.0 1.0 1.0 0.0 2.1 0.28) $false '3p.8 Near-miss passing past strip end (u=2.6 > 2.1) registers clean dodge'
+Assert-Eq (Eval-SweptObb2D -0.9 -1.5 0.9 1.5 0.0 0.0 0.0 1.0 1.0 0.0 2.1 0.28) $true '3p.9 Oblique crossing catches wheel intersecting OBB'
+Assert-Eq (Eval-SpikeTireOutcome $true 0 0) 'POPPED' '3p.10 Normal tires pop when crossing active spike strip'
+Assert-Eq (Eval-SpikeTireOutcome $true 3 0) 'DEFLECTED_KNOBBY' '3p.11 Off-Road Knobbies (tireSidewall=3) are 100% spike-proof'
+Assert-Eq (Eval-SpikeTireOutcome $true 0 3) 'DEFLECTED_KNOBBY' '3p.12 Spawned _wkn record (radiusClass=3) is 100% spike-proof'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3o) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3p) passed.'
 }
 
 # ===========================================================================

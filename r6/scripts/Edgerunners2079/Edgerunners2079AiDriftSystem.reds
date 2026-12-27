@@ -968,5 +968,26 @@ protected func SpawnRequestFinished(requestResult: SpawnRequestResult) -> Void {
         streetSys.QueueRequest(sreq);
         return;
     }
+    let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(gi);
+    if IsDefined(pursuitSys) && pursuitSys.IsRoadblockSpawnPending() && requestResult.requestID == pursuitSys.GetPendingRoadblockReqId() {
+        let rreq: ref<Cb2079RoadblockSpawnedRequest> = new Cb2079RoadblockSpawnedRequest();
+        rreq.requestId = requestResult.requestID;
+        rreq.success = requestResult.success;
+        if requestResult.success {
+            let m: Int32 = 0;
+            while m < count {
+                let rObj: ref<GameObject> = requestResult.spawnedObjects[m];
+                if IsDefined(rObj) {
+                    let rWh: ref<WheeledObject> = rObj as WheeledObject;
+                    if IsDefined(rWh) {
+                        ArrayPush(rreq.vehicles, rWh);
+                    }
+                }
+                m += 1;
+            }
+        }
+        pursuitSys.QueueRequest(rreq);
+        return;
+    }
     wrappedMethod(requestResult);
 }

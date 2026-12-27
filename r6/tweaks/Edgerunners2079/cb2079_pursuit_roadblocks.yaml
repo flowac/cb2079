@@ -1,0 +1,8 @@
+# Cyberpunk 2079 (Patch 2.51) - Dynamic NCPD Roadblock Spike-Strip Cruiser
+# Non-ownable NCPD prevention cruiser variant inheriting v_standard2_archer_hella_police
+# with custom appearance cb2079_ncpd_roadblock_spike (carrying toggleable 3D spike strips & beacons).
+# Intentionally excluded from player garage ownable vehicle list.
+
+Vehicle.cb2079_ncpd_roadblock_spike:
+  $base: Vehicle.v_standard2_archer_hella_police
+  appearanceName: cb2079_ncpd_roadblock_spike

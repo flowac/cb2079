@@ -625,7 +625,7 @@ private func Cb2079RenderShopPage() -> Void {
                     if isSelSw { this.Cb2079AddOutline(root, 380.0, sy, 870.0, 52.0, 3.0, yellow); }
                     swi += 1;
                 }
-                this.Cb2079AddText(root, "SUMMON OUTDOORS TO APPLY MATCHING TIRE RADIUS & LIFTED KNOBBY PHYSICS.", 380.0, 442.0, 15, muted);
+                this.Cb2079AddText(root, "SUMMON OUTDOORS FOR MATCHING RADIUS. KNOBBIES GRANT 100% NCPD SPIKE-STRIP IMMUNITY.", 380.0, 442.0, 15, muted);
             }
         }
     } else if this.m_cb2079SelectedTab == 2 {

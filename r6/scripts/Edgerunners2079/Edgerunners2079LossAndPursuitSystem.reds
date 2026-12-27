@@ -412,6 +412,12 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
             stateSys.SetFact(Cb2079Facts.TotalBusted(), stateSys.GetFact(Cb2079Facts.TotalBusted()) + 1);
         }
 
+        // Latch Busted BEFORE PreventionForceDeescalateRequest so PursuitSystem never fires a false PURSUIT EVADED
+        let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(gi);
+        if IsDefined(pursuitSys) {
+            pursuitSys.NotifyPlayerBusted();
+        }
+
         // De-escalate NCPD Heat_0
         let prevSys: ref<PreventionSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"PreventionSystem") as PreventionSystem;
         if IsDefined(prevSys) {
@@ -647,7 +653,14 @@ protected cb func OnDeath(evt: ref<gameDeathEvent>) -> Bool {
     }
     let ret: Bool = wrappedMethod(evt);
     if IsDefined(veh) {
-        let lossSys2: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        let gi2: GameInstance = veh.GetGame();
+        if veh.IsPrevention() {
+            let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(gi2);
+            if IsDefined(pursuitSys) {
+                pursuitSys.QueueForwardNcpdVehicleEvent(veh, 1);
+            }
+        }
+        let lossSys2: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi2);
         if IsDefined(lossSys2) {
             lossSys2.TriggerPermanentLoss(veh, false);
         }
@@ -677,7 +690,14 @@ protected cb func OnExplodeEvent(evt: ref<VehicleExplodeEvent>) -> Bool {
             return false;
         }
     }
-    return wrappedMethod(evt);
+    let ret: Bool = wrappedMethod(evt);
+    if IsDefined(veh) && veh.IsPrevention() {
+        let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(veh.GetGame());
+        if IsDefined(pursuitSys) {
+            pursuitSys.QueueForwardNcpdVehicleEvent(veh, 2);
+        }
+    }
+    return ret;
 }
 
 @wrapMethod(VehicleComponent)
@@ -689,7 +709,14 @@ protected cb func OnVehicleDamageStageTurnOffEvent(evt: ref<VehicleDamageStageTu
             return false;
         }
     }
-    return wrappedMethod(evt);
+    let ret: Bool = wrappedMethod(evt);
+    if IsDefined(veh) && veh.IsPrevention() {
+        let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(veh.GetGame());
+        if IsDefined(pursuitSys) {
+            pursuitSys.QueueForwardNcpdVehicleEvent(veh, 2);
+        }
+    }
+    return ret;
 }
 
 @wrapMethod(VehicleComponent)

@@ -73,7 +73,8 @@ $DestructiveScenarios = @(
     'car_mods_visual_showcase',
     'neon_underglow_and_nos_purge',
     'decals_and_wheel_size_ecu',
-    'burnout_street_race_and_ncpd_star'
+    'burnout_street_race_and_ncpd_star',
+    'pursuit_hud_roadblock_spikes'
 )
 
 $BenignLogErrorPatterns = @(

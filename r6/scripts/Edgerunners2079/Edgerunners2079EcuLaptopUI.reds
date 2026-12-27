@@ -1052,7 +1052,7 @@ private func Cb2079RenderEcuConsole() -> Void {
                     if isSelSw { this.Cb2079AddOutline(canvas, 20.0, sy, 780.0, 56.0, 3.0, yellow); }
                     swi += 1;
                 }
-                this.Cb2079AddText(canvas, "SWAPS LIVE ON STOCK RIM BEAD. KNOBBIES INCLUDE LIFTED OFF-ROAD PHYSICS ON RE-SUMMON.", 20.0, 478.0, 14, muted);
+                this.Cb2079AddText(canvas, "SWAPS LIVE ON STOCK RIM BEAD. KNOBBIES: LIFTED PHYSICS + 100% NCPD SPIKE-STRIP IMMUNITY.", 20.0, 478.0, 14, muted);
                 this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 510.0, 420.0, 46.0, activeBg, cyan, 26, slot, 0);
             }
         }

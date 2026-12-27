@@ -98,6 +98,9 @@ foreach ($f in $changedFiles) {
     if ($f -match 'LossAndPursuitSystem|StateSystem') {
         [void]$scenarioSet.Add('loss_submersion_busted_loaner')
     }
+    if ($f -match 'PursuitSystem|cb2079_pursuit_roadblocks|build_spike_strip') {
+        [void]$scenarioSet.Add('pursuit_hud_roadblock_spikes')
+    }
     if ($f -match 'BlacklistSystem') {
         [void]$scenarioSet.Add('blacklist_progression_pinkslip')
         [void]$scenarioSet.Add('perf_scaling_and_routes')
