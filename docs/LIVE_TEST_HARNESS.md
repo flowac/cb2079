@@ -19,14 +19,15 @@ The harness deploys only `init.lua` and `scenarios.lua` into `<GameDir>\bin\x64\
 
 ## 3. Save Safety & Multi-Agent Timeshare (`cp_lock.ps1`)
 
-- **Save Journal**: Before staging any disposable fixture into an unused `ManualSave-9xx` slot, `run_live_tests.ps1` backs up pre-existing `AutoSave-*`/`QuickSave-*` slots to zip and atomically writes `%LOCALAPPDATA%\cp_broker\saves\active_save_journal.json` (`schemaVersion: 1`).
-- **Fail-Closed Recovery**: Validates `schemaVersion == 1`, exact normalized `savedGamesDir`, `^ManualSave-9\d\d$` direct-child regex, and zip-slip-free archive paths before touching `<SavedGames>`.
-- **Managed Process Guard**: Never kills a `Cyberpunk2077.exe` process unless `(pid, start_time_utc_ticks)` matches `%LOCALAPPDATA%\cp_broker\state\managed_game.json`.
+- **Save Journal**: Before staging any disposable fixture into an unused `ManualSave-9xx` slot, `run_live_tests.ps1` backs up pre-existing `AutoSave-*`/`QuickSave-*`/`PointOfNoReturnSave-*`/`EndGameSave-*` slots to zip and atomically writes `%LOCALAPPDATA%\cp_broker\saves\active_save_journal.json` (`schemaVersion: 1`, with `runMaxEndUtcTicks`).
+- **Fail-Closed Recovery & Human-Save Guard**: Validates `schemaVersion == 1`, exact normalized `savedGamesDir`, `^ManualSave-9\d\d$` direct-child regex, `HUMAN_SAVE_GUARD` (refuses replay without mutating human saves if `human_activity.json`, post-run `ManualSave-0..899`, or post-`runMaxEndUtcTicks` volatile saves indicate intervening human play), and zip-slip-free archive paths before touching `<SavedGames>`.
+- **Managed Process Guard & Option 1 Autodetect**: Never kills a `Cyberpunk2077.exe` process unless `(pid, start_time_utc_ticks)` matches `%LOCALAPPDATA%\cp_broker\state\managed_game.json`. Option 1 direct-launch autodetect blocks `gitl_live_test`/`blender_mcp_session`/`tts_gpu_gen` and `deploy_to_gamedir.ps1` with exit `21` while an unmanaged `Cyberpunk2077.exe` is running or within its 30s post-exit cooldown (`%LOCALAPPDATA%\cp_broker\state\human_activity.json`).
 - **Timeshare Lock**: Always wrap live runs with `tools/cp_lock.ps1 -LockProfile gitl_live_test`:
   ```powershell
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cp_lock.ps1 run `
-    -LockProfile gitl_live_test -Worktree "<Worktree>" -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 `
-    -Command powershell.exe,-NoProfile,-ExecutionPolicy,Bypass,-File,.\tools\run_live_tests.ps1,-GameDir,"<GameDir>",-LaunchGame,-ExitAfterRun,-Scenarios,smoke_systems,zero_ammo_melee
+  & .\tools\cp_lock.ps1 run `
+    -LockProfile gitl_live_test -Worktree "<Worktree>" -GameDir "<GameDir>" -SavedGamesDir "<SavedGames>" `
+    -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 `
+    -Command @('powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\tools\run_live_tests.ps1', '-GameDir', '<GameDir>', '-LaunchGame', '-ExitAfterRun', '-Scenarios', 'smoke_systems,zero_ammo_melee')
   ```
 
 ## 4. Automated Scenario Catalog (`scenarios.lua`)

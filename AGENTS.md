@@ -42,7 +42,7 @@ All sibling repos (`cb2076`, `cb2078`, `cb2079`) coordinate through the **single
   ```
 - **No Nested Lock-Upgrade / Self-Deadlock**: Never invoke `cp_lock.ps1 run` targeting the same worktree or overlapping locks while already holding a daemon `cp_lock.ps1 hold` lease in an ancestor or peer process. Nested `cp_lock.ps1 run` calls inside an active `run` lease automatically skip already-held resources via `CP_LOCK_HELD_RESOURCES` and exit `2` if they attempt to acquire any lock outside the parent lease.
 - **Immutable Vanilla Cache for Offline Verify**: Offline REDscript verification MUST compile against `%LOCALAPPDATA%\cp_broker\vanilla_251_cache\` (initialized/verified via `tools/init_vanilla_cache.ps1`), never mutating or writing into `<GameDir>`.
-- **Human Priority**: Respect `HUMAN_PAUSE` (exit `20`) and unmanaged `Cyberpunk2077.exe` processes (exit `21`). Never kill a game process that is not recorded in `%LOCALAPPDATA%\cp_broker\state\managed_game.json` with matching `(pid, start_time_utc_ticks)`.
+- **Human Priority & Option 1 Autodetect**: Respect `HUMAN_PAUSE` (exit `20`) and Option 1 zero-daemon unmanaged `Cyberpunk2077.exe` detection + 30s post-exit cooldown (`%LOCALAPPDATA%\cp_broker\state\human_activity.json`, exit `21`, enforced pre-queue, in FIFO spin-loop, in `Invoke-PreAcquireReconcile` for `gitl_live_test`/`blender_mcp_session`/`tts_gpu_gen`, and in `deploy_to_gamedir.ps1`). CPU-only profiles (`offline_verify`, `archive_build`, `blender_headless_cpu`, `wkit_export_import`, `git_backup`) run unimpeded. Never kill a game process that is not recorded in `%LOCALAPPDATA%\cp_broker\state\managed_game.json` with matching `(pid, start_time_utc_ticks)`.
 
 ## 3. Global Save-Journal Producer Contract (`active_save_journal.json`)
 
@@ -57,12 +57,13 @@ When a live GITL test runner stages disposable saves into `<SavedGames>`, it MUS
   "stagedSlotDir": "<SavedGames>\\ManualSave-901",
   "preExistingVolatileSaves": ["AutoSave-0"],
   "backupZipPath": "%LOCALAPPDATA%\\cp_broker\\saves\\backups\\20261225_120000_abcd1234.zip",
-  "runStartUtcTicks": 639000000000000000
+  "runStartUtcTicks": 639000000000000000,
+  "runMaxEndUtcTicks": 639000010200000000
 }
 ```
 
 - **Write Atomicity**: Write to a sibling temp file in `%LOCALAPPDATA%\cp_broker\saves\` and replace via `[IO.File]::Replace` / `[IO.File]::Move`.
-- **Fail-Closed Replay**: On the next `game_runtime` acquisition (when 0 game processes are running), `cp_lock.ps1` validates `schemaVersion == 1`, exact normalized `savedGamesDir` match, `stagedSlotDir` direct-child `^ManualSave-9\d\d$` match, and zip-slip-free backup extraction to temp **before** deleting any file in `<SavedGames>`. Any mismatch exits `23` without mutating saves.
+- **Fail-Closed Replay & Human-Save Guard**: On the next `game_runtime` acquisition (when 0 game processes are running), `cp_lock.ps1` validates `schemaVersion == 1`, exact normalized `savedGamesDir` match, `stagedSlotDir` direct-child `^ManualSave-9\d\d$` match, the `HUMAN_SAVE_GUARD` (refusing replay if `human_activity.json`, post-run `ManualSave-0..899`, or post-`runMaxEndUtcTicks` volatile saves indicate intervening human play), and zip-slip-free backup extraction to temp **before** deleting any file in `<SavedGames>`. Any mismatch or guard trigger exits `23` without mutating saves.
 
 ## 4. Git Identity & Privacy Hygiene
 

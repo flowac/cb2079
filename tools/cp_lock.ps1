@@ -18,16 +18,23 @@
         "stagedSlotDir": "<SavedGames>\\ManualSave-901",
         "preExistingVolatileSaves": ["AutoSave-0"],
         "backupZipPath": "<BrokerRoot>\\saves\\backups\\<runId>.zip",
-        "runStartUtcTicks": 639000000000000000
+        "runStartUtcTicks": 639000000000000000,
+        "runMaxEndUtcTicks": 639000010200000000
       }
+
+    Option 1 Direct-Launch Autodetect & Cooldown State (<BrokerRoot>\state\):
+      - managed_game.json: active managed PID + creation ticks
+      - human_activity.json (schemaVersion: 1): last observed unmanaged game or
+        unobserved save/remotecache write + post-exit cooldown_until_utc_ticks
+      - last_managed_exit.json (schemaVersion: 1): last managed game exit & save settle ticks
 
     Exit-Code Contract:
       0   = Success (or wrapped payload exited 0)
       2   = CLI usage error, invalid parameter, or disallowed nested lock-upgrade
       20  = Blocked by HUMAN_PAUSE sentinel
-      21  = Human-owned / unmanaged game process is running
+      21  = Human-owned / unmanaged game process is running or post-exit cooldown active
       22  = Lock acquisition timed out (-AcquireTimeoutSeconds)
-      23  = Pre-acquire probe / version / Steam dialog / save-journal gate failed
+      23  = Pre-acquire probe / version / Steam dialog / save-journal / HUMAN_SAVE_GUARD gate failed
       124 = Wrapped payload exceeded -MaxRunSeconds (terminated via Win32 Job Object)
       *   = Exact Win32 exit code passthrough from wrapped payload (GetExitCodeProcess)
 #>
@@ -45,6 +52,8 @@ param(
     [string]$SavedGamesDir = '',
     [string]$CetHarnessDir = '',
     [string]$GameProcessName = 'Cyberpunk2077',
+    [string]$SteamUserdataDir = '',
+    [int]$CooldownSeconds = 30,
     [int]$MaxRunSeconds = 0,
     [int]$AcquireTimeoutSeconds = 0,
     [int]$PollMs = 500,
@@ -138,24 +147,31 @@ public static class CpLockNative
 
     public const uint CREATE_SUSPENDED = 0x00000004;
     public const uint STARTF_USESTDHANDLES = 0x00000100;
-    public const uint GENERIC_READ = 0x80000000;
-    public const uint FILE_SHARE_READ = 0x00000001;
-    public const uint FILE_SHARE_WRITE = 0x00000002;
-    public const uint OPEN_EXISTING = 3;
-    public const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
-    public const int JobObjectAssociateCompletionPortInformation = 7;
-    public const uint JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO = 4;
-    public const int SM_CXSCREEN = 0;
-    public const int SM_CYSCREEN = 1;
     public const uint HANDLE_FLAG_INHERIT = 0x00000001;
     public const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+    public const int JobObjectAssociateCompletionPortInformation = 7;
     public const int JobObjectExtendedLimitInformation = 9;
+    public const uint JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO = 4;
     public const uint WAIT_OBJECT_0 = 0x00000000;
     public const uint WAIT_TIMEOUT = 0x00000102;
     public const uint INFINITE = 0xFFFFFFFF;
     public const int STD_INPUT_HANDLE = -10;
     public const int STD_OUTPUT_HANDLE = -11;
     public const int STD_ERROR_HANDLE = -12;
+    public const uint GENERIC_READ = 0x80000000;
+    public const uint FILE_SHARE_READ = 0x00000001;
+    public const uint FILE_SHARE_WRITE = 0x00000002;
+    public const uint OPEN_EXISTING = 3;
+    public const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SECURITY_ATTRIBUTES
+    {
+        public int nLength;
+        public IntPtr lpSecurityDescriptor;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool bInheritHandle;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct FILETIME
@@ -194,6 +210,13 @@ public static class CpLockNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct JOBOBJECT_ASSOCIATE_COMPLETION_PORT
+    {
+        public IntPtr CompletionKey;
+        public IntPtr CompletionPort;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
     {
         public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
@@ -225,21 +248,6 @@ public static class CpLockNative
         public IntPtr hStdInput;
         public IntPtr hStdOutput;
         public IntPtr hStdError;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct JOBOBJECT_ASSOCIATE_COMPLETION_PORT
-    {
-        public IntPtr CompletionKey;
-        public IntPtr CompletionPort;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct SECURITY_ATTRIBUTES
-    {
-        public int nLength;
-        public IntPtr lpSecurityDescriptor;
-        public bool bInheritHandle;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -338,9 +346,6 @@ public static class CpLockNative
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
-
-    [DllImport("user32.dll")]
-    public static extern int GetSystemMetrics(int nIndex);
 
     [DllImport("user32.dll")]
     public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
@@ -551,31 +556,42 @@ public static class CpLockNative
             hIocp = CreateIoCompletionPort(invalid, IntPtr.Zero, UIntPtr.Zero, 1);
             if (hIocp != IntPtr.Zero)
             {
-                JOBOBJECT_ASSOCIATE_COMPLETION_PORT assoc = new JOBOBJECT_ASSOCIATE_COMPLETION_PORT();
-                assoc.CompletionKey = hJob;
-                assoc.CompletionPort = hIocp;
-                SetInformationJobObject(hJob, JobObjectAssociateCompletionPortInformation, ref assoc, (uint)Marshal.SizeOf(typeof(JOBOBJECT_ASSOCIATE_COMPLETION_PORT)));
+                JOBOBJECT_ASSOCIATE_COMPLETION_PORT jacp = new JOBOBJECT_ASSOCIATE_COMPLETION_PORT();
+                jacp.CompletionKey = hJob;
+                jacp.CompletionPort = hIocp;
+                uint acpSize = (uint)Marshal.SizeOf(typeof(JOBOBJECT_ASSOCIATE_COMPLETION_PORT));
+                if (!SetInformationJobObject(hJob, JobObjectAssociateCompletionPortInformation, ref jacp, acpSize))
+                {
+                    CloseHandle(hIocp);
+                    hIocp = IntPtr.Zero;
+                }
             }
 
             IntPtr hIn = GetStdHandle(STD_INPUT_HANDLE);
             IntPtr hOut = GetStdHandle(STD_OUTPUT_HANDLE);
             IntPtr hErr = GetStdHandle(STD_ERROR_HANDLE);
-
-            SECURITY_ATTRIBUTES saInherit = new SECURITY_ATTRIBUTES();
-            saInherit.nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES));
-            saInherit.lpSecurityDescriptor = IntPtr.Zero;
-            saInherit.bInheritHandle = true;
-            hNul = CreateFileW("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ref saInherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, IntPtr.Zero);
-
-            IntPtr childIn = (hNul != IntPtr.Zero && hNul != invalid) ? hNul : hIn;
-            if (childIn != IntPtr.Zero && childIn != invalid) SetHandleInformation(childIn, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
             if (hOut != IntPtr.Zero && hOut != invalid) SetHandleInformation(hOut, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
             if (hErr != IntPtr.Zero && hErr != invalid) SetHandleInformation(hErr, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+
+            SECURITY_ATTRIBUTES sa = new SECURITY_ATTRIBUTES();
+            sa.nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES));
+            sa.lpSecurityDescriptor = IntPtr.Zero;
+            sa.bInheritHandle = true;
+            hNul = CreateFileW("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ref sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, IntPtr.Zero);
+            IntPtr hStdInToUse = hIn;
+            if (hNul != IntPtr.Zero && hNul != invalid)
+            {
+                hStdInToUse = hNul;
+            }
+            else if (hIn != IntPtr.Zero && hIn != invalid)
+            {
+                SetHandleInformation(hIn, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+            }
 
             STARTUPINFO si = new STARTUPINFO();
             si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
             si.dwFlags = STARTF_USESTDHANDLES;
-            si.hStdInput = childIn;
+            si.hStdInput = hStdInToUse;
             si.hStdOutput = hOut;
             si.hStdError = hErr;
 
@@ -613,34 +629,33 @@ public static class CpLockNative
 
             uint waitMs = maxRunSeconds > 0 ? (uint)Math.Min((long)maxRunSeconds * 1000L, (long)int.MaxValue) : INFINITE;
             uint waitRes = WaitForSingleObject(pi.hProcess, waitMs);
-            int finalRc = 1;
+            int finalExitCode = 1;
             if (waitRes == WAIT_TIMEOUT)
             {
                 TerminateJobObject(hJob, 124);
                 WaitForSingleObject(pi.hProcess, 5000);
-                finalRc = 124;
+                finalExitCode = 124;
             }
             else
             {
                 uint exitCode = 1;
                 GetExitCodeProcess(pi.hProcess, out exitCode);
-                finalRc = unchecked((int)exitCode);
+                finalExitCode = unchecked((int)exitCode);
             }
 
-            // Drain IOCP for JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO so grandchild trees are 100% reaped before releasing locks
             if (hIocp != IntPtr.Zero)
             {
-                Stopwatch drainSw = Stopwatch.StartNew();
                 bool zeroActive = false;
-                while (drainSw.ElapsedMilliseconds < 5000)
+                Stopwatch drainSw = Stopwatch.StartNew();
+                while (drainSw.ElapsedMilliseconds < 10000)
                 {
-                    uint remainingMs = (uint)Math.Max(50, 5000 - drainSw.ElapsedMilliseconds);
+                    uint remaining = (uint)Math.Max(1, 10000 - drainSw.ElapsedMilliseconds);
                     uint msgId;
                     UIntPtr compKey;
                     IntPtr overlapped;
-                    if (!GetQueuedCompletionStatus(hIocp, out msgId, out compKey, out overlapped, remainingMs))
+                    if (!GetQueuedCompletionStatus(hIocp, out msgId, out compKey, out overlapped, Math.Min(remaining, 250u)))
                     {
-                        break;
+                        continue;
                     }
                     if (msgId == JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO)
                     {
@@ -653,15 +668,16 @@ public static class CpLockNative
                     TerminateJobObject(hJob, 1);
                 }
             }
-            return finalRc;
+
+            return finalExitCode;
         }
         finally
         {
             if (hNul != IntPtr.Zero && hNul != invalid) CloseHandle(hNul);
-            if (hIocp != IntPtr.Zero) CloseHandle(hIocp);
             if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
             if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
             if (hJob != IntPtr.Zero) CloseHandle(hJob);
+            if (hIocp != IntPtr.Zero) CloseHandle(hIocp);
         }
     }
 
@@ -856,16 +872,319 @@ $QueueRootDir   = Join-Path $BrokerRootNorm 'queue'
 $HoldersDir     = Join-Path $BrokerRootNorm 'holders'
 $StateDir       = Join-Path $BrokerRootNorm 'state'
 $SavesDir       = Join-Path $BrokerRootNorm 'saves'
+$SaveBackupsDir = Join-Path $SavesDir 'backups'
 $PauseFilePath  = Join-Path $BrokerRootNorm 'HUMAN_PAUSE'
 $ManagedGamePath = Join-Path $StateDir 'managed_game.json'
+$HumanActivityPath = Join-Path $StateDir 'human_activity.json'
+$LastManagedExitPath = Join-Path $StateDir 'last_managed_exit.json'
 $SaveJournalPath = Join-Path $SavesDir 'active_save_journal.json'
 $VanillaVersionPath = Join-Path (Join-Path $BrokerRootNorm 'vanilla_251_cache') 'version.json'
+
+$SavedGamesDirExplicit = -not [string]::IsNullOrWhiteSpace($SavedGamesDir)
+
+# Safe default resolution when caller leaves -GameDir / -SavedGamesDir blank
+if ([string]::IsNullOrWhiteSpace($GameDir)) {
+    if (-not [string]::IsNullOrWhiteSpace($env:CP2077_DIR) -and [System.IO.Directory]::Exists($env:CP2077_DIR)) {
+        $GameDir = $env:CP2077_DIR
+    } else {
+        $defaultSteamGameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077'
+        if ([System.IO.Directory]::Exists($defaultSteamGameDir)) {
+            $GameDir = $defaultSteamGameDir
+        }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($SavedGamesDir) -and -not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
+    $defaultSavedGamesDir = Join-Path (Join-Path (Join-Path $env:USERPROFILE 'Saved Games') 'CD Projekt Red') 'Cyberpunk 2077'
+    if ([System.IO.Directory]::Exists($defaultSavedGamesDir)) {
+        $SavedGamesDir = $defaultSavedGamesDir
+    }
+}
 
 function Ensure-BrokerDirs {
     foreach ($d in @($BrokerRootNorm, $LocksDir, $QueueRootDir, $HoldersDir, $StateDir, $SavesDir)) {
         if (-not [System.IO.Directory]::Exists($d)) {
             [System.IO.Directory]::CreateDirectory($d) | Out-Null
         }
+    }
+}
+
+function Get-SaveDirNewestWriteUtcTicks {
+    param([string]$DirPath)
+    if ([string]::IsNullOrWhiteSpace($DirPath) -or -not [System.IO.Directory]::Exists($DirPath)) {
+        return [long]0
+    }
+    $newest = [long]0
+    try {
+        $files = [System.IO.Directory]::GetFiles($DirPath, '*', [System.IO.SearchOption]::AllDirectories)
+        foreach ($f in $files) {
+            try {
+                $t = [System.IO.File]::GetLastWriteTimeUtc($f).Ticks
+                if ($t -gt $newest) { $newest = $t }
+            } catch {}
+        }
+    } catch {}
+    if ($newest -le 0) {
+        try {
+            $newest = [System.IO.Directory]::GetLastWriteTimeUtc($DirPath).Ticks
+        } catch {}
+    }
+    return $newest
+}
+
+function Get-SteamRemotecacheNewestWriteUtcTicks {
+    param(
+        [string]$OverrideUserdataDir = '',
+        [string]$ProcName = 'Cyberpunk2077'
+    )
+    $searchRoots = New-Object System.Collections.ArrayList
+    if (-not [string]::IsNullOrWhiteSpace($OverrideUserdataDir)) {
+        if ([System.IO.Directory]::Exists($OverrideUserdataDir)) {
+            [void]$searchRoots.Add($OverrideUserdataDir)
+        }
+    } elseif ($ProcName -ieq 'Cyberpunk2077') {
+        $candidates = New-Object System.Collections.ArrayList
+        if (-not [string]::IsNullOrWhiteSpace($env:STEAM_USERDATA_DIR)) {
+            [void]$candidates.Add($env:STEAM_USERDATA_DIR)
+        }
+        try {
+            $regSteam = Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -Name 'SteamPath' -ErrorAction SilentlyContinue
+            if ($null -ne $regSteam -and -not [string]::IsNullOrWhiteSpace([string]$regSteam.SteamPath)) {
+                [void]$candidates.Add((Join-Path ([string]$regSteam.SteamPath).Replace('/', '\') 'userdata'))
+            }
+        } catch {}
+        [void]$candidates.Add('C:\Program Files (x86)\Steam\userdata')
+        $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        foreach ($c in $candidates) {
+            if ([string]::IsNullOrWhiteSpace($c)) { continue }
+            if ([System.IO.Directory]::Exists($c)) {
+                $normC = Normalize-PathKey $c
+                if ($seen.Add($normC)) {
+                    [void]$searchRoots.Add($normC)
+                }
+            }
+        }
+    }
+
+    $newest = [long]0
+    foreach ($root in $searchRoots) {
+        try {
+            $userDirs = [System.IO.Directory]::GetDirectories($root)
+            foreach ($ud in $userDirs) {
+                $vdf = Join-Path (Join-Path $ud '1091500') 'remotecache.vdf'
+                if ([System.IO.File]::Exists($vdf)) {
+                    try {
+                        $t = [System.IO.File]::GetLastWriteTimeUtc($vdf).Ticks
+                        if ($t -gt $newest) { $newest = $t }
+                    } catch {}
+                }
+            }
+        } catch {}
+    }
+    return $newest
+}
+
+function Write-LastManagedExit {
+    param(
+        [int]$ManagedPid = 0,
+        [long]$StartTimeUtcTicks = 0,
+        [string]$RunId = '',
+        [long]$ExitUtcTicks = 0,
+        [long]$SavesSettledUtcTicks = 0
+    )
+    $existing = $null
+    if ([System.IO.File]::Exists($LastManagedExitPath)) {
+        try { $existing = Get-Content -Path $LastManagedExitPath -Raw | ConvertFrom-Json } catch {}
+    }
+    $nowTicks = [DateTime]::UtcNow.Ticks
+    if ($ManagedPid -le 0 -and $null -ne $existing) { $ManagedPid = [int](Get-JsonProp $existing 'pid' 0) }
+    if ($StartTimeUtcTicks -le 0 -and $null -ne $existing) { $StartTimeUtcTicks = [long](Get-JsonProp $existing 'start_time_utc_ticks' 0) }
+    if ([string]::IsNullOrWhiteSpace($RunId) -and $null -ne $existing) { $RunId = [string](Get-JsonProp $existing 'run_id' '') }
+    if ($ExitUtcTicks -le 0) {
+        $prevExit = [long](Get-JsonProp $existing 'exit_utc_ticks' 0)
+        $ExitUtcTicks = $(if ($prevExit -gt 0) { $prevExit } else { $nowTicks })
+    }
+    if ($SavesSettledUtcTicks -le 0) {
+        $prevSettle = [long](Get-JsonProp $existing 'saves_settled_utc_ticks' 0)
+        $SavesSettledUtcTicks = [Math]::Max($prevSettle, $ExitUtcTicks)
+    }
+
+    $rec = [ordered]@{
+        schemaVersion           = 1
+        pid                     = $ManagedPid
+        start_time_utc_ticks    = $StartTimeUtcTicks
+        run_id                  = $RunId
+        exit_utc_ticks          = $ExitUtcTicks
+        saves_settled_utc_ticks = $SavesSettledUtcTicks
+    }
+    Write-AtomicTextFile -Path $LastManagedExitPath -Content ($rec | ConvertTo-Json -Depth 4)
+}
+
+function Test-HumanGameActivity {
+    param(
+        [switch]$NoWriteWhenIdle
+    )
+    $managedPid = 0
+    $managedTicks = [long]0
+    $hasManaged = $false
+    if ([System.IO.File]::Exists($ManagedGamePath)) {
+        try {
+            $mg = Get-Content -Path $ManagedGamePath -Raw | ConvertFrom-Json
+            $managedPid = [int](Get-JsonProp $mg 'pid' 0)
+            $managedTicks = [long](Get-JsonProp $mg 'start_time_utc_ticks' 0)
+            if ($managedPid -gt 0 -and $managedTicks -gt 0) {
+                $hasManaged = $true
+            }
+        } catch {
+            $hasManaged = $false
+        }
+    }
+
+    $existingActivity = $null
+    if ([System.IO.File]::Exists($HumanActivityPath)) {
+        try { $existingActivity = Get-Content -Path $HumanActivityPath -Raw | ConvertFrom-Json } catch {}
+    }
+
+    $lastManagedExit = $null
+    $managedSettleTicks = [long]0
+    if ([System.IO.File]::Exists($LastManagedExitPath)) {
+        try {
+            $lastManagedExit = Get-Content -Path $LastManagedExitPath -Raw | ConvertFrom-Json
+            $exTicks = [long](Get-JsonProp $lastManagedExit 'exit_utc_ticks' 0)
+            $stTicks = [long](Get-JsonProp $lastManagedExit 'saves_settled_utc_ticks' 0)
+            $managedSettleTicks = [Math]::Max($exTicks, $stTicks)
+        } catch {}
+    }
+
+    $nowUtc = [DateTime]::UtcNow
+    $nowTicks = $nowUtc.Ticks
+    $cooldownSecEff = [Math]::Max(0, $CooldownSeconds)
+    $cooldownTicks = [long]$cooldownSecEff * 10000000L
+    $graceTicks = 50000000L # 5 seconds
+
+    # 1. Live unmanaged process check (direct Cyberpunk2077.exe, zero REDlauncher dependency)
+    $runningProcs = @(Get-Process -Name $GameProcessName -ErrorAction SilentlyContinue)
+    $unmanagedPids = New-Object System.Collections.ArrayList
+    $firstUnmPid = 0
+    $firstUnmTicks = [long]0
+    foreach ($p in $runningProcs) {
+        $pTicks = [CpLockNative]::TryGetProcessCreationTicks($p.Id)
+        if ($hasManaged -and $p.Id -eq $managedPid -and $pTicks -eq $managedTicks) {
+            continue
+        }
+        [void]$unmanagedPids.Add([int]$p.Id)
+        if ($firstUnmPid -eq 0) {
+            $firstUnmPid = [int]$p.Id
+            $firstUnmTicks = $pTicks
+        }
+    }
+
+    if ($unmanagedPids.Count -gt 0) {
+        $prevUntil = [long](Get-JsonProp $existingActivity 'cooldown_until_utc_ticks' 0)
+        $newUntil = [Math]::Max($prevUntil, $nowTicks + $cooldownTicks)
+        $actObj = [ordered]@{
+            schemaVersion                    = 1
+            last_seen_unmanaged_pid          = $firstUnmPid
+            last_seen_unmanaged_start_ticks  = $firstUnmTicks
+            last_seen_unmanaged_utc_ticks    = $nowTicks
+            last_seen_unmanaged_utc          = $nowUtc.ToString('o')
+            cooldown_until_utc_ticks         = $newUntil
+            last_source                      = 'process'
+        }
+        Write-AtomicTextFile -Path $HumanActivityPath -Content ($actObj | ConvertTo-Json -Depth 4)
+        $remSec = [Math]::Round([Math]::Max(0.0, ($newUntil - $nowTicks) / 10000000.0), 2)
+        return [pscustomobject]@{
+            Blocked              = $true
+            Reason               = ("Unmanaged / human-owned process '{0}' (PID {1}) is running. Refusing to interfere." -f $GameProcessName, ($unmanagedPids -join ','))
+            UnmanagedRunning     = $true
+            UnmanagedPids        = [int[]]@($unmanagedPids)
+            CooldownActive       = ($cooldownTicks -gt 0)
+            CooldownRemainingSec = $remSec
+            HumanActivity        = $actObj
+        }
+    }
+
+    # 2. Recorded cooldown check
+    $recUntil = [long](Get-JsonProp $existingActivity 'cooldown_until_utc_ticks' 0)
+    if ($recUntil -gt $nowTicks) {
+        $remSec = [Math]::Round(($recUntil - $nowTicks) / 10000000.0, 2)
+        $src = [string](Get-JsonProp $existingActivity 'last_source' 'unknown')
+        return [pscustomobject]@{
+            Blocked              = $true
+            Reason               = ("Post-exit human game cooldown active ({0:N1}s remaining, source={1})." -f $remSec, $src)
+            UnmanagedRunning     = $false
+            UnmanagedPids        = [int[]]@()
+            CooldownActive       = $true
+            CooldownRemainingSec = $remSec
+            HumanActivity        = $existingActivity
+        }
+    }
+
+    # 3. Zero-daemon fallback (catches unobserved human play that ended < CooldownSeconds ago)
+    if ($cooldownTicks -gt 0) {
+        $newestSaveTicks = [long]0
+        if (($SavedGamesDirExplicit -or ($GameProcessName -ieq 'Cyberpunk2077')) -and -not [string]::IsNullOrWhiteSpace($SavedGamesDir) -and [System.IO.Directory]::Exists($SavedGamesDir)) {
+            try {
+                foreach ($sd in @(Get-ChildItem -LiteralPath $SavedGamesDir -Directory -ErrorAction SilentlyContinue)) {
+                    if ($sd.Name -match '^ManualSave-9\d\d$') { continue }
+                    $t = Get-SaveDirNewestWriteUtcTicks $sd.FullName
+                    if ($t -gt $newestSaveTicks) { $newestSaveTicks = $t }
+                }
+                foreach ($gf in @(Get-ChildItem -LiteralPath $SavedGamesDir -Filter 'user.gls*' -File -ErrorAction SilentlyContinue)) {
+                    $t = $gf.LastWriteTimeUtc.Ticks
+                    if ($t -gt $newestSaveTicks) { $newestSaveTicks = $t }
+                }
+            } catch {}
+        }
+
+        $newestVdfTicks = Get-SteamRemotecacheNewestWriteUtcTicks -OverrideUserdataDir $SteamUserdataDir -ProcName $GameProcessName
+
+        $bestTicks = $newestSaveTicks
+        $bestSource = 'saved_games_mtime'
+        if ($newestVdfTicks -gt $bestTicks) {
+            $bestTicks = $newestVdfTicks
+            $bestSource = 'steam_remotecache_mtime'
+        }
+
+        if ($bestTicks -gt 0 -and ($nowTicks - $bestTicks) -lt $cooldownTicks -and $bestTicks -le ($nowTicks + $graceTicks)) {
+            $attributableToManaged = ($managedSettleTicks -gt 0 -and $bestTicks -le ($managedSettleTicks + $graceTicks))
+            if (-not $attributableToManaged) {
+                $fbUntil = $bestTicks + $cooldownTicks
+                if ($fbUntil -gt $nowTicks) {
+                    $actObj = [ordered]@{
+                        schemaVersion                    = 1
+                        last_seen_unmanaged_pid          = [int](Get-JsonProp $existingActivity 'last_seen_unmanaged_pid' 0)
+                        last_seen_unmanaged_start_ticks  = [long](Get-JsonProp $existingActivity 'last_seen_unmanaged_start_ticks' 0)
+                        last_seen_unmanaged_utc_ticks    = $bestTicks
+                        last_seen_unmanaged_utc          = (New-Object DateTime($bestTicks, [DateTimeKind]::Utc)).ToString('o')
+                        cooldown_until_utc_ticks         = $fbUntil
+                        last_source                      = $bestSource
+                    }
+                    if (-not $NoWriteWhenIdle) {
+                        Write-AtomicTextFile -Path $HumanActivityPath -Content ($actObj | ConvertTo-Json -Depth 4)
+                    }
+                    $remSec = [Math]::Round(($fbUntil - $nowTicks) / 10000000.0, 2)
+                    return [pscustomobject]@{
+                        Blocked              = $true
+                        Reason               = ("Post-exit human game cooldown active ({0:N1}s remaining, source={1})." -f $remSec, $bestSource)
+                        UnmanagedRunning     = $false
+                        UnmanagedPids        = [int[]]@()
+                        CooldownActive       = $true
+                        CooldownRemainingSec = $remSec
+                        HumanActivity        = $actObj
+                    }
+                }
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        Blocked              = $false
+        Reason               = ''
+        UnmanagedRunning     = $false
+        UnmanagedPids        = [int[]]@()
+        CooldownActive       = $false
+        CooldownRemainingSec = 0.0
+        HumanActivity        = $existingActivity
     }
 }
 
@@ -972,28 +1291,37 @@ if ($Verb -eq 'status') {
         try { $saveJournal = Get-Content -Path $SaveJournalPath -Raw | ConvertFrom-Json } catch {}
     }
 
+    $humanCheck = Test-HumanGameActivity -NoWriteWhenIdle
+
     $statusObj = [ordered]@{
-        broker_root         = $BrokerRootNorm
-        human_pause         = ([System.IO.File]::Exists($PauseFilePath))
-        human_pause_info    = $pauseInfo
-        holders             = @($holdersList)
-        queue               = $queueMap
-        managed_game        = $managedGame
-        active_save_journal = $saveJournal
+        broker_root                  = $BrokerRootNorm
+        human_pause                  = ([System.IO.File]::Exists($PauseFilePath))
+        human_pause_info             = $pauseInfo
+        unmanaged_game_running       = [bool]$humanCheck.UnmanagedRunning
+        unmanaged_game_pids          = @($humanCheck.UnmanagedPids)
+        human_cooldown_active        = [bool]$humanCheck.CooldownActive
+        human_cooldown_remaining_sec = [double]$humanCheck.CooldownRemainingSec
+        human_activity               = $humanCheck.HumanActivity
+        holders                      = @($holdersList)
+        queue                        = $queueMap
+        managed_game                 = $managedGame
+        active_save_journal          = $saveJournal
     }
 
     if ($Json) {
         Write-Output ($statusObj | ConvertTo-Json -Depth 8)
     } else {
-        Write-Output ("BrokerRoot:  {0}" -f $BrokerRootNorm)
-        Write-Output ("HUMAN_PAUSE: {0}" -f $statusObj.human_pause)
-        Write-Output ("Holders:     {0}" -f $holdersList.Count)
+        Write-Output ("BrokerRoot:    {0}" -f $BrokerRootNorm)
+        Write-Output ("HUMAN_PAUSE:   {0}" -f $statusObj.human_pause)
+        Write-Output ("UnmanagedGame: {0}{1}" -f $statusObj.unmanaged_game_running, $(if ($statusObj.unmanaged_game_pids.Count -gt 0) { " (pids=$($statusObj.unmanaged_game_pids -join ','))" } else { '' }))
+        Write-Output ("HumanCooldown: {0}{1}" -f $statusObj.human_cooldown_active, $(if ($statusObj.human_cooldown_active) { " ({0:N1}s remaining)" -f $statusObj.human_cooldown_remaining_sec } else { '' }))
+        Write-Output ("Holders:       {0}" -f $holdersList.Count)
         foreach ($h in $holdersList) {
             Write-Output ("  - {0} pid={1} profile={2} stale={3}" -f $h.resource, $h.pid, $h.profile, $h.stale)
         }
-        Write-Output ("Queues:      {0} resource(s) with tickets" -f $queueMap.Keys.Count)
-        Write-Output ("ManagedGame: {0}" -f ($null -ne $managedGame))
-        Write-Output ("SaveJournal: {0}" -f ($null -ne $saveJournal))
+        Write-Output ("Queues:        {0} resource(s) with tickets" -f $queueMap.Keys.Count)
+        Write-Output ("ManagedGame:   {0}" -f ($null -ne $managedGame))
+        Write-Output ("SaveJournal:   {0}" -f ($null -ne $saveJournal))
     }
     exit 0
 }
@@ -1001,16 +1329,70 @@ if ($Verb -eq 'status') {
 # ---------------------------------------------------------------------------
 # Pre-Acquire Reconciler & Safety Gates
 # ---------------------------------------------------------------------------
+function Invoke-PruneSaveBackups {
+    param(
+        [string]$BackupsDir,
+        [string]$JournalPath = '',
+        [int]$KeepCount = 8
+    )
+    if ([string]::IsNullOrWhiteSpace($BackupsDir) -or -not [System.IO.Directory]::Exists($BackupsDir)) {
+        return 0
+    }
+    if ($KeepCount -lt 0) {
+        $KeepCount = 0
+    }
+
+    $protectedZipNorm = ''
+    if (-not [string]::IsNullOrWhiteSpace($JournalPath) -and [System.IO.File]::Exists($JournalPath)) {
+        try {
+            $jObj = Get-Content -LiteralPath $JournalPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $bProp = $jObj.PSObject.Properties['backupZipPath']
+            if ($null -ne $bProp -and -not [string]::IsNullOrWhiteSpace([string]$bProp.Value)) {
+                $protectedZipNorm = [System.IO.Path]::GetFullPath([string]$bProp.Value)
+            }
+        } catch {
+            # Fail safe: unreadable or corrupt active journal -> skip pruning
+            return 0
+        }
+    }
+
+    $zips = @(Get-ChildItem -LiteralPath $BackupsDir -Filter '*.zip' -File -ErrorAction SilentlyContinue | Sort-Object -Property @(
+        @{ Expression = { $_.LastWriteTimeUtc }; Descending = $true },
+        @{ Expression = { $_.Name }; Descending = $true }
+    ))
+    if ($zips.Count -le $KeepCount) {
+        return 0
+    }
+
+    $deleted = 0
+    for ($i = $KeepCount; $i -lt $zips.Count; $i++) {
+        $zf = $zips[$i]
+        $zfNorm = [System.IO.Path]::GetFullPath($zf.FullName)
+        if (-not [string]::IsNullOrEmpty($protectedZipNorm) -and $zfNorm.Equals($protectedZipNorm, [StringComparison]::OrdinalIgnoreCase)) {
+            continue
+        }
+        try {
+            [System.IO.File]::Delete($zf.FullName)
+            $deleted += 1
+        } catch {
+            # Non-fatal on locked/in-use zip
+        }
+    }
+    return $deleted
+}
+
 function Invoke-SaveJournalReplay {
     param(
         [string]$JournalPath,
-        [string]$ExpectedSavedGamesDir
+        [string]$ExpectedSavedGamesDir,
+        [string]$BackupsDir = '',
+        [int]$KeepCount = 8
     )
     if (-not [System.IO.File]::Exists($JournalPath)) {
         return 0
     }
     if ([string]::IsNullOrWhiteSpace($ExpectedSavedGamesDir)) {
-        [Console]::Error.WriteLine("Save journal present but -SavedGamesDir was not provided (fail-closed).")
+        [Console]::Error.WriteLine("Save journal present but -SavedGamesDir was not provided or default Saved Games dir was not found (fail-closed).")
         return 23
     }
 
@@ -1063,6 +1445,63 @@ function Invoke-SaveJournalReplay {
         }
     }
     $runStartTicks = [long](Get-JsonProp $journal 'runStartUtcTicks' 0)
+    $runMaxEndTicks = [long](Get-JsonProp $journal 'runMaxEndUtcTicks' 0)
+    $journalRunId = [string](Get-JsonProp $journal 'runId' '')
+
+    # Human-Save Guard on unwitnessed orphaned journal replay:
+    # Refuse volatile save deletion or backup-zip overwrite if any signal indicates human play.
+    if ($runStartTicks -gt 0) {
+        if ([System.IO.File]::Exists($HumanActivityPath)) {
+            try {
+                $haObj = Get-Content -Path $HumanActivityPath -Raw | ConvertFrom-Json
+                $lastUnmTicks = [long](Get-JsonProp $haObj 'last_seen_unmanaged_utc_ticks' 0)
+                if ($lastUnmTicks -ge $runStartTicks) {
+                    [Console]::Error.WriteLine("HUMAN_SAVE_GUARD: human_activity.json recorded unmanaged session ($lastUnmTicks >= runStartUtcTicks $runStartTicks). Refusing orphaned save-journal replay to protect human saves.")
+                    return 23
+                }
+            } catch {
+                [Console]::Error.WriteLine("HUMAN_SAVE_GUARD: failed to read human_activity.json (fail-closed): $($_.Exception.Message)")
+                return 23
+            }
+        }
+
+        $matchedManagedExitTicks = [long]0
+        if (-not [string]::IsNullOrWhiteSpace($journalRunId) -and [System.IO.File]::Exists($LastManagedExitPath)) {
+            try {
+                $lmeObj = Get-Content -Path $LastManagedExitPath -Raw | ConvertFrom-Json
+                $lmeRunId = [string](Get-JsonProp $lmeObj 'run_id' '')
+                $lmeExitTicks = [long](Get-JsonProp $lmeObj 'exit_utc_ticks' 0)
+                if ($lmeRunId -eq $journalRunId -and $lmeExitTicks -gt 0) {
+                    $matchedManagedExitTicks = $lmeExitTicks
+                }
+            } catch {}
+        }
+
+        if ([System.IO.Directory]::Exists($normExpected)) {
+            $allSaveDirs = @(Get-ChildItem -LiteralPath $normExpected -Directory -ErrorAction SilentlyContinue)
+            foreach ($sd in $allSaveDirs) {
+                $isStaged = ($sd.Name -match '^ManualSave-9\d\d$')
+                if ($isStaged) { continue }
+                $isVolatile = ($sd.Name -match '^(AutoSave|QuickSave|PointOfNoReturnSave|EndGameSave)-\d+$')
+                $newestTicks = Get-SaveDirNewestWriteUtcTicks $sd.FullName
+                if (-not $isVolatile) {
+                    if ($newestTicks -gt $runStartTicks) {
+                        [Console]::Error.WriteLine("HUMAN_SAVE_GUARD: non-volatile save '$($sd.Name)' modified after runStartUtcTicks ($newestTicks > $runStartTicks). Refusing orphaned save-journal replay.")
+                        return 23
+                    }
+                } else {
+                    if ($runMaxEndTicks -gt 0 -and $newestTicks -gt $runMaxEndTicks) {
+                        [Console]::Error.WriteLine("HUMAN_SAVE_GUARD: volatile save '$($sd.Name)' modified after runMaxEndUtcTicks ($newestTicks > $runMaxEndTicks). Refusing orphaned save-journal replay.")
+                        return 23
+                    }
+                    if ($matchedManagedExitTicks -gt 0 -and $newestTicks -gt ($matchedManagedExitTicks + 50000000L)) {
+                        [Console]::Error.WriteLine("HUMAN_SAVE_GUARD: volatile save '$($sd.Name)' modified >5s after managed exit ($newestTicks > $matchedManagedExitTicks). Refusing orphaned save-journal replay.")
+                        return 23
+                    }
+                }
+            }
+        }
+    }
 
     $tempRestoreDir = ''
     try {
@@ -1139,7 +1578,8 @@ function Invoke-SaveJournalReplay {
             foreach ($sd in $saveDirs) {
                 if ($sd.Name -match '^(AutoSave|QuickSave|PointOfNoReturnSave|EndGameSave)-\d+$') {
                     if (-not $preExistingSet.Contains($sd.Name)) {
-                        if ($runStartTicks -le 0 -or $sd.LastWriteTimeUtc.Ticks -ge $runStartTicks) {
+                        $sdNewestTicks = Get-SaveDirNewestWriteUtcTicks $sd.FullName
+                        if ($runStartTicks -le 0 -or $sdNewestTicks -ge $runStartTicks) {
                             Remove-Item -LiteralPath $sd.FullName -Recurse -Force
                         }
                     }
@@ -1161,18 +1601,14 @@ function Invoke-SaveJournalReplay {
             }
         }
 
-        # Step 4: Remove journal once replay is complete and prune old backup zips safely
+        # Step 4: Remove journal once replay is complete, record settle timestamp, then rotate old backup zips
         if ([System.IO.File]::Exists($JournalPath)) {
             [System.IO.File]::Delete($JournalPath)
         }
-        if ($KeepBackupZips -gt 0) {
-            $bakDir = Join-Path ([System.IO.Path]::GetDirectoryName($JournalPath)) 'backups'
-            if ([System.IO.Directory]::Exists($bakDir)) {
-                $zips = @(Get-ChildItem -LiteralPath $bakDir -Filter '*.zip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending)
-                for ($zi = $KeepBackupZips; $zi -lt $zips.Count; $zi++) {
-                    try { [System.IO.File]::Delete($zips[$zi].FullName) } catch {}
-                }
-            }
+        $settledTicks = [DateTime]::UtcNow.Ticks
+        Write-LastManagedExit -RunId $journalRunId -SavesSettledUtcTicks $settledTicks
+        if (-not [string]::IsNullOrWhiteSpace($BackupsDir)) {
+            $null = Invoke-PruneSaveBackups -BackupsDir $BackupsDir -JournalPath $JournalPath -KeepCount $KeepCount
         }
         return 0
     } finally {
@@ -1196,15 +1632,27 @@ function Invoke-PreAcquireReconcile {
     $hasDesktopUi   = ($Resources -contains 'desktop_ui')
     $hasGpu         = ($Resources -contains 'gpu_exclusive')
 
+    # Unmanaged human game + 30s post-exit cooldown guard applies to game_runtime, desktop_ui, and gpu_exclusive
+    # (never bypassed by -Skip Reconcile).
+    if ($hasGameRuntime -or $hasDesktopUi -or $hasGpu) {
+        $haRec = Test-HumanGameActivity
+        if ($haRec.Blocked) {
+            [Console]::Error.WriteLine($haRec.Reason)
+            return 21
+        }
+    }
+
     if ($hasGameRuntime -and -not (Test-SkipFlag 'Reconcile')) {
         $managedPid = 0
         $managedTicks = [long]0
+        $managedRunId = ''
         $hasManaged = $false
         if ([System.IO.File]::Exists($ManagedGamePath)) {
             try {
                 $mg = Get-Content -Path $ManagedGamePath -Raw | ConvertFrom-Json
                 $managedPid = [int](Get-JsonProp $mg 'pid' 0)
                 $managedTicks = [long](Get-JsonProp $mg 'start_time_utc_ticks' 0)
+                $managedRunId = [string](Get-JsonProp $mg 'run_id' '')
                 if ($managedPid -gt 0 -and $managedTicks -gt 0) {
                     $hasManaged = $true
                 }
@@ -1225,11 +1673,11 @@ function Invoke-PreAcquireReconcile {
             }
         }
 
-        $hadManagedFile = [System.IO.File]::Exists($ManagedGamePath)
+        $hadManagedGameFile = [System.IO.File]::Exists($ManagedGamePath)
         if ($matchedManaged.Count -gt 0) {
             [void][CpLockNative]::TerminateExactProcess($managedPid, $managedTicks, 5000)
         }
-        if ($hadManagedFile) {
+        if ($hadManagedGameFile) {
             if ($GameProcessName -ieq 'Cyberpunk2077') {
                 foreach ($repName in @('REDEngineErrorReporter', 'CrashReporter')) {
                     $reps = @(Get-Process -Name $repName -ErrorAction SilentlyContinue)
@@ -1241,6 +1689,8 @@ function Invoke-PreAcquireReconcile {
             if ([System.IO.File]::Exists($ManagedGamePath)) {
                 [System.IO.File]::Delete($ManagedGamePath)
             }
+            $nowExitTicks = [DateTime]::UtcNow.Ticks
+            Write-LastManagedExit -ManagedPid $managedPid -StartTimeUtcTicks $managedTicks -RunId $managedRunId -ExitUtcTicks $nowExitTicks -SavesSettledUtcTicks $nowExitTicks
         }
 
         # Confirm 0 running game procs before save replay
@@ -1250,7 +1700,7 @@ function Invoke-PreAcquireReconcile {
             return 21
         }
 
-        $replayRc = Invoke-SaveJournalReplay -JournalPath $SaveJournalPath -ExpectedSavedGamesDir $SavedGamesDir
+        $replayRc = Invoke-SaveJournalReplay -JournalPath $SaveJournalPath -ExpectedSavedGamesDir $SavedGamesDir -BackupsDir $SaveBackupsDir -KeepCount $KeepBackupZips
         if ($replayRc -ne 0) {
             return $replayRc
         }
@@ -1276,7 +1726,7 @@ function Invoke-PreAcquireReconcile {
 
     if ($hasGameRuntime -and -not (Test-SkipFlag 'Version')) {
         if ([string]::IsNullOrWhiteSpace($GameDir) -or -not [System.IO.File]::Exists($VanillaVersionPath)) {
-            [Console]::Error.WriteLine("Patch 2.51 version check failed: missing -GameDir or $VanillaVersionPath")
+            [Console]::Error.WriteLine("Patch 2.51 version check failed: missing -GameDir (or `$env:CP2077_DIR) or $VanillaVersionPath")
             return 23
         }
         $verObj = Get-Content -Path $VanillaVersionPath -Raw | ConvertFrom-Json
@@ -1300,22 +1750,23 @@ function Invoke-PreAcquireReconcile {
         }
         try {
             Add-Type -AssemblyName System.Drawing
-            $scrW = [Math]::Max(64, [CpLockNative]::GetSystemMetrics([CpLockNative]::SM_CXSCREEN))
-            $scrH = [Math]::Max(64, [CpLockNative]::GetSystemMetrics([CpLockNative]::SM_CYSCREEN))
-            $bmp = New-Object System.Drawing.Bitmap($scrW, $scrH)
+            Add-Type -AssemblyName System.Windows.Forms
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
             try {
                 $g = [System.Drawing.Graphics]::FromImage($bmp)
                 try {
-                    $g.CopyFromScreen(0, 0, 0, 0, (New-Object System.Drawing.Size($scrW, $scrH)))
+                    $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
                 } finally {
                     $g.Dispose()
                 }
                 $nonBlack = $false
-                for ($gx = 0; $gx -lt 8 -and -not $nonBlack; $gx++) {
-                    $pxX = [Math]::Min($scrW - 1, [int](($gx + 0.5) * $scrW / 8.0))
-                    for ($gy = 0; $gy -lt 8; $gy++) {
-                        $pxY = [Math]::Min($scrH - 1, [int](($gy + 0.5) * $scrH / 8.0))
-                        $px = $bmp.GetPixel($pxX, $pxY)
+                $grid = 8
+                for ($gx = 0; $gx -lt $grid -and -not $nonBlack; $gx++) {
+                    $sx = [Math]::Min($bmp.Width - 1, [int]((($gx + 0.5) * $bmp.Width) / $grid))
+                    for ($gy = 0; $gy -lt $grid; $gy++) {
+                        $sy = [Math]::Min($bmp.Height - 1, [int]((($gy + 0.5) * $bmp.Height) / $grid))
+                        $px = $bmp.GetPixel($sx, $sy)
                         if ($px.R -ge 10 -or $px.G -ge 10 -or $px.B -ge 10) {
                             $nonBlack = $true
                             break
@@ -1323,7 +1774,7 @@ function Invoke-PreAcquireReconcile {
                     }
                 }
                 if (-not $nonBlack) {
-                    [Console]::Error.WriteLine("Desktop probe failed: full-screen 8x8 grid sample is all black.")
+                    [Console]::Error.WriteLine("Desktop probe failed: captured 8x8 screen grid sample is all black.")
                     return 23
                 }
             } finally {
@@ -1394,12 +1845,13 @@ if ($null -eq $TargetResources) {
 }
 
 if ($Verb -eq 'run' -and ($null -eq $Command -or $Command.Length -eq 0)) {
-    [Console]::Error.WriteLine("'run' requires -Command <string[]>.")
+    [Console]::Error.WriteLine("'run' requires -Command <string[]> or -CommandBase64 <string>.")
     exit 2
 }
 
 # Self-deadlock guard for nested cp_lock run inside an active cp_lock lease
 $ResourcesToAcquire = New-Object System.Collections.ArrayList
+$IsNestedLease = $false
 $ExistingHeldCsv = [string]$env:CP_LOCK_HELD_RESOURCES
 $ExistingBroker  = [string]$env:CP_LOCK_BROKER_ROOT
 if (-not [string]::IsNullOrWhiteSpace($ExistingHeldCsv) -and $ExistingBroker.Equals($BrokerRootNorm, [StringComparison]::OrdinalIgnoreCase)) {
@@ -1413,7 +1865,8 @@ if (-not [string]::IsNullOrWhiteSpace($ExistingHeldCsv) -and $ExistingBroker.Equ
             exit 2
         }
     }
-    # All requested locks are already held by parent lease; skip re-acquisition.
+    # All requested locks are already held by parent lease; skip re-acquisition and pre-acquire reconcile.
+    $IsNestedLease = $true
 } else {
     foreach ($req in $TargetResources) {
         [void]$ResourcesToAcquire.Add($req)
@@ -1428,6 +1881,9 @@ $HeldLocks = New-Object System.Collections.ArrayList   # list of @{ Resource; Sa
 $ActiveTickets = New-Object System.Collections.ArrayList
 $PrevHeldEnv = $env:CP_LOCK_HELD_RESOURCES
 $PrevBrokerEnv = $env:CP_LOCK_BROKER_ROOT
+$PrevMaxRunEnv = $env:CP_LOCK_MAX_RUN_SECONDS
+
+$NeedsHumanGuard = ($TargetResources -contains 'game_runtime') -or ($TargetResources -contains 'desktop_ui') -or ($TargetResources -contains 'gpu_exclusive')
 
 $ExitCode = 0
 try {
@@ -1435,11 +1891,34 @@ try {
     $cmdSummary = $(if ($Verb -eq 'hold') { 'hold' } else { ($Command -join ' ') })
     if ($cmdSummary.Length -gt 200) { $cmdSummary = $cmdSummary.Substring(0, 200) }
 
+    # Point 1: Pre-queue human game / cooldown check (before creating any .ticket)
+    if ($NeedsHumanGuard -and -not $IsNestedLease) {
+        if ([System.IO.File]::Exists($PauseFilePath)) {
+            [Console]::Error.WriteLine("Blocked by HUMAN_PAUSE: $PauseFilePath")
+            $ExitCode = 20
+        } else {
+            $haPre = Test-HumanGameActivity
+            if ($haPre.Blocked) {
+                [Console]::Error.WriteLine($haPre.Reason)
+                $ExitCode = 21
+            }
+        }
+    }
+
+    if ($ExitCode -eq 0) {
     foreach ($res in $ResourcesToAcquire) {
         if ([System.IO.File]::Exists($PauseFilePath)) {
             [Console]::Error.WriteLine("Blocked by HUMAN_PAUSE: $PauseFilePath")
             $ExitCode = 20
             break
+        }
+        if ($NeedsHumanGuard) {
+            $haBeforeTicket = Test-HumanGameActivity
+            if ($haBeforeTicket.Blocked) {
+                [Console]::Error.WriteLine($haBeforeTicket.Reason)
+                $ExitCode = 21
+                break
+            }
         }
 
         $san = Sanitize-ResourceFileName $res
@@ -1462,6 +1941,14 @@ try {
                 [Console]::Error.WriteLine("Blocked by HUMAN_PAUSE while waiting on '$res'.")
                 $ExitCode = 20
                 break
+            }
+            if ($NeedsHumanGuard) {
+                $haSpin = Test-HumanGameActivity
+                if ($haSpin.Blocked) {
+                    [Console]::Error.WriteLine($haSpin.Reason)
+                    $ExitCode = 21
+                    break
+                }
             }
             if ($AcquireTimeoutSeconds -gt 0 -and $acquireSw.Elapsed.TotalSeconds -ge $AcquireTimeoutSeconds) {
                 [Console]::Error.WriteLine("Acquire timeout (${AcquireTimeoutSeconds}s) waiting on '$res'.")
@@ -1487,7 +1974,6 @@ try {
                     [void][long]::TryParse($parts[2], [ref]$otherTicks)
                 }
                 $lv = [CpLockNative]::CheckProcessLiveness($otherPid, $otherTicks)
-                # Alive and AliveAccessDenied are BOTH treated as live (never prune another user/elevated live ticket)
                 if ($lv -eq 'Dead' -or $lv -eq 'Reused') {
                     try { [System.IO.File]::Delete($tf) } catch {}
                     continue
@@ -1506,7 +1992,6 @@ try {
                 }
 
                 if ($null -ne $stream) {
-                    # Record stream in $HeldLocks BEFORE writing holder sidecar so any write exception still closes $stream in finally
                     [void]$HeldLocks.Add(@{
                         Resource   = $res
                         Sanitized  = $san
@@ -1536,22 +2021,17 @@ try {
             break
         }
     }
+    }
 
-    if ($ExitCode -eq 0) {
-        # Skip pre-acquire reconcile on nested 'run' when all locks are already held by parent lease
-        $skipNestedReconcile = ($Verb -eq 'run' -and $ResourcesToAcquire.Count -eq 0)
-        if (-not $skipNestedReconcile) {
-            $recRc = Invoke-PreAcquireReconcile -Resources $TargetResources -ProfileName $LockProfile
-            if ($recRc -ne 0) {
-                $ExitCode = $recRc
-            }
+    if ($ExitCode -eq 0 -and -not $IsNestedLease) {
+        $recRc = Invoke-PreAcquireReconcile -Resources $TargetResources -ProfileName $LockProfile
+        if ($recRc -ne 0) {
+            $ExitCode = $recRc
         }
     }
 
     if ($ExitCode -eq 0) {
-        if ($Verb -eq 'reconcile') {
-            $ExitCode = 0
-        } elseif ($Verb -eq 'hold') {
+        if ($Verb -eq 'hold') {
             [Console]::Out.WriteLine('LEASE_ACQUIRED')
             [Console]::Out.Flush()
             while ($true) {
@@ -1560,12 +2040,18 @@ try {
         } elseif ($Verb -eq 'run') {
             $env:CP_LOCK_HELD_RESOURCES = ($TargetResources -join ',')
             $env:CP_LOCK_BROKER_ROOT = $BrokerRootNorm
+            if ($MaxRunSeconds -gt 0) {
+                $env:CP_LOCK_MAX_RUN_SECONDS = [string]$MaxRunSeconds
+            }
             $ExitCode = [CpLockNative]::RunInJobObject($Command, $WorktreeFull, $MaxRunSeconds)
+        } elseif ($Verb -eq 'reconcile') {
+            $ExitCode = 0
         }
     }
 } finally {
     $env:CP_LOCK_HELD_RESOURCES = $PrevHeldEnv
     $env:CP_LOCK_BROKER_ROOT = $PrevBrokerEnv
+    $env:CP_LOCK_MAX_RUN_SECONDS = $PrevMaxRunEnv
 
     # Remove any lingering own tickets
     foreach ($tp in @($ActiveTickets)) {
