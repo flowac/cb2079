@@ -280,13 +280,50 @@ Cb2079.Engine_Trophy_Apex:
   resistanceTorque: 52.0
 
 # ===========================================================================
-# 5. Verified Patch 2.51 Wide TPP Camera (Camera.VehicleTPP_DefaultParams)
+# 5. Verified Patch 2.51 Smooth NFS Chase Follow TPP/FPP Camera Tuning
 # ===========================================================================
+Camera.VehicleTPP_DefaultParams:
+  drivingDirectionCompensation: true
+  drivingDirectionCompensationSpeedCoef: 2.0
+  drivingDirectionCompensationSpeedMin: 1.5
+  drivingDirectionCompensationSpeedMax: 45.0
+  drivingDirectionCompensationAngle: 120.0
+  drivingDirectionCompensationAngleSmooth: 18.0
+  drivingDirectionCompensationAngularVelocityMin: 25.0
+  autoCenterMaxSpeedThreshold: 3.0
+  autoCenterSpeed: 14.0
+  lockedCamera: false
+
+Camera.VehicleTPP_2w_DefaultParams:
+  drivingDirectionCompensation: true
+  drivingDirectionCompensationSpeedCoef: 2.0
+  drivingDirectionCompensationSpeedMin: 1.5
+  drivingDirectionCompensationSpeedMax: 45.0
+  drivingDirectionCompensationAngle: 120.0
+  drivingDirectionCompensationAngleSmooth: 18.0
+  drivingDirectionCompensationAngularVelocityMin: 25.0
+  autoCenterMaxSpeedThreshold: 3.0
+  autoCenterSpeed: 14.0
+  lockedCamera: false
+
+fppCameraParamSets.Vehicle.headingResetTimeout: 0.25
+fppCameraParamSets.Vehicle.headingResetSpeed: 8.0
+fppCameraParamSets.Bike.headingResetTimeout: 0.25
+fppCameraParamSets.Bike.headingResetSpeed: 8.0
+
 Cb2079.Camera_CarbonWide:
   $base: Camera.VehicleTPP_DefaultParams
   fov: 76.0
+  drivingDirectionCompensation: true
+  drivingDirectionCompensationSpeedCoef: 2.0
+  drivingDirectionCompensationSpeedMin: 1.5
+  drivingDirectionCompensationSpeedMax: 45.0
   drivingDirectionCompensationAngle: 120.0
-  drivingDirectionCompensationSpeedCoef: 0.65
+  drivingDirectionCompensationAngleSmooth: 18.0
+  drivingDirectionCompensationAngularVelocityMin: 25.0
+  autoCenterMaxSpeedThreshold: 3.0
+  autoCenterSpeed: 14.0
+  lockedCamera: false
 
 # ===========================================================================
 # 6. Approach C AI Opponent Drift Handling (Front Grip + Loose Rear + Tight Rotation Limiter)

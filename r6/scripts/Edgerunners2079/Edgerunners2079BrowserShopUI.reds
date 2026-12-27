@@ -9,7 +9,8 @@ public class Cb2079ShopActionData extends inkUserData {
     // 8=Repair, 9=Respray, 10=RebuySlot, 11=ClaimLoaner, 12=AdjustSlider, 13=ResetSliders, 14=CycleStance,
     // 15=OpenPopup (0..11), 16=SetCamber, 17=SetStance, 18=SetBodykit, 19=SetLightCh, 20=ApplyDriveModePreset,
     // 21=ToggleStockDecals, 22=SetDecalStyle, 23=SetDecalSize, 24=SetDecalZone, 25=NudgeDecal, 26=ResetDecalPos,
-    // 27=SetWheelSize, 28=ResummonPhysics, 29=AdjustWheelOffset, 30=ResetWheelOffset, 31=SetTireSidewall, 32=SetRimStyle
+    // 27=SetWheelSize, 28=ResummonPhysics, 29=AdjustWheelOffset, 30=ResetWheelOffset, 31=SetTireSidewall, 32=SetRimStyle,
+    // 33=ToggleChaseCam
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -25,7 +26,7 @@ private let m_cb2079ShopRoot: wref<inkCanvas>;
 private let m_cb2079SelectedSlot: Int32;
 
 @addField(BrowserController)
-private let m_cb2079SelectedTab: Int32; // 0=Performance, 1=Visuals, 2=Blacklist/Rebuy, 3=Handling Tuning
+private let m_cb2079SelectedTab: Int32; // 0=Performance, 1=Visuals, 2=Blacklist/Rebuy, 3=Handling, 4=NCPD DB
 
 @addField(BrowserController)
 private let m_cb2079ShopPopup: Int32; // 0=none, 1=Paint, 2=Camber, 3=Stance, 4=Bodykit, 5..8=LightCh 0..3, 9=Decals, 10=WheelSize
@@ -243,6 +244,42 @@ private func Cb2079CategoryName(catId: Int32) -> String {
 }
 
 @addMethod(BrowserController)
+private func Cb2079FormatMMSS(totalSec: Int32) -> String {
+    let clamped: Int32 = Max(0, totalSec);
+    let mins: Int32 = clamped / 60;
+    let secs: Int32 = clamped % 60;
+    let mStr: String = mins < 10 ? ("0" + IntToString(mins)) : IntToString(mins);
+    let sStr: String = secs < 10 ? ("0" + IntToString(secs)) : IntToString(secs);
+    return mStr + ":" + sStr;
+}
+
+@addMethod(BrowserController)
+public func Cb2079SelectTabForTest(tabIdx: Int32) -> Bool {
+    if !this.m_cb2079ShopActive {
+        return false;
+    }
+    this.m_cb2079SelectedTab = Clamp(tabIdx, 0, 4);
+    this.m_cb2079ShopPopup = 0;
+    this.Cb2079RenderShopPage();
+    return true;
+}
+
+@addMethod(BrowserController)
+public func Cb2079GetShopRoot() -> wref<inkCanvas> {
+    return this.m_cb2079ShopRoot;
+}
+
+@addMethod(BrowserController)
+public func Cb2079GetSelectedTab() -> Int32 {
+    return this.m_cb2079SelectedTab;
+}
+
+@addMethod(BrowserController)
+public func Cb2079OpenShopDirectForTest() -> Void {
+    this.Cb2079RenderShopPage();
+}
+
+@addMethod(BrowserController)
 private func Cb2079RenderShopPage() -> Void {
     let owner: ref<Computer> = this.GetOwnerGameObject();
     if !IsDefined(owner) {
@@ -275,6 +312,10 @@ private func Cb2079RenderShopPage() -> Void {
     root.Reparent(contentRoot);
     this.m_cb2079ShopRoot = root;
     this.m_cb2079ShopActive = true;
+    let uiSysReg: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+    if IsDefined(uiSysReg) {
+        uiSysReg.RegisterBrowserController(this);
+    }
 
     let bg: ref<inkRectangle> = new inkRectangle();
     bg.SetSize(this.Cb2079MakeVec2(1280.0, 760.0));
@@ -293,11 +334,12 @@ private func Cb2079RenderShopPage() -> Void {
     this.Cb2079AddText(root, "NETdir://2079garage.nc // MODULAR TUNER & VISUAL STUDIO", 24.0, 16.0, 26, cyan);
     this.Cb2079AddText(root, "EDDIES: " + IntToString(stateSys.GetPlayerMoney()) + " E$", 960.0, 18.0, 24, yellow);
 
-    // Top Sub-Tabs (4 tabs fitting cleanly within 380..1250)
-    this.Cb2079AddButton(root, "[PERFORMANCE]", 380.0, 56.0, 196.0, 36.0, this.m_cb2079SelectedTab == 0 ? activeBg : panelBg, white, 2, 0, 0);
-    this.Cb2079AddButton(root, "[VISUALS & STANCE]", 586.0, 56.0, 212.0, 36.0, this.m_cb2079SelectedTab == 1 ? activeBg : panelBg, white, 2, 1, 0);
-    this.Cb2079AddButton(root, "[BLACKLIST & RE-BUY]", 808.0, 56.0, 224.0, 36.0, this.m_cb2079SelectedTab == 2 ? activeBg : panelBg, white, 2, 2, 0);
-    this.Cb2079AddButton(root, "[HANDLING TUNING]", 1042.0, 56.0, 214.0, 36.0, this.m_cb2079SelectedTab == 3 ? activeBg : panelBg, white, 2, 3, 0);
+    // Top Sub-Tabs (5 tabs fitting cleanly within 380..1247: w=167, gap=8)
+    this.Cb2079AddButton(root, "[PERFORMANCE]", 380.0, 56.0, 167.0, 36.0, this.m_cb2079SelectedTab == 0 ? activeBg : panelBg, white, 2, 0, 0);
+    this.Cb2079AddButton(root, "[VISUALS]", 555.0, 56.0, 167.0, 36.0, this.m_cb2079SelectedTab == 1 ? activeBg : panelBg, white, 2, 1, 0);
+    this.Cb2079AddButton(root, "[BLACKLIST]", 730.0, 56.0, 167.0, 36.0, this.m_cb2079SelectedTab == 2 ? activeBg : panelBg, white, 2, 2, 0);
+    this.Cb2079AddButton(root, "[HANDLING]", 905.0, 56.0, 167.0, 36.0, this.m_cb2079SelectedTab == 3 ? activeBg : panelBg, white, 2, 3, 0);
+    this.Cb2079AddButton(root, "[NCPD DB]", 1080.0, 56.0, 167.0, 36.0, this.m_cb2079SelectedTab == 4 ? activeBg : panelBg, this.m_cb2079SelectedTab == 4 ? yellow : white, 2, 4, 0);
 
     // Left Rail: Garage Roster (Slots 0..4 + active/defeated Trophies 5..14 + Vanilla Javelina 15; fits all 16 slots above y=526)
     this.Cb2079AddText(root, "GARAGE ROSTER (SLOTS 0-15)", 24.0, 62.0, 20, yellow);
@@ -692,6 +734,134 @@ private func Cb2079RenderShopPage() -> Void {
 
         this.Cb2079AddText(root, "NITROUS: FIXED 10.0s FULL-TANK BURN (SCALES WITH NITROUS & ENGINE PARTS)", 380.0, 466.0, 15, this.Cb2079MakeColor(0.65, 0.72, 0.80, 1.0));
         this.Cb2079AddButton(root, "[RESET HANDLING TO STOCK (0 / 0)]", 380.0, 504.0, 380.0, 40.0, btnBg, yellow, 13, sel, 0);
+        let chaseCamOn: Bool = stateSys.IsChaseCamAutoFollow();
+        let chaseLabel: String = chaseCamOn ? "[NFS CHASE CAM: ON]" : "[NFS CHASE CAM: OFF]";
+        this.Cb2079AddButton(root, chaseLabel, 780.0, 504.0, 470.0, 40.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 33, 0, 0);
+        if chaseCamOn { this.Cb2079AddOutline(root, 780.0, 504.0, 470.0, 40.0, 2.0, cyan); }
+    } else if this.m_cb2079SelectedTab == 4 {
+        // Tab 4: NCPD CrimeNet Police Violations DB & Rolling 5-Case Rap Sheet
+        let muted: HDRColor = this.Cb2079MakeColor(0.62, 0.70, 0.78, 1.0);
+        let dimRow: HDRColor = this.Cb2079MakeColor(0.42, 0.48, 0.56, 1.0);
+        let cardBg: HDRColor = this.Cb2079MakeColor(0.08, 0.11, 0.16, 1.0);
+        let rowBg: HDRColor = this.Cb2079MakeColor(0.09, 0.12, 0.18, 1.0);
+        let crimson: HDRColor = this.Cb2079MakeColor(0.95, 0.22, 0.28, 1.0);
+        let green: HDRColor = this.Cb2079MakeColor(0.24, 0.92, 0.56, 1.0);
+        let amber: HDRColor = this.Cb2079MakeColor(1.0, 0.62, 0.14, 1.0);
+
+        let warrantTier: Int32 = stateSys.GetWarrantStandingTier();
+        let warrantTitle: String = stateSys.GetWarrantStandingTitle();
+        let warrantColor: HDRColor = green;
+        if warrantTier == 1 { warrantColor = yellow; }
+        else if warrantTier == 2 { warrantColor = amber; }
+        else if warrantTier == 3 { warrantColor = this.Cb2079MakeColor(0.98, 0.28, 0.58, 1.0); }
+        else if warrantTier >= 4 { warrantColor = crimson; }
+
+        // CrimeNet header strip
+        this.Cb2079AddRect(root, 380.0, 102.0, 870.0, 42.0, this.Cb2079MakeColor(0.07, 0.10, 0.16, 1.0));
+        this.Cb2079AddRect(root, 380.0, 102.0, 870.0, 3.0, warrantColor);
+        this.Cb2079AddText(root, "NCPD CRIMENET // VIOLATIONS & PURSUIT RAP SHEET", 394.0, 112.0, 19, cyan);
+        this.Cb2079AddRect(root, 962.0, 109.0, 276.0, 28.0, this.Cb2079MakeColor(0.13, 0.15, 0.22, 1.0));
+        this.Cb2079AddOutline(root, 962.0, 109.0, 276.0, 28.0, 2.0, warrantColor);
+        this.Cb2079AddText(root, warrantTitle, 974.0, 114.0, 16, warrantColor);
+
+        // 4-Card KPI strip (4 * 210 + 3 * 10 = 870px)
+        let kTot: Int32 = stateSys.GetDbPursuitsTotal();
+        let kEsc: Int32 = stateSys.GetDbPursuitsEscaped();
+        let kBst: Int32 = stateSys.GetDbPursuitsBusted();
+        let kCost: Int32 = stateSys.GetDbTotalCost();
+        let kBnt: Int32 = stateSys.GetDbTotalBounty();
+        let kMph: Int32 = stateSys.GetDbTopSpeedMph();
+        let kLong: Int32 = stateSys.GetDbLongestSec();
+        let kHeat: Int32 = stateSys.GetDbPeakHeat();
+        let kSpEvd: Int32 = stateSys.GetDbSpikesEvaded();
+        let kSpDef: Int32 = stateSys.GetDbSpikesDeflected();
+        let kSpHit: Int32 = stateSys.GetDbSpikesHit();
+
+        this.Cb2079AddRect(root, 380.0, 152.0, 210.0, 64.0, cardBg);
+        this.Cb2079AddOutline(root, 380.0, 152.0, 210.0, 64.0, 1.0, panelBg);
+        this.Cb2079AddText(root, "PURSUITS (TOT / ESC / BUST)", 390.0, 160.0, 12, muted);
+        this.Cb2079AddText(root, IntToString(kTot) + "  |  " + IntToString(kEsc) + "E / " + IntToString(kBst) + "B", 390.0, 182.0, 20, white);
+
+        this.Cb2079AddRect(root, 600.0, 152.0, 210.0, 64.0, cardBg);
+        this.Cb2079AddOutline(root, 600.0, 152.0, 210.0, 64.0, 1.0, panelBg);
+        this.Cb2079AddText(root, "LIFETIME FINES / BOUNTY", 610.0, 160.0, 12, muted);
+        this.Cb2079AddText(root, "$" + IntToString(kCost) + " / $" + IntToString(kBnt), 610.0, 184.0, 16, yellow);
+
+        this.Cb2079AddRect(root, 820.0, 152.0, 210.0, 64.0, cardBg);
+        this.Cb2079AddOutline(root, 820.0, 152.0, 210.0, 64.0, 1.0, panelBg);
+        this.Cb2079AddText(root, "TOP SPEED / LONGEST", 830.0, 160.0, 12, muted);
+        this.Cb2079AddText(root, IntToString(kMph) + " MPH  |  " + this.Cb2079FormatMMSS(kLong), 830.0, 183.0, 17, cyan);
+
+        this.Cb2079AddRect(root, 1040.0, 152.0, 210.0, 64.0, cardBg);
+        this.Cb2079AddOutline(root, 1040.0, 152.0, 210.0, 64.0, 1.0, panelBg);
+        this.Cb2079AddText(root, "PEAK HEAT / SPIKES (E/D/H)", 1050.0, 160.0, 12, muted);
+        this.Cb2079AddText(root, "x" + IntToString(kHeat) + "  |  " + IntToString(kSpEvd) + "/" + IntToString(kSpDef) + "/" + IntToString(kSpHit), 1050.0, 183.0, 17, amber);
+
+        // 2-col x 5-row Itemized Traffic Violations (all 10 NFS MW categories)
+        this.Cb2079AddText(root, "ITEMIZED TRAFFIC VIOLATIONS (LIFETIME NCPD CITATIONS)", 380.0, 226.0, 14, yellow);
+        let vc: Int32 = 0;
+        while vc < 10 {
+            let vCol: Int32 = vc / 5;
+            let vRow: Int32 = vc % 5;
+            let vx: Float = 380.0 + Cast<Float>(vCol) * 440.0;
+            let vy: Float = 248.0 + Cast<Float>(vRow) * 36.0;
+            let vCnt: Int32 = stateSys.GetViolationCount(vc);
+            let vFine: Int32 = stateSys.GetViolationTotalFine(vc);
+            let hasAny: Bool = vCnt > 0 || (vc == 9 && (kSpDef > 0 || kSpHit > 0));
+
+            this.Cb2079AddRect(root, vx, vy, 430.0, 32.0, rowBg);
+            this.Cb2079AddRect(root, vx, vy, 3.0, 32.0, hasAny ? cyan : panelBg);
+            let vLabel: String = vc == 9 ? "SPIKE STRIPS (E/D/H)" : stateSys.GetViolationLabel(vc);
+            let vCntStr: String = vc == 9
+                ? (IntToString(kSpEvd) + "/" + IntToString(kSpDef) + "/" + IntToString(kSpHit))
+                : ("x" + IntToString(vCnt));
+            this.Cb2079AddText(root, vLabel, vx + 12.0, vy + 7.0, 15, hasAny ? white : dimRow);
+            this.Cb2079AddText(root, vCntStr, vx + 236.0, vy + 7.0, 15, hasAny ? cyan : dimRow);
+            this.Cb2079AddText(root, "$" + IntToString(vFine), vx + 322.0, vy + 7.0, 15, hasAny ? yellow : dimRow);
+            vc += 1;
+        }
+
+        // Rolling 5-Case Pursuit Case Log (newest first)
+        this.Cb2079AddText(root, "RECENT PURSUIT CASE LOG (NEWEST FIRST)", 380.0, 438.0, 14, yellow);
+        this.Cb2079AddRect(root, 380.0, 460.0, 870.0, 26.0, panelBg);
+        this.Cb2079AddText(root, "CASE", 390.0, 465.0, 13, muted);
+        this.Cb2079AddText(root, "STATUS", 462.0, 465.0, 13, muted);
+        this.Cb2079AddText(root, "HEAT", 564.0, 465.0, 13, muted);
+        this.Cb2079AddText(root, "TIME", 626.0, 465.0, 13, muted);
+        this.Cb2079AddText(root, "COST", 704.0, 465.0, 13, muted);
+        this.Cb2079AddText(root, "BOUNTY", 804.0, 465.0, 13, muted);
+        this.Cb2079AddText(root, "INFR", 916.0, 465.0, 13, muted);
+        this.Cb2079AddText(root, "VEHICLE", 984.0, 465.0, 13, muted);
+
+        let cr: Int32 = 0;
+        while cr < 5 {
+            let cy: Float = 490.0 + Cast<Float>(cr) * 36.0;
+            let cMeta: Int32 = stateSys.GetPursuitCaseMeta(cr);
+            let cOut: Int32 = Edgerunners2079StateSystem.UnpackCaseOutcome(cMeta);
+            this.Cb2079AddRect(root, 380.0, cy, 870.0, 32.0, rowBg);
+            if cOut > 0 {
+                let cSeq: Int32 = Edgerunners2079StateSystem.UnpackCaseSeq(cMeta);
+                let cHeat: Int32 = Edgerunners2079StateSystem.UnpackCaseHeat(cMeta);
+                let cSlot: Int32 = Edgerunners2079StateSystem.UnpackCaseVehSlot(cMeta);
+                let cDur: Int32 = stateSys.GetPursuitCaseDur(cr);
+                let cCost: Int32 = stateSys.GetPursuitCaseCost(cr);
+                let cBnt: Int32 = stateSys.GetPursuitCaseBounty(cr);
+                let cInf: Int32 = stateSys.GetPursuitCaseInf(cr);
+                let isEsc: Bool = cOut == 1;
+                this.Cb2079AddRect(root, 380.0, cy, 3.0, 32.0, isEsc ? green : crimson);
+                this.Cb2079AddText(root, "#" + IntToString(cSeq), 390.0, cy + 7.0, 14, white);
+                this.Cb2079AddText(root, isEsc ? "ESCAPED" : "BUSTED", 462.0, cy + 7.0, 14, isEsc ? green : crimson);
+                this.Cb2079AddText(root, "x" + IntToString(cHeat), 564.0, cy + 7.0, 14, yellow);
+                this.Cb2079AddText(root, this.Cb2079FormatMMSS(cDur), 626.0, cy + 7.0, 14, white);
+                this.Cb2079AddText(root, "$" + IntToString(cCost), 704.0, cy + 7.0, 14, white);
+                this.Cb2079AddText(root, "$" + IntToString(cBnt), 804.0, cy + 7.0, 14, yellow);
+                this.Cb2079AddText(root, IntToString(cInf), 916.0, cy + 7.0, 14, cyan);
+                this.Cb2079AddText(root, stateSys.GetShortVehicleLabelForSlot(cSlot), 984.0, cy + 7.0, 14, white);
+            } else {
+                this.Cb2079AddText(root, "--   NO CASE FILED   --", 390.0, cy + 7.0, 14, dimRow);
+            }
+            cr += 1;
+        }
     }
 
     // Footer Toast
@@ -933,6 +1103,13 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
                 this.m_cb2079ToastMsg = "SMALL RIM STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
             }
             break;
+        case 33:
+            if IsDefined(stateSys) {
+                let nextCam: Bool = !stateSys.IsChaseCamAutoFollow();
+                stateSys.SetChaseCamAutoFollow(nextCam);
+                this.m_cb2079ToastMsg = nextCam ? "NFS CHASE FOLLOW CAMERA: ON (SMOOTH AUTO-ALIGN)" : "NFS CHASE FOLLOW CAMERA: OFF (MANUAL FREE-LOOK)";
+            }
+            break;
         default:
             break;
     }
@@ -982,6 +1159,13 @@ private func UnloadCurrentWebsite() -> Void {
         this.m_cb2079ShopActive = false;
         this.m_cb2079ShopPopup = 0;
         this.m_currentPage = null;
+        let ownerUn: ref<Computer> = this.GetOwnerGameObject();
+        if IsDefined(ownerUn) {
+            let uiSysUn: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(ownerUn.GetGame());
+            if IsDefined(uiSysUn) {
+                uiSysUn.UnregisterBrowserController(this);
+            }
+        }
         return;
     }
     wrappedMethod();

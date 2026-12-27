@@ -576,6 +576,16 @@ private func Cb2079CloseEcuModal() -> Void {
 }
 
 @addMethod(ShardNotificationController)
+private func Cb2079FormatMMSS(totalSec: Int32) -> String {
+    let clamped: Int32 = Max(0, totalSec);
+    let mins: Int32 = clamped / 60;
+    let secs: Int32 = clamped % 60;
+    let mStr: String = mins < 10 ? ("0" + IntToString(mins)) : IntToString(mins);
+    let sStr: String = secs < 10 ? ("0" + IntToString(secs)) : IntToString(secs);
+    return mStr + ":" + sStr;
+}
+
+@addMethod(ShardNotificationController)
 private func Cb2079RenderEcuConsole() -> Void {
     let player: ref<PlayerPuppet> = this.m_player;
     if !IsDefined(player) || !IsDefined(this.m_data) {
@@ -671,13 +681,16 @@ private func Cb2079RenderEcuConsole() -> Void {
     this.Cb2079AddText(canvas, IntToString(stateSys.GetPlayerMoney()) + " E$", 536.0, 14.0, 19, yellow);
     this.Cb2079AddButton(canvas, "[X] CLOSE (ESC)", 646.0, 40.0, 154.0, 32.0, dangerBg, white, 2, 0, 0);
 
-    // Compact Sub-tabs
-    this.Cb2079AddButton(canvas, "[0] HANDLING", 20.0, 82.0, 254.0, 36.0, this.m_cb2079EcuTab == 0 ? activeBg : panelBg, white, 1, 0, 0);
-    this.Cb2079AddButton(canvas, "[1] PARTS", 283.0, 82.0, 254.0, 36.0, this.m_cb2079EcuTab == 1 ? activeBg : panelBg, white, 1, 1, 0);
-    this.Cb2079AddButton(canvas, "[2] VISUALS", 546.0, 82.0, 254.0, 36.0, this.m_cb2079EcuTab == 2 ? activeBg : panelBg, white, 1, 2, 0);
+    // Compact Sub-tabs (4 tabs fitting cleanly inside 20..800: 4*189 + 3*8 = 780px)
+    this.Cb2079AddButton(canvas, "[0] HANDLING", 20.0, 82.0, 189.0, 36.0, this.m_cb2079EcuTab == 0 ? activeBg : panelBg, white, 1, 0, 0);
+    this.Cb2079AddButton(canvas, "[1] PARTS", 217.0, 82.0, 189.0, 36.0, this.m_cb2079EcuTab == 1 ? activeBg : panelBg, white, 1, 1, 0);
+    this.Cb2079AddButton(canvas, "[2] VISUALS", 414.0, 82.0, 189.0, 36.0, this.m_cb2079EcuTab == 2 ? activeBg : panelBg, white, 1, 2, 0);
+    this.Cb2079AddButton(canvas, "[3] RAP SHEET", 611.0, 82.0, 189.0, 36.0, this.m_cb2079EcuTab == 3 ? activeBg : panelBg, this.m_cb2079EcuTab == 3 ? yellow : white, 1, 3, 0);
 
     if this.m_cb2079EcuTab == 0 {
         let driftMode: Bool = stateSys.IsDriftMode();
+        let chaseCamOn: Bool = stateSys.IsChaseCamAutoFollow();
+        let chaseLabel: String = chaseCamOn ? "[NFS CHASE CAM: ON]" : "[NFS CHASE CAM: OFF]";
         this.Cb2079AddText(canvas, "DRIVE MODE PRESETS (AUTO-SETS HANDLING SLIDERS)", 20.0, 134.0, 16, yellow);
         this.Cb2079AddButton(canvas, "CARBON DRIFT  (DRIFT +3 / AERO -1)", 20.0, 162.0, 384.0, 42.0, driftMode ? activeBg : btnBg, driftMode ? cyan : white, 3, 1, 0);
         if driftMode { this.Cb2079AddOutline(canvas, 20.0, 162.0, 384.0, 42.0, 3.0, cyan); }
@@ -686,7 +699,9 @@ private func Cb2079RenderEcuConsole() -> Void {
 
         if !isRegistered {
             this.Cb2079AddText(canvas, "ECU HANDLING MAPS REQUIRE A REGISTERED 2079 GARAGE SLOT (0-15).", 20.0, 236.0, 19, yellow);
-            this.Cb2079AddText(canvas, "Switch to [2] VISUALS to apply live paint, camber, lights, or repair.", 20.0, 272.0, 16, white);
+            this.Cb2079AddText(canvas, "Switch to [2] VISUALS for live paint/camber/repair, or [3] RAP SHEET.", 20.0, 272.0, 16, white);
+            this.Cb2079AddButton(canvas, chaseLabel, 20.0, 324.0, 384.0, 40.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 31, 0, 0);
+            if chaseCamOn { this.Cb2079AddOutline(canvas, 20.0, 324.0, 384.0, 40.0, 2.0, cyan); }
         } else {
             let tDrift: Int32 = stateSys.GetSlotHandlingSlider(slot, 0);
             let tAero: Int32 = stateSys.GetSlotHandlingSlider(slot, 2);
@@ -707,6 +722,8 @@ private func Cb2079RenderEcuConsole() -> Void {
 
             this.Cb2079AddText(canvas, "NITROUS: FIXED 10.0s FULL-TANK BURN (STRENGTH SCALES WITH NITROUS & ENGINE PARTS)", 20.0, 496.0, 15, muted);
             this.Cb2079AddButton(canvas, "[RESET HANDLING TO STOCK (0 / 0)]", 20.0, 536.0, 384.0, 40.0, btnBg, yellow, 5, slot, 0);
+            this.Cb2079AddButton(canvas, chaseLabel, 416.0, 536.0, 384.0, 40.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 31, 0, 0);
+            if chaseCamOn { this.Cb2079AddOutline(canvas, 416.0, 536.0, 384.0, 40.0, 2.0, cyan); }
             this.Cb2079AddText(canvas, "Fine-tune [-] / [+] freely after choosing a Drive Mode preset.", 20.0, 594.0, 15, white);
         }
     } else if this.m_cb2079EcuTab == 1 {
@@ -733,7 +750,7 @@ private func Cb2079RenderEcuConsole() -> Void {
             this.Cb2079AddStatBar(canvas, "DRIFT", stateSys.ComputeSlotStatRating(slot, 2), 20.0, 554.0, 380.0, this.Cb2079MakeColor(0.95, 0.25, 0.72, 1.0));
             this.Cb2079AddStatBar(canvas, "ARMOR", stateSys.ComputeSlotStatRating(slot, 3), 420.0, 554.0, 380.0, this.Cb2079MakeColor(0.28, 0.95, 0.45, 1.0));
         }
-    } else {
+    } else if this.m_cb2079EcuTab == 2 {
         // Tab 2: LIVE VISUALS (clickable popup pickers & RGB swatch grids — zero [CYCLE] buttons!)
         let curPaint: Int32 = isRegistered ? stateSys.GetSlotPaint(slot) : this.m_cb2079DirectPaint;
         let curCamber: Int32 = isRegistered ? stateSys.GetSlotCamber(slot) : this.m_cb2079DirectCamber;
@@ -1073,6 +1090,144 @@ private func Cb2079RenderEcuConsole() -> Void {
                 this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 598.0, 420.0, 46.0, activeBg, cyan, 26, slot, 0);
             }
         }
+    } else {
+        // Tab 3: NCPD RAP SHEET (works cleanly on BOTH registered and unregistered cars)
+        let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(gi);
+        let liveChase: Bool = IsDefined(pursuitSys) && pursuitSys.IsPursuitActive();
+        let cardBg: HDRColor = this.Cb2079MakeColor(0.08, 0.11, 0.17, 0.96);
+        let rowBg: HDRColor = this.Cb2079MakeColor(0.09, 0.13, 0.19, 0.96);
+        let dimRow: HDRColor = this.Cb2079MakeColor(0.42, 0.48, 0.56, 1.0);
+        let crimson: HDRColor = this.Cb2079MakeColor(0.95, 0.22, 0.28, 1.0);
+        let green: HDRColor = this.Cb2079MakeColor(0.24, 0.92, 0.56, 1.0);
+        let amber: HDRColor = this.Cb2079MakeColor(1.0, 0.62, 0.14, 1.0);
+
+        let wTier: Int32 = stateSys.GetWarrantStandingTier();
+        let wTitle: String = stateSys.GetWarrantStandingTitle();
+        let wColor: HDRColor = green;
+        if wTier == 1 { wColor = yellow; }
+        else if wTier == 2 { wColor = amber; }
+        else if wTier == 3 { wColor = this.Cb2079MakeColor(0.98, 0.28, 0.58, 1.0); }
+        else if wTier >= 4 { wColor = crimson; }
+
+        // Header or Live Pursuit Alert banner
+        if liveChase {
+            this.Cb2079AddRect(canvas, 20.0, 128.0, 780.0, 40.0, this.Cb2079MakeColor(0.32, 0.08, 0.12, 0.96));
+            this.Cb2079AddOutline(canvas, 20.0, 128.0, 780.0, 40.0, 2.0, crimson);
+            this.Cb2079AddText(canvas, "! ACTIVE PURSUIT  |  COST $" + IntToString(pursuitSys.GetCostToState()) + "  |  BOUNTY $" + IntToString(pursuitSys.GetBounty()), 34.0, 138.0, 17, white);
+        } else {
+            this.Cb2079AddRect(canvas, 20.0, 128.0, 780.0, 40.0, cardBg);
+            this.Cb2079AddRect(canvas, 20.0, 128.0, 780.0, 3.0, wColor);
+            this.Cb2079AddText(canvas, "NCPD RAP SHEET  //  WARRANT STANDING:", 32.0, 138.0, 17, cyan);
+            this.Cb2079AddRect(canvas, 514.0, 134.0, 274.0, 28.0, this.Cb2079MakeColor(0.13, 0.15, 0.22, 1.0));
+            this.Cb2079AddOutline(canvas, 514.0, 134.0, 274.0, 28.0, 2.0, wColor);
+            this.Cb2079AddText(canvas, wTitle, 526.0, 139.0, 15, wColor);
+        }
+
+        // Compact 2x3 KPI cards (3 * 254 + 2 * 9 = 780px)
+        let kTot: Int32 = stateSys.GetDbPursuitsTotal();
+        let kEsc: Int32 = stateSys.GetDbPursuitsEscaped();
+        let kBst: Int32 = stateSys.GetDbPursuitsBusted();
+        let kCost: Int32 = stateSys.GetDbTotalCost();
+        let kBnt: Int32 = stateSys.GetDbTotalBounty();
+        let kMph: Int32 = stateSys.GetDbTopSpeedMph();
+        let kLong: Int32 = stateSys.GetDbLongestSec();
+        let kHeat: Int32 = stateSys.GetDbPeakHeat();
+        let kRb: Int32 = stateSys.GetViolationCount(8);
+        let kSpEvd: Int32 = stateSys.GetDbSpikesEvaded();
+        let kSpDef: Int32 = stateSys.GetDbSpikesDeflected();
+        let kSpHit: Int32 = stateSys.GetDbSpikesHit();
+
+        // Row 0 (y=176)
+        this.Cb2079AddRect(canvas, 20.0, 176.0, 254.0, 48.0, cardBg);
+        this.Cb2079AddText(canvas, "PURSUITS (TOT / ESC / BUST)", 30.0, 182.0, 12, muted);
+        this.Cb2079AddText(canvas, IntToString(kTot) + "  |  " + IntToString(kEsc) + "E / " + IntToString(kBst) + "B", 30.0, 199.0, 17, white);
+
+        this.Cb2079AddRect(canvas, 283.0, 176.0, 254.0, 48.0, cardBg);
+        this.Cb2079AddText(canvas, "LIFETIME COST TO STATE", 293.0, 182.0, 12, muted);
+        this.Cb2079AddText(canvas, "$" + IntToString(kCost), 293.0, 199.0, 17, yellow);
+
+        this.Cb2079AddRect(canvas, 546.0, 176.0, 254.0, 48.0, cardBg);
+        this.Cb2079AddText(canvas, "LIFETIME BOUNTY", 556.0, 182.0, 12, muted);
+        this.Cb2079AddText(canvas, "$" + IntToString(kBnt), 556.0, 199.0, 17, cyan);
+
+        // Row 1 (y=232)
+        this.Cb2079AddRect(canvas, 20.0, 232.0, 254.0, 48.0, cardBg);
+        this.Cb2079AddText(canvas, "TOP SPEED / LONGEST", 30.0, 238.0, 12, muted);
+        this.Cb2079AddText(canvas, IntToString(kMph) + " MPH  |  " + this.Cb2079FormatMMSS(kLong), 30.0, 255.0, 16, cyan);
+
+        this.Cb2079AddRect(canvas, 283.0, 232.0, 254.0, 48.0, cardBg);
+        this.Cb2079AddText(canvas, "PEAK HEAT / ROADBLOCKS", 293.0, 238.0, 12, muted);
+        this.Cb2079AddText(canvas, "HEAT x" + IntToString(kHeat) + "  |  RB " + IntToString(kRb), 293.0, 255.0, 16, yellow);
+
+        this.Cb2079AddRect(canvas, 546.0, 232.0, 254.0, 48.0, cardBg);
+        this.Cb2079AddText(canvas, "SPIKES (EVD / DFL / HIT)", 556.0, 238.0, 12, muted);
+        this.Cb2079AddText(canvas, IntToString(kSpEvd) + " / " + IntToString(kSpDef) + " / " + IntToString(kSpHit), 556.0, 255.0, 16, amber);
+
+        // Compact 2-col x 5-row Violations Breakdown (all 10 categories)
+        this.Cb2079AddText(canvas, "TRAFFIC VIOLATIONS (ALL 10 NCPD CATEGORIES)", 20.0, 290.0, 14, yellow);
+        let vc: Int32 = 0;
+        while vc < 10 {
+            let vCol: Int32 = vc / 5;
+            let vRow: Int32 = vc % 5;
+            let vx: Float = 20.0 + Cast<Float>(vCol) * 395.0;
+            let vy: Float = 312.0 + Cast<Float>(vRow) * 36.0;
+            let vCnt: Int32 = stateSys.GetViolationCount(vc);
+            let vFine: Int32 = stateSys.GetViolationTotalFine(vc);
+            let hasAny: Bool = vCnt > 0 || (vc == 9 && (kSpDef > 0 || kSpHit > 0));
+
+            this.Cb2079AddRect(canvas, vx, vy, 385.0, 32.0, rowBg);
+            this.Cb2079AddRect(canvas, vx, vy, 3.0, 32.0, hasAny ? cyan : panelBg);
+            let vLabel: String = vc == 9 ? "SPIKE STRIPS (E/D/H)" : stateSys.GetViolationLabel(vc);
+            let vCntStr: String = vc == 9
+                ? (IntToString(kSpEvd) + "/" + IntToString(kSpDef) + "/" + IntToString(kSpHit))
+                : ("x" + IntToString(vCnt));
+            this.Cb2079AddText(canvas, vLabel, vx + 10.0, vy + 7.0, 14, hasAny ? white : dimRow);
+            this.Cb2079AddText(canvas, vCntStr, vx + 210.0, vy + 7.0, 14, hasAny ? cyan : dimRow);
+            this.Cb2079AddText(canvas, "$" + IntToString(vFine), vx + 292.0, vy + 7.0, 14, hasAny ? yellow : dimRow);
+            vc += 1;
+        }
+
+        // Compact 5-Case Recent Pursuit Log (newest first)
+        this.Cb2079AddText(canvas, "RECENT PURSUIT CASES (NEWEST FIRST)", 20.0, 504.0, 14, yellow);
+        this.Cb2079AddRect(canvas, 20.0, 526.0, 780.0, 24.0, panelBg);
+        this.Cb2079AddText(canvas, "CASE", 28.0, 530.0, 12, muted);
+        this.Cb2079AddText(canvas, "STATUS", 92.0, 530.0, 12, muted);
+        this.Cb2079AddText(canvas, "HEAT", 184.0, 530.0, 12, muted);
+        this.Cb2079AddText(canvas, "TIME", 240.0, 530.0, 12, muted);
+        this.Cb2079AddText(canvas, "COST", 310.0, 530.0, 12, muted);
+        this.Cb2079AddText(canvas, "BOUNTY", 406.0, 530.0, 12, muted);
+        this.Cb2079AddText(canvas, "INFR", 510.0, 530.0, 12, muted);
+        this.Cb2079AddText(canvas, "VEHICLE", 574.0, 530.0, 12, muted);
+
+        let cr: Int32 = 0;
+        while cr < 5 {
+            let cy: Float = 556.0 + Cast<Float>(cr) * 44.0;
+            let cMeta: Int32 = stateSys.GetPursuitCaseMeta(cr);
+            let cOut: Int32 = Edgerunners2079StateSystem.UnpackCaseOutcome(cMeta);
+            this.Cb2079AddRect(canvas, 20.0, cy, 780.0, 38.0, rowBg);
+            if cOut > 0 {
+                let cSeq: Int32 = Edgerunners2079StateSystem.UnpackCaseSeq(cMeta);
+                let cHeat: Int32 = Edgerunners2079StateSystem.UnpackCaseHeat(cMeta);
+                let cSlot: Int32 = Edgerunners2079StateSystem.UnpackCaseVehSlot(cMeta);
+                let cDur: Int32 = stateSys.GetPursuitCaseDur(cr);
+                let cCost: Int32 = stateSys.GetPursuitCaseCost(cr);
+                let cBnt: Int32 = stateSys.GetPursuitCaseBounty(cr);
+                let cInf: Int32 = stateSys.GetPursuitCaseInf(cr);
+                let isEsc: Bool = cOut == 1;
+                this.Cb2079AddRect(canvas, 20.0, cy, 3.0, 38.0, isEsc ? green : crimson);
+                this.Cb2079AddText(canvas, "#" + IntToString(cSeq), 28.0, cy + 10.0, 14, white);
+                this.Cb2079AddText(canvas, isEsc ? "ESCAPED" : "BUSTED", 92.0, cy + 10.0, 14, isEsc ? green : crimson);
+                this.Cb2079AddText(canvas, "x" + IntToString(cHeat), 184.0, cy + 10.0, 14, yellow);
+                this.Cb2079AddText(canvas, this.Cb2079FormatMMSS(cDur), 240.0, cy + 10.0, 14, white);
+                this.Cb2079AddText(canvas, "$" + IntToString(cCost), 310.0, cy + 10.0, 14, white);
+                this.Cb2079AddText(canvas, "$" + IntToString(cBnt), 406.0, cy + 10.0, 14, yellow);
+                this.Cb2079AddText(canvas, IntToString(cInf), 510.0, cy + 10.0, 14, cyan);
+                this.Cb2079AddText(canvas, stateSys.GetShortVehicleLabelForSlot(cSlot), 574.0, cy + 10.0, 14, white);
+            } else {
+                this.Cb2079AddText(canvas, "--   NO CASE FILED   --", 28.0, cy + 10.0, 14, dimRow);
+            }
+            cr += 1;
+        }
     }
 
     // Footer Toast
@@ -1104,7 +1259,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
 
     switch actionType {
         case 1:
-            this.m_cb2079EcuTab = Clamp(paramA, 0, 2);
+            this.m_cb2079EcuTab = Clamp(paramA, 0, 3);
             this.m_cb2079EcuPopup = 0;
             break;
         case 2:
@@ -1357,6 +1512,13 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 if garageSys.SetSlotRimStyle(slot, rsVal) {
                     this.m_cb2079EcuToast = "SMALL RIM STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
                 }
+            }
+            break;
+        case 31:
+            if IsDefined(stateSys) {
+                let nextCam: Bool = !stateSys.IsChaseCamAutoFollow();
+                stateSys.SetChaseCamAutoFollow(nextCam);
+                this.m_cb2079EcuToast = nextCam ? "NFS CHASE FOLLOW CAMERA: ON (SMOOTH AUTO-ALIGN)" : "NFS CHASE FOLLOW CAMERA: OFF (MANUAL FREE-LOOK)";
             }
             break;
         default:

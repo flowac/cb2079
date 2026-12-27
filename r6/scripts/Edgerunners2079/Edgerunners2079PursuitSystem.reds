@@ -77,6 +77,13 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
     private let m_brokenTiresPopped: Int32;
     private let m_newRecordEarned: Bool;
 
+    // Per-chase Police DB tracking
+    private let m_chaseViolCounts: array<Int32>;
+    private let m_chasePropCost: Int32;
+    private let m_chaseTopSpeedMph: Int32;
+    private let m_chaseVehSlot: Int32;
+    private let m_caseFlushed: Bool;
+
     // Live ticker
     private let m_tickerText: String;
     private let m_tickerTimer: Float;
@@ -130,6 +137,15 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         this.ResetAllRuntimeState();
     }
 
+    private func ClearChaseViolCounts() -> Void {
+        ArrayClear(this.m_chaseViolCounts);
+        let i: Int32 = 0;
+        while i < 10 {
+            ArrayPush(this.m_chaseViolCounts, 0);
+            i += 1;
+        }
+    }
+
     private func ResetAllRuntimeState() -> Void {
         this.m_state = Cb2079PursuitState.Idle;
         this.m_chaseStartSimTime = 0.0;
@@ -149,6 +165,11 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         this.m_spikeStripsDeflected = 0;
         this.m_brokenTiresPopped = 0;
         this.m_newRecordEarned = false;
+        this.ClearChaseViolCounts();
+        this.m_chasePropCost = 0;
+        this.m_chaseTopSpeedMph = 0;
+        this.m_chaseVehSlot = 16;
+        this.m_caseFlushed = false;
         this.m_tickerText = "";
         this.m_tickerTimer = 0.0;
         this.m_cdSpeeding = 0.0;
@@ -185,6 +206,11 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         this.m_spikeStripsDeflected = 0;
         this.m_brokenTiresPopped = 0;
         this.m_newRecordEarned = false;
+        this.ClearChaseViolCounts();
+        this.m_chasePropCost = 0;
+        this.m_chaseTopSpeedMph = 0;
+        this.m_chaseVehSlot = 16;
+        this.m_caseFlushed = false;
         this.m_tickerText = "PURSUIT ENGAGED - EVADE NCPD!";
         this.m_tickerTimer = 3.0;
         this.m_cdSpeeding = nowSim - 10.0;
@@ -312,12 +338,19 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         return false;
     }
 
+    public func LatchBustedInProgress(vehSlot: Int32) -> Void {
+        this.m_bustedLatched = true;
+        if vehSlot >= 0 && vehSlot <= 15 {
+            this.m_chaseVehSlot = vehSlot;
+        }
+    }
+
     public func NotifyPlayerBusted() -> Void {
-        if !this.IsPursuitActive() && !Equals(this.m_state, Cb2079PursuitState.Busted) {
-            this.m_bustedLatched = true;
+        this.m_bustedLatched = true;
+        if this.m_caseFlushed {
             return;
         }
-        this.m_bustedLatched = true;
+        this.m_peakHeat = Max(1, this.m_peakHeat);
         this.m_state = Cb2079PursuitState.Busted;
         this.m_summaryTimer = 5.5;
         this.m_tickerText = "BUSTED BY NCPD - PURSUIT TERMINATED";
@@ -337,17 +370,23 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
     }
 
     private func PersistLifetimeCounters(escaped: Bool) -> Void {
+        if this.m_caseFlushed {
+            return;
+        }
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
         if !IsDefined(stateSys) {
             return;
         }
+        this.m_caseFlushed = true;
         this.RecomputeBounty();
+
+        // Legacy pursuit facts (preserved intact)
         if this.m_infractionsCount > 0 {
-            stateSys.SetFact(Cb2079Facts.TotalInfractions(), stateSys.GetFact(Cb2079Facts.TotalInfractions()) + this.m_infractionsCount);
+            stateSys.AddFactClamped(Cb2079Facts.TotalInfractions(), this.m_infractionsCount);
         }
         if this.m_roadblocksBreached > 0 {
-            stateSys.SetFact(Cb2079Facts.TotalRoadblocksBreached(), stateSys.GetFact(Cb2079Facts.TotalRoadblocksBreached()) + this.m_roadblocksBreached);
+            stateSys.AddFactClamped(Cb2079Facts.TotalRoadblocksBreached(), this.m_roadblocksBreached);
         }
         if escaped {
             let bestB: Int32 = stateSys.GetFact(Cb2079Facts.BestPursuitBounty());
@@ -361,6 +400,63 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                 this.m_newRecordEarned = true;
             }
         }
+
+        // NCPD Police Violations DB — lifetime summary
+        stateSys.AddFactClamped(Cb2079Facts.DbPursuitsTotal(), 1);
+        if escaped {
+            stateSys.AddFactClamped(Cb2079Facts.DbPursuitsEscaped(), 1);
+        } else {
+            stateSys.AddFactClamped(Cb2079Facts.DbPursuitsBusted(), 1);
+        }
+        if this.m_costToState > 0 {
+            stateSys.AddFactClamped(Cb2079Facts.DbTotalCost(), this.m_costToState);
+        }
+        if this.m_bounty > 0 {
+            stateSys.AddFactClamped(Cb2079Facts.DbTotalBounty(), this.m_bounty);
+        }
+        let durSec: Int32 = Max(0, Cast<Int32>(this.m_chaseElapsed));
+        if durSec > stateSys.GetFact(Cb2079Facts.DbLongestSec()) {
+            stateSys.SetFact(Cb2079Facts.DbLongestSec(), durSec);
+        }
+        if this.m_chaseTopSpeedMph > stateSys.GetFact(Cb2079Facts.DbTopSpeedMph()) {
+            stateSys.SetFact(Cb2079Facts.DbTopSpeedMph(), this.m_chaseTopSpeedMph);
+        }
+        let peakH: Int32 = Max(1, this.m_peakHeat);
+        if peakH > stateSys.GetFact(Cb2079Facts.DbPeakHeat()) {
+            stateSys.SetFact(Cb2079Facts.DbPeakHeat(), peakH);
+        }
+
+        // NCPD Police Violations DB — 10 NFS MW violation categories
+        let vIdx: Int32 = 0;
+        let vCount: Int32 = ArraySize(this.m_chaseViolCounts);
+        while vIdx < 10 && vIdx < vCount {
+            if this.m_chaseViolCounts[vIdx] > 0 {
+                stateSys.AddFactClamped(Cb2079Facts.DbViolFact(vIdx), this.m_chaseViolCounts[vIdx]);
+            }
+            vIdx += 1;
+        }
+        if this.m_chasePropCost > 0 {
+            stateSys.AddFactClamped(Cb2079Facts.DbViolPropertyCost(), this.m_chasePropCost);
+        }
+        if this.m_spikeStripsDeflected > 0 {
+            stateSys.AddFactClamped(Cb2079Facts.DbViolSpikesDeflected(), this.m_spikeStripsDeflected);
+        }
+        if this.m_spikeStripsHit > 0 {
+            stateSys.AddFactClamped(Cb2079Facts.DbViolSpikesHit(), this.m_spikeStripsHit);
+        }
+
+        // Rolling 5-case ring buffer (ph0..ph4)
+        let head: Int32 = ((stateSys.GetFact(Cb2079Facts.DbCaseHead()) % 5) + 5) % 5;
+        let seq: Int32 = Max(0, stateSys.GetFact(Cb2079Facts.DbCaseSeq())) + 1;
+        let outcome: Int32 = escaped ? 1 : 2;
+        let meta: Int32 = Edgerunners2079StateSystem.PackCaseMeta(seq, this.m_chaseVehSlot, peakH, outcome);
+        stateSys.SetFact(Cb2079Facts.PursuitHistMeta(head), meta);
+        stateSys.SetFact(Cb2079Facts.PursuitHistDur(head), durSec);
+        stateSys.SetFact(Cb2079Facts.PursuitHistCost(head), Max(0, this.m_costToState));
+        stateSys.SetFact(Cb2079Facts.PursuitHistBounty(head), Max(0, this.m_bounty));
+        stateSys.SetFact(Cb2079Facts.PursuitHistInf(head), Max(0, this.m_infractionsCount));
+        stateSys.SetFact(Cb2079Facts.DbCaseSeq(), seq);
+        stateSys.SetFact(Cb2079Facts.DbCaseHead(), (head + 1) % 5);
     }
 
     private func CheckAndMarkEntityDedupe(id: EntityID, nowSim: Float, cooldownSec: Float) -> Bool {
@@ -405,18 +501,38 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
     }
 
     public func RecordInfraction(label: String, costAdd: Int32) -> Void {
+        this.RecordInfractionTyped(-1, label, costAdd);
+    }
+
+    public func RecordInfractionTyped(violationCode: Int32, label: String, costAdd: Int32) -> Void {
         if !this.IsPursuitActive() {
             return;
         }
+        let addCost: Int32 = Max(0, costAdd);
         this.m_infractionsCount += 1;
-        this.m_costToState += Max(0, costAdd);
+        this.m_costToState += addCost;
+        if ArraySize(this.m_chaseViolCounts) < 10 {
+            this.ClearChaseViolCounts();
+        }
+        if violationCode >= 0 && violationCode < 10 {
+            this.m_chaseViolCounts[violationCode] = this.m_chaseViolCounts[violationCode] + 1;
+            if violationCode == 3 {
+                this.m_chasePropCost += addCost;
+            }
+        }
         this.RecomputeBounty();
-        if costAdd > 0 {
-            this.m_tickerText = "+" + label + " $" + IntToString(costAdd);
+        if addCost > 0 {
+            this.m_tickerText = "+" + label + " $" + IntToString(addCost);
         } else {
             this.m_tickerText = label;
         }
         this.m_tickerTimer = 3.2;
+    }
+
+    public func RecordSpeedSampleForTest(speedMph: Int32) -> Void {
+        if speedMph > this.m_chaseTopSpeedMph {
+            this.m_chaseTopSpeedMph = speedMph;
+        }
     }
 
     private func FormatClockMMSS(secFloat: Float) -> String {
@@ -457,7 +573,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
             if !this.CheckAndMarkEntityDedupe(req.targetEntityId, nowSim, 1.5) {
                 return;
             }
-            this.RecordInfraction("DAMAGE TO PROPERTY", 1250);
+            this.RecordInfractionTyped(3, "DAMAGE TO PROPERTY", 1250);
         } else if req.kind == 2 {
             // VehicleGridDestructionEvent
             if req.magnitude < 0.08 {
@@ -468,9 +584,9 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                     return;
                 }
                 if req.isPreventionTarget {
-                    this.RecordInfraction("RAMMING NCPD", 2500);
+                    this.RecordInfractionTyped(5, "RAMMING NCPD", 2500);
                 } else {
-                    this.RecordInfraction("HIT & RUN", 1250);
+                    this.RecordInfractionTyped(4, "HIT & RUN", 1250);
                 }
             } else {
                 // World impact fallback (curbs/poles/barriers without GameObject destruction handler)
@@ -478,7 +594,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                     return;
                 }
                 this.m_cdWorldImpact = nowSim;
-                this.RecordInfraction("PROPERTY IMPACT", 750);
+                this.RecordInfractionTyped(3, "PROPERTY IMPACT", 750);
             }
         } else if req.kind == 3 {
             // VehicleBumpEvent
@@ -489,9 +605,9 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                 return;
             }
             if req.isPreventionTarget {
-                this.RecordInfraction("RAMMING NCPD", 2500);
+                this.RecordInfractionTyped(5, "RAMMING NCPD", 2500);
             } else {
-                this.RecordInfraction("TRAFFIC COLLISION", 1250);
+                this.RecordInfractionTyped(4, "TRAFFIC COLLISION", 1250);
             }
         } else if req.kind == 6 {
             // Forwarded player VehicleObject.OnHit hard impact fallback
@@ -499,7 +615,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                 return;
             }
             this.m_cdWorldImpact = nowSim;
-            this.RecordInfraction("COLLISION DAMAGE", 750);
+            this.RecordInfractionTyped(3, "COLLISION DAMAGE", 750);
         }
     }
 
@@ -514,12 +630,12 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
             if !this.CheckAndMarkEntityDedupe(req.entityId, nowSim, 1.5) {
                 return;
             }
-            this.RecordInfraction("NCPD VEHICLE DAMAGED", 1000);
+            this.RecordInfractionTyped(6, "NCPD VEHICLE DAMAGED", 1000);
         } else if req.eventKind == 1 || req.eventKind == 2 {
             // NCPD OnDeath / OnExplodeEvent
             if this.MarkDisabledUnitOnce(req.entityId) {
                 this.m_unitsDisabled += 1;
-                this.RecordInfraction("NCPD UNIT DISABLED", 10000);
+                this.RecordInfractionTyped(7, "NCPD UNIT DISABLED", 10000);
             }
         }
     }
@@ -567,14 +683,14 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         let gi: GameInstance = this.GetGameInstance();
         let prevSys: ref<PreventionSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"PreventionSystem") as PreventionSystem;
         if IsDefined(prevSys) {
-            let req0: ref<SetWantedLevel> = new SetWantedLevel();
-            req0.m_wantedLevel = EPreventionHeatStage.Heat_0;
-            req0.m_forceIgnoreSecurityAreas = true;
-            prevSys.QueueRequest(req0);
-            let deesc: ref<PreventionForceDeescalateRequest> = new PreventionForceDeescalateRequest();
-            deesc.fakeBlinkingDuration = 0.0;
-            deesc.telemetryInfo = "Cb2079PursuitTestClear";
-            prevSys.QueueRequest(deesc);
+            let offReq: ref<TogglePreventionSystem> = new TogglePreventionSystem();
+            offReq.isActive = false;
+            offReq.sourceName = n"Cb2079TestClear";
+            prevSys.QueueRequest(offReq);
+            let onReq: ref<TogglePreventionSystem> = new TogglePreventionSystem();
+            onReq.isActive = true;
+            onReq.sourceName = n"Cb2079TestClear";
+            prevSys.QueueRequest(onReq);
         }
         let nowSim: Float = EngineTime.ToFloat(GameInstance.GetSimTime(gi));
         this.m_testEvadeSuppressUntil = nowSim + 6.5;
@@ -1029,7 +1145,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                                             this.m_spikeStripsDeflected += 1;
                                             GameObjectEffectHelper.StartEffectEvent(veh, n"cooler_destro_fx", false);
                                             if this.IsPursuitActive() {
-                                                this.RecordInfraction("KNOBBIES DEFLECTED SPIKES!", 2000);
+                                                this.RecordInfractionTyped(9, "KNOBBIES DEFLECTED SPIKES!", 2000);
                                             } else {
                                                 this.m_tickerText = "KNOBBIES DEFLECTED SPIKES!";
                                                 this.m_tickerTimer = 3.2;
@@ -1088,10 +1204,10 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                             e.breached = true;
                             this.m_roadblocksBreached += 1;
                             if this.IsPursuitActive() {
-                                this.RecordInfraction("ROADBLOCK BREACHED", 3000);
+                                this.RecordInfractionTyped(8, "ROADBLOCK BREACHED", 3000);
                                 if !e.hitAnyTire && !e.deflectedByKnobbies {
                                     this.m_spikeStripsDodged += 1;
-                                    this.RecordInfraction("SPIKE STRIP DODGED!", 2000);
+                                    this.RecordInfractionTyped(9, "SPIKE STRIP DODGED!", 2000);
                                 }
                             }
                         }
@@ -1186,17 +1302,26 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         // Continuous driving infractions + dynamic Heat 2+ roadblock dispatch
         if this.IsPursuitActive() && IsDefined(player) && IsDefined(veh) && veh.IsPlayerDriver() && !this.IsPursuitSuppressedScene(gi, player) {
             let speed: Float = Vector4.Length2D(veh.GetLinearVelocity());
+            let speedMph: Int32 = Cast<Int32>(speed * 2.236936);
+            if speedMph > this.m_chaseTopSpeedMph {
+                this.m_chaseTopSpeedMph = speedMph;
+            }
+            let stSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+            if IsDefined(stSys) {
+                let vSlot: Int32 = stSys.GetSlotForRecord(veh.GetRecordID());
+                this.m_chaseVehSlot = (vSlot >= 0 && vSlot <= 15) ? vSlot : 16;
+            }
             if speed > 44.70 && (nowSim - this.m_cdExcessiveSpeed) >= 7.5 {
                 this.m_cdExcessiveSpeed = nowSim;
                 this.m_cdSpeeding = nowSim;
-                this.RecordInfraction("EXCESSIVE SPEEDING", 1500);
+                this.RecordInfractionTyped(1, "EXCESSIVE SPEEDING", 1500);
             } else if speed > 26.82 && (nowSim - this.m_cdSpeeding) >= 6.5 {
                 this.m_cdSpeeding = nowSim;
-                this.RecordInfraction("SPEEDING", 500);
+                this.RecordInfractionTyped(0, "SPEEDING", 500);
             }
             if ((speed > 12.0 && (veh.IsOnPavement() || !veh.IsInTrafficLane())) || (speed > 12.0 && driftSlipDeg >= 22.0)) && (nowSim - this.m_cdReckless) >= 7.0 {
                 this.m_cdReckless = nowSim;
-                this.RecordInfraction("RECKLESS DRIVING", 1000);
+                this.RecordInfractionTyped(2, "RECKLESS DRIVING", 1000);
             }
             this.TrySpawnDynamicRoadblock(gi, curHeat, speed, isBlinking, nowSim);
         }

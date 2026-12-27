@@ -21,7 +21,8 @@ Scenarios.catalog = {
     "decals_and_wheel_size_ecu",
     "wheel_offset_and_tire_sidewalls_ecu",
     "burnout_street_race_and_ncpd_star",
-    "pursuit_hud_roadblock_spikes"
+    "pursuit_hud_roadblock_spikes",
+    "police_db_and_chase_cam"
 }
 
 Scenarios.isDestructive = {
@@ -41,7 +42,8 @@ Scenarios.isDestructive = {
     decals_and_wheel_size_ecu = true,
     wheel_offset_and_tire_sidewalls_ecu = true,
     burnout_street_race_and_ncpd_star = true,
-    pursuit_hud_roadblock_spikes = true
+    pursuit_hud_roadblock_spikes = true,
+    police_db_and_chase_cam = true
 }
 
 Scenarios.metadata = {
@@ -58,6 +60,7 @@ Scenarios.metadata = {
     ai_rival_drift_prototype = { desc = "Verify Approach C AI drift TweakDB flats, 27-ownable vehicle_list integrity, live rival spawn, movement/slip telemetry, and clean despawn" },
     car_mods_visual_showcase = { desc = "Daylight showcase capturing front 3/4, rear 3/4, stance, spinner, and open-hood cb2079_ecu_laptop PNGs across all 4 custom beaters" },
     neon_underglow_and_nos_purge = { desc = "Nighttime (23:30) visual QA for 4-zone RGB neon underglow, standstill NFS U2 NOS purge smoke/glow, and rear NOS exhaust glow" },
+    police_db_and_chase_cam = { desc = "Verify NCPD Police Violations DB persistence, ECU Tab 3 Rap Sheet, Apartment Browser Tab 4 NCPD DB, and Smooth NFS Chase Follow Camera" },
     decals_and_wheel_size_ecu = { desc = "Verify live ECU decals (stock toggle + custom plate + live U/V/ROT positioning) and wheel size (SM/STOCK/LG + _wlg physics re-summon) with visual QA PNGs" },
     wheel_offset_and_tire_sidewalls_ecu = { desc = "Verify live Wheel Offset (-5..+5) on Hella Dub Spinner & Slot 15 Javelina plus 4 Tire Sidewall profiles (Normal/UltraThin/Thick/Off-Road Knobbies + _wkn lifted physics) via real ECU with zoomed visual QA PNGs" },
     burnout_street_race_and_ncpd_star = { desc = "Verify intersection burnout trigger, same-direction traffic vs NCPD cruiser fallback, Drag/Sprint finish, and exact +1 wanted star on beating NCPD" },
@@ -4070,6 +4073,378 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             helpers.waitDelayStep("wait_post_pursuit", 0.8)
+        }
+    end
+
+    if name == "police_db_and_chase_cam" then
+        return {
+            helpers.waitGameplayReadyStep("wait_gameplay_ready"),
+            {
+                name = "stage_car_and_clear_police_db",
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if not stateSys or not garageSys or not pursuitSys or not driftSys then
+                        return "abort", "Missing required systems for police_db_and_chase_cam"
+                    end
+                    local pl = Game.GetPlayer()
+                    if pl then
+                        local op = pl:GetWorldPosition()
+                        ctx.data.savedPos = Vector4.new(op.x, op.y, op.z, 1.0)
+                        ctx.data.savedYaw = pl:GetWorldYaw()
+                    end
+                    pursuitSys:ClearWantedLevelForTest()
+                    stateSys:ClearPoliceDbForTest()
+                    stateSys:SetChaseCamAutoFollow(true)
+                    stateSys:ResetSlotCustomFacts(3)
+                    if not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage() failed"
+                    end
+                    garageSys:SetShowcaseTime(14, 0)
+                    driftSys:EnsureTickLoopStarted()
+                    return "done", "Police DB cleared, Chase Cam ON, showcase road staged"
+                end
+            },
+            helpers.waitDelayStep("wait_stage_stream", 1.2),
+            {
+                name = "spawn_mount_hella_and_run_pursuit",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    if not stateSys or not garageSys or not pursuitSys then return "abort", "Missing refs" end
+                    if not ctx.data.spawned then
+                        ctx.data.spawned = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.mounted then
+                        local v = garageSys:GetLastAttachedVehicle()
+                        if v and v:IsAttached() and stateSys:GetSlotForRecord(v:GetRecordID()) == 3 then
+                            ctx.data.veh = v
+                            garageSys:StageShowcaseVehicle(v, 3, 0, 5.0, 0.0)
+                            v:ForceBrakesUntilStoppedOrFor(1.5)
+                            garageSys:MountPlayerInVehicle(v)
+                            ctx.data.mounted = true
+                            ctx.data.mountTime = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.mountTime or 0.0)) < 1.0 then
+                        return "wait"
+                    end
+                    if not ctx.data.wantedSent then
+                        ctx.data.wantedSent = true
+                        pursuitSys:TriggerWantedLevelForTest(3)
+                        return "wait"
+                    end
+                    if not pursuitSys:IsPursuitActive() then
+                        return "wait"
+                    end
+                    -- Record distinct typed infractions + speed sample during live pursuit
+                    pursuitSys:RecordInfractionTyped(0, "SPEEDING", 500)
+                    pursuitSys:RecordInfractionTyped(1, "EXCESSIVE SPEEDING", 1500)
+                    pursuitSys:RecordInfractionTyped(2, "RECKLESS DRIVING", 1000)
+                    pursuitSys:RecordInfractionTyped(3, "DAMAGE TO PROPERTY", 1250)
+                    pursuitSys:RecordInfractionTyped(3, "PROPERTY IMPACT", 750)
+                    pursuitSys:RecordInfractionTyped(5, "RAMMING NCPD", 2500)
+                    pursuitSys:RecordInfractionTyped(8, "ROADBLOCK BREACHED", 3000)
+                    pursuitSys:RecordSpeedSampleForTest(128)
+                    return "done", string.format("Live pursuit active: cost=$%d bounty=$%d infr=%d", pursuitSys:GetCostToState(), pursuitSys:GetBounty(), pursuitSys:GetInfractionsCount())
+                end
+            },
+            {
+                name = "evade_and_verify_police_db_persistence",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                    if not stateSys or not pursuitSys or not prevSys then return "abort", "Missing refs" end
+                    if not ctx.data.evadeSent or (prevSys:GetHeatStageAsInt() > 0 and ctx.stepElapsed > (ctx.data.lastEvadeT or 0.0) + 1.0) then
+                        ctx.data.evadeSent = true
+                        ctx.data.lastEvadeT = ctx.stepElapsed
+                        pursuitSys:ClearWantedLevelForTest()
+                        return "wait"
+                    end
+                    if pursuitSys:IsPursuitActive() or prevSys:GetHeatStageAsInt() > 0 then
+                        return "wait"
+                    end
+                    local tot = stateSys:GetDbPursuitsTotal()
+                    local esc = stateSys:GetDbPursuitsEscaped()
+                    local cost = stateSys:GetDbTotalCost()
+                    local bnt = stateSys:GetDbTotalBounty()
+                    local mph = stateSys:GetDbTopSpeedMph()
+                    local heat = stateSys:GetDbPeakHeat()
+                    local propCnt = stateSys:GetViolationCount(3)
+                    local propFine = stateSys:GetViolationTotalFine(3)
+                    local warrant = stateSys:GetWarrantStandingTitle()
+                    local caseCnt = stateSys:GetPursuitCaseCount()
+                    local c0Cost = stateSys:GetPursuitCaseCost(0)
+                    local c0Inf = stateSys:GetPursuitCaseInf(0)
+                    if tot < 1 or esc < 1 or cost < 10500 or bnt <= 10500 or mph < 128 or heat < 3 then
+                        return "abort", string.format("Police DB summary mismatch: tot=%d esc=%d cost=%d bnt=%d mph=%d heat=%d", tot, esc, cost, bnt, mph, heat)
+                    end
+                    if propCnt ~= 2 or propFine ~= 2000 then
+                        return "abort", string.format("Property damage reconciliation failed: cnt=%d fine=%d (expected 2 / 2000)", propCnt, propFine)
+                    end
+                    if warrant == "CLEAN RECORD" or caseCnt < 1 or c0Cost < 10500 or c0Inf < 7 then
+                        return "abort", string.format("Warrant/Case #1 mismatch: warrant='%s' cases=%d c0Cost=%d c0Inf=%d", tostring(warrant), caseCnt, c0Cost, c0Inf)
+                    end
+                    return "done", string.format("Police DB persisted! tot=%d esc=%d cost=$%d bnt=$%d mph=%d warrant='%s' cases=%d", tot, esc, cost, bnt, mph, tostring(warrant), caseCnt)
+                end
+            },
+            {
+                name = "open_ecu_verify_chase_toggle_and_rap_sheet_tab",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local v = ctx.data.veh
+                    if not stateSys or not garageSys or not driftSys or not uiSys or not v or not v:IsAttached() then
+                        return "abort", "Missing refs for ECU Rap Sheet check"
+                    end
+                    if not ctx.data.ecuUnmounted then
+                        ctx.data.ecuUnmounted = true
+                        garageSys:UnmountPlayerFromVehicle(v)
+                        ctx.data.unmountT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.unmountT or 0.0)) < 0.8 then
+                        return "wait"
+                    end
+                    if not ctx.data.ecuOpened then
+                        ctx.data.ecuOpened = true
+                        if not uiSys:OpenEcuLaptopForVehicle(v) then
+                            return "abort", "OpenEcuLaptopForVehicle failed"
+                        end
+                        return "wait"
+                    end
+                    if not uiSys:HasActiveEcuController() then
+                        return "wait"
+                    end
+                    -- Toggle NFS Chase Cam OFF then ON via ECU Tab 0 action 31
+                    if not uiSys:InvokeEcuAction(31, 0, 0) then
+                        return "abort", "ECU Chase Cam toggle OFF (action 31) failed"
+                    end
+                    if stateSys:IsChaseCamAutoFollow() or driftSys:IsChaseCamAssistEnabled() then
+                        return "abort", "Chase Cam remained ON after ECU toggle OFF"
+                    end
+                    if not uiSys:InvokeEcuAction(31, 0, 0) then
+                        return "abort", "ECU Chase Cam toggle ON (action 31) failed"
+                    end
+                    if not stateSys:IsChaseCamAutoFollow() or not driftSys:IsChaseCamAssistEnabled() then
+                        return "abort", "Chase Cam remained OFF after ECU toggle ON"
+                    end
+                    -- Switch to ECU Tab 3 ([3] RAP SHEET)
+                    if not uiSys:InvokeEcuAction(1, 3, 0) then
+                        return "abort", "ECU switch to Tab 3 (RAP SHEET) failed"
+                    end
+                    local tab = uiSys:GetEcuActiveTab()
+                    local vis = uiSys:IsEcuRootVisible()
+                    local op = uiSys:GetEcuRootOpacity()
+                    local ch = uiSys:GetEcuChildCount()
+                    if tab ~= 3 or not vis or op < 0.9 or ch < 25 then
+                        return "abort", string.format("ECU Tab 3 render assert failed: tab=%d vis=%s op=%.2f children=%d", tab, tostring(vis), op, ch)
+                    end
+                    return "done", string.format("ECU Chase Cam toggle OFF/ON OK; Tab 3 RAP SHEET rendered (vis=true op=%.2f children=%d)", op, ch)
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_rap_sheet_frame", 0.6),
+            helpers.requestScreenshotStep(name, "ecu_rap_sheet_tab", { requireCapture = true }),
+            {
+                name = "close_ecu_and_verify_tweakdb_camera_and_chase_cam_driving",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.veh
+                    if not uiSys or not garageSys or not driftSys or not v or not v:IsAttached() then
+                        return "abort", "Missing refs for Chase Cam driving check"
+                    end
+                    if not ctx.data.ecuClosed then
+                        ctx.data.ecuClosed = true
+                        uiSys:CloseEcuLaptop()
+                        -- Verify live TweakDB camera flats
+                        local defCoef = TweakDB:GetFlat("Camera.VehicleTPP_DefaultParams.drivingDirectionCompensationSpeedCoef")
+                        local defAuto = TweakDB:GetFlat("Camera.VehicleTPP_DefaultParams.autoCenterSpeed")
+                        local wideCoef = TweakDB:GetFlat("Cb2079.Camera_CarbonWide.drivingDirectionCompensationSpeedCoef")
+                        local fppT = TweakDB:GetFlat("fppCameraParamSets.Vehicle.headingResetTimeout")
+                        if math.abs((tonumber(defCoef) or 0) - 2.0) > 0.05
+                            or math.abs((tonumber(defAuto) or 0) - 14.0) > 0.1
+                            or math.abs((tonumber(wideCoef) or 0) - 2.0) > 0.05
+                            or math.abs((tonumber(fppT) or 0) - 0.25) > 0.02 then
+                            return "abort", string.format("TweakDB camera flat mismatch: defCoef=%s defAuto=%s wideCoef=%s fppT=%s", tostring(defCoef), tostring(defAuto), tostring(wideCoef), tostring(fppT))
+                        end
+                        garageSys:MountPlayerInVehicle(v)
+                        ctx.data.remountT = ctx.stepElapsed
+                        ctx.data.srBefore = driftSys:GetChaseCamSoftResetCount()
+                        return "wait"
+                    end
+                    local elapsedDrive = ctx.stepElapsed - (ctx.data.remountT or 0.0)
+                    if elapsedDrive < 0.8 then
+                        return "wait"
+                    end
+                    if not ctx.data.tppSent then
+                        ctx.data.tppSent = true
+                        pcall(function()
+                            local pl = Game.GetPlayer()
+                            if pl then
+                                local ce = vehicleRequestCameraPerspectiveEvent.new()
+                                ce.cameraPerspective = vehicleCameraPerspective.TPPMedium
+                                pl:QueueEvent(ce)
+                            end
+                        end)
+                    end
+                    -- Apply gentle forward + turning impulse so speed >= 1.5 m/s in TPP
+                    local fwd = v:GetWorldForward()
+                    local right = v:GetWorldRight()
+                    local imp = PhysicalImpulseEvent.new()
+                    imp.radius = 2.0
+                    local vp = v:GetWorldPosition()
+                    imp.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.35)
+                    imp.worldImpulse = Vector3.new((fwd.x * 1600.0) + (right.x * 350.0), (fwd.y * 1600.0) + (right.y * 350.0), 0.0)
+                    v:QueueEvent(imp)
+                    local srNow = driftSys:GetChaseCamSoftResetCount()
+                    if srNow > (ctx.data.srBefore or 0) + 1 then
+                        return "done", string.format("TweakDB camera flats verified & NFS Chase Cam soft-reset active (%d -> %d)", ctx.data.srBefore or 0, srNow)
+                    end
+                    if elapsedDrive > 6.0 then
+                        return "abort", string.format("Chase Cam soft-reset did not increment while driving in TPP (before=%d now=%d)", ctx.data.srBefore or 0, srNow)
+                    end
+                    return "wait"
+                end
+            },
+            helpers.requestScreenshotStep(name, "nfs_chase_cam_driving", { requireCapture = true }),
+            {
+                name = "verify_manual_cam_grace_window",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if not driftSys then return "abort", "Missing DriftPhysicsSystem" end
+                    if not ctx.data.graceTriggered then
+                        ctx.data.graceTriggered = true
+                        driftSys:NotifyManualCamInputForTest()
+                        ctx.data.graceStartT = ctx.stepElapsed
+                        ctx.data.srAtGrace = driftSys:GetChaseCamSoftResetCount()
+                        local rem = driftSys:GetChaseCamManualGraceRemaining()
+                        if rem <= 0.1 then
+                            return "abort", string.format("Manual cam grace remaining too low: %.3f", rem)
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.graceStartT or 0.0)) < 0.25 then
+                        return "wait"
+                    end
+                    local srAfter = driftSys:GetChaseCamSoftResetCount()
+                    if srAfter ~= (ctx.data.srAtGrace or 0) then
+                        return "abort", string.format("Soft-reset fired during 0.45s manual cam grace (%d -> %d)", ctx.data.srAtGrace or 0, srAfter)
+                    end
+                    return "done", string.format("0.45s manual free-look grace paused soft-reset cleanly (count stayed %d)", srAfter)
+                end
+            },
+            {
+                name = "teleport_to_h10_and_open_browser_ncpd_db_tab",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not uiSys or not pl then return "abort", "Missing refs" end
+                    if not ctx.data.h10Moved then
+                        ctx.data.h10Moved = true
+                        if ctx.data.veh and ctx.data.veh:IsAttached() then
+                            garageSys:UnmountPlayerFromVehicle(ctx.data.veh)
+                        end
+                        garageSys:DespawnShowcaseVehicle(3)
+                        ctx.data.veh = nil
+                        local h10Pos = Vector4.new(-1382.20, 1270.59, 123.06, 1.0)
+                        Game.GetTeleportationFacility():Teleport(pl, h10Pos, EulerAngles.new(0.0, 0.0, 0.0))
+                        ctx.data.h10T = ctx.stepElapsed
+                        return "wait"
+                    end
+                    local el = ctx.stepElapsed - (ctx.data.h10T or 0.0)
+                    if el < 1.8 then
+                        return "wait"
+                    end
+                    if not ctx.data.zoomedIn then
+                        if uiSys:SetApartmentComputerZoomForTest(true) then
+                            ctx.data.zoomedIn = true
+                            ctx.data.zoomT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.zoomT or 0.0)) < 0.9 then
+                        return "wait"
+                    end
+                    if not ctx.data.browserOpened then
+                        if uiSys:OpenApartmentBrowserShopForTest() then
+                            ctx.data.browserOpened = true
+                            ctx.data.openT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if not uiSys:HasActiveBrowserShop() then
+                        return "wait"
+                    end
+                    if not ctx.data.tab4Selected then
+                        if not uiSys:SelectBrowserShopTab(4) then
+                            return "abort", "SelectBrowserShopTab(4) failed"
+                        end
+                        ctx.data.tab4Selected = true
+                        return "wait"
+                    end
+                    local tab = uiSys:GetBrowserShopActiveTab()
+                    local vis = uiSys:IsBrowserShopRootVisible()
+                    local op = uiSys:GetBrowserShopRootOpacity()
+                    local ch = uiSys:GetBrowserShopChildCount()
+                    if tab ~= 4 or not vis or op < 0.9 or ch < 25 then
+                        return "abort", string.format("Browser Tab 4 render assert failed: tab=%d vis=%s op=%.2f children=%d", tab, tostring(vis), op, ch)
+                    end
+                    return "done", string.format("Apartment Browser Tab 4 [NCPD DB] rendered inside fullscreen H10 monitor (vis=true op=%.2f children=%d)", op, ch)
+                end
+            },
+            helpers.waitDelayStep("wait_browser_ncpd_db_frame", 0.8),
+            helpers.requestScreenshotStep(name, "browser_ncpd_db_tab", { requireCapture = true }),
+            {
+                name = "exit_h10_computer_zoom",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if uiSys then
+                        uiSys:SetApartmentComputerZoomForTest(false)
+                    end
+                    return "done", "Requested exit from H10 computer zoom"
+                end
+            },
+            helpers.waitDelayStep("wait_exit_computer_zoom", 0.9),
+            {
+                name = "cleanup_police_db_and_chase_cam",
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local pl = Game.GetPlayer()
+                    if pursuitSys then
+                        pursuitSys:ClearWantedLevelForTest()
+                    end
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(3)
+                        stateSys:SetChaseCamAutoFollow(true)
+                    end
+                    if pl and ctx.data.savedPos then
+                        Game.GetTeleportationFacility():Teleport(pl, ctx.data.savedPos, EulerAngles.new(0.0, 0.0, ctx.data.savedYaw or 0.0))
+                    end
+                    return "done", "Cleared wanted level and restored player position"
+                end
+            },
+            helpers.waitDelayStep("wait_post_police_db", 1.2)
         }
     end
 

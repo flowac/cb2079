@@ -28,6 +28,8 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     private let m_ecuLaptopOpen: Bool;
     private let m_ecuVehicle: wref<VehicleObject>;
     private let m_ecuSlot: Int32;
+    private let m_computerController: wref<ComputerInkGameController>;
+    private let m_browserController: wref<BrowserController>;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageUI> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageUI") as Edgerunners2079GarageUI;
@@ -43,6 +45,95 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         this.m_ecuLaptopOpen = false;
         this.m_ecuVehicle = null;
         this.m_ecuSlot = -1;
+        this.m_computerController = null;
+        this.m_browserController = null;
+    }
+
+    public func RegisterComputerController(ctrl: ref<ComputerInkGameController>) -> Void {
+        this.m_computerController = ctrl;
+    }
+
+    public func UnregisterComputerController(ctrl: ref<ComputerInkGameController>) -> Void {
+        if Equals(this.m_computerController, ctrl) {
+            this.m_computerController = null;
+        }
+    }
+
+    public func RegisterBrowserController(ctrl: ref<BrowserController>) -> Void {
+        this.m_browserController = ctrl;
+    }
+
+    public func UnregisterBrowserController(ctrl: ref<BrowserController>) -> Void {
+        if Equals(this.m_browserController, ctrl) {
+            this.m_browserController = null;
+        }
+    }
+
+    public func HasActiveBrowserShop() -> Bool {
+        let ctrl: ref<BrowserController> = this.m_browserController;
+        return IsDefined(ctrl) && IsDefined(ctrl.Cb2079GetShopRoot());
+    }
+
+    public func IsBrowserShopRootVisible() -> Bool {
+        let ctrl: ref<BrowserController> = this.m_browserController;
+        if !IsDefined(ctrl) { return false; }
+        let root: wref<inkCanvas> = ctrl.Cb2079GetShopRoot();
+        return IsDefined(root) && root.IsVisible();
+    }
+
+    public func GetBrowserShopRootOpacity() -> Float {
+        let ctrl: ref<BrowserController> = this.m_browserController;
+        if !IsDefined(ctrl) { return 0.0; }
+        let root: wref<inkCanvas> = ctrl.Cb2079GetShopRoot();
+        return IsDefined(root) ? root.GetOpacity() : 0.0;
+    }
+
+    public func GetBrowserShopChildCount() -> Int32 {
+        let ctrl: ref<BrowserController> = this.m_browserController;
+        if !IsDefined(ctrl) { return 0; }
+        let root: wref<inkCanvas> = ctrl.Cb2079GetShopRoot();
+        return IsDefined(root) ? root.GetNumChildren() : 0;
+    }
+
+    public func GetBrowserShopActiveTab() -> Int32 {
+        let ctrl: ref<BrowserController> = this.m_browserController;
+        return IsDefined(ctrl) ? ctrl.Cb2079GetSelectedTab() : -1;
+    }
+
+    public func SelectBrowserShopTab(tabIdx: Int32) -> Bool {
+        let ctrl: ref<BrowserController> = this.m_browserController;
+        if !IsDefined(ctrl) {
+            return false;
+        }
+        return ctrl.Cb2079SelectTabForTest(tabIdx);
+    }
+
+    public func OpenApartmentBrowserShopForTest() -> Bool {
+        let comp: ref<ComputerInkGameController> = this.m_computerController;
+        if IsDefined(comp) {
+            this.RequestOpenBrowserShop();
+            comp.Cb2079OpenInternetForTest();
+            return true;
+        }
+        let br: ref<BrowserController> = this.m_browserController;
+        if IsDefined(br) {
+            br.Cb2079OpenShopDirectForTest();
+            return true;
+        }
+        return false;
+    }
+
+    public func SetApartmentComputerZoomForTest(zoomIn: Bool) -> Bool {
+        let comp: ref<ComputerInkGameController> = this.m_computerController;
+        if !IsDefined(comp) {
+            return false;
+        }
+        let dev: ref<Computer> = comp.GetOwnerEntity() as Computer;
+        if !IsDefined(dev) {
+            return false;
+        }
+        dev.Cb2079SetComputerZoomForTest(zoomIn);
+        return true;
     }
 
     public func RegisterEcuController(ctrl: ref<ShardNotificationController>) -> Void {
@@ -562,6 +653,48 @@ public func GetMainMenuButtonWidgets() -> array<SComputerMenuButtonWidgetPackage
     return this.Cb2079InjectGarageMenuButton(wrappedMethod());
 }
 
+@addMethod(Computer)
+public func Cb2079SetComputerZoomForTest(zoomIn: Bool) -> Void {
+    let ps: ref<ComputerControllerPS> = this.GetDevicePS();
+    let player: ref<PlayerPuppet> = GetPlayer(this.GetGame());
+    if !IsDefined(ps) || !IsDefined(player) {
+        return;
+    }
+    if zoomIn {
+        ps.SetIsInSleepMode(false);
+        if !ps.IsAdvancedInteractionModeOn() {
+            let act: ref<ToggleZoomInteraction> = ps.ActionToggleZoomInteraction();
+            if IsDefined(act) {
+                this.ExecuteAction(act, player);
+            }
+        }
+    } else {
+        this.SetZoomBlackboardValues(false, 0.5);
+        this.RemoveHudButtonHelper();
+        this.RegisterPlayerInputListener(false);
+        this.ToggleCameraZoom(false);
+        ps.SetAdvancedInteractionModeOn(false);
+        this.RefreshInteraction(gamedeviceRequestType.Direct, player);
+    }
+}
+
+@addMethod(ComputerInkGameController)
+public func Cb2079OpenInternetForTest() -> Void {
+    this.ShowInternet();
+}
+
+@wrapMethod(ComputerInkGameController)
+protected func SetupWidgets() -> Void {
+    wrappedMethod();
+    let player: ref<GameObject> = this.GetPlayerControlledObject();
+    if IsDefined(player) {
+        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(player.GetGame());
+        if IsDefined(uiSys) && uiSys.IsCurrentPlayerInApartment() {
+            uiSys.RegisterComputerController(this);
+        }
+    }
+}
+
 @wrapMethod(ComputerInkGameController)
 private func ShowMenuByName(elementName: String) -> Void {
     if Equals(elementName, "cb2079_garage") {
@@ -569,6 +702,7 @@ private func ShowMenuByName(elementName: String) -> Void {
         if IsDefined(player) {
             let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(player.GetGame());
             if IsDefined(uiSys) {
+                uiSys.RegisterComputerController(this);
                 uiSys.RequestOpenBrowserShop();
             }
         }
@@ -583,8 +717,11 @@ protected cb func OnUninitialize() -> Bool {
     let player: ref<GameObject> = this.GetPlayerControlledObject();
     if IsDefined(player) {
         let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(player.GetGame());
-        if IsDefined(uiSys) && uiSys.IsHubOpen() {
-            uiSys.ClosePitStopHub();
+        if IsDefined(uiSys) {
+            uiSys.UnregisterComputerController(this);
+            if uiSys.IsHubOpen() {
+                uiSys.ClosePitStopHub();
+            }
         }
     }
     return wrappedMethod();

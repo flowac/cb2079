@@ -205,7 +205,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         hudAp.Y = 0.0;
         canvas.SetAnchorPoint(hudAp);
         canvas.SetSize(460.0, 204.0);
-        canvas.SetMargin(this.MakeMargin(0.0, 96.0, 680.0, 0.0));
+        canvas.SetMargin(this.MakeMargin(0.0, 196.0, 680.0, 0.0));
         canvas.SetVisible(false);
 
         let hudBg: ref<inkRectangle> = new inkRectangle();

@@ -22,6 +22,101 @@ public class Cb2079Facts {
     public static func BestCostToState() -> CName { return n"cb2079_best_cost_to_state"; }
     public static func TotalInfractions() -> CName { return n"cb2079_total_infractions"; }
     public static func TotalRoadblocksBreached() -> CName { return n"cb2079_total_roadblocks_breached"; }
+    public static func ChaseCamOff() -> CName { return n"cb2079_chase_cam_off"; }
+
+    // NCPD Police Violations DB — Lifetime summary facts
+    public static func DbPursuitsTotal() -> CName { return n"cb2079_db_pursuits_total"; }
+    public static func DbPursuitsEscaped() -> CName { return n"cb2079_db_pursuits_escaped"; }
+    public static func DbPursuitsBusted() -> CName { return n"cb2079_db_pursuits_busted"; }
+    public static func DbTotalCost() -> CName { return n"cb2079_db_total_cost"; }
+    public static func DbTotalBounty() -> CName { return n"cb2079_db_total_bounty"; }
+    public static func DbLongestSec() -> CName { return n"cb2079_db_longest_sec"; }
+    public static func DbTopSpeedMph() -> CName { return n"cb2079_db_top_speed_mph"; }
+    public static func DbPeakHeat() -> CName { return n"cb2079_db_peak_heat"; }
+    public static func DbCaseHead() -> CName { return n"cb2079_db_case_head"; }
+    public static func DbCaseSeq() -> CName { return n"cb2079_db_case_seq"; }
+
+    // NCPD Police Violations DB — 10 NFS MW violation categories (13 facts)
+    public static func DbViolSpeeding() -> CName { return n"cb2079_db_v_speeding"; }
+    public static func DbViolExcessSpeed() -> CName { return n"cb2079_db_v_excess_speed"; }
+    public static func DbViolReckless() -> CName { return n"cb2079_db_v_reckless"; }
+    public static func DbViolProperty() -> CName { return n"cb2079_db_v_property"; }
+    public static func DbViolPropertyCost() -> CName { return n"cb2079_db_v_property_cost"; }
+    public static func DbViolHitRun() -> CName { return n"cb2079_db_v_hit_run"; }
+    public static func DbViolRamNcpd() -> CName { return n"cb2079_db_v_ram_ncpd"; }
+    public static func DbViolNcpdDmg() -> CName { return n"cb2079_db_v_ncpd_dmg"; }
+    public static func DbViolNcpdDis() -> CName { return n"cb2079_db_v_ncpd_dis"; }
+    public static func DbViolRoadblock() -> CName { return n"cb2079_db_v_roadblock"; }
+    public static func DbViolSpikesEvaded() -> CName { return n"cb2079_db_v_spikes_evaded"; }
+    public static func DbViolSpikesDeflected() -> CName { return n"cb2079_db_v_spikes_deflected"; }
+    public static func DbViolSpikesHit() -> CName { return n"cb2079_db_v_spikes_hit"; }
+
+    public static func DbViolFact(code: Int32) -> CName {
+        switch code {
+            case 0: return Cb2079Facts.DbViolSpeeding();
+            case 1: return Cb2079Facts.DbViolExcessSpeed();
+            case 2: return Cb2079Facts.DbViolReckless();
+            case 3: return Cb2079Facts.DbViolProperty();
+            case 4: return Cb2079Facts.DbViolHitRun();
+            case 5: return Cb2079Facts.DbViolRamNcpd();
+            case 6: return Cb2079Facts.DbViolNcpdDmg();
+            case 7: return Cb2079Facts.DbViolNcpdDis();
+            case 8: return Cb2079Facts.DbViolRoadblock();
+            case 9: return Cb2079Facts.DbViolSpikesEvaded();
+            default: return Cb2079Facts.DbViolSpeeding();
+        }
+    }
+
+    // Rolling 5-case pursuit history ring buffer (ph0..ph4, literal CNames)
+    public static func PursuitHistMeta(idx: Int32) -> CName {
+        switch idx {
+            case 0: return n"cb2079_ph0_meta";
+            case 1: return n"cb2079_ph1_meta";
+            case 2: return n"cb2079_ph2_meta";
+            case 3: return n"cb2079_ph3_meta";
+            default: return n"cb2079_ph4_meta";
+        }
+    }
+
+    public static func PursuitHistDur(idx: Int32) -> CName {
+        switch idx {
+            case 0: return n"cb2079_ph0_dur";
+            case 1: return n"cb2079_ph1_dur";
+            case 2: return n"cb2079_ph2_dur";
+            case 3: return n"cb2079_ph3_dur";
+            default: return n"cb2079_ph4_dur";
+        }
+    }
+
+    public static func PursuitHistCost(idx: Int32) -> CName {
+        switch idx {
+            case 0: return n"cb2079_ph0_cost";
+            case 1: return n"cb2079_ph1_cost";
+            case 2: return n"cb2079_ph2_cost";
+            case 3: return n"cb2079_ph3_cost";
+            default: return n"cb2079_ph4_cost";
+        }
+    }
+
+    public static func PursuitHistBounty(idx: Int32) -> CName {
+        switch idx {
+            case 0: return n"cb2079_ph0_bounty";
+            case 1: return n"cb2079_ph1_bounty";
+            case 2: return n"cb2079_ph2_bounty";
+            case 3: return n"cb2079_ph3_bounty";
+            default: return n"cb2079_ph4_bounty";
+        }
+    }
+
+    public static func PursuitHistInf(idx: Int32) -> CName {
+        switch idx {
+            case 0: return n"cb2079_ph0_inf";
+            case 1: return n"cb2079_ph1_inf";
+            case 2: return n"cb2079_ph2_inf";
+            case 3: return n"cb2079_ph3_inf";
+            default: return n"cb2079_ph4_inf";
+        }
+    }
 
     public static func BlacklistDefeatedFact(rank: Int32) -> CName {
         switch rank {
@@ -449,6 +544,244 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     public func SetDriftMode(enabled: Bool) -> Void {
         this.SetFact(Cb2079Facts.DriftMode(), enabled ? 1 : 0);
+    }
+
+    public func IsChaseCamAutoFollow() -> Bool {
+        return this.GetFact(Cb2079Facts.ChaseCamOff()) <= 0;
+    }
+
+    public func SetChaseCamAutoFollow(enabled: Bool) -> Void {
+        this.SetFact(Cb2079Facts.ChaseCamOff(), enabled ? 0 : 1);
+    }
+
+    // Overflow-safe cumulative fact add (capped at 2,000,000,000)
+    public func AddFactClamped(factName: CName, delta: Int32) -> Int32 {
+        let cur: Int32 = Max(0, this.GetFact(factName));
+        let addVal: Int32 = Max(0, delta);
+        let cap: Int32 = 2000000000;
+        let next: Int32 = (addVal >= (cap - cur)) ? cap : (cur + addVal);
+        this.SetFact(factName, next);
+        return next;
+    }
+
+    // Signed Int32-safe ph{i}_meta pack/unpack (bit 31 always 0)
+    public static func PackCaseMeta(caseSeq: Int32, vehSlot: Int32, peakHeat: Int32, outcome: Int32) -> Int32 {
+        return (Clamp(caseSeq, 0, 2097151) * 1024)
+            + (Clamp(vehSlot, 0, 31) * 32)
+            + (Clamp(peakHeat, 0, 7) * 4)
+            + Clamp(outcome, 0, 3);
+    }
+
+    public static func UnpackCaseOutcome(meta: Int32) -> Int32 {
+        if meta <= 0 { return 0; }
+        return meta % 4;
+    }
+
+    public static func UnpackCaseHeat(meta: Int32) -> Int32 {
+        if meta <= 0 { return 0; }
+        return (meta / 4) % 8;
+    }
+
+    public static func UnpackCaseVehSlot(meta: Int32) -> Int32 {
+        if meta <= 0 { return 16; }
+        return (meta / 32) % 32;
+    }
+
+    public static func UnpackCaseSeq(meta: Int32) -> Int32 {
+        if meta <= 0 { return 0; }
+        return meta / 1024;
+    }
+
+    // NCPD Police Violations DB — Single-source-of-truth Read API
+    public func GetDbPursuitsTotal() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbPursuitsTotal())); }
+    public func GetDbPursuitsEscaped() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbPursuitsEscaped())); }
+    public func GetDbPursuitsBusted() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbPursuitsBusted())); }
+    public func GetDbTotalCost() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbTotalCost())); }
+    public func GetDbTotalBounty() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbTotalBounty())); }
+    public func GetDbLongestSec() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbLongestSec())); }
+    public func GetDbTopSpeedMph() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbTopSpeedMph())); }
+    public func GetDbPeakHeat() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbPeakHeat())); }
+    public func GetDbSpikesEvaded() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbViolSpikesEvaded())); }
+    public func GetDbSpikesDeflected() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbViolSpikesDeflected())); }
+    public func GetDbSpikesHit() -> Int32 { return Max(0, this.GetFact(Cb2079Facts.DbViolSpikesHit())); }
+
+    public func GetViolationLabel(code: Int32) -> String {
+        switch code {
+            case 0: return "SPEEDING";
+            case 1: return "EXCESSIVE SPEEDING";
+            case 2: return "RECKLESS / OFF-ROAD";
+            case 3: return "PROPERTY DAMAGE";
+            case 4: return "HIT & RUN / TRAFFIC";
+            case 5: return "RAMMING NCPD";
+            case 6: return "NCPD VEH DAMAGED";
+            case 7: return "NCPD UNIT DISABLED";
+            case 8: return "ROADBLOCK BREACHED";
+            case 9: return "SPIKE STRIPS";
+            default: return "UNKNOWN";
+        }
+    }
+
+    public func GetViolationCount(code: Int32) -> Int32 {
+        if code < 0 || code > 9 { return 0; }
+        return Max(0, this.GetFact(Cb2079Facts.DbViolFact(code)));
+    }
+
+    public func GetViolationTotalFine(code: Int32) -> Int32 {
+        if code == 3 {
+            return Max(0, this.GetFact(Cb2079Facts.DbViolPropertyCost()));
+        }
+        let count: Int32 = this.GetViolationCount(code);
+        if count <= 0 {
+            return 0;
+        }
+        let unitFine: Int32 = 0;
+        switch code {
+            case 0: unitFine = 500; break;
+            case 1: unitFine = 1500; break;
+            case 2: unitFine = 1000; break;
+            case 4: unitFine = 1250; break;
+            case 5: unitFine = 2500; break;
+            case 6: unitFine = 1000; break;
+            case 7: unitFine = 10000; break;
+            case 8: unitFine = 3000; break;
+            case 9: unitFine = 2000; break;
+            default: unitFine = 0; break;
+        }
+        if unitFine <= 0 {
+            return 0;
+        }
+        let cap: Int32 = 2000000000;
+        if count >= (cap / unitFine) {
+            return cap;
+        }
+        return count * unitFine;
+    }
+
+    public func GetWarrantStandingTier() -> Int32 {
+        let total: Int32 = this.GetDbPursuitsTotal();
+        let bounty: Int32 = this.GetDbTotalBounty();
+        let cost: Int32 = this.GetDbTotalCost();
+        if total <= 0 && bounty <= 0 && cost <= 0 {
+            return 0;
+        }
+        if bounty >= 250000 || cost >= 100000 {
+            return 4;
+        }
+        if bounty >= 100000 || cost >= 40000 {
+            return 3;
+        }
+        if bounty >= 30000 || cost >= 12000 {
+            return 2;
+        }
+        return 1;
+    }
+
+    public func GetWarrantStandingTitle() -> String {
+        switch this.GetWarrantStandingTier() {
+            case 0: return "CLEAN RECORD";
+            case 1: return "PERSON OF INTEREST";
+            case 2: return "STREET MENACE";
+            case 3: return "HIGH-VALUE TARGET";
+            default: return "MOST WANTED #1";
+        }
+    }
+
+    private func GetPursuitCaseRingIndex(rankIdx: Int32) -> Int32 {
+        let head: Int32 = ((this.GetFact(Cb2079Facts.DbCaseHead()) % 5) + 5) % 5;
+        return (((head - 1 - rankIdx) % 5) + 5) % 5;
+    }
+
+    public func GetPursuitCaseCount() -> Int32 {
+        let count: Int32 = 0;
+        let r: Int32 = 0;
+        while r < 5 {
+            if Edgerunners2079StateSystem.UnpackCaseOutcome(this.GetPursuitCaseMeta(r)) > 0 {
+                count += 1;
+            }
+            r += 1;
+        }
+        return count;
+    }
+
+    public func GetPursuitCaseMeta(rankIdx: Int32) -> Int32 {
+        if rankIdx < 0 || rankIdx >= 5 { return 0; }
+        return this.GetFact(Cb2079Facts.PursuitHistMeta(this.GetPursuitCaseRingIndex(rankIdx)));
+    }
+
+    public func GetPursuitCaseDur(rankIdx: Int32) -> Int32 {
+        if rankIdx < 0 || rankIdx >= 5 { return 0; }
+        return Max(0, this.GetFact(Cb2079Facts.PursuitHistDur(this.GetPursuitCaseRingIndex(rankIdx))));
+    }
+
+    public func GetPursuitCaseCost(rankIdx: Int32) -> Int32 {
+        if rankIdx < 0 || rankIdx >= 5 { return 0; }
+        return Max(0, this.GetFact(Cb2079Facts.PursuitHistCost(this.GetPursuitCaseRingIndex(rankIdx))));
+    }
+
+    public func GetPursuitCaseBounty(rankIdx: Int32) -> Int32 {
+        if rankIdx < 0 || rankIdx >= 5 { return 0; }
+        return Max(0, this.GetFact(Cb2079Facts.PursuitHistBounty(this.GetPursuitCaseRingIndex(rankIdx))));
+    }
+
+    public func GetPursuitCaseInf(rankIdx: Int32) -> Int32 {
+        if rankIdx < 0 || rankIdx >= 5 { return 0; }
+        return Max(0, this.GetFact(Cb2079Facts.PursuitHistInf(this.GetPursuitCaseRingIndex(rankIdx))));
+    }
+
+    public func GetShortVehicleLabelForSlot(vehSlot: Int32) -> String {
+        switch vehSlot {
+            case 0:  return "LOANER";
+            case 1:  return "MAIMAI";
+            case 2:  return "GALENA";
+            case 3:  return "HELLA";
+            case 4:  return "HOZUKI";
+            case 5:  return "BL#10 ROZAR";
+            case 6:  return "BL#9 DAVID";
+            case 7:  return "BL#8 OZOB";
+            case 8:  return "BL#7 REBECCA";
+            case 9:  return "BL#6 LUCY";
+            case 10: return "BL#5 KIWI";
+            case 11: return "BL#4 FALCO";
+            case 12: return "BL#3 MEREDITH";
+            case 13: return "BL#2 HANAKO";
+            case 14: return "BL#1 YORINOBU";
+            case 15: return "JAVELINA";
+            default: return "UNREG";
+        }
+    }
+
+    public func ClearPoliceDbForTest() -> Void {
+        this.SetFact(Cb2079Facts.BestPursuitBounty(), 0);
+        this.SetFact(Cb2079Facts.BestCostToState(), 0);
+        this.SetFact(Cb2079Facts.TotalInfractions(), 0);
+        this.SetFact(Cb2079Facts.TotalRoadblocksBreached(), 0);
+        this.SetFact(Cb2079Facts.DbPursuitsTotal(), 0);
+        this.SetFact(Cb2079Facts.DbPursuitsEscaped(), 0);
+        this.SetFact(Cb2079Facts.DbPursuitsBusted(), 0);
+        this.SetFact(Cb2079Facts.DbTotalCost(), 0);
+        this.SetFact(Cb2079Facts.DbTotalBounty(), 0);
+        this.SetFact(Cb2079Facts.DbLongestSec(), 0);
+        this.SetFact(Cb2079Facts.DbTopSpeedMph(), 0);
+        this.SetFact(Cb2079Facts.DbPeakHeat(), 0);
+        this.SetFact(Cb2079Facts.DbCaseHead(), 0);
+        this.SetFact(Cb2079Facts.DbCaseSeq(), 0);
+        let c: Int32 = 0;
+        while c < 10 {
+            this.SetFact(Cb2079Facts.DbViolFact(c), 0);
+            c += 1;
+        }
+        this.SetFact(Cb2079Facts.DbViolPropertyCost(), 0);
+        this.SetFact(Cb2079Facts.DbViolSpikesDeflected(), 0);
+        this.SetFact(Cb2079Facts.DbViolSpikesHit(), 0);
+        let i: Int32 = 0;
+        while i < 5 {
+            this.SetFact(Cb2079Facts.PursuitHistMeta(i), 0);
+            this.SetFact(Cb2079Facts.PursuitHistDur(i), 0);
+            this.SetFact(Cb2079Facts.PursuitHistCost(i), 0);
+            this.SetFact(Cb2079Facts.PursuitHistBounty(i), 0);
+            this.SetFact(Cb2079Facts.PursuitHistInf(i), 0);
+            i += 1;
+        }
     }
 
     public func GetBlacklistRank() -> Int32 {

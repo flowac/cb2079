@@ -355,6 +355,10 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
             return;
         }
         this.m_bustInProgress = true;
+        let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(gi);
+        if IsDefined(pursuitSys) {
+            pursuitSys.LatchBustedInProgress(slot);
+        }
 
         // Safe unmount-before-teleport sequence
         veh.ForceBrakesUntilStoppedOrFor(2.0);

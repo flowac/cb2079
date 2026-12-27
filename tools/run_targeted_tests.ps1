@@ -100,6 +100,10 @@ foreach ($f in $changedFiles) {
     }
     if ($f -match 'PursuitSystem|cb2079_pursuit_roadblocks|build_spike_strip') {
         [void]$scenarioSet.Add('pursuit_hud_roadblock_spikes')
+        [void]$scenarioSet.Add('police_db_and_chase_cam')
+    }
+    if ($f -match 'StateSystem|BrowserShopUI|EcuLaptopUI|DriftPhysicsSystem|cb2079_carbon_drift') {
+        [void]$scenarioSet.Add('police_db_and_chase_cam')
     }
     if ($f -match 'BlacklistSystem') {
         [void]$scenarioSet.Add('blacklist_progression_pinkslip')

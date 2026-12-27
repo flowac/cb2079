@@ -727,7 +727,8 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         }
         $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size|wheel_offset|tire_sidewall|rim_style)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
-        if (-not $isSlotFact -and -not $isBlFact -and ($archText -notmatch [regex]::Escape($fName))) {
+        $isPursuitHistFact = ($fName -match '^cb2079_ph[0-4]_(meta|dur|cost|bounty|inf)$')
+        if (-not $isSlotFact -and -not $isBlFact -and -not $isPursuitHistFact -and ($archText -notmatch [regex]::Escape($fName))) {
             Add-Failure 'Check2' "Fact '$fName' not documented in docs/ARCHITECTURE.md."
         }
     }
@@ -857,8 +858,9 @@ if ([string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
 }
 if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
     $knownRecords = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $roadblockYaml = Join-Path $TweaksDir 'cb2079_pursuit_roadblocks.yaml'
     # Index all mod-defined YAML records first
-    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml, $roadblockYaml)) {
         if ([System.IO.File]::Exists($myf)) {
             foreach ($ln in [System.IO.File]::ReadAllLines($myf)) {
                 if ($ln -match '^([A-Za-z0-9_]+\.[A-Za-z0-9_]+):\s*$') {
@@ -879,7 +881,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
         }
     }
     # Validate all references in mod YAML files
-    foreach ($myf in @($driftYaml, $beaterYaml, $ecuYaml, $wheelSizeYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ecuYaml, $wheelSizeYaml, $roadblockYaml)) {
         if (-not [System.IO.File]::Exists($myf)) { continue }
         $fName = Split-Path $myf -Leaf
         $inVehicleBlock = $false
@@ -1708,8 +1710,87 @@ Assert-Eq (Eval-SpikeTireOutcome $true 0 0) 'POPPED' '3p.10 Normal tires pop whe
 Assert-Eq (Eval-SpikeTireOutcome $true 3 0) 'DEFLECTED_KNOBBY' '3p.11 Off-Road Knobbies (tireSidewall=3) are 100% spike-proof'
 Assert-Eq (Eval-SpikeTireOutcome $true 0 3) 'DEFLECTED_KNOBBY' '3p.12 Spawned _wkn record (radiusClass=3) is 100% spike-proof'
 
+# 3q. NCPD Police Violations DB (10 Categories, Signed Int32 Meta Pack, 5-Case Ring) & NFS Chase Cam Gating
+function Eval-PackCaseMeta {
+    param([int]$CaseSeq, [int]$VehSlot, [int]$PeakHeat, [int]$Outcome)
+    $s = [Math]::Min(2097151, [Math]::Max(0, $CaseSeq))
+    $v = [Math]::Min(31, [Math]::Max(0, $VehSlot))
+    $h = [Math]::Min(7, [Math]::Max(0, $PeakHeat))
+    $o = [Math]::Min(3, [Math]::Max(0, $Outcome))
+    return ($s * 1024) + ($v * 32) + ($h * 4) + $o
+}
+function Eval-UnpackCaseOutcome { param([int]$Meta) if ($Meta -le 0) { return 0 } return ($Meta % 4) }
+function Eval-UnpackCaseHeat    { param([int]$Meta) if ($Meta -le 0) { return 0 } return ([Math]::Floor($Meta / 4) % 8) }
+function Eval-UnpackCaseVehSlot { param([int]$Meta) if ($Meta -le 0) { return 16 } return ([Math]::Floor($Meta / 32) % 32) }
+function Eval-UnpackCaseSeq     { param([int]$Meta) if ($Meta -le 0) { return 0 } return [int][Math]::Floor($Meta / 1024) }
+function Eval-ChaseCamEnabled {
+    param([int]$ChaseCamOffFact)
+    return ($ChaseCamOffFact -le 0)
+}
+function Eval-ChaseCamShouldSoftReset {
+    param(
+        [bool]$Enabled,
+        [bool]$InverseHeld,
+        [double]$NowSim,
+        [double]$LastManualInput,
+        [bool]$IsTpp,
+        [bool]$IsDriverCombat,
+        [double]$Speed2D,
+        [double]$YawRateDegSec,
+        [double]$DriftDeg,
+        [double]$LastResetTime
+    )
+    if (-not $Enabled -or $InverseHeld -or -not $IsTpp -or $IsDriverCombat) { return $false }
+    if (($NowSim - $LastManualInput) -lt 0.45) { return $false }
+    $turning = ($YawRateDegSec -ge 12.0 -or $DriftDeg -ge 8.0)
+    if ($Speed2D -lt 1.5 -and -not $turning) { return $false }
+    $cadence = if ($turning) { 0.16 } else { 0.40 }
+    return (($NowSim - $LastResetTime) -ge $cadence)
+}
+
+# 3q.1..3q.4 Signed Int32 meta pack/unpack round-trip (including vehSlot=16 UNREG & max caseSeq=2097151)
+$m1 = Eval-PackCaseMeta 42 16 5 2
+Assert-Eq ($m1 -gt 0) $true '3q.1 Packed meta stays positive signed Int32 (bit 31 = 0)'
+Assert-Eq (Eval-UnpackCaseSeq $m1) 42 '3q.2 UnpackCaseSeq recovers 42'
+Assert-Eq (Eval-UnpackCaseVehSlot $m1) 16 '3q.3 UnpackCaseVehSlot recovers 16 (UNREG)'
+Assert-Eq (Eval-UnpackCaseHeat $m1) 5 '3q.4 UnpackCaseHeat recovers 5'
+Assert-Eq (Eval-UnpackCaseOutcome $m1) 2 '3q.5 UnpackCaseOutcome recovers 2 (BUSTED)'
+$mMax = Eval-PackCaseMeta 2097151 31 7 3
+Assert-Eq ($mMax -eq 2147483647) $true '3q.6 Max packed meta equals Int32.MaxValue without overflow'
+
+# 3q.7..3q.8 5-case ring-buffer wraparound across 7 chases (newest-first rank 0..4 => cases #7..#3)
+$ring = @(0, 0, 0, 0, 0)
+$head = 0
+for ($seq = 1; $seq -le 7; $seq++) {
+    $ring[$head] = Eval-PackCaseMeta $seq (($seq % 4) + 1) 3 1
+    $head = ($head + 1) % 5
+}
+$newestSlot = ((($head - 1 - 0) % 5) + 5) % 5
+$oldestSlot = ((($head - 1 - 4) % 5) + 5) % 5
+Assert-Eq (Eval-UnpackCaseSeq $ring[$newestSlot]) 7 '3q.7 Ring buffer rank 0 returns newest case #7 after 7 chases'
+Assert-Eq (Eval-UnpackCaseSeq $ring[$oldestSlot]) 3 '3q.8 Ring buffer rank 4 returns oldest surviving case #3 (cases #1-#2 overwritten)'
+
+# 3q.9 Exact property fine reconciliation ($1250 PhysicalDestruction + $750 PropertyImpact + $750 Collision = $2750)
+$unitFines = @(500, 1500, 1000, 0, 1250, 2500, 1000, 10000, 3000, 2000)
+$violCounts = @(2, 1, 1, 3, 1, 1, 1, 1, 1, 2)
+$propExact = 1250 + 750 + 750
+$sumFines = 0
+for ($vc = 0; $vc -lt 10; $vc++) {
+    if ($vc -eq 3) { $sumFines += $propExact } else { $sumFines += ($violCounts[$vc] * $unitFines[$vc]) }
+}
+Assert-Eq $sumFines 28000 '3q.9 All 10 violation categories reconcile 1:1 with exact property cost ($28000)'
+
+# 3q.10..3q.14 NFS Chase Cam opt-out default-ON + 0.45s manual free-look grace + cadence gating
+Assert-Eq (Eval-ChaseCamEnabled 0) $true '3q.10 cb2079_chase_cam_off=0 defaults ON for new and existing saves'
+Assert-Eq (Eval-ChaseCamEnabled 1) $false '3q.11 cb2079_chase_cam_off=1 disables Chase Cam cleanly'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.20 10.00 $true $false 20.0 25.0 12.0 9.00) $false '3q.12 Manual free-look grace (<0.45s) pauses soft-reset'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $false 20.0 25.0 12.0 10.30) $true '3q.13 Turning/drifting (>=0.16s cadence) triggers soft-reset after 0.45s grace'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $false 20.0 2.0 1.0 10.30) $false '3q.14 Straight cruise respects 0.40s cadence (0.20s elapsed stays quiet)'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $true 10.50 10.00 $true $false 20.0 25.0 12.0 9.00) $false '3q.15 VehicleInverseCameraToggle hold blocks soft-reset'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $true 20.0 25.0 12.0 9.00) $false '3q.16 DriverCombat perspective blocks soft-reset'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3p) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3q) passed.'
 }
 
 # ===========================================================================

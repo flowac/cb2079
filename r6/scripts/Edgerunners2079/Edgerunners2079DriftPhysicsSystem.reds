@@ -42,10 +42,20 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_cachedTuneAero: Int32;
     private let m_cachedBodykit: Int32;
     private let m_cachedDriftMode: Bool;
+    private let m_cachedChaseCamOn: Bool;
     private let m_cachedIsKnobby: Bool;
     private let m_knobbyAsphaltActive: Bool;
     private let m_knobbyAsphaltImpulseCount: Int32;
     private let m_ecuHintAccum: Float;
+
+    // Smooth NFS Chase Follow Driving Camera assist state
+    private let m_lastManualCamInputTime: Float;
+    private let m_inverseCamHeld: Bool;
+    private let m_lastChaseCamSoftResetTime: Float;
+    private let m_chaseCamSoftResetCount: Int32;
+    private let m_hasPrevVehFwd: Bool;
+    private let m_prevVehFwdX: Float;
+    private let m_prevVehFwdY: Float;
 
     // Carbon Drift scoring & Nitrous state
     private let m_activeDriftScore: Float;
@@ -85,6 +95,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_cachedStateRev = -1;
         this.m_cachedSlot = -1;
         this.m_cachedMass = 1200.0;
+        this.m_cachedChaseCamOn = true;
+        this.m_lastManualCamInputTime = -999.0;
+        this.m_inverseCamHeld = false;
+        this.m_lastChaseCamSoftResetTime = -999.0;
+        this.m_chaseCamSoftResetCount = 0;
+        this.m_hasPrevVehFwd = false;
         this.CacheSiblingSystems();
     }
 
@@ -124,6 +140,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieActive = false;
         this.m_nosWheelieVehicle = null;
         this.m_nosWheelieImpulseCount = 0;
+        this.m_lastManualCamInputTime = -999.0;
+        this.m_inverseCamHeld = false;
+        this.m_lastChaseCamSoftResetTime = -999.0;
+        this.m_chaseCamSoftResetCount = 0;
+        this.m_hasPrevVehFwd = false;
         this.m_subTickAccum = 0.0;
         this.EnsureTickLoopStarted();
     }
@@ -138,6 +159,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosButtonHeld = false;
         this.m_nosWheelieActive = false;
         this.m_nosWheelieVehicle = null;
+        this.m_inverseCamHeld = false;
+        this.m_hasPrevVehFwd = false;
     }
 
     public func RegisterDrivingInput(player: ref<PlayerPuppet>) -> Void {
@@ -153,11 +176,18 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         player.RegisterInputListener(this, n"Accelerate");
         player.RegisterInputListener(this, n"Decelerate");
         player.RegisterInputListener(this, n"Handbrake");
+        player.RegisterInputListener(this, n"CameraMouseX");
+        player.RegisterInputListener(this, n"CameraMouseY");
+        player.RegisterInputListener(this, n"CameraX");
+        player.RegisterInputListener(this, n"CameraY");
+        player.RegisterInputListener(this, n"VehicleInverseCameraToggle");
         this.m_inputListeningPlayer = player;
         this.m_nosButtonHeld = false;
         this.m_accelHeld = false;
         this.m_brakeHeld = false;
         this.m_handbrakeHeld = false;
+        this.m_inverseCamHeld = false;
+        this.m_hasPrevVehFwd = false;
     }
 
     public func UnregisterDrivingInput() -> Void {
@@ -170,6 +200,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_accelHeld = false;
         this.m_brakeHeld = false;
         this.m_handbrakeHeld = false;
+        this.m_inverseCamHeld = false;
+        this.m_hasPrevVehFwd = false;
     }
 
     public func SetTestBurnoutInputs(active: Bool) -> Void {
@@ -237,6 +269,26 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
     protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
         let actName: CName = ListenerAction.GetName(action);
+        if Equals(actName, n"CameraMouseX") || Equals(actName, n"CameraMouseY") {
+            if AbsF(ListenerAction.GetValue(action)) > 0.05 {
+                this.m_lastManualCamInputTime = EngineTime.ToFloat(GameInstance.GetSimTime(this.GetGameInstance()));
+            }
+            return false;
+        }
+        if Equals(actName, n"CameraX") || Equals(actName, n"CameraY") {
+            if AbsF(ListenerAction.GetValue(action)) > 0.15 {
+                this.m_lastManualCamInputTime = EngineTime.ToFloat(GameInstance.GetSimTime(this.GetGameInstance()));
+            }
+            return false;
+        }
+        if Equals(actName, n"VehicleInverseCameraToggle") {
+            if ListenerAction.IsButtonJustPressed(action) || ListenerAction.GetValue(action) > 0.2 {
+                this.m_inverseCamHeld = true;
+            } else if ListenerAction.IsButtonJustReleased(action) || ListenerAction.GetValue(action) <= 0.1 {
+                this.m_inverseCamHeld = false;
+            }
+            return false;
+        }
         if Equals(actName, n"Accelerate") {
             this.m_accelHeld = ListenerAction.GetValue(action) > 0.2;
             return false;
@@ -685,6 +737,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.m_cachedMass = ClampF(veh.GetTotalMass(), 650.0, 2600.0);
                     this.m_cachedSlot = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
                     this.m_cachedDriftMode = IsDefined(stateSys) && stateSys.IsDriftMode();
+                    this.m_cachedChaseCamOn = !IsDefined(stateSys) || stateSys.IsChaseCamAutoFollow();
                     this.m_cachedIsKnobby = IsDefined(stateSys) && (stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) == 3 || (this.m_cachedSlot >= 1 && this.m_cachedSlot <= 4 && stateSys.GetSlotTireSidewall(this.m_cachedSlot) == 3));
                     if this.m_cachedSlot >= 0 && IsDefined(stateSys) {
                         this.m_cachedEng = stateSys.GetSlotModularPart(this.m_cachedSlot, 0);
@@ -703,6 +756,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     }
                 }
                 this.StepVehiclePhysicsAndDrift(veh, this.m_cachedSlot, stateSys, lossSys, blSys, hudSys, garageSys, dt);
+                this.StepChaseCamFollowAssist(player, veh, nowSim, dt);
                 this.m_subTickAccum += dt;
                 if (this.m_tickCount % 6) == 0 {
                     if IsDefined(lossSys) {
@@ -721,6 +775,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             this.m_subTickAccum = 0.0;
             this.m_isDrifting = false;
             this.m_driftAngleDeg = 0.0;
+            this.m_hasPrevVehFwd = false;
+            this.m_inverseCamHeld = false;
             if IsDefined(hudSys) && hudSys.IsOverlayVisible() {
                 hudSys.UpdateTelemetry(false, false, 0, 1.0, 0.0, this.m_nitrousCharge, 0.0, "");
             }
@@ -800,6 +856,82 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             }
         }
         this.ScheduleNextTick(gen);
+    }
+
+    // Smooth NFS Chase Follow Driving Camera assist: gently aligns TPP camera behind vehicle
+    // while turning/drifting/driving, yielding immediately to manual mouse/stick free-look (0.45s grace),
+    // look-behind hold, driver combat cameras, FPP, menus, PhotoMode, and scenes.
+    private func StepChaseCamFollowAssist(player: ref<PlayerPuppet>, veh: ref<VehicleObject>, nowSim: Float, dt: Float) -> Void {
+        let fwd: Vector4 = veh.GetWorldForward();
+        let fLen: Float = SqrtF(fwd.X * fwd.X + fwd.Y * fwd.Y);
+        let fx: Float = fLen > 0.001 ? (fwd.X / fLen) : 0.0;
+        let fy: Float = fLen > 0.001 ? (fwd.Y / fLen) : 1.0;
+
+        let yawRateDegSec: Float = 0.0;
+        if this.m_hasPrevVehFwd && dt > 0.001 {
+            let dot: Float = ClampF(fx * this.m_prevVehFwdX + fy * this.m_prevVehFwdY, -1.0, 1.0);
+            let cross: Float = AbsF(this.m_prevVehFwdX * fy - this.m_prevVehFwdY * fx);
+            let deltaDeg: Float = Rad2Deg(AtanF(cross, dot));
+            yawRateDegSec = deltaDeg / dt;
+        }
+        this.m_prevVehFwdX = fx;
+        this.m_prevVehFwdY = fy;
+        this.m_hasPrevVehFwd = true;
+
+        if !this.m_cachedChaseCamOn || this.m_inverseCamHeld {
+            return;
+        }
+        if (nowSim - this.m_lastManualCamInputTime) < 0.45 {
+            return;
+        }
+        let camMgr: ref<VehicleCameraManager> = veh.GetCameraManager();
+        if !IsDefined(camMgr) || !camMgr.IsTPPActive() {
+            return;
+        }
+        let persp: vehicleCameraPerspective = camMgr.GetActivePerspective();
+        if Equals(persp, vehicleCameraPerspective.DriverCombatClose)
+            || Equals(persp, vehicleCameraPerspective.DriverCombatMedium)
+            || Equals(persp, vehicleCameraPerspective.DriverCombatFar) {
+            return;
+        }
+
+        let speed2D: Float = Vector4.Length2D(veh.GetLinearVelocity());
+        let turningOrDrifting: Bool = yawRateDegSec >= 12.0 || this.m_driftAngleDeg >= 8.0;
+        if speed2D < 1.5 && !turningOrDrifting {
+            return;
+        }
+        let cadence: Float = turningOrDrifting ? 0.16 : 0.40;
+        if (nowSim - this.m_lastChaseCamSoftResetTime) < cadence {
+            return;
+        }
+        this.m_lastChaseCamSoftResetTime = nowSim;
+        this.m_chaseCamSoftResetCount += 1;
+        player.QueueEvent(new vehicleRequestTPPCameraSoftResetEvent());
+    }
+
+    public func IsChaseCamAssistEnabled() -> Bool {
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if IsDefined(stateSys) {
+            return stateSys.IsChaseCamAutoFollow();
+        }
+        return this.m_cachedChaseCamOn;
+    }
+
+    public func GetChaseCamSoftResetCount() -> Int32 {
+        return this.m_chaseCamSoftResetCount;
+    }
+
+    public func GetChaseCamManualGraceRemaining() -> Float {
+        let nowSim: Float = EngineTime.ToFloat(GameInstance.GetSimTime(this.GetGameInstance()));
+        let elapsed: Float = nowSim - this.m_lastManualCamInputTime;
+        if elapsed < 0.0 || elapsed >= 0.45 {
+            return 0.0;
+        }
+        return 0.45 - elapsed;
+    }
+
+    public func NotifyManualCamInputForTest() -> Void {
+        this.m_lastManualCamInputTime = EngineTime.ToFloat(GameInstance.GetSimTime(this.GetGameInstance()));
     }
 
     private func StepVehiclePhysicsAndDrift(
