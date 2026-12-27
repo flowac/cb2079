@@ -522,8 +522,13 @@ function Invoke-CetRpc {
                 [System.IO.File]::Delete($ssReqPath)
                 $ssOk = $false
                 if ($null -ne $GameProc -and -not $GameProc.HasExited -and -not [string]::IsNullOrWhiteSpace($ScreenshotOutDir)) {
+                    $GameProc.Refresh()
+                    $ssHwnd = $GameProc.MainWindowHandle
                     $pngName = "{0}_{1}.png" -f (Get-JsonProp $ssReq 'scenario' 'sc'), (Get-JsonProp $ssReq 'phase' 'p')
-                    $ssOk = Capture-CpGameWindowPng -Hwnd $GameProc.MainWindowHandle -OutPath (Join-Path $ScreenshotOutDir $pngName) -MaxAttempts 5 -SleepMs 200
+                    $ssOk = Capture-CpGameWindowPng -Hwnd $ssHwnd -OutPath (Join-Path $ScreenshotOutDir $pngName) -MaxAttempts 16 -SleepMs 250
+                    if (-not $ssOk) {
+                        Write-Host ("[GITL-SS-FAIL] png={0} hwnd={1} hasExited={2}" -f $pngName, $ssHwnd, $GameProc.HasExited)
+                    }
                 }
                 Write-JsonAtomicHost -DstPath $ssAckPath -Obj ([ordered]@{
                     id    = (Get-JsonProp $ssReq 'id' '')

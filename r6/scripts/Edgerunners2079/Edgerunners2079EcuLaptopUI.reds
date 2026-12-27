@@ -13,7 +13,8 @@ public class Cb2079EcuActionData extends inkUserData {
     // 15=SetCamber, 16=SetStance, 17=SetBodykit, 18=SetLightCh (paramA=ch, paramB=preset),
     // 19=ToggleStockDecals, 20=SetDecalStyle, 21=SetDecalSize, 22=SetDecalZone,
     // 23=NudgeDecal (paramA=axis 0..3, paramB=delta), 24=ResetDecalPos, 25=SetWheelSize, 26=ResummonPhysics,
-    // 27=AdjustWheelOffset (paramA=slot, paramB=delta), 28=ResetWheelOffset (paramA=slot), 29=SetTireSidewall (paramA=slot, paramB=0..3)
+    // 27=AdjustWheelOffset (paramA=slot, paramB=delta), 28=ResetWheelOffset (paramA=slot),
+    // 29=SetTireSidewall (paramA=slot, paramB=0..3), 30=SetRimStyle (paramA=slot, paramB=0..1)
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -1026,7 +1027,8 @@ private func Cb2079RenderEcuConsole() -> Void {
                     this.Cb2079AddText(canvas, "CUSTOM 3D DECAL PLATES & POSITIONING ARE AVAILABLE ON BEATERS 1-4.", 20.0, 250.0, 16, muted);
                 }
             } else if this.m_cb2079EcuPopup == 10 {
-                // Popup 10: WHEEL SIZE (SMALL / STOCK / LARGE + RE-SUMMON WITH PHYSICS)
+                // Popup 10: WHEEL SIZE (SMALL / STOCK / LARGE + SMALL RIM STYLE + RE-SUMMON WITH PHYSICS)
+                let curRs10: Int32 = stateSys.GetSlotRimStyle(slot);
                 let wsOrder: array<Int32>;
                 ArrayPush(wsOrder, 1);
                 ArrayPush(wsOrder, 0);
@@ -1034,26 +1036,41 @@ private func Cb2079RenderEcuConsole() -> Void {
                 let wi: Int32 = 0;
                 while wi < 3 {
                     let wv: Int32 = wsOrder[wi];
-                    let wy: Float = 192.0 + Cast<Float>(wi) * 72.0;
+                    let wy: Float = 192.0 + Cast<Float>(wi) * 70.0;
                     let isSelW: Bool = curWs == wv;
-                    this.Cb2079AddButton(canvas, garageSys.GetWheelSizeDisplayName(wv), 20.0, wy, 780.0, 58.0, isSelW ? activeBg : btnBg, isSelW ? yellow : white, 25, slot, wv);
-                    if isSelW { this.Cb2079AddOutline(canvas, 20.0, wy, 780.0, 58.0, 3.0, yellow); }
+                    this.Cb2079AddButton(canvas, garageSys.GetWheelSizeDisplayName(wv), 20.0, wy, 780.0, 56.0, isSelW ? activeBg : btnBg, isSelW ? yellow : white, 25, slot, wv);
+                    if isSelW { this.Cb2079AddOutline(canvas, 20.0, wy, 780.0, 56.0, 3.0, yellow); }
                     wi += 1;
                 }
-                this.Cb2079AddText(canvas, "VISUALS UPDATE LIVE. RE-SUMMON TO APPLY MATCHING TIRE RADIUS PHYSICS.", 20.0, 424.0, 15, muted);
-                this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 456.0, 420.0, 46.0, activeBg, cyan, 26, slot, 0);
+                this.Cb2079AddText(canvas, "SMALL RIM STYLE (FOR SMALL 0.88x & ROCK-CRAWLER KNOBBIES):", 20.0, 412.0, 15, cyan);
+                let isKit10: Bool = curRs10 == 0;
+                let isStl10: Bool = curRs10 == 1;
+                this.Cb2079AddButton(canvas, "[KIT RIM]", 20.0, 440.0, 380.0, 48.0, isKit10 ? activeBg : btnBg, isKit10 ? yellow : white, 30, slot, 0);
+                if isKit10 { this.Cb2079AddOutline(canvas, 20.0, 440.0, 380.0, 48.0, 3.0, yellow); }
+                this.Cb2079AddButton(canvas, "[STEELIE (HOLES)]", 420.0, 440.0, 380.0, 48.0, isStl10 ? activeBg : btnBg, isStl10 ? yellow : white, 30, slot, 1);
+                if isStl10 { this.Cb2079AddOutline(canvas, 420.0, 440.0, 380.0, 48.0, 3.0, yellow); }
+                this.Cb2079AddText(canvas, "VISUALS UPDATE LIVE. RE-SUMMON TO APPLY MATCHING TIRE RADIUS PHYSICS.", 20.0, 504.0, 15, muted);
+                this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 536.0, 420.0, 46.0, activeBg, cyan, 26, slot, 0);
             } else if this.m_cb2079EcuPopup == 11 {
-                // Popup 11: TIRE SIDEWALL (NORMAL / ULTRA THIN / THICK / OFF-ROAD KNOBBIES + RE-SUMMON)
+                // Popup 11: TIRE SIDEWALL (NORMAL / ULTRA THIN / THICK / ROCK-CRAWLER KNOBBIES + SMALL RIM STYLE)
+                let curRs11: Int32 = stateSys.GetSlotRimStyle(slot);
                 let swi: Int32 = 0;
                 while swi < 4 {
-                    let sy: Float = 192.0 + Cast<Float>(swi) * 70.0;
+                    let sy: Float = 192.0 + Cast<Float>(swi) * 68.0;
                     let isSelSw: Bool = curSw == swi;
-                    this.Cb2079AddButton(canvas, garageSys.GetTireSidewallDisplayName(swi), 20.0, sy, 780.0, 56.0, isSelSw ? activeBg : btnBg, isSelSw ? yellow : white, 29, slot, swi);
-                    if isSelSw { this.Cb2079AddOutline(canvas, 20.0, sy, 780.0, 56.0, 3.0, yellow); }
+                    this.Cb2079AddButton(canvas, garageSys.GetTireSidewallDisplayName(swi), 20.0, sy, 780.0, 54.0, isSelSw ? activeBg : btnBg, isSelSw ? yellow : white, 29, slot, swi);
+                    if isSelSw { this.Cb2079AddOutline(canvas, 20.0, sy, 780.0, 54.0, 3.0, yellow); }
                     swi += 1;
                 }
-                this.Cb2079AddText(canvas, "SWAPS LIVE ON STOCK RIM BEAD. KNOBBIES: LIFTED PHYSICS + 100% NCPD SPIKE-STRIP IMMUNITY.", 20.0, 478.0, 14, muted);
-                this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 510.0, 420.0, 46.0, activeBg, cyan, 26, slot, 0);
+                this.Cb2079AddText(canvas, "SMALL RIM STYLE (ROCK-CRAWLER KNOBBIES & SMALL STREET):", 20.0, 474.0, 15, cyan);
+                let isKit11: Bool = curRs11 == 0;
+                let isStl11: Bool = curRs11 == 1;
+                this.Cb2079AddButton(canvas, "[KIT RIM]", 20.0, 502.0, 380.0, 48.0, isKit11 ? activeBg : btnBg, isKit11 ? yellow : white, 30, slot, 0);
+                if isKit11 { this.Cb2079AddOutline(canvas, 20.0, 502.0, 380.0, 48.0, 3.0, yellow); }
+                this.Cb2079AddButton(canvas, "[STEELIE (HOLES)]", 420.0, 502.0, 380.0, 48.0, isStl11 ? activeBg : btnBg, isStl11 ? yellow : white, 30, slot, 1);
+                if isStl11 { this.Cb2079AddOutline(canvas, 420.0, 502.0, 380.0, 48.0, 3.0, yellow); }
+                this.Cb2079AddText(canvas, "KNOBBIES: SMALL RIM + HIGH CRAWLER LIFT + REDUCED ASPHALT GRIP + 100% SPIKE-STRIP IMMUNITY.", 20.0, 566.0, 14, muted);
+                this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 598.0, 420.0, 46.0, activeBg, cyan, 26, slot, 0);
             }
         }
     }
@@ -1331,6 +1348,14 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 let swVal: Int32 = Clamp(paramB, 0, 3);
                 if garageSys.SetSlotTireSidewallPreset(slot, swVal) {
                     this.m_cb2079EcuToast = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(swVal);
+                }
+            }
+            break;
+        case 30:
+            if slot >= 1 && slot <= 4 && IsDefined(garageSys) {
+                let rsVal: Int32 = Clamp(paramB, 0, 1);
+                if garageSys.SetSlotRimStyle(slot, rsVal) {
+                    this.m_cb2079EcuToast = "SMALL RIM STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
                 }
             }
             break;

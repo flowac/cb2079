@@ -162,20 +162,20 @@ Cb2079.WheelDimensions_Hozuki_Large:
   backPreset: Cb2079.WheelDimBack_Hozuki_Large
 
 # ===========================================================================
-# 1b. Per-Chassis Off-Road Knobby Wheel Dimension Presets (1.24x Visual-Matched)
+# 1b. Per-Chassis Off-Road Knobby Wheel Dimension Presets (1.32x Outer / 0.73x Small Rim)
 # ===========================================================================
 Cb2079.WheelDimFront_MaiMai_Knobby:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.288
-  rimRadius: 0.165
-  tireWidth: 0.225
+  tireRadius: 0.307
+  rimRadius: 0.144
+  tireWidth: 0.255
   wheelOffset: -0.03
 
 Cb2079.WheelDimBack_MaiMai_Knobby:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.288
-  rimRadius: 0.165
-  tireWidth: 0.225
+  tireRadius: 0.307
+  rimRadius: 0.144
+  tireWidth: 0.255
   wheelOffset: 0.0
 
 Cb2079.WheelDimensions_MaiMai_Knobby:
@@ -185,16 +185,16 @@ Cb2079.WheelDimensions_MaiMai_Knobby:
 
 Cb2079.WheelDimFront_Galena_Knobby:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.426
-  rimRadius: 0.240
-  tireWidth: 0.270
+  tireRadius: 0.454
+  rimRadius: 0.213
+  tireWidth: 0.305
   wheelOffset: 0.06
 
 Cb2079.WheelDimBack_Galena_Knobby:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.426
-  rimRadius: 0.240
-  tireWidth: 0.380
+  tireRadius: 0.454
+  rimRadius: 0.213
+  tireWidth: 0.410
   wheelOffset: 0.07
 
 Cb2079.WheelDimensions_Galena_Knobby:
@@ -204,16 +204,16 @@ Cb2079.WheelDimensions_Galena_Knobby:
 
 Cb2079.WheelDimFront_Hella_Knobby:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.455
-  rimRadius: 0.240
-  tireWidth: 0.320
+  tireRadius: 0.484
+  rimRadius: 0.227
+  tireWidth: 0.350
   wheelOffset: 0.06
 
 Cb2079.WheelDimBack_Hella_Knobby:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.455
-  rimRadius: 0.240
-  tireWidth: 0.410
+  tireRadius: 0.484
+  rimRadius: 0.227
+  tireWidth: 0.440
   wheelOffset: 0.07
 
 Cb2079.WheelDimensions_Hella_Knobby:
@@ -223,22 +223,143 @@ Cb2079.WheelDimensions_Hella_Knobby:
 
 Cb2079.WheelDimFront_Hozuki_Knobby:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.446
-  rimRadius: 0.260
-  tireWidth: 0.295
+  tireRadius: 0.475
+  rimRadius: 0.223
+  tireWidth: 0.325
   wheelOffset: 0.05
 
 Cb2079.WheelDimBack_Hozuki_Knobby:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.446
-  rimRadius: 0.260
-  tireWidth: 0.315
+  tireRadius: 0.475
+  rimRadius: 0.223
+  tireWidth: 0.345
   wheelOffset: 0.06
 
 Cb2079.WheelDimensions_Hozuki_Knobby:
   $type: gamedataVehicleWheelDimensionsSetup_Record
   frontPreset: Cb2079.WheelDimFront_Hozuki_Knobby
   backPreset: Cb2079.WheelDimBack_Hozuki_Knobby
+
+# ===========================================================================
+# 1c. Native Reduced Asphalt Friction Map & High-Lift Rock-Crawler Drive Models
+# ===========================================================================
+Cb2079.Friction_Knobby_Asphalt:
+  $base: CarDrivingFrictionPreset.Asphalt_Nomad
+  frictionLongMultiplier: 0.72
+  frictionLatMultiplier: 0.60
+
+Cb2079.SurfaceBinding_Knobby_Asphalt:
+  $type: gamedataVehicleSurfaceBinding_Record
+  surfaceType: DrivingSurface.Asphalt
+  frictionPreset: Cb2079.Friction_Knobby_Asphalt
+
+Cb2079.SurfaceBinding_Knobby_Sand:
+  $type: gamedataVehicleSurfaceBinding_Record
+  surfaceType: DrivingSurface.Sand
+  frictionPreset: CarDrivingFrictionPreset.Sand_Nomad
+
+Cb2079.SurfaceBinding_Knobby_Ground:
+  $type: gamedataVehicleSurfaceBinding_Record
+  surfaceType: DrivingSurface.Ground
+  frictionPreset: CarDrivingFrictionPreset.Ground_Nomad
+
+Cb2079.WheelsFrictionMap_Knobby:
+  $type: gamedataVehicleWheelsFrictionMap_Record
+  defaultFrictionPreset: Cb2079.Friction_Knobby_Asphalt
+  surfaces:
+    - Cb2079.SurfaceBinding_Knobby_Asphalt
+    - Cb2079.SurfaceBinding_Knobby_Sand
+    - Cb2079.SurfaceBinding_Knobby_Ground
+
+Cb2079.WheelSetup_FrontSharp_Knobby:
+  $base: Cb2079.WheelSetup_FrontSharp_Lifted
+  wheelsVerticalOffset: 0.19
+  visualSuspensionDroop: 0.22
+  visualSuspensionCompressionLength: 0.18
+  logicalSuspensionCompressionLength: 0.56
+  springStiffness: 20.0
+  springDamping: 5800.0
+  springReboundDamping: 6200.0
+  swaybarStiffness: 26.0
+  frictionMulLateral: 0.88
+
+Cb2079.WheelSetup_Drift_Knobby:
+  $base: Cb2079.WheelSetup_Drift_Lifted
+  wheelsVerticalOffset: 0.19
+  visualSuspensionDroop: 0.22
+  visualSuspensionCompressionLength: 0.18
+  logicalSuspensionCompressionLength: 0.56
+  springStiffness: 20.0
+  springDamping: 5800.0
+  springReboundDamping: 6200.0
+  swaybarStiffness: 26.0
+  frictionMulLateral: 0.88
+
+Cb2079.WheelDrivingSetup_RWD_Knobby:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_RWD
+  frontPreset: Cb2079.WheelSetup_FrontSharp_Knobby
+  backPreset: Cb2079.WheelSetup_Drift_Knobby
+
+Cb2079.WheelDrivingSetup_AWD_Knobby:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_AWD
+  frontPreset: Cb2079.WheelSetup_FrontSharp_Knobby
+  backPreset: Cb2079.WheelSetup_Drift_Knobby
+
+Cb2079.DriveModel_MaiMai_T0_Knobby:
+  $base: Cb2079.DriveModel_MaiMai_T0_Lifted
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Knobby
+  wheelsFrictionMap: Cb2079.WheelsFrictionMap_Knobby
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.17 }
+  turningRollFactor: 0.95
+
+Cb2079.DriveModel_MaiMai_T3_Knobby:
+  $base: Cb2079.DriveModel_MaiMai_T3_Lifted
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Knobby
+  wheelsFrictionMap: Cb2079.WheelsFrictionMap_Knobby
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.17 }
+  turningRollFactor: 0.95
+
+Cb2079.DriveModel_Galena_T0_Knobby:
+  $base: Cb2079.DriveModel_Galena_T0_Lifted
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Knobby
+  wheelsFrictionMap: Cb2079.WheelsFrictionMap_Knobby
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.17 }
+  turningRollFactor: 0.95
+
+Cb2079.DriveModel_Galena_T3_Knobby:
+  $base: Cb2079.DriveModel_Galena_T3_Lifted
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Knobby
+  wheelsFrictionMap: Cb2079.WheelsFrictionMap_Knobby
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.17 }
+  turningRollFactor: 0.95
+
+Cb2079.DriveModel_Hella_T0_Knobby:
+  $base: Cb2079.DriveModel_Hella_T0_Lifted
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Knobby
+  wheelsFrictionMap: Cb2079.WheelsFrictionMap_Knobby
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.17 }
+  turningRollFactor: 0.95
+
+Cb2079.DriveModel_Hella_T3_Knobby:
+  $base: Cb2079.DriveModel_Hella_T3_Lifted
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Knobby
+  wheelsFrictionMap: Cb2079.WheelsFrictionMap_Knobby
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.17 }
+  turningRollFactor: 0.95
+
+Cb2079.DriveModel_Hozuki_T0_Knobby:
+  $base: Cb2079.DriveModel_Hozuki_T0_Lifted
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Knobby
+  wheelsFrictionMap: Cb2079.WheelsFrictionMap_Knobby
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.17 }
+  turningRollFactor: 0.95
+
+Cb2079.DriveModel_Hozuki_T3_Knobby:
+  $base: Cb2079.DriveModel_Hozuki_T3_Lifted
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Knobby
+  wheelsFrictionMap: Cb2079.WheelsFrictionMap_Knobby
+  center_of_mass_offset: { x: 0.0, y: 0.0, z: 0.17 }
+  turningRollFactor: 0.95
 
 # ===========================================================================
 # 2. Slammed + Large Fender Clearance Wheel Setup (-0.025 vs -0.055, droop >= 0.10)
@@ -703,70 +824,86 @@ Vehicle.cb2079_hozuki_t3_lifted_wlg:
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
 
 # ===========================================================================
-# 3b. 16 Off-Road Knobby Vehicle Records (4 Beaters x 4 Tiers, Built-In Lifted)
+# 3b. 16 Off-Road Knobby Vehicle Records (4 Beaters x 4 Tiers, High Crawler Lift + Low Asphalt Grip)
 # ===========================================================================
 Vehicle.cb2079_maimai_t0_wkn:
   $base: Vehicle.cb2079_maimai_t0_lifted
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T0_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Knobby
 
 Vehicle.cb2079_maimai_t1_wkn:
   $base: Vehicle.cb2079_maimai_t1_lifted
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T0_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Knobby
 
 Vehicle.cb2079_maimai_t2_wkn:
   $base: Vehicle.cb2079_maimai_t2_lifted
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T3_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Knobby
 
 Vehicle.cb2079_maimai_t3_wkn:
   $base: Vehicle.cb2079_maimai_t3_lifted
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T3_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Knobby
 
 Vehicle.cb2079_galena_t0_wkn:
   $base: Vehicle.cb2079_galena_t0_lifted
+  vehDriveModelData: Cb2079.DriveModel_Galena_T0_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Knobby
 
 Vehicle.cb2079_galena_t1_wkn:
   $base: Vehicle.cb2079_galena_t1_lifted
+  vehDriveModelData: Cb2079.DriveModel_Galena_T0_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Knobby
 
 Vehicle.cb2079_galena_t2_wkn:
   $base: Vehicle.cb2079_galena_t2_lifted
+  vehDriveModelData: Cb2079.DriveModel_Galena_T3_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Knobby
 
 Vehicle.cb2079_galena_t3_wkn:
   $base: Vehicle.cb2079_galena_t3_lifted
+  vehDriveModelData: Cb2079.DriveModel_Galena_T3_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Knobby
 
 Vehicle.cb2079_hella_t0_wkn:
   $base: Vehicle.cb2079_hella_t0_lifted
+  vehDriveModelData: Cb2079.DriveModel_Hella_T0_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Knobby
 
 Vehicle.cb2079_hella_t1_wkn:
   $base: Vehicle.cb2079_hella_t1_lifted
+  vehDriveModelData: Cb2079.DriveModel_Hella_T0_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Knobby
 
 Vehicle.cb2079_hella_t2_wkn:
   $base: Vehicle.cb2079_hella_t2_lifted
+  vehDriveModelData: Cb2079.DriveModel_Hella_T3_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Knobby
 
 Vehicle.cb2079_hella_t3_wkn:
   $base: Vehicle.cb2079_hella_t3_lifted
+  vehDriveModelData: Cb2079.DriveModel_Hella_T3_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Knobby
 
 Vehicle.cb2079_hozuki_t0_wkn:
   $base: Vehicle.cb2079_hozuki_t0_lifted
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T0_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Knobby
 
 Vehicle.cb2079_hozuki_t1_wkn:
   $base: Vehicle.cb2079_hozuki_t1_lifted
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T0_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Knobby
 
 Vehicle.cb2079_hozuki_t2_wkn:
   $base: Vehicle.cb2079_hozuki_t2_lifted
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T3_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Knobby
 
 Vehicle.cb2079_hozuki_t3_wkn:
   $base: Vehicle.cb2079_hozuki_t3_lifted
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T3_Knobby
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Knobby
 
 # ===========================================================================

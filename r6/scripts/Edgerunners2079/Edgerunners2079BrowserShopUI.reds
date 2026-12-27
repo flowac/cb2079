@@ -7,8 +7,9 @@ module Edgerunners2079
 public class Cb2079ShopActionData extends inkUserData {
     // 1=SelectSlot, 2=SelectTab, 3=UpgradePart, 4=SetPaint, 5=CycleLightCh, 6=CycleCamber, 7=CycleBodykit,
     // 8=Repair, 9=Respray, 10=RebuySlot, 11=ClaimLoaner, 12=AdjustSlider, 13=ResetSliders, 14=CycleStance,
-    // 15=OpenPopup (0..10), 16=SetCamber, 17=SetStance, 18=SetBodykit, 19=SetLightCh, 20=ApplyDriveModePreset,
-    // 21=ToggleStockDecals, 22=SetDecalStyle, 23=SetDecalSize, 24=SetDecalZone, 25=NudgeDecal, 26=ResetDecalPos, 27=SetWheelSize, 28=ResummonPhysics
+    // 15=OpenPopup (0..11), 16=SetCamber, 17=SetStance, 18=SetBodykit, 19=SetLightCh, 20=ApplyDriveModePreset,
+    // 21=ToggleStockDecals, 22=SetDecalStyle, 23=SetDecalSize, 24=SetDecalZone, 25=NudgeDecal, 26=ResetDecalPos,
+    // 27=SetWheelSize, 28=ResummonPhysics, 29=AdjustWheelOffset, 30=ResetWheelOffset, 31=SetTireSidewall, 32=SetRimStyle
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -602,6 +603,7 @@ private func Cb2079RenderShopPage() -> Void {
                     this.Cb2079AddText(root, "CUSTOM 3D DECAL PLATES ARE AVAILABLE ON BEATERS 1-4.", 380.0, 224.0, 16, muted);
                 }
             } else if this.m_cb2079ShopPopup == 10 {
+                let curRs10: Int32 = stateSys.GetSlotRimStyle(sel);
                 let wsOrder: array<Int32>;
                 ArrayPush(wsOrder, 1);
                 ArrayPush(wsOrder, 0);
@@ -609,23 +611,38 @@ private func Cb2079RenderShopPage() -> Void {
                 let wi: Int32 = 0;
                 while wi < 3 {
                     let wv: Int32 = wsOrder[wi];
-                    let wy: Float = 164.0 + Cast<Float>(wi) * 68.0;
+                    let wy: Float = 164.0 + Cast<Float>(wi) * 66.0;
                     let isSelW: Bool = curWs == wv;
-                    this.Cb2079AddButton(root, garageSys.GetWheelSizeDisplayName(wv), 380.0, wy, 870.0, 54.0, isSelW ? activeBg : btnBg, isSelW ? yellow : white, 27, sel, wv);
-                    if isSelW { this.Cb2079AddOutline(root, 380.0, wy, 870.0, 54.0, 3.0, yellow); }
+                    this.Cb2079AddButton(root, garageSys.GetWheelSizeDisplayName(wv), 380.0, wy, 870.0, 52.0, isSelW ? activeBg : btnBg, isSelW ? yellow : white, 27, sel, wv);
+                    if isSelW { this.Cb2079AddOutline(root, 380.0, wy, 870.0, 52.0, 3.0, yellow); }
                     wi += 1;
                 }
-                this.Cb2079AddText(root, "SUMMON OUTDOORS TO APPLY UPDATED TIRE RADIUS PHYSICS.", 380.0, 382.0, 15, muted);
+                this.Cb2079AddText(root, "SMALL RIM STYLE (SMALL 0.88x & ROCK-CRAWLER KNOBBIES):", 380.0, 376.0, 15, cyan);
+                let isKit10: Bool = curRs10 == 0;
+                let isStl10: Bool = curRs10 == 1;
+                this.Cb2079AddButton(root, "[KIT RIM]", 380.0, 404.0, 425.0, 46.0, isKit10 ? activeBg : btnBg, isKit10 ? yellow : white, 32, sel, 0);
+                if isKit10 { this.Cb2079AddOutline(root, 380.0, 404.0, 425.0, 46.0, 3.0, yellow); }
+                this.Cb2079AddButton(root, "[STEELIE (HOLES)]", 825.0, 404.0, 425.0, 46.0, isStl10 ? activeBg : btnBg, isStl10 ? yellow : white, 32, sel, 1);
+                if isStl10 { this.Cb2079AddOutline(root, 825.0, 404.0, 425.0, 46.0, 3.0, yellow); }
+                this.Cb2079AddText(root, "SUMMON OUTDOORS TO APPLY UPDATED TIRE RADIUS PHYSICS.", 380.0, 466.0, 15, muted);
             } else if this.m_cb2079ShopPopup == 11 {
+                let curRs11: Int32 = stateSys.GetSlotRimStyle(sel);
                 let swi: Int32 = 0;
                 while swi < 4 {
-                    let sy: Float = 164.0 + Cast<Float>(swi) * 66.0;
+                    let sy: Float = 164.0 + Cast<Float>(swi) * 64.0;
                     let isSelSw: Bool = curSw == swi;
-                    this.Cb2079AddButton(root, garageSys.GetTireSidewallDisplayName(swi), 380.0, sy, 870.0, 52.0, isSelSw ? activeBg : btnBg, isSelSw ? yellow : white, 31, sel, swi);
-                    if isSelSw { this.Cb2079AddOutline(root, 380.0, sy, 870.0, 52.0, 3.0, yellow); }
+                    this.Cb2079AddButton(root, garageSys.GetTireSidewallDisplayName(swi), 380.0, sy, 870.0, 50.0, isSelSw ? activeBg : btnBg, isSelSw ? yellow : white, 31, sel, swi);
+                    if isSelSw { this.Cb2079AddOutline(root, 380.0, sy, 870.0, 50.0, 3.0, yellow); }
                     swi += 1;
                 }
-                this.Cb2079AddText(root, "SUMMON OUTDOORS FOR MATCHING RADIUS. KNOBBIES GRANT 100% NCPD SPIKE-STRIP IMMUNITY.", 380.0, 442.0, 15, muted);
+                this.Cb2079AddText(root, "SMALL RIM STYLE (ROCK-CRAWLER KNOBBIES & SMALL STREET):", 380.0, 434.0, 15, cyan);
+                let isKit11: Bool = curRs11 == 0;
+                let isStl11: Bool = curRs11 == 1;
+                this.Cb2079AddButton(root, "[KIT RIM]", 380.0, 462.0, 425.0, 46.0, isKit11 ? activeBg : btnBg, isKit11 ? yellow : white, 32, sel, 0);
+                if isKit11 { this.Cb2079AddOutline(root, 380.0, 462.0, 425.0, 46.0, 3.0, yellow); }
+                this.Cb2079AddButton(root, "[STEELIE (HOLES)]", 825.0, 462.0, 425.0, 46.0, isStl11 ? activeBg : btnBg, isStl11 ? yellow : white, 32, sel, 1);
+                if isStl11 { this.Cb2079AddOutline(root, 825.0, 462.0, 425.0, 46.0, 3.0, yellow); }
+                this.Cb2079AddText(root, "KNOBBIES: SMALL RIM + HIGH CRAWLER LIFT + REDUCED ASPHALT GRIP + 100% SPIKE-STRIP IMMUNITY.", 380.0, 524.0, 15, muted);
             }
         }
     } else if this.m_cb2079SelectedTab == 2 {
@@ -907,6 +924,13 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
                 let swVal: Int32 = Clamp(data.paramB, 0, 3);
                 garageSys.SetSlotTireSidewallPreset(data.paramA, swVal);
                 this.m_cb2079ToastMsg = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(swVal);
+            }
+            break;
+        case 32:
+            if data.paramA >= 1 && data.paramA <= 4 && IsDefined(garageSys) {
+                let rsVal: Int32 = Clamp(data.paramB, 0, 1);
+                garageSys.SetSlotRimStyle(data.paramA, rsVal);
+                this.m_cb2079ToastMsg = "SMALL RIM STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
             }
             break;
         default:

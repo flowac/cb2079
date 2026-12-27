@@ -3361,10 +3361,41 @@ function Scenarios.build(name, helpers, params)
             },
             helpers.waitDelayStep("wait_kit2_stream_settle", 1.3),
             {
+                name = "ecu_select_small_steelie_street",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.veh
+                    if not uiSys or not stateSys or not v then return "abort", "Missing systems or Hella" end
+                    if not uiSys:InvokeEcuAction(14, 10, 0) or uiSys:GetEcuOpenPopup() ~= 10 then
+                        return "abort", "Failed to open ECU Popup 10 (WHEEL SIZE)"
+                    end
+                    if not uiSys:InvokeEcuAction(25, 3, 1) or stateSys:GetSlotWheelSize(3) ~= 1 then
+                        return "abort", "Failed to select SMALL (1) wheel size"
+                    end
+                    if not uiSys:InvokeEcuAction(30, 3, 1) or stateSys:GetSlotRimStyle(3) ~= 1 then
+                        return "abort", "Failed to select STEELIE (HOLES) rim style (action 30)"
+                    end
+                    local steelieComp = v:FindComponentByName(CName.new("cb2079_steelie_sm_fl"))
+                    local wheelSmComp = v:FindComponentByName(CName.new("cb2079_wheel_sm_fl"))
+                    if not steelieComp or not steelieComp:IsEnabled() then
+                        return "abort", "Expected cb2079_steelie_sm_fl ON for Small Street Steelie"
+                    end
+                    if wheelSmComp and wheelSmComp:IsEnabled() then
+                        return "abort", "Expected cb2079_wheel_sm_fl OFF when Small Street Steelie is active"
+                    end
+                    return "done", "Selected SMALL (0.88x) + STEELIE (HOLES): cb2079_steelie_sm_fl=ON, cb2079_wheel_sm_fl=OFF"
+                end
+            },
+            helpers.waitDelayStep("wait_small_steelie_render", 0.5),
+            helpers.requestScreenshotStep(name, "tsw_hella_small_steelie", { requireCapture = true }),
+            {
                 name = "open_popup11_and_select_normal_tire",
                 fn = function(_, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
                     if not uiSys then return "abort", "Missing GarageUI" end
+                    uiSys:InvokeEcuAction(25, 3, 0)
+                    uiSys:InvokeEcuAction(30, 3, 0)
                     if not uiSys:InvokeEcuAction(14, 11, 0) or uiSys:GetEcuOpenPopup() ~= 11 then
                         return "abort", "Failed to open ECU Popup 11 (TIRE SIDEWALL)"
                     end
@@ -3407,14 +3438,30 @@ function Scenarios.build(name, helpers, params)
             helpers.requestScreenshotStep(name, "tsw_hella_thick", { requireCapture = true }),
             {
                 name = "ecu_select_knobby_live_preview",
-                fn = function(_, _)
+                fn = function(ctx, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
-                    if not uiSys or not stateSys then return "abort", "Missing systems" end
+                    local v = ctx.data.veh
+                    if not uiSys or not stateSys or not v then return "abort", "Missing systems or Hella" end
                     if not uiSys:InvokeEcuAction(29, 3, 3) or stateSys:GetSlotTireSidewall(3) ~= 3 then
-                        return "abort", "Failed to select OFF-ROAD KNOBBIES (3) sidewall"
+                        return "abort", "Failed to select ROCK-CRAWLER KNOBBIES (3) sidewall"
                     end
-                    return "done", "Selected OFF-ROAD KNOBBIES (1.24x) live in ECU Popup 11"
+                    if stateSys:GetSlotRimStyle(3) ~= 1 then
+                        return "abort", "Expected ROCK-CRAWLER KNOBBIES first selection to default rim_style == 1 (STEELIE HOLES)"
+                    end
+                    local stKn = v:FindComponentByName(CName.new("cb2079_steelie_kn_fl"))
+                    local tswKn = v:FindComponentByName(CName.new("cb2079_tsw_knob_fl"))
+                    local tswSh = v:FindComponentByName(CName.new("cb2079_tswsh_knob_fl"))
+                    if not stKn or not stKn:IsEnabled() then
+                        return "abort", "Expected cb2079_steelie_kn_fl ON for Rock-Crawler Knobbies"
+                    end
+                    if not tswKn or not tswKn:IsEnabled() then
+                        return "abort", "Expected cb2079_tsw_knob_fl ON for Rock-Crawler Knobbies"
+                    end
+                    if tswSh and tswSh:IsEnabled() then
+                        return "abort", "Expected cb2079_tswsh_knob_fl OFF so mud lugs are never occluded"
+                    end
+                    return "done", "Selected ROCK-CRAWLER KNOBBIES (1.32x) + 0.73x STEELIE (HOLES) live in ECU Popup 11"
                 end
             },
             helpers.waitDelayStep("wait_tsw_knobby_live", 0.5),
@@ -3514,19 +3561,111 @@ function Scenarios.build(name, helpers, params)
             },
             helpers.waitDelayStep("wait_knobby_player_return", 0.3),
             {
+                name = "pose_knobby_wkn_side_profile",
+                fn = function(ctx, _)
+                    local v = ctx.data.knobbyVeh
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not v or not v:IsAttached() or not garageSys then
+                        return "abort", "Missing _wkn Hella before side-profile pose"
+                    end
+                    garageSys:StageShowcaseVehicle(v, 3, 2, 4.5, 92.0)
+                    return "done", "_wkn Hella posed in side-profile at 4.5m with Kit 2"
+                end
+            },
+            helpers.waitDelayStep("wait_knobby_side_profile_render", 2.5),
+            helpers.requestScreenshotStep(name, "tsw_hella_knobby_side_profile", { requireCapture = true }),
+            {
                 name = "pose_knobby_wkn_on_stage",
                 fn = function(ctx, _)
                     local v = ctx.data.knobbyVeh
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     if not v or not v:IsAttached() or not garageSys then
-                        return "abort", "Missing _wkn Hella before pose"
+                        return "abort", "Missing _wkn Hella before 3/4 pose"
                     end
-                    garageSys:StageShowcaseVehicle(v, 3, 2, 5.2, 112.0)
-                    return "done", "_wkn Hella posed dead-center at 5.2m front-side 3/4 with Kit 2"
+                    garageSys:StageShowcaseVehicle(v, 3, 2, 4.9, 122.0)
+                    return "done", "_wkn Hella posed dead-center at 4.9m front-side 3/4 with Kit 2"
                 end
             },
-            helpers.waitDelayStep("wait_knobby_kit2_render", 1.6),
+            helpers.waitDelayStep("wait_knobby_kit2_render", 1.0),
             helpers.requestScreenshotStep(name, "tsw_hella_knobby_physics", { requireCapture = true }),
+            {
+                name = "verify_knobby_tweakdb_and_mount_asphalt",
+                fn = function(ctx, _)
+                    local v = ctx.data.knobbyVeh
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if not v or not v:IsAttached() or not garageSys or not driftSys then
+                        return "abort", "Missing _wkn Hella or systems for friction verification"
+                    end
+                    local rec = TweakDB:GetRecord(v:GetRecordID())
+                    local dm = rec and rec:VehDriveModelData() or nil
+                    local fmap = dm and dm:WheelsFrictionMap() or nil
+                    if not fmap then
+                        return "abort", "_wkn VehDriveModelData.WheelsFrictionMap is nil"
+                    end
+                    local fmapId = fmap:GetID()
+                    if fmapId ~= TweakDBID.new("Cb2079.WheelsFrictionMap_Knobby") then
+                        return "abort", "Expected Cb2079.WheelsFrictionMap_Knobby, got " .. tostring(fmapId)
+                    end
+                    local defP = fmap:DefaultFrictionPreset()
+                    if not defP then
+                        return "abort", "WheelsFrictionMap_Knobby.DefaultFrictionPreset is nil"
+                    end
+                    local latM = defP:FrictionLatMultiplier()
+                    local longM = defP:FrictionLongMultiplier()
+                    if latM > 0.65 or longM > 0.75 then
+                        return "abort", string.format("Knobby asphalt friction too high: lat=%.2f long=%.2f", latM, longM)
+                    end
+                    ctx.data.knobbyFricMsg = string.format("WheelsFrictionMap_Knobby OK (lat=%.2f, long=%.2f)", latM, longM)
+                    -- Align cleanly in the paved street lane (off the curb) and start DriftPhysicsSystem tick loop
+                    garageSys:StageShowcaseVehicle(v, 3, -1, 3.6, 0.0)
+                    driftSys:EnsureTickLoopStarted()
+                    ctx.data.knobbyMountAttempts = 1
+                    ctx.data.knobbyMountRet = garageSys:MountPlayerInVehicle(v)
+                    return "done", ctx.data.knobbyFricMsg .. "; mounting player on paved road for Layer-B check"
+                end
+            },
+            {
+                name = "verify_knobby_layerb_asphalt_active",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.knobbyVeh
+                    if not driftSys or not garageSys or not pl or not v then
+                        return "abort", "Missing systems for Layer-B asphalt verification"
+                    end
+                    driftSys:EnsureTickLoopStarted()
+                    local mounted = pl:GetMountedVehicle()
+                    if mounted and mounted:IsPlayerDriver() and driftSys:IsKnobbyAsphaltTractionReduced() then
+                        garageSys:UnmountPlayerFromVehicle(v)
+                        return "done", "Layer-B DriftPhysicsSystem.IsKnobbyAsphaltTractionReduced() == true on paved road"
+                    end
+                    if ctx.stepElapsed > 1.5 and (ctx.data.knobbyMountAttempts or 1) < 2 and v:IsAttached() then
+                        ctx.data.knobbyMountAttempts = 2
+                        ctx.data.knobbyMountRet = garageSys:MountPlayerInVehicle(v)
+                    end
+                    if ctx.stepElapsed > 7.5 then
+                        local hasM = mounted ~= nil
+                        local isDrv = hasM and mounted:IsPlayerDriver() or false
+                        local onPav = v:IsOnPavement()
+                        local inLane = v:IsInTrafficLane()
+                        local inAir = v:IsInAir()
+                        local isRed = driftSys:IsKnobbyAsphaltTractionReduced()
+                        local vp = v:GetWorldPosition()
+                        local kDbg = driftSys:GetKnobbyDebugState()
+                        return "abort", string.format(
+                            "Layer-B knobby asphalt check timed out: ret=%s mounted=%s isDrv=%s onPav=%s inLane=%s inAir=%s reduced=%s pos=(%.1f,%.1f,%.1f) dbg=[%s]",
+                            tostring(ctx.data.knobbyMountRet), tostring(hasM), tostring(isDrv),
+                            tostring(onPav), tostring(inLane), tostring(inAir), tostring(isRed),
+                            vp.x, vp.y, vp.z, tostring(kDbg)
+                        )
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_knobby_unmount_settle", 0.7),
             {
                 name = "spawn_and_park_ai_slot15_javelina",
                 timeoutSec = 20.0,

@@ -24,6 +24,7 @@ resource:
       - base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh
+      - base\vehicles\cb2079\wheels\wheel_07_steelie.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin_shadow.mesh
       - base\vehicles\cb2079\wheels\tire_02_thick.mesh

@@ -42,6 +42,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_cachedTuneAero: Int32;
     private let m_cachedBodykit: Int32;
     private let m_cachedDriftMode: Bool;
+    private let m_cachedIsKnobby: Bool;
+    private let m_knobbyAsphaltActive: Bool;
+    private let m_knobbyAsphaltImpulseCount: Int32;
     private let m_ecuHintAccum: Float;
 
     // Carbon Drift scoring & Nitrous state
@@ -98,6 +101,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private func InvalidateVehicleCache() -> Void {
         let zeroId: EntityID;
         this.m_cachedVehId = zeroId;
+        this.m_cachedIsKnobby = false;
+        this.m_knobbyAsphaltActive = false;
         this.m_cachedStateRev = -1;
         this.m_cachedSlot = -1;
     }
@@ -680,6 +685,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.m_cachedMass = ClampF(veh.GetTotalMass(), 650.0, 2600.0);
                     this.m_cachedSlot = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
                     this.m_cachedDriftMode = IsDefined(stateSys) && stateSys.IsDriftMode();
+                    this.m_cachedIsKnobby = IsDefined(stateSys) && (stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) == 3 || (this.m_cachedSlot >= 1 && this.m_cachedSlot <= 4 && stateSys.GetSlotTireSidewall(this.m_cachedSlot) == 3));
                     if this.m_cachedSlot >= 0 && IsDefined(stateSys) {
                         this.m_cachedEng = stateSys.GetSlotModularPart(this.m_cachedSlot, 0);
                         this.m_cachedTrn = stateSys.GetSlotModularPart(this.m_cachedSlot, 1);
@@ -843,6 +849,17 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_driftAngleDeg = absSlipDeg;
 
         let driftMode: Bool = this.m_cachedDriftMode;
+        // Paved-surface detection: any traffic lane/pavement (incl. Badlands highways) OR urban Night City core;
+        // Badlands off-road dirt/sand outside traffic splines gets zero Layer-B penalty (full Nomad off-road grip).
+        let isOffroadSurface: Bool = false;
+        if !veh.IsOnPavement() && !veh.IsInTrafficLane() {
+            let wposK: Vector4 = veh.GetWorldPosition();
+            if wposK.X > 1650.0 || wposK.X < -2600.0 || wposK.Y < -2400.0 || wposK.Y > 2500.0 {
+                isOffroadSurface = true;
+            }
+        }
+        let knobbyOnAsphalt: Bool = grounded && this.m_cachedIsKnobby && !isOffroadSurface;
+        this.m_knobbyAsphaltActive = knobbyOnAsphalt;
 
         let nosBoosting: Bool = false;
         if grounded {
@@ -871,12 +888,41 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 if speed > 8.0 {
                     let downforceDv: Float = ClampF(speed * speed * 0.008 * gripMult * aeroDownforceMult, 0.0, 14.0) * dt;
                     let latDampDv: Float = ClampF(-vRight * 1.8 * gripMult * gripLatMult, -10.0, 10.0) * dt;
+                    if knobbyOnAsphalt {
+                        downforceDv *= 0.50;
+                        latDampDv *= 0.32;
+                    }
                     let gripVec: Vector4;
                     gripVec.X = right.X * latDampDv;
                     gripVec.Y = right.Y * latDampDv;
                     gripVec.Z = -downforceDv;
                     gripVec.W = 0.0;
                     this.ApplyVehicleDeltaV(veh, gripVec);
+                }
+            }
+
+            // Layer-B Extreme Rock-Crawler Knobby paved-asphalt crawler feel (zero penalty off-road)
+            if knobbyOnAsphalt {
+                if speed > 7.0 && AbsF(vRight) > 0.65 {
+                    let slipSign: Float = vRight > 0.0 ? 1.0 : -1.0;
+                    let squirmDv: Float = ClampF(AbsF(vRight) * 0.42, 0.0, 2.2) * dt;
+                    let squirmVec: Vector4;
+                    squirmVec.X = right.X * slipSign * squirmDv;
+                    squirmVec.Y = right.Y * slipSign * squirmDv;
+                    squirmVec.Z = 0.0;
+                    squirmVec.W = 0.0;
+                    this.ApplyVehicleDeltaV(veh, squirmVec);
+                    this.m_knobbyAsphaltImpulseCount += 1;
+                }
+                if speed > 22.0 && vFwd > 0.0 {
+                    let scrubDv: Float = ClampF((speed - 22.0) * 0.06, 0.0, 1.4) * dt;
+                    let scrubVec: Vector4;
+                    scrubVec.X = -fwd.X * scrubDv;
+                    scrubVec.Y = -fwd.Y * scrubDv;
+                    scrubVec.Z = 0.0;
+                    scrubVec.W = 0.0;
+                    this.ApplyVehicleDeltaV(veh, scrubVec);
+                    this.m_knobbyAsphaltImpulseCount += 1;
                 }
             }
 
@@ -967,6 +1013,18 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             );
             hudSys.UpdateNosBar(this.m_nitrousCharge, maxNos, nosBoosting);
         }
+    }
+
+    public func IsKnobbyAsphaltTractionReduced() -> Bool {
+        return this.m_knobbyAsphaltActive;
+    }
+
+    public func GetKnobbyAsphaltImpulseCount() -> Int32 {
+        return this.m_knobbyAsphaltImpulseCount;
+    }
+
+    public func GetKnobbyDebugState() -> String {
+        return "tick=" + IntToString(this.m_tickCount) + " run=" + ToString(this.m_tickRunning) + " cachedKn=" + ToString(this.m_cachedIsKnobby) + " act=" + ToString(this.m_knobbyAsphaltActive);
     }
 }
 

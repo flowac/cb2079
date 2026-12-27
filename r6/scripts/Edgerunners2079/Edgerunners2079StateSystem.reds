@@ -167,6 +167,10 @@ public class Cb2079Facts {
         return StringToName("cb2079_s" + IntToString(slot) + "_tire_sidewall");
     }
 
+    public static func SlotRimStyle(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rim_style");
+    }
+
     public static func IsCooldownActive(gi: GameInstance, dayFact: CName, secFact: CName) -> Bool {
         let qs: ref<QuestsSystem> = GameInstance.GetQuestsSystem(gi);
         let expDay: Int32 = qs.GetFact(dayFact);
@@ -336,8 +340,9 @@ public class Cb2079QuestExemptions {
         if !IsDefined(player) {
             return true;
         }
+        // Allow SceneTier 1 (gameplay) & SceneTier 2 (holo calls / casual banter), block scripted cutscenes (tier >= 3)
         let tier: Int32 = Cb2079QuestExemptions.GetSceneTier(player);
-        if tier > 1 {
+        if tier >= 3 {
             return true;
         }
         let bdSys: ref<BraindanceSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"BraindanceSystem") as BraindanceSystem;
@@ -691,6 +696,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotWheelSize(slot), 0);
         this.SetFact(Cb2079Facts.SlotWheelOffset(slot), 0);
         this.SetFact(Cb2079Facts.SlotTireSidewall(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRimStyle(slot), 0);
     }
 
     public func RevokeAllRecordsForSlot(slot: Int32) -> Void {
@@ -1019,6 +1025,17 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func SetSlotTireSidewall(slot: Int32, sidewall: Int32) -> Void {
         if slot < 1 || slot > 4 { return; }
         this.SetFact(Cb2079Facts.SlotTireSidewall(slot), Clamp(sidewall, 0, 3));
+    }
+
+    // Per-slot Small/Crawler Rim Style (Beaters 1..4: 0=KIT RIM, 1=STEELIE (HOLES))
+    public func GetSlotRimStyle(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotRimStyle(slot)), 0, 1);
+    }
+
+    public func SetSlotRimStyle(slot: Int32, rimStyle: Int32) -> Void {
+        if slot < 1 || slot > 4 { return; }
+        this.SetFact(Cb2079Facts.SlotRimStyle(slot), Clamp(rimStyle, 0, 1));
     }
 
     // Per-slot Decals (Stock decals toggle works on all slots 0..15; custom plates on Beaters 1..4)

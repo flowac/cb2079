@@ -562,6 +562,29 @@ if ([System.IO.File]::Exists($wheelSizeYaml)) {
     if ($wsText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
         Add-Failure 'Check2' 'cb2079_wheel_sizes.yaml missing Vehicle.vehicle_list.list block.'
     }
+    if ($wsText -notmatch '(?m)^Cb2079\.WheelsFrictionMap_Knobby:\s*$') {
+        Add-Failure 'Check2' 'cb2079_wheel_sizes.yaml missing Cb2079.WheelsFrictionMap_Knobby record.'
+    }
+    if ($wsText -notmatch '(?m)^Cb2079\.Friction_Knobby_Asphalt:\s*$') {
+        Add-Failure 'Check2' 'cb2079_wheel_sizes.yaml missing Cb2079.Friction_Knobby_Asphalt record.'
+    }
+    if ($wsText -match '(?ms)^Cb2079\.Friction_Knobby_Asphalt:\s*$(.*?)(?=^\S|\z)') {
+        $fBlk = $Matches[1]
+        if ($fBlk -match 'frictionLatMultiplier\s*:\s*([0-9.]+)') {
+            if ([double]$Matches[1] -gt 0.65) {
+                Add-Failure 'Check2' "Cb2079.Friction_Knobby_Asphalt frictionLatMultiplier ($($Matches[1])) must be <= 0.65."
+            }
+        } else {
+            Add-Failure 'Check2' 'Cb2079.Friction_Knobby_Asphalt missing frictionLatMultiplier.'
+        }
+        if ($fBlk -match 'frictionLongMultiplier\s*:\s*([0-9.]+)') {
+            if ([double]$Matches[1] -gt 0.75) {
+                Add-Failure 'Check2' "Cb2079.Friction_Knobby_Asphalt frictionLongMultiplier ($($Matches[1])) must be <= 0.75."
+            }
+        } else {
+            Add-Failure 'Check2' 'Cb2079.Friction_Knobby_Asphalt missing frictionLongMultiplier.'
+        }
+    }
     foreach ($ch in @('maimai', 'galena', 'hella', 'hozuki')) {
         foreach ($ti in 0..3) {
             $knRec = "Vehicle.cb2079_${ch}_t${ti}_wkn"
@@ -687,6 +710,9 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_tswsh_thick_fl','cb2079_tswsh_thick_fr','cb2079_tswsh_thick_bl','cb2079_tswsh_thick_br',
         'cb2079_tsw_knob_fl',   'cb2079_tsw_knob_fr',   'cb2079_tsw_knob_bl',   'cb2079_tsw_knob_br',
         'cb2079_tswsh_knob_fl', 'cb2079_tswsh_knob_fr', 'cb2079_tswsh_knob_bl', 'cb2079_tswsh_knob_br',
+        'cb2079_steelie_sm_fl', 'cb2079_steelie_sm_fr', 'cb2079_steelie_sm_bl', 'cb2079_steelie_sm_br',
+        'cb2079_steelie_kn_fl', 'cb2079_steelie_kn_fr', 'cb2079_steelie_kn_bl', 'cb2079_steelie_kn_br',
+        'cb2079_wheel_kn_fl',   'cb2079_wheel_kn_fr',   'cb2079_wheel_kn_bl',   'cb2079_wheel_kn_br',
         'cb2079_spike_strip_f', 'cb2079_spike_strip_b', 'cb2079_spike_light_f', 'cb2079_spike_light_b'
     )
     foreach ($fName in $usedFacts) {
@@ -699,7 +725,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         if ($stateText -notmatch [regex]::Escape($fName)) {
             Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
         }
-        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size|wheel_offset|tire_sidewall)$')
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size|wheel_offset|tire_sidewall|rim_style)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
         if (-not $isSlotFact -and -not $isBlFact -and ($archText -notmatch [regex]::Escape($fName))) {
             Add-Failure 'Check2' "Fact '$fName' not documented in docs/ARCHITECTURE.md."
@@ -866,7 +892,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
             if ($inVehicleBlock -and $ln -match '^\s+(hasTurboCharger|hasSpoiler)\s*:') {
                 Add-Failure 'Check2' "${fName}:$($li + 1): Invalid top-level '$($Matches[1])' on Vehicle record (belongs on VehicleDataPackage)."
             }
-            if ($ln -match '^\s+(\$base|vehDriveModelData|vehDriveModelDataAI|drivingParamsRace|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset|vehWheelDimensionsSetup)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
+            if ($ln -match '^\s+(\$base|vehDriveModelData|vehDriveModelDataAI|drivingParamsRace|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset|vehWheelDimensionsSetup|wheelsFrictionMap|defaultFrictionPreset|surfaceType|frictionPreset)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
                 $refRec = $Matches[2]
                 if (-not $knownRecords.Contains($refRec)) {
                     Add-Failure 'Check2' "${fName}:$($li + 1): Unresolved TweakDB reference '$refRec' in $($Matches[1])."
@@ -1584,20 +1610,34 @@ function Eval-SlotConfigRec {
 }
 function Eval-SidewallZPreviewMm {
     param([int]$TargetClass, [int]$SpawnedClass, [double]$RPhys)
-    $muls = @(1.00, 0.88, 1.10, 1.24)
+    $muls = @(1.00, 0.88, 1.10, 1.32)
     $dz = ($muls[$TargetClass] - $muls[$SpawnedClass]) * $RPhys
     return [int][Math]::Round($dz * 1000.0)
+}
+function Eval-ActiveRimComp {
+    param([int]$WheelSize, [int]$TireSidewall, [int]$RimStyle)
+    $sw = [Math]::Max(0, [Math]::Min(3, $TireSidewall))
+    $rs = [Math]::Max(0, [Math]::Min(1, $RimStyle))
+    $ws = if ($sw -gt 0) { 0 } else { [Math]::Max(0, [Math]::Min(2, $WheelSize)) }
+    if ($sw -eq 3) { return $(if ($rs -eq 1) { 'steelie_kn' } else { 'wheel_kn' }) }
+    if ($ws -eq 1) { return $(if ($rs -eq 1) { 'steelie_sm' } else { 'wheel_sm' }) }
+    if ($ws -eq 2) { return 'wheel_lg' }
+    return 'stock'
 }
 
 Assert-Eq (Eval-WheelOffsetClamp 9) 5 '3o.1 Wheel offset clamps high to +5 (+60mm)'
 Assert-Eq (Eval-WheelOffsetClamp -8) -5 '3o.2 Wheel offset clamps low to -5 (-60mm)'
-Assert-Eq (Eval-SidewallMutualExclusivity 2 3) '0,3' '3o.3 Selecting Knobby sidewall forces stock 1.00x rim bead (ws=0)'
+Assert-Eq (Eval-SidewallMutualExclusivity 2 3) '0,3' '3o.3 Selecting Knobby sidewall forces stock ws=0 with 0.73x small crawler rim'
 Assert-Eq (Eval-SidewallMutualExclusivity 2 0) '2,0' '3o.4 Normal sidewall preserves Large wheel size (ws=2)'
 Assert-Eq (Eval-SlotConfigRec 'Vehicle.cb2079_hella_t1' 1 0 3) 'Vehicle.cb2079_hella_t1_wkn' '3o.5 Knobby sidewall maps directly to lifted _wkn physics record'
 Assert-Eq (Eval-SlotConfigRec 'Vehicle.cb2079_hella_t1' 0 0 1) 'Vehicle.cb2079_hella_t1_wsm' '3o.6 Ultra Thin sidewall reuses _wsm (0.88x) physics record'
 Assert-Eq (Eval-SlotConfigRec 'Vehicle.cb2079_hella_t1' 2 0 2) 'Vehicle.cb2079_hella_t1_lifted_wlg' '3o.7 Thick sidewall reuses _wlg (1.10x) physics record'
-Assert-Eq (Eval-SidewallZPreviewMm 3 0 0.35) 84 '3o.8 Knobby zPreview on stock Hella lifts +84mm before re-summon'
+Assert-Eq (Eval-SidewallZPreviewMm 3 0 0.35) 112 '3o.8 Extreme 1.32x Knobby zPreview on stock Hella lifts +112mm before re-summon'
 Assert-Eq (Eval-SidewallZPreviewMm 3 3 0.35) 0 '3o.9 Knobby zPreview is 0mm once spawned on _wkn record'
+Assert-Eq (Eval-ActiveRimComp 1 0 1) 'steelie_sm' '3o.10 Small street + STEELIE (HOLES) mounts cb2079_steelie_sm_*'
+Assert-Eq (Eval-ActiveRimComp 1 0 0) 'wheel_sm' '3o.11 Small street + KIT RIM mounts cb2079_wheel_sm_*'
+Assert-Eq (Eval-ActiveRimComp 0 3 1) 'steelie_kn' '3o.12 Rock-Crawler Knobbies + STEELIE (HOLES) mounts 0.73x cb2079_steelie_kn_*'
+Assert-Eq (Eval-ActiveRimComp 0 3 0) 'wheel_kn' '3o.13 Rock-Crawler Knobbies + KIT RIM mounts 0.73x cb2079_wheel_kn_*'
 
 # 3p. NFS MW Pursuit State Machine, Dedupe, Swept 2D OBB Spike Intersection & Knobby Spike Immunity
 function Eval-PursuitTransition {

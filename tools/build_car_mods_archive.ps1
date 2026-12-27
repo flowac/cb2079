@@ -716,6 +716,74 @@ function Build-BeaterCustomAppJson {
         }
     }
 
+    # Append 12 disabled-by-default circular-hole steelie (0.88x sm + 0.73x kn) and 0.73x crawler kit rim components
+    $rcIdx = 0
+    $steelieMeshDepot = "base\vehicles\cb2079\wheels\wheel_07_steelie.mesh"
+    $steelieSmScale = @(
+        ([double]$WheelScale[0] * 0.95),
+        ([double]$WheelScale[1] * 0.88),
+        ([double]$WheelScale[2] * 0.88)
+    )
+    $steelieKnScale = @(
+        ([double]$WheelScale[0] * 1.00),
+        ([double]$WheelScale[1] * 0.73),
+        ([double]$WheelScale[2] * 0.73)
+    )
+    foreach ($ct in $cornerTags) {
+        $rcSlot = $cornerSlotMap[$ct]
+
+        # 1) Small Street circular-hole steelie (0.88x YZ, 0.95x X)
+        $rcIdx++
+        $rcCruid = [string]($baseCruidInt + 600 + $rcIdx)
+        $stSmPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+            -CompName "cb2079_steelie_sm_$ct" -MeshPath $steelieMeshDepot -MeshApp "default" -SlotName $rcSlot `
+            -Cruid $rcCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+            -YawDeg 0.0 -ScaleXYZ $steelieSmScale -PosBitsOverride $tswPosBits
+        [void]$keptComps.Add($stSmPair[0])
+        [void]$keptChunks.Add($stSmPair[1])
+
+        # 2) Extreme Rock-Crawler circular-hole steelie (0.73x YZ, 1.00x X)
+        $rcIdx++
+        $rcCruid = [string]($baseCruidInt + 600 + $rcIdx)
+        $stKnPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+            -CompName "cb2079_steelie_kn_$ct" -MeshPath $steelieMeshDepot -MeshApp "default" -SlotName $rcSlot `
+            -Cruid $rcCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+            -YawDeg 0.0 -ScaleXYZ $steelieKnScale -PosBitsOverride $tswPosBits
+        [void]$keptComps.Add($stKnPair[0])
+        [void]$keptChunks.Add($stKnPair[1])
+
+        # 3) Cloned kit/stock rim scaled to 0.73x YZ for players running KIT RIM inside crawler knobbies
+        if ($capturedWheels.ContainsKey($ct)) {
+            $rcIdx++
+            $srcComp = $capturedWheels[$ct][0]
+            $srcChunk = $capturedWheels[$ct][1]
+            $rcCruid = [string]($baseCruidInt + 600 + $rcIdx)
+            $srcMesh = [string]$srcComp.mesh.DepotPath.'$value'
+            $srcApp = if ($null -ne $srcComp.PSObject.Properties["meshAppearance"] -and $null -ne $srcComp.meshAppearance) { [string]$srcComp.meshAppearance.'$value' } else { "default" }
+            $srcSlot = $rcSlot
+            if ($null -ne $srcChunk.PSObject.Properties["parentTransform"] -and $null -ne $srcChunk.parentTransform -and $null -ne $srcChunk.parentTransform.PSObject.Properties["Data"] -and $null -ne $srcChunk.parentTransform.Data) {
+                $candSlot = [string]$srcChunk.parentTransform.Data.slotName.'$value'
+                if (-not [string]::IsNullOrWhiteSpace($candSlot)) { $srcSlot = $candSlot }
+            }
+            $srcBits = @(
+                [int]$srcComp.localTransform.Position.x.Bits,
+                [int]$srcComp.localTransform.Position.y.Bits,
+                [int]$srcComp.localTransform.Position.z.Bits
+            )
+            $knWheelScale = @(
+                ([double]$srcComp.visualScale.X * 1.00),
+                ([double]$srcComp.visualScale.Y * 0.73),
+                ([double]$srcComp.visualScale.Z * 0.73)
+            )
+            $wkPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+                -CompName "cb2079_wheel_kn_$ct" -MeshPath $srcMesh -MeshApp $srcApp -SlotName $srcSlot `
+                -Cruid $rcCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+                -ScaleXYZ $knWheelScale -PosBitsOverride $srcBits -OrientationOverride $srcComp.localTransform.Orientation
+            [void]$keptComps.Add($wkPair[0])
+            [void]$keptChunks.Add($wkPair[1])
+        }
+    }
+
     if ($null -ne $LightLayout) {
         if ($null -eq $lightTemplateComp) { throw "[$TargetAppName] Missing vanilla vehicleLightComponent template." }
         $baseCruidInt = [int64]$EcuCruid
@@ -1064,6 +1132,7 @@ try {
         @{ Name = "cb2079_decal_04_drift_slash";  Tpl = $TplStaticPart; OutDir = $StageDecals }
     )
     $tireSidewallGlbJobs = @(
+        @{ Name = "wheel_07_steelie";         Tpl = $TplWheel; OutDir = $StageWheels },
         @{ Name = "tire_01_ultrathin";        Tpl = $TplWheel; OutDir = $StageWheels },
         @{ Name = "tire_02_thick";            Tpl = $TplWheel; OutDir = $StageWheels },
         @{ Name = "tire_03_knobby";           Tpl = $TplWheel; OutDir = $StageWheels },
@@ -1192,7 +1261,7 @@ try {
     }
 
     if ($importTireSidewallsFromGlb) {
-        Write-Host "[2c/6] Importing 6 Blender tire sidewall & shadow GLBs via WolvenKit.CLI import -k..."
+        Write-Host "[2c/6] Importing 7 Blender steelie + tire sidewall & shadow GLBs via WolvenKit.CLI import -k..."
         foreach ($tj in $tireSidewallGlbJobs) {
             $srcGlb = Join-Path $GlbDir ($tj.Name + ".glb")
             $sub = Join-Path $ImportDir $tj.Name
@@ -1394,6 +1463,11 @@ try {
     }
 
     if ($importTireSidewallsFromGlb) {
+        $matSteelieDish   = New-MetalBaseMat -R 0.055 -G 0.058 -B 0.065 -Metallic 0.72 -Roughness 0.38
+        $matSteelieChrome = New-MetalBaseMat -R 0.720 -G 0.750 -B 0.800 -Metallic 0.94 -Roughness 0.22
+        Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "wheel_07_steelie.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "wheel_07_steelie.patched.mesh.json") `
+            -AppearanceName "default" -SlotNames @("steelie_dish_black", "steelie_lugs_chrome") -Materials @($matSteelieDish, $matSteelieChrome)
+
         $matTireTread    = New-MetalBaseMat -R 0.018 -G 0.019 -B 0.021 -Metallic 0.02 -Roughness 0.86
         $matTireSidewall = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.034 -Metallic 0.04 -Roughness 0.72
         $matTireShadow   = New-MetalBaseMat -R 0.012 -G 0.012 -B 0.014 -Metallic 0.00 -Roughness 0.95
@@ -1843,6 +1917,7 @@ resource:
       - base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh
+      - base\vehicles\cb2079\wheels\wheel_07_steelie.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin_shadow.mesh
       - base\vehicles\cb2079\wheels\tire_02_thick.mesh
@@ -1969,6 +2044,8 @@ resource:
             $foundScaledTires = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundTsw = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundTswSh = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundSteelies = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundKnWheels = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundLights = New-Object 'System.Collections.Generic.HashSet[string]'
             $expectedLights = @("cb2079_underglow_l", "cb2079_underglow_r", "cb2079_underglow_f", "cb2079_underglow_b", "cb2079_nos_light", "cb2079_nos_purge_light")
             foreach ($chk in $chunks) {
@@ -2006,6 +2083,14 @@ resource:
                     if ([int]$chk.isEnabled -ne 0) { throw "Tire sidewall shadow $cn must be isEnabled=0 in $($rf.Name)." }
                     [void]$foundTswSh.Add($cn)
                 }
+                if ($cn -match '^cb2079_steelie_(sm|kn)_(fl|fr|bl|br)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Steelie rim $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundSteelies.Add($cn)
+                }
+                if ($cn -match '^cb2079_wheel_kn_(fl|fr|bl|br)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Crawler wheel $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundKnWheels.Add($cn)
+                }
                 if ($cn -in $expectedLights) {
                     if ([int]$chk.emissiveOnly -ne 0 -or [int]$chk.turnOnByDefault -ne 0) {
                         throw "Light guard fail on $($rf.Name)::${cn} (emissiveOnly=$($chk.emissiveOnly) turnOnByDefault=$($chk.turnOnByDefault))."
@@ -2033,11 +2118,14 @@ resource:
             if ($foundTsw.Count -ne 12 -or $foundTswSh.Count -ne 12) {
                 throw "Tire-sidewall guard fail on $($rf.Name): expected 12 cb2079_tsw_* & 12 cb2079_tswsh_*, found $($foundTsw.Count)/12 & $($foundTswSh.Count)/12."
             }
+            if ($foundSteelies.Count -ne 8 -or $foundKnWheels.Count -ne 4) {
+                throw "Steelie/crawler-rim guard fail on $($rf.Name): expected 8 cb2079_steelie_{sm,kn}_* & 4 cb2079_wheel_kn_*, found $($foundSteelies.Count)/8 & $($foundKnWheels.Count)/4."
+            }
             if ($rf.Name -match '_spinner\.app$' -and ($foundSpinners.Count -ne 4 -or $foundScaledSpinners.Count -ne 8)) {
                 throw "Spinner .app $($rf.Name) missing spinners (base=$($foundSpinners.Count)/4, scaled=$($foundScaledSpinners.Count)/8)."
             }
             $spInfo = if ($rf.Name -match '_spinner\.app$') { " spinners=4+8" } else { "" }
-            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 decals=12/12 wsize=8+8 tsw=12+12 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
+            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 decals=12/12 wsize=8+8 tsw=12+12 steelie=8+4 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
         } elseif ($rf.Extension -eq ".ent") {
             $entApps = @($ro.Data.RootChunk.appearances)
             $eaCount = $entApps.Count
