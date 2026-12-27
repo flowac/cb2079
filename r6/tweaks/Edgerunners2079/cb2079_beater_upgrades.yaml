@@ -619,6 +619,14 @@ Vehicle.cb2079_ai_rival_prototype:
   vehEngineData: Cb2079.Engine_Trophy_Pro
   weapons: []
 
+Vehicle.cb2079_ai_rival_ncpd:
+  $base: Vehicle.v_standard2_archer_hella_police
+  vehDriveModelData: Cb2079.DriveModel_AI_Drift
+  vehDriveModelDataAI: Cb2079.DriveModel_AI_Drift
+  drivingParamsRace: Driving.Race_Driving
+  vehEngineData: Cb2079.Engine_Trophy_Pro
+  weapons: []
+
 # ===========================================================================
 # Register All 59 Ownable Records in Vehicle.vehicle_list.list (27 base + 32 stance variants)
 # ===========================================================================

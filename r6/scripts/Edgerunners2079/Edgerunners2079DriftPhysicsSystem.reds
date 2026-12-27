@@ -59,6 +59,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     // Direct driving NOS input (hold-to-use), exhaust glow & standstill NFS U2 NOS purge state
     private let m_inputListeningPlayer: wref<PlayerPuppet>;
     private let m_nosButtonHeld: Bool;
+    private let m_accelHeld: Bool;
+    private let m_brakeHeld: Bool;
+    private let m_handbrakeHeld: Bool;
+    private let m_testBurnoutOverride: Bool;
+    private let m_streetSys: wref<Edgerunners2079StreetRaceSystem>;
     private let m_nosExhaustVehicle: wref<VehicleObject>;
     private let m_nosPurgeVehicle: wref<VehicleObject>;
     private let m_nosPurgeTimer: Float;
@@ -140,8 +145,14 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.UnregisterDrivingInput();
         player.RegisterInputListener(this, n"LeanFB");
         player.RegisterInputListener(this, n"VehicleHorn");
+        player.RegisterInputListener(this, n"Accelerate");
+        player.RegisterInputListener(this, n"Decelerate");
+        player.RegisterInputListener(this, n"Handbrake");
         this.m_inputListeningPlayer = player;
         this.m_nosButtonHeld = false;
+        this.m_accelHeld = false;
+        this.m_brakeHeld = false;
+        this.m_handbrakeHeld = false;
     }
 
     public func UnregisterDrivingInput() -> Void {
@@ -151,6 +162,20 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         }
         this.m_inputListeningPlayer = null;
         this.m_nosButtonHeld = false;
+        this.m_accelHeld = false;
+        this.m_brakeHeld = false;
+        this.m_handbrakeHeld = false;
+    }
+
+    public func SetTestBurnoutInputs(active: Bool) -> Void {
+        this.m_testBurnoutOverride = active;
+        if active {
+            this.EnsureTickLoopStarted();
+        } else {
+            this.m_accelHeld = false;
+            this.m_brakeHeld = false;
+            this.m_handbrakeHeld = false;
+        }
     }
 
     private func EngageNitrousHold(veh: ref<VehicleObject>) -> Bool {
@@ -207,6 +232,22 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
     protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
         let actName: CName = ListenerAction.GetName(action);
+        if Equals(actName, n"Accelerate") {
+            this.m_accelHeld = ListenerAction.GetValue(action) > 0.2;
+            return false;
+        }
+        if Equals(actName, n"Decelerate") {
+            this.m_brakeHeld = ListenerAction.GetValue(action) > 0.2;
+            return false;
+        }
+        if Equals(actName, n"Handbrake") {
+            if ListenerAction.IsButtonJustPressed(action) || ListenerAction.GetValue(action) > 0.2 {
+                this.m_handbrakeHeld = true;
+            } else if ListenerAction.IsButtonJustReleased(action) || ListenerAction.GetValue(action) <= 0.1 {
+                this.m_handbrakeHeld = false;
+            }
+            return false;
+        }
         if !Equals(actName, n"LeanFB") && !Equals(actName, n"VehicleHorn") {
             return false;
         }
@@ -248,14 +289,14 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     public func EnsureTickLoopStarted() -> Void {
-        if this.m_tickRunning {
+        let gi: GameInstance = this.GetGameInstance();
+        let nowSim: Float = EngineTime.ToFloat(GameInstance.GetSimTime(gi));
+        if this.m_tickRunning && (nowSim - this.m_lastSimTime) <= 0.5 && (nowSim - this.m_lastSimTime) >= -0.1 {
             return;
         }
-        let gi: GameInstance = this.GetGameInstance();
         this.m_tickGen += 1;
         this.m_tickRunning = true;
-        this.m_tickCount = 0;
-        this.m_lastSimTime = EngineTime.ToFloat(GameInstance.GetSimTime(gi));
+        this.m_lastSimTime = nowSim;
         this.ScheduleNextTick(this.m_tickGen);
     }
 
@@ -618,6 +659,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if !IsDefined(aiSys) { aiSys = Edgerunners2079AiDriftSystem.Get(gi); this.m_aiSys = aiSys; }
         let garageSys: ref<Edgerunners2079GarageTuningSystem> = this.m_garageSys;
         if !IsDefined(garageSys) { garageSys = Edgerunners2079GarageTuningSystem.Get(gi); this.m_garageSys = garageSys; }
+        let streetSys: ref<Edgerunners2079StreetRaceSystem> = this.m_streetSys;
+        if !IsDefined(streetSys) { streetSys = Edgerunners2079StreetRaceSystem.Get(gi); this.m_streetSys = streetSys; }
 
         let veh: ref<VehicleObject> = IsDefined(player) ? player.GetMountedVehicle() : null;
         if IsDefined(veh) && veh.IsPlayerDriver() {
@@ -693,6 +736,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         }
         if IsDefined(aiSys) && aiSys.IsRivalActive() {
             aiSys.OnDrivingTick(dt);
+        }
+        if IsDefined(streetSys) {
+            let effAccel: Bool = this.m_accelHeld || this.m_testBurnoutOverride;
+            let effBrakeHb: Bool = this.m_brakeHeld || this.m_handbrakeHeld || this.m_testBurnoutOverride;
+            streetSys.Tick(dt, player, veh, effAccel, effBrakeHb, this.m_testBurnoutOverride, blSys, aiSys, hudSys);
         }
         if IsDefined(garageSys) {
             garageSys.TryWakeSpinnerIfWithinRange(player);
@@ -893,6 +941,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if IsDefined(hudSys) {
             let bustedProg: Float = IsDefined(lossSys) ? lossSys.GetBustedProgress() : 0.0;
             let raceStatus: String = (IsDefined(blSys) && blSys.IsRaceActive()) ? blSys.GetHudStatusLine() : "";
+            if Equals(raceStatus, "") {
+                let stSysHud: ref<Edgerunners2079StreetRaceSystem> = this.m_streetSys;
+                if IsDefined(stSysHud) && stSysHud.IsRaceActive() {
+                    raceStatus = stSysHud.GetHudStatusLine();
+                }
+            }
             hudSys.UpdateTelemetry(
                 true,
                 driftMode,

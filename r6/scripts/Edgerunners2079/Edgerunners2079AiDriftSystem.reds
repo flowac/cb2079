@@ -45,7 +45,8 @@ public class Edgerunners2079AiDriftSystem extends ScriptableSystem {
     public static func IsAiRivalRecord(recordId: TweakDBID) -> Bool {
         return recordId == t"Vehicle.cb2079_ai_rival_drift"
             || recordId == t"Vehicle.cb2079_ai_rival_touge"
-            || recordId == t"Vehicle.cb2079_ai_rival_prototype";
+            || recordId == t"Vehicle.cb2079_ai_rival_prototype"
+            || recordId == t"Vehicle.cb2079_ai_rival_ncpd";
     }
 
     public func OnAttach() -> Void {
@@ -940,6 +941,31 @@ protected func SpawnRequestFinished(requestResult: SpawnRequestResult) -> Void {
             }
         }
         aiSys.QueueRequest(req);
+        return;
+    }
+    let streetSys: ref<Edgerunners2079StreetRaceSystem> = Edgerunners2079StreetRaceSystem.Get(gi);
+    if IsDefined(streetSys) && streetSys.IsSpawnPending() && requestResult.requestID == streetSys.GetPendingSpawnReqId() {
+        let sreq: ref<Cb2079StreetNcpdSpawnedRequest> = new Cb2079StreetNcpdSpawnedRequest();
+        sreq.requestId = requestResult.requestID;
+        if requestResult.success {
+            let k: Int32 = 0;
+            while k < count {
+                let spObj: ref<GameObject> = requestResult.spawnedObjects[k];
+                if IsDefined(spObj) {
+                    let wh: ref<WheeledObject> = spObj as WheeledObject;
+                    if IsDefined(wh) {
+                        sreq.vehicle = wh;
+                    } else {
+                        let pup: ref<ScriptedPuppet> = spObj as ScriptedPuppet;
+                        if IsDefined(pup) {
+                            sreq.driver = pup;
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+        streetSys.QueueRequest(sreq);
         return;
     }
     wrappedMethod(requestResult);

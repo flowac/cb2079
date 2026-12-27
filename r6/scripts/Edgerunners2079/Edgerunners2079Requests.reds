@@ -20,3 +20,13 @@ public class Cb2079AiRivalSpawnedRequest extends ScriptableSystemRequest {
     public let vehicle: wref<WheeledObject>;
     public let driver: wref<ScriptedPuppet>;
 }
+
+public class Cb2079TrafficAttachRequest extends ScriptableSystemRequest {
+    public let vehicle: wref<WheeledObject>;
+}
+
+public class Cb2079StreetNcpdSpawnedRequest extends ScriptableSystemRequest {
+    public let requestId: Uint32;
+    public let vehicle: wref<WheeledObject>;
+    public let driver: wref<ScriptedPuppet>;
+}

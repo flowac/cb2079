@@ -2,6 +2,7 @@ module Edgerunners2079
 
 public class Cb2079ReapplyCamberCallback extends DelayCallback {
     public let vehicle: wref<VehicleObject>;
+    public let slot: Int32;
     public let camberLevel: Int32;
     public let underglowPreset: Int32;
 
@@ -10,11 +11,17 @@ public class Cb2079ReapplyCamberCallback extends DelayCallback {
         if IsDefined(veh) && veh.IsAttached() {
             let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(veh.GetGame());
             if IsDefined(garageSys) {
-                if this.camberLevel > 0 {
+                if this.camberLevel > 0 || (this.slot >= 1 && this.slot <= 4) {
                     garageSys.ApplyCamberToVehicle(veh, this.camberLevel);
                 }
                 if this.underglowPreset > 0 {
                     garageSys.ApplyLightChannelToVehicle(veh, 3, this.underglowPreset);
+                }
+                if this.slot >= 0 && this.slot <= 15 {
+                    garageSys.ApplyDecalsForSlotToVehicle(veh, this.slot);
+                }
+                if this.slot >= 1 && this.slot <= 4 {
+                    garageSys.ApplyWheelSizeForSlotToVehicle(veh, this.slot);
                 }
             }
             let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
@@ -156,7 +163,7 @@ public func Cb2079SetNosPurgeLight(active: Bool) -> Int32 {
 
 // Real Patch 2.51 CrystalCoat/TwinTone generic RGB application on VehicleComponent
 @addMethod(VehicleComponent)
-public func Cb2079ApplyGenericPaint(primary: Color, secondary: Color) -> Bool {
+public func Cb2079ApplyGenericPaint(primary: Color, secondary: Color, stockDecalsOn: Bool) -> Bool {
     if !IsDefined(this.m_customizationComponent) {
         return false;
     }
@@ -170,7 +177,7 @@ public func Cb2079ApplyGenericPaint(primary: Color, secondary: Color) -> Bool {
     }
     let packedA: Float = this.PackColorForEffect(Color.ToLinear(primary));
     let packedB: Float = this.PackColorForEffect(Color.ToLinear(secondary));
-    this.m_customizationComponent.SetDefaultDecalsEnabled(false);
+    this.m_customizationComponent.SetDefaultDecalsEnabled(stockDecalsOn);
     this.m_customizationComponent.SetupGenericCustomization(
         record.ExcludedComponentsGeneric(),
         record.GenericCustomizationMask(),
@@ -184,6 +191,284 @@ public func Cb2079ApplyGenericPaint(primary: Color, secondary: Color) -> Bool {
         ps.SetVehicleVisualCustomizationActive(true);
     }
     return true;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetStockDecalsEnabled(enabled: Bool) -> Bool {
+    if !IsDefined(this.m_customizationComponent) {
+        return false;
+    }
+    this.m_customizationComponent.SetDefaultDecalsEnabled(enabled);
+    return true;
+}
+
+@addMethod(VehicleComponent)
+private func Cb2079QuatMul(a: Quaternion, b: Quaternion) -> Quaternion {
+    let q: Quaternion;
+    q.r = a.r * b.r - a.i * b.i - a.j * b.j - a.k * b.k;
+    q.i = a.r * b.i + a.i * b.r + a.j * b.k - a.k * b.j;
+    q.j = a.r * b.j - a.i * b.k + a.j * b.r + a.k * b.i;
+    q.k = a.r * b.k + a.i * b.j - a.j * b.i + a.k * b.r;
+    return q;
+}
+
+@addMethod(VehicleComponent)
+private func Cb2079DecalCompName(style: Int32, sizeIdx: Int32) -> CName {
+    let szTag: String = "md";
+    if sizeIdx == 1 {
+        szTag = "sm";
+    } else if sizeIdx == 2 {
+        szTag = "lg";
+    }
+    return StringToName("cb2079_decal_" + IntToString(style) + "_" + szTag);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079GetActiveDecalLocalPos(style: Int32, sizeIdx: Int32) -> Vector4 {
+    let zero: Vector4;
+    if style < 1 || style > 4 {
+        return zero;
+    }
+    let comp: wref<IPlacedComponent> = this.FindComponentByName(this.Cb2079DecalCompName(style, sizeIdx)) as IPlacedComponent;
+    if IsDefined(comp) {
+        return comp.GetLocalPosition();
+    }
+    return zero;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079ApplyDecals(slot: Int32, style: Int32, sizeIdx: Int32, zone: Int32, uStep: Int32, vStep: Int32, nStep: Int32, rotStep: Int32) -> Int32 {
+    let activeName: CName = n"";
+    if style >= 1 && style <= 4 {
+        activeName = this.Cb2079DecalCompName(style, Clamp(sizeIdx, 0, 2));
+    }
+
+    let toggled: Int32 = 0;
+    let activeComp: wref<IPlacedComponent>;
+    let st: Int32 = 1;
+    while st <= 4 {
+        let sz: Int32 = 0;
+        while sz <= 2 {
+            let cn: CName = this.Cb2079DecalCompName(st, sz);
+            let comp: wref<IPlacedComponent> = this.FindComponentByName(cn) as IPlacedComponent;
+            if IsDefined(comp) {
+                if Equals(cn, activeName) {
+                    activeComp = comp;
+                } else {
+                    comp.Toggle(false);
+                }
+                toggled += 1;
+            }
+            sz += 1;
+        }
+        st += 1;
+    }
+
+    if !IsDefined(activeComp) {
+        return toggled;
+    }
+
+    // Donor-calibrated Base-local panel-tangent anchor frames per beater (slots 1..4) & zone (0..3)
+    let clampedZone: Int32 = Clamp(zone, 0, 3);
+    let ax: Float = 0.0;
+    let ay: Float = 0.0;
+    let az: Float = 0.5;
+    let hoodPitchDeg: Float = -10.0;
+    if slot == 1 {
+        // MaiMai P126
+        if clampedZone == 0 { ax = 0.0; ay = 0.72; az = 0.62; hoodPitchDeg = -16.0; }
+        else if clampedZone == 1 { ax = 0.0; ay = -0.10; az = 1.04; }
+        else if clampedZone == 2 { ax = -0.71; ay = 0.05; az = 0.26; }
+        else { ax = 0.71; ay = 0.05; az = 0.26; }
+    } else if slot == 2 {
+        // Galena G240
+        if clampedZone == 0 { ax = 0.0; ay = 1.28; az = 0.48; hoodPitchDeg = -9.0; }
+        else if clampedZone == 1 { ax = 0.0; ay = -0.18; az = 0.90; }
+        else if clampedZone == 2 { ax = -0.85; ay = 0.15; az = 0.10; }
+        else { ax = 0.85; ay = 0.15; az = 0.10; }
+    } else if slot == 3 {
+        // Archer Hella EC-D
+        if clampedZone == 0 { ax = 0.0; ay = 1.62; az = 0.46; hoodPitchDeg = -7.0; }
+        else if clampedZone == 1 { ax = 0.0; ay = -0.10; az = 0.80; }
+        else if clampedZone == 2 { ax = -1.06; ay = 0.40; az = -0.06; }
+        else { ax = 1.06; ay = 0.40; az = -0.06; }
+    } else {
+        // Mizutani Hozuki (slot 4)
+        if clampedZone == 0 { ax = 0.0; ay = 1.32; az = 0.44; hoodPitchDeg = -11.0; }
+        else if clampedZone == 1 { ax = 0.0; ay = -0.12; az = 0.84; }
+        else if clampedZone == 2 { ax = -0.91; ay = 0.12; az = 0.08; }
+        else { ax = 0.91; ay = 0.12; az = 0.08; }
+    }
+
+    let uLim: Int32 = (clampedZone >= 2) ? 7 : 6;
+    let vLim: Int32 = (clampedZone >= 2) ? 4 : 5;
+    let uMeters: Float = Cast<Float>(Clamp(uStep, -uLim, uLim)) * 0.04;
+    let vMeters: Float = Cast<Float>(Clamp(vStep, -vLim, vLim)) * 0.04;
+    let nMeters: Float = 0.007 + Cast<Float>(Clamp(nStep, -2, 4)) * 0.002;
+
+    let pos: Vector4;
+    let qAlign: Quaternion;
+    qAlign.r = 1.0;
+
+    if clampedZone == 0 {
+        // HOOD: sloped forward by hoodPitchDeg around X
+        let pRad: Float = Deg2Rad(hoodPitchDeg);
+        let cp: Float = CosF(pRad);
+        let sp: Float = SinF(pRad);
+        pos.X = ax + uMeters;
+        pos.Y = ay + vMeters * cp - nMeters * sp;
+        pos.Z = az + vMeters * sp + nMeters * cp;
+        let hp: Float = pRad * 0.5;
+        qAlign.i = SinF(hp);
+        qAlign.j = 0.0;
+        qAlign.k = 0.0;
+        qAlign.r = CosF(hp);
+    } else if clampedZone == 1 {
+        // ROOF: +Z normal
+        pos.X = ax + uMeters;
+        pos.Y = ay + vMeters;
+        pos.Z = az + nMeters;
+        qAlign.i = 0.0;
+        qAlign.j = 0.0;
+        qAlign.k = 0.0;
+        qAlign.r = 1.0;
+    } else if clampedZone == 2 {
+        // LEFT DOOR: -X normal (rotate +Z -> -X via Ry(-90 deg), then orient U along -Y, V along +Z)
+        pos.X = ax - nMeters;
+        pos.Y = ay - uMeters;
+        pos.Z = az + vMeters;
+        // qAlign = Rz(-90) * Rx(90): local +Z -> (-1,0,0), local +X -> (0,-1,0), local +Y -> (0,0,1)
+        let qz: Quaternion;
+        qz.k = -0.70710678;
+        qz.r = 0.70710678;
+        let qx: Quaternion;
+        qx.i = 0.70710678;
+        qx.r = 0.70710678;
+        qAlign = this.Cb2079QuatMul(qz, qx);
+    } else {
+        // RIGHT DOOR: +X normal (local +Z -> (+1,0,0), local +X -> (0,+1,0), local +Y -> (0,0,1))
+        pos.X = ax + nMeters;
+        pos.Y = ay + uMeters;
+        pos.Z = az + vMeters;
+        let qz2: Quaternion;
+        qz2.k = 0.70710678;
+        qz2.r = 0.70710678;
+        let qx2: Quaternion;
+        qx2.i = 0.70710678;
+        qx2.r = 0.70710678;
+        qAlign = this.Cb2079QuatMul(qz2, qx2);
+    }
+    pos.W = 1.0;
+
+    let spinRad: Float = Deg2Rad(Cast<Float>(Clamp(rotStep, -12, 12)) * 15.0);
+    let hs: Float = spinRad * 0.5;
+    let qSpin: Quaternion;
+    qSpin.k = SinF(hs);
+    qSpin.r = CosF(hs);
+
+    let qFinal: Quaternion = this.Cb2079QuatMul(qAlign, qSpin);
+    activeComp.SetLocalTransform(pos, qFinal);
+    activeComp.Toggle(true);
+    return toggled;
+}
+
+@addMethod(VehicleComponent)
+private func Cb2079ToggleCompByName(compName: CName, enabled: Bool) -> Int32 {
+    let comp: wref<IComponent> = this.FindComponentByName(compName);
+    if IsDefined(comp) {
+        comp.Toggle(enabled);
+        return 1;
+    }
+    return 0;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079ApplyWheelSize(slot: Int32, wheelSize: Int32) -> Int32 {
+    let ws: Int32 = Clamp(wheelSize, 0, 2);
+    let stockOn: Bool = ws == 0;
+    let smOn: Bool = ws == 1;
+    let lgOn: Bool = ws == 2;
+    let count: Int32 = 0;
+
+    // 1. Toggle stock wheels/tires/shadows per beater slot
+    if slot == 1 {
+        count += this.Cb2079ToggleCompByName(n"wheel_fl_02", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_fr_02", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_bl_02", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_br_02", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_bl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_br_a", stockOn);
+    } else if slot == 2 {
+        count += this.Cb2079ToggleCompByName(n"wheel_01_fl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_01_fr_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_02_bl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_02_br", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_02_bl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_br_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a_shadow", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a_shadow", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_02_bl_a_shadow", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_br_a_shadow", stockOn);
+    } else if slot == 3 || slot == 4 {
+        count += this.Cb2079ToggleCompByName(n"wheel_01_fl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_01_fr_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_01_bl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"wheel_01_br_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_bl_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_br_a", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a_shadow", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a_shadow", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_bl_a_shadow", stockOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_br_a_shadow", stockOn);
+    }
+
+    // 2. Toggle scaled wheel/tire/shadow/spinner sets
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_fl", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_fr", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_bl", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_br", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_fl", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_fr", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_bl", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_br", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_fl", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_fr", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_bl", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_br", smOn);
+
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_fl", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_fr", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_bl", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_br", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_fl", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_fr", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_bl", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_br", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_fl", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_fr", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_bl", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_br", lgOn);
+
+    // 3. Spinners (if present on kit 5 .app)
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_fl", stockOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_fr", stockOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_bl", stockOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_br", stockOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_sm_fl", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_sm_fr", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_sm_bl", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_sm_br", smOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_lg_fl", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_lg_fr", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_lg_bl", lgOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_spinner_lg_br", lgOn);
+    return count;
 }
 
 public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
@@ -390,10 +675,30 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(vc) {
             return 0;
         }
-        this.m_spinnerFL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_fl");
-        this.m_spinnerFR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_fr");
-        this.m_spinnerBL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_bl");
-        this.m_spinnerBR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_br");
+        let ws: Int32 = 0;
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if IsDefined(stateSys) {
+            let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
+            if slot >= 1 && slot <= 4 {
+                ws = stateSys.GetSlotWheelSize(slot);
+            }
+        }
+        if ws == 1 {
+            this.m_spinnerFL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_sm_fl");
+            this.m_spinnerFR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_sm_fr");
+            this.m_spinnerBL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_sm_bl");
+            this.m_spinnerBR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_sm_br");
+        } else if ws == 2 {
+            this.m_spinnerFL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_lg_fl");
+            this.m_spinnerFR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_lg_fr");
+            this.m_spinnerBL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_lg_bl");
+            this.m_spinnerBR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_lg_br");
+        } else {
+            this.m_spinnerFL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_fl");
+            this.m_spinnerFR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_fr");
+            this.m_spinnerBL = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_bl");
+            this.m_spinnerBR = vc.Cb2079GetSpinnerComponent(n"cb2079_spinner_br");
+        }
         let count: Int32 = 0;
         if IsDefined(this.m_spinnerFL) { count += 1; }
         if IsDefined(this.m_spinnerFR) { count += 1; }
@@ -972,6 +1277,26 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         feat.leftBackCamber = deg * 1.15;
 
         let offset: Float = level > 0 ? (deg * 0.0025) : 0.0;
+        // Live-preview vertical Z parity ONLY when parked car's spawned record differs from chosen wheel size
+        let zPreview: Float = 0.0;
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if IsDefined(stateSys) {
+            let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
+            if slot >= 1 && slot <= 4 {
+                let targetWs: Int32 = stateSys.GetSlotWheelSize(slot);
+                let spawnedWs: Int32 = stateSys.GetWheelSizeFromRecord(veh.GetRecordID());
+                if targetWs != spawnedWs {
+                    let rPhys: Float = 0.35;
+                    if slot == 1 { rPhys = 0.23; }
+                    else if slot == 2 { rPhys = 0.32; }
+                    else if slot == 3 { rPhys = 0.35; }
+                    else { rPhys = 0.364; }
+                    let targetMul: Float = targetWs == 1 ? 0.88 : (targetWs == 2 ? 1.10 : 1.0);
+                    let spawnedMul: Float = spawnedWs == 1 ? 0.88 : (spawnedWs == 2 ? 1.10 : 1.0);
+                    zPreview = (targetMul - spawnedMul) * rPhys;
+                }
+            }
+        }
         let rfOff: Vector4;
         let lfOff: Vector4;
         let rbOff: Vector4;
@@ -980,6 +1305,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         lfOff.X = offset;
         rbOff.X = -offset * 1.15;
         lbOff.X = offset * 1.15;
+        rfOff.Z = zPreview;
+        lfOff.Z = zPreview;
+        rbOff.Z = zPreview;
+        lbOff.Z = zPreview;
         feat.rightFrontCamberOffset = rfOff;
         feat.leftFrontCamberOffset = lfOff;
         feat.rightBackCamberOffset = rbOff;
@@ -1076,9 +1405,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                         ugPreset0 = stateSys0.GetFact(Cb2079Facts.SlotLightPreset(slot));
                     }
                 }
-                if camberLvl0 > 0 || ugPreset0 > 0 || hoodOpen0 {
+                if camberLvl0 > 0 || ugPreset0 > 0 || hoodOpen0 || (slot >= 0 && slot <= 4) {
                     let cb0: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
                     cb0.vehicle = veh;
+                    cb0.slot = slot;
                     cb0.camberLevel = camberLvl0;
                     cb0.underglowPreset = ugPreset0;
                     GameInstance.GetDelaySystem(gi0).DelayCallback(cb0, 0.25, false);
@@ -1141,9 +1471,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                     ugPreset = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot));
                 }
             }
-            if camberLvl > 0 || ugPreset > 0 || hoodOpen {
+            if camberLvl > 0 || ugPreset > 0 || hoodOpen || (slot >= 0 && slot <= 4) {
                 let cb: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
                 cb.vehicle = veh;
+                cb.slot = slot;
                 cb.camberLevel = camberLvl;
                 cb.underglowPreset = ugPreset;
                 GameInstance.GetDelaySystem(gi).DelayCallback(cb, 0.25, false);
@@ -1222,12 +1553,259 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         stateSys.SetFact(Cb2079Facts.SlotCamber(slot), pairedCamber);
 
         let curTier: Int32 = stateSys.GetSlotTier(slot);
-        let nextRec: String = stateSys.GetRecordStringForSlotTierAndStance(slot, curTier, clamped);
+        let curWs: Int32 = stateSys.GetSlotWheelSize(slot);
+        let nextRec: String = stateSys.GetRecordStringForSlotTierStanceAndWheelSize(slot, curTier, clamped, curWs);
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
         if IsDefined(liveVeh) {
             this.ApplyCamberToVehicle(liveVeh, pairedCamber);
         }
         this.SwapSlotVehicleRecord(slot, nextRec, "STANCE: " + this.GetStanceDisplayName(clamped) + " - RE-SUMMON FOR RIDE HEIGHT");
+        return true;
+    }
+
+    public func GetWheelSizeDisplayName(ws: Int32) -> String {
+        switch ws {
+            case 1: return "SMALL / LOW-PRO (0.88x)";
+            case 2: return "LARGE / OVERSIZED (1.10x)";
+            default: return "STOCK (1.00x)";
+        }
+    }
+
+    public func GetDecalStyleName(style: Int32) -> String {
+        switch style {
+            case 1: return "RACING STRIPES";
+            case 2: return "NUMBER PLATE 79";
+            case 3: return "CYBER EMBLEM";
+            case 4: return "DRIFT SLASH";
+            default: return "NONE";
+        }
+    }
+
+    public func GetDecalSizeName(sizeIdx: Int32) -> String {
+        switch sizeIdx {
+            case 1: return "SM (0.75x)";
+            case 2: return "LG (1.30x)";
+            default: return "MD (1.00x)";
+        }
+    }
+
+    public func GetDecalZoneName(zone: Int32) -> String {
+        switch zone {
+            case 1: return "ROOF";
+            case 2: return "LEFT DOOR";
+            case 3: return "RIGHT DOOR";
+            default: return "HOOD";
+        }
+    }
+
+    public func ApplyDecalsForSlotToVehicle(veh: ref<VehicleObject>, slot: Int32) -> Void {
+        if !IsDefined(veh) || slot < 0 || slot > 15 {
+            return;
+        }
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+        if !IsDefined(stateSys) || !IsDefined(vc) {
+            return;
+        }
+        let stockOn: Bool = stateSys.GetSlotStockDecalsEnabled(slot);
+        if !stockOn || stateSys.GetSlotPaint(slot) > 0 {
+            vc.Cb2079SetStockDecalsEnabled(stockOn);
+        }
+        if slot >= 1 && slot <= 4 {
+            let style: Int32 = stateSys.GetSlotDecalStyle(slot);
+            if style > 0 {
+                vc.Cb2079ApplyDecals(
+                    slot,
+                    style,
+                    stateSys.GetSlotDecalSize(slot),
+                    stateSys.GetSlotDecalZone(slot),
+                    stateSys.GetSlotDecalU(slot),
+                    stateSys.GetSlotDecalV(slot),
+                    stateSys.GetSlotDecalN(slot),
+                    stateSys.GetSlotDecalRot(slot)
+                );
+            }
+        }
+    }
+
+    public func ApplyWheelSizeForSlotToVehicle(veh: ref<VehicleObject>, slot: Int32) -> Void {
+        if !IsDefined(veh) || slot < 1 || slot > 4 {
+            return;
+        }
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+        if !IsDefined(stateSys) || !IsDefined(vc) {
+            return;
+        }
+        let ws: Int32 = stateSys.GetSlotWheelSize(slot);
+        if ws > 0 {
+            vc.Cb2079ApplyWheelSize(slot, ws);
+        }
+        if Equals(this.m_spinnerVehicle, veh) {
+            this.InvalidateSpinnerComponentCache();
+        }
+        this.ApplyCamberToVehicle(veh, stateSys.GetSlotCamber(slot));
+    }
+
+    public func SetSlotStockDecalsEnabled(slot: Int32, enabled: Bool) -> Bool {
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 {
+            return false;
+        }
+        stateSys.SetSlotStockDecalsEnabled(slot, enabled);
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if IsDefined(liveVeh) {
+            let paintIdx: Int32 = stateSys.GetSlotPaint(slot);
+            if paintIdx > 0 {
+                this.ApplyPaintPresetToVehicle(liveVeh, paintIdx);
+            } else {
+                let vc: ref<VehicleComponent> = liveVeh.GetVehicleComponent();
+                if IsDefined(vc) {
+                    vc.Cb2079SetStockDecalsEnabled(enabled);
+                }
+            }
+        }
+        return true;
+    }
+
+    public func SetSlotDecalStyle(slot: Int32, style: Int32) -> Bool {
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || slot < 1 || slot > 4 {
+            return false;
+        }
+        let clamped: Int32 = Clamp(style, 0, 4);
+        stateSys.SetFact(Cb2079Facts.SlotDecal(slot), clamped);
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if IsDefined(liveVeh) {
+            let vc: ref<VehicleComponent> = liveVeh.GetVehicleComponent();
+            if IsDefined(vc) {
+                vc.Cb2079ApplyDecals(
+                    slot,
+                    clamped,
+                    stateSys.GetSlotDecalSize(slot),
+                    stateSys.GetSlotDecalZone(slot),
+                    stateSys.GetSlotDecalU(slot),
+                    stateSys.GetSlotDecalV(slot),
+                    stateSys.GetSlotDecalN(slot),
+                    stateSys.GetSlotDecalRot(slot)
+                );
+            }
+        }
+        return true;
+    }
+
+    public func SetSlotDecalSize(slot: Int32, sizeIdx: Int32) -> Bool {
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || slot < 1 || slot > 4 {
+            return false;
+        }
+        stateSys.SetFact(Cb2079Facts.SlotDecalSize(slot), Clamp(sizeIdx, 0, 2));
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if IsDefined(liveVeh) {
+            this.ApplyDecalsForSlotToVehicle(liveVeh, slot);
+        }
+        return true;
+    }
+
+    public func SetSlotDecalZone(slot: Int32, zone: Int32) -> Bool {
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || slot < 1 || slot > 4 {
+            return false;
+        }
+        stateSys.SetFact(Cb2079Facts.SlotDecalZone(slot), Clamp(zone, 0, 3));
+        stateSys.ResetSlotDecalTransform(slot);
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if IsDefined(liveVeh) {
+            this.ApplyDecalsForSlotToVehicle(liveVeh, slot);
+        }
+        return true;
+    }
+
+    // axis: 0=U, 1=V, 2=N, 3=ROT
+    public func NudgeSlotDecal(slot: Int32, axis: Int32, delta: Int32) -> Bool {
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || slot < 1 || slot > 4 {
+            return false;
+        }
+        let zone: Int32 = stateSys.GetSlotDecalZone(slot);
+        let uLim: Int32 = (zone >= 2) ? 7 : 6;
+        let vLim: Int32 = (zone >= 2) ? 4 : 5;
+        if axis == 0 {
+            stateSys.SetFact(Cb2079Facts.SlotDecalU(slot), Clamp(stateSys.GetSlotDecalU(slot) + delta, -uLim, uLim));
+        } else if axis == 1 {
+            stateSys.SetFact(Cb2079Facts.SlotDecalV(slot), Clamp(stateSys.GetSlotDecalV(slot) + delta, -vLim, vLim));
+        } else if axis == 2 {
+            stateSys.SetFact(Cb2079Facts.SlotDecalN(slot), Clamp(stateSys.GetSlotDecalN(slot) + delta, -2, 4));
+        } else if axis == 3 {
+            let nextRot: Int32 = stateSys.GetSlotDecalRot(slot) + delta;
+            if nextRot > 12 { nextRot -= 24; }
+            if nextRot < -12 { nextRot += 24; }
+            stateSys.SetFact(Cb2079Facts.SlotDecalRot(slot), Clamp(nextRot, -12, 12));
+        }
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if IsDefined(liveVeh) {
+            this.ApplyDecalsForSlotToVehicle(liveVeh, slot);
+        }
+        return true;
+    }
+
+    public func ResetSlotDecalPosition(slot: Int32) -> Bool {
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || slot < 1 || slot > 4 {
+            return false;
+        }
+        stateSys.ResetSlotDecalTransform(slot);
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if IsDefined(liveVeh) {
+            this.ApplyDecalsForSlotToVehicle(liveVeh, slot);
+        }
+        return true;
+    }
+
+    public func SetSlotWheelSizePreset(slot: Int32, wheelSize: Int32) -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if !IsDefined(stateSys) || slot < 1 || slot > 4 || stateSys.IsSlotLostOrImpounded(slot) {
+            return false;
+        }
+        let clamped: Int32 = Clamp(wheelSize, 0, 2);
+        stateSys.SetSlotWheelSize(slot, clamped);
+
+        let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if IsDefined(liveVeh) {
+            let vcWs: ref<VehicleComponent> = liveVeh.GetVehicleComponent();
+            if IsDefined(vcWs) {
+                vcWs.Cb2079ApplyWheelSize(slot, clamped);
+            }
+            if Equals(this.m_spinnerVehicle, liveVeh) {
+                this.InvalidateSpinnerComponentCache();
+            }
+            this.ApplyCamberToVehicle(liveVeh, stateSys.GetSlotCamber(slot));
+        }
+        let curTier: Int32 = stateSys.GetSlotTier(slot);
+        let curStance: Int32 = stateSys.GetSlotStance(slot);
+        let nextRec: String = stateSys.GetRecordStringForSlotTierStanceAndWheelSize(slot, curTier, curStance, clamped);
+        this.SwapSlotVehicleRecord(slot, nextRec, "WHEEL SIZE: " + this.GetWheelSizeDisplayName(clamped) + " (RE-SUMMON FOR PHYSICS)");
+        return true;
+    }
+
+    public func ResummonSlotVehicleWithPhysics(slot: Int32) -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
+        if !IsDefined(stateSys) || !IsDefined(vs) || slot < 1 || slot > 4 {
+            return false;
+        }
+        let nextRec: String = stateSys.GetRecordStringForSlotTierStanceAndWheelSize(
+            slot, stateSys.GetSlotTier(slot), stateSys.GetSlotStance(slot), stateSys.GetSlotWheelSize(slot)
+        );
+        stateSys.RevokeAllRecordsForSlot(slot);
+        vs.EnablePlayerVehicle(nextRec, true, false);
+        vs.SpawnPlayerVehicle(gamedataVehicleType.Car, TDBID.Create(nextRec), false);
+        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
+        if IsDefined(hudSys) {
+            hudSys.ShowBanner("RE-SUMMONING WITH PHYSICS: " + this.GetWheelSizeDisplayName(stateSys.GetSlotWheelSize(slot)));
+        }
         return true;
     }
 
@@ -1273,13 +1851,29 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(vc) {
             return;
         }
+        let stockDecalsOn: Bool = true;
+        let slot: Int32 = -1;
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if IsDefined(stateSys) {
+            slot = stateSys.GetSlotForRecord(veh.GetRecordID());
+            if slot >= 0 {
+                stockDecalsOn = stateSys.GetSlotStockDecalsEnabled(slot);
+            }
+        }
         if paintIdx <= 0 {
             vc.DisableCurrentCustomization();
+            vc.Cb2079SetStockDecalsEnabled(stockDecalsOn);
+            if slot >= 1 && slot <= 4 {
+                this.ApplyDecalsForSlotToVehicle(veh, slot);
+            }
             return;
         }
         let pri: Color = this.GetPaintPresetPrimaryColor(paintIdx);
         let sec: Color = this.GetPaintPresetSecondaryColor(paintIdx);
-        vc.Cb2079ApplyGenericPaint(pri, sec);
+        vc.Cb2079ApplyGenericPaint(pri, sec, stockDecalsOn);
+        if slot >= 1 && slot <= 4 {
+            this.ApplyDecalsForSlotToVehicle(veh, slot);
+        }
     }
 
     public func ApplyPursuitArmorToVehicle(veh: ref<VehicleObject>, armorLvl: Int32) -> Void {
@@ -1359,7 +1953,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             let derivedTier: Int32 = stateSys.ComputeDerivedBeaterTier(slot);
             if derivedTier > curTier {
                 stateSys.SetFact(Cb2079Facts.SlotTier(slot), derivedTier);
-                let nextRec: String = stateSys.GetRecordStringForSlotTierAndStance(slot, derivedTier, stateSys.GetSlotStance(slot));
+                let nextRec: String = stateSys.GetRecordStringForSlotTierStanceAndWheelSize(slot, derivedTier, stateSys.GetSlotStance(slot), stateSys.GetSlotWheelSize(slot));
                 this.SwapSlotVehicleRecord(slot, nextRec, "TIER T" + IntToString(derivedTier) + " UNLOCKED - RE-SUMMON FOR NEW CHASSIS SPEC");
             }
         }
@@ -1544,12 +2138,16 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             ch += 1;
         }
         let camberLvl: Int32 = stateSys.GetFact(Cb2079Facts.SlotCamber(slot));
-        if camberLvl > 0 {
+        if camberLvl > 0 || (slot >= 1 && slot <= 4) {
             this.ApplyCamberToVehicle(veh, camberLvl);
         }
         let kitIdx: Int32 = stateSys.GetFact(Cb2079Facts.SlotBodykit(slot));
         if kitIdx > 0 {
             this.ApplyBodykitToVehicle(veh, slot, kitIdx);
+        }
+        this.ApplyDecalsForSlotToVehicle(veh, slot);
+        if slot >= 1 && slot <= 4 {
+            this.ApplyWheelSizeForSlotToVehicle(veh, slot);
         }
         if kitIdx == 5 || (IsDefined(vc) && vc.Cb2079HasSpinnerComponents()) {
             this.EnsureSpinnerLoopForVehicle(veh);
@@ -1914,6 +2512,15 @@ protected cb func OnGameAttached() -> Bool {
     let ret: Bool = wrappedMethod();
     let ps: ref<VehicleComponentPS> = this.GetVehiclePS();
     if !this.IsPlayerVehicle() && (!IsDefined(ps) || !ps.GetIsPlayerVehicle()) {
+        let carObj: ref<CarObject> = this as CarObject;
+        if IsDefined(carObj) {
+            let streetSys: ref<Edgerunners2079StreetRaceSystem> = Edgerunners2079StreetRaceSystem.Get(this.GetGame());
+            if IsDefined(streetSys) {
+                let treq: ref<Cb2079TrafficAttachRequest> = new Cb2079TrafficAttachRequest();
+                treq.vehicle = carObj;
+                streetSys.QueueRequest(treq);
+            }
+        }
         return ret;
     }
     let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGame());

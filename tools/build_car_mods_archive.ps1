@@ -263,15 +263,25 @@ function New-ClonedCarPartPair {
         [double[]]$PosMeters = @(0.0, 0.0, 0.0),
         [double]$YawDeg = 0.0,
         [double[]]$ScaleXYZ = @(1.0, 1.0, 1.0),
-        [int[]]$PosBitsOverride = $null
+        [int[]]$PosBitsOverride = $null,
+        [object]$OrientationOverride = $null
     )
     $c = Deep-Clone $TemplateComp
     $ch = Deep-Clone $TemplateChunk
-    $halfRad = ($YawDeg * [Math]::PI / 180.0) * 0.5
-    $qz = [Math]::Sin($halfRad)
-    $qw = [Math]::Cos($halfRad)
-    if ([Math]::Abs($qz) -lt 1e-12) { $qz = 0.0 }
-    if ([Math]::Abs($qw) -lt 1e-12) { $qw = 0.0 }
+    if ($null -ne $OrientationOverride) {
+        $qi = [double]$OrientationOverride.i
+        $qj = [double]$OrientationOverride.j
+        $qk = [double]$OrientationOverride.k
+        $qr = [double]$OrientationOverride.r
+    } else {
+        $qi = 0.0
+        $qj = 0.0
+        $halfRad = ($YawDeg * [Math]::PI / 180.0) * 0.5
+        $qk = [Math]::Sin($halfRad)
+        $qr = [Math]::Cos($halfRad)
+        if ([Math]::Abs($qk) -lt 1e-12) { $qk = 0.0 }
+        if ([Math]::Abs($qr) -lt 1e-12) { $qr = 0.0 }
+    }
     if ($null -ne $PosBitsOverride -and $PosBitsOverride.Count -eq 3) {
         $px = [int]$PosBitsOverride[0]
         $py = [int]$PosBitsOverride[1]
@@ -296,10 +306,10 @@ function New-ClonedCarPartPair {
         $o.localTransform.Position.x.Bits = $px
         $o.localTransform.Position.y.Bits = $py
         $o.localTransform.Position.z.Bits = $pz
-        $o.localTransform.Orientation.i = 0
-        $o.localTransform.Orientation.j = 0
-        $o.localTransform.Orientation.k = $qz
-        $o.localTransform.Orientation.r = $qw
+        $o.localTransform.Orientation.i = $qi
+        $o.localTransform.Orientation.j = $qj
+        $o.localTransform.Orientation.k = $qk
+        $o.localTransform.Orientation.r = $qr
         if ($null -ne $o.PSObject.Properties["parentTransform"] -and $null -ne $o.parentTransform -and $null -ne $o.parentTransform.PSObject.Properties["Data"] -and $null -ne $o.parentTransform.Data) {
             $o.parentTransform.Data.bindName.'$value' = "vehicle_slots"
             $o.parentTransform.Data.slotName.'$value' = $SlotName
@@ -441,6 +451,10 @@ function Build-BeaterCustomAppJson {
     $lightTemplateComp = $null
     $lightTemplateChunk = $null
     $vcIdx = -1
+    $cornerTags = @("fl", "fr", "bl", "br")
+    $capturedWheels = @{}
+    $capturedTires = @{}
+    $capturedTShads = @{}
 
     for ($i = 0; $i -lt $origComps.Count; $i++) {
         $c = $origComps[$i]
@@ -531,6 +545,18 @@ function Build-BeaterCustomAppJson {
         $idxNew = $keptComps.Add($c)
         [void]$keptChunks.Add($ch)
         if ($ctype -eq "entVisualControllerComponent") { $vcIdx = $idxNew }
+
+        for ($ci = 0; $ci -lt 4; $ci++) {
+            if ($ci -lt $WheelCompNames.Count -and $cname -eq $WheelCompNames[$ci]) {
+                $capturedWheels[$cornerTags[$ci]] = @($c, $ch)
+            }
+            if ($ci -lt $TireCompNames.Count -and $cname -eq $TireCompNames[$ci]) {
+                $capturedTires[$cornerTags[$ci]] = @($c, $ch)
+            }
+            if ($ci -lt $TireShadowCompNames.Count -and $cname -eq $TireShadowCompNames[$ci]) {
+                $capturedTShads[$cornerTags[$ci]] = @($c, $ch)
+            }
+        }
     }
 
     if ($null -eq $partTemplateComp) { throw "[$TargetAppName] Missing wheel entMeshComponent template." }
@@ -553,6 +579,110 @@ function Build-BeaterCustomAppJson {
             -YawDeg $pYaw -ScaleXYZ $pScale -PosBitsOverride $pBits
         [void]$keptComps.Add($pair[0])
         [void]$keptChunks.Add($pair[1])
+    }
+
+    # Append 12 lightweight disabled-by-default decal components (4 styles x 3 sizes: sm/md/lg)
+    $baseCruidInt = [int64]$EcuCruid
+    $decalMeshes = @(
+        @{ Id = 1; Mesh = "base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh" },
+        @{ Id = 2; Mesh = "base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh" },
+        @{ Id = 3; Mesh = "base\vehicles\cb2079\decals\cb2079_decal_03_cyber_emblem.mesh" },
+        @{ Id = 4; Mesh = "base\vehicles\cb2079\decals\cb2079_decal_04_drift_slash.mesh" }
+    )
+    $decalSizes = @(
+        @{ Tag = "sm"; S = 0.75 },
+        @{ Tag = "md"; S = 1.00 },
+        @{ Tag = "lg"; S = 1.30 }
+    )
+    $decalIdx = 0
+    foreach ($dm in $decalMeshes) {
+        foreach ($ds in $decalSizes) {
+            $decalIdx++
+            $dName = "cb2079_decal_$($dm.Id)_$($ds.Tag)"
+            $dCruid = [string]($baseCruidInt + 200 + $decalIdx)
+            $dPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+                -CompName $dName -MeshPath $dm.Mesh -MeshApp "default" -SlotName "Base" `
+                -Cruid $dCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+                -PosMeters @(0.0, 0.0, 0.0) -YawDeg 0.0 -ScaleXYZ @($ds.S, $ds.S, 1.0)
+            [void]$keptComps.Add($dPair[0])
+            [void]$keptChunks.Add($dPair[1])
+        }
+    }
+
+    # Append disabled-by-default Small (0.88x YZ, 0.95x X) and Large (1.10x YZ, 1.04x X) wheel/tire/shadow/(spinner) sets
+    $sizeSpecs = @(
+        @{ Tag = "sm"; MX = 0.95; MYZ = 0.88 },
+        @{ Tag = "lg"; MX = 1.04; MYZ = 1.10 }
+    )
+    $wsIdx = 0
+    $cornerSlotMap = @{
+        "fl" = "wheel_front_left"
+        "fr" = "wheel_front_right"
+        "bl" = "wheel_back_left"
+        "br" = "wheel_back_right"
+    }
+    foreach ($ss in $sizeSpecs) {
+        foreach ($ct in $cornerTags) {
+            foreach ($group in @(
+                @{ Prefix = "wheel"; Map = $capturedWheels },
+                @{ Prefix = "tire";  Map = $capturedTires  },
+                @{ Prefix = "tshad"; Map = $capturedTShads }
+            )) {
+                if ($group.Map.ContainsKey($ct)) {
+                    $wsIdx++
+                    $srcComp = $group.Map[$ct][0]
+                    $srcChunk = $group.Map[$ct][1]
+                    $wName = "cb2079_$($group.Prefix)_$($ss.Tag)_$ct"
+                    $wCruid = [string]($baseCruidInt + 300 + $wsIdx)
+                    $srcMesh = [string]$srcComp.mesh.DepotPath.'$value'
+                    $srcApp = if ($null -ne $srcComp.PSObject.Properties["meshAppearance"] -and $null -ne $srcComp.meshAppearance) { [string]$srcComp.meshAppearance.'$value' } else { "default" }
+                    $srcSlot = $cornerSlotMap[$ct]
+                    if ($null -ne $srcChunk.PSObject.Properties["parentTransform"] -and $null -ne $srcChunk.parentTransform -and $null -ne $srcChunk.parentTransform.PSObject.Properties["Data"] -and $null -ne $srcChunk.parentTransform.Data) {
+                        $candSlot = [string]$srcChunk.parentTransform.Data.slotName.'$value'
+                        if (-not [string]::IsNullOrWhiteSpace($candSlot)) { $srcSlot = $candSlot }
+                    }
+                    $srcBits = @(
+                        [int]$srcComp.localTransform.Position.x.Bits,
+                        [int]$srcComp.localTransform.Position.y.Bits,
+                        [int]$srcComp.localTransform.Position.z.Bits
+                    )
+                    $srcScale = @(
+                        ([double]$srcComp.visualScale.X * $ss.MX),
+                        ([double]$srcComp.visualScale.Y * $ss.MYZ),
+                        ([double]$srcComp.visualScale.Z * $ss.MYZ)
+                    )
+                    $wPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+                        -CompName $wName -MeshPath $srcMesh -MeshApp $srcApp -SlotName $srcSlot `
+                        -Cruid $wCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+                        -ScaleXYZ $srcScale -PosBitsOverride $srcBits -OrientationOverride $srcComp.localTransform.Orientation
+                    [void]$keptComps.Add($wPair[0])
+                    [void]$keptChunks.Add($wPair[1])
+                }
+            }
+        }
+        # Clone scaled spinners if this .app has spinners
+        foreach ($p in $CustomParts) {
+            if ($p.Name -match '^cb2079_spinner_(fl|fr|bl|br)$') {
+                $ct = $Matches[1]
+                $wsIdx++
+                $spName = "cb2079_spinner_$($ss.Tag)_$ct"
+                $spCruid = [string]($baseCruidInt + 300 + $wsIdx)
+                $baseScale = if ($p.ContainsKey("Scale")) { $p.Scale } else { @(1.0, 1.0, 1.0) }
+                $spScale = @(
+                    ([double]$baseScale[0] * $ss.MX),
+                    ([double]$baseScale[1] * $ss.MYZ),
+                    ([double]$baseScale[2] * $ss.MYZ)
+                )
+                $spBits = if ($p.ContainsKey("PosBits")) { $p.PosBits } else { $null }
+                $spYaw  = if ($p.ContainsKey("Yaw")) { [double]$p.Yaw } else { 0.0 }
+                $spPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+                    -CompName $spName -MeshPath $p.Mesh -MeshApp $p.App -SlotName $p.Slot `
+                    -Cruid $spCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+                    -YawDeg $spYaw -ScaleXYZ $spScale -PosBitsOverride $spBits
+                [void]$keptComps.Add($spPair[0])
+                [void]$keptChunks.Add($spPair[1])
+            }
+        }
     }
 
     if ($null -ne $LightLayout) {
@@ -685,6 +815,7 @@ try {
     $JsonDir     = Join-Path $BuildWork "json"
     $StageRoot   = Join-Path $BuildWork "Edgerunners2079_CarMods"
     $StageProps  = Join-Path $StageRoot "base\vehicles\cb2079\props"
+    $StageDecals = Join-Path $StageRoot "base\vehicles\cb2079\decals"
     $StageWheels = Join-Path $StageRoot "base\vehicles\cb2079\wheels"
     $StageMaiMai = Join-Path $StageRoot "base\vehicles\cb2079\maimai"
     $StageGalena = Join-Path $StageRoot "base\vehicles\cb2079\galena"
@@ -695,7 +826,7 @@ try {
     $RtExtract   = Join-Path $BuildWork "rt_extract"
     $RtJson      = Join-Path $BuildWork "rt_json"
 
-    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StageEntBase, $StageEntEp1, $RtExtract, $RtJson -Force | Out-Null
+    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StageEntBase, $StageEntEp1, $RtExtract, $RtJson -Force | Out-Null
 
     Write-Host "[1/6] Extracting read-only vanilla templates for MaiMai, Galena, Hella, Hozuki & Quartz from <GameDir>..."
     $rxBase = '(makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|thorton_galena__basic\.app|v_standard2_thorton_galena_01__basic_01\.ent|v_standard2_thorton_galena__ext01_body_01\.mesh|archer_hella__basic\.app|v_standard2_archer_hella__basic_01\.ent|v_standard2_archer_hella__ext01_body_01\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh)$'
@@ -754,6 +885,12 @@ try {
         @{ Name = "cb2079_hozuki_spoiler_01_ducktail";       Tpl = $TplStaticPart; OutDir = $StageHozuki },
         @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";     Tpl = $TplStaticPart; OutDir = $StageHozuki }
     )
+    $decalGlbJobs = @(
+        @{ Name = "cb2079_decal_01_stripes";      Tpl = $TplStaticPart; OutDir = $StageDecals },
+        @{ Name = "cb2079_decal_02_number79";     Tpl = $TplStaticPart; OutDir = $StageDecals },
+        @{ Name = "cb2079_decal_03_cyber_emblem"; Tpl = $TplStaticPart; OutDir = $StageDecals },
+        @{ Name = "cb2079_decal_04_drift_slash";  Tpl = $TplStaticPart; OutDir = $StageDecals }
+    )
     $usePackedMeshes = [bool]$ReusePackedMeshes
     if (-not $usePackedMeshes) {
         $missingGlb = $false
@@ -773,13 +910,27 @@ try {
         }
     }
 
+    $importDecalsFromGlb = $true
+    if (-not (Test-Path -LiteralPath $GlbDir)) {
+        $importDecalsFromGlb = $false
+    } else {
+        foreach ($dj in $decalGlbJobs) {
+            if (-not (Test-Path -LiteralPath (Join-Path $GlbDir ($dj.Name + ".glb")))) {
+                $importDecalsFromGlb = $false
+                break
+            }
+        }
+    }
+
+    $ReuseExtract = Join-Path $BuildWork "reuse_meshes"
+    $didUnbundleReuse = $false
     if ($usePackedMeshes) {
         if (-not (Test-Path -LiteralPath $OutArchivePath)) {
             throw "-ReusePackedMeshes requested but '$OutArchivePath' does not exist."
         }
-        $ReuseExtract = Join-Path $BuildWork "reuse_meshes"
         New-Item -ItemType Directory -Path $ReuseExtract -Force | Out-Null
         Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $ReuseExtract, "-r", '\.mesh$') | Out-Null
+        $didUnbundleReuse = $true
         foreach ($j in $glbJobs) {
             $rel = $j.OutDir.Substring($StageRoot.Length + 1) + "\" + $j.Name + ".mesh"
             $srcMesh = Join-Path $ReuseExtract $rel
@@ -788,7 +939,7 @@ try {
             }
             Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $j.OutDir ($j.Name + ".mesh")) -Force
         }
-        Write-Host "[2/6] Reused all 22 verified .mesh files from existing archive."
+        Write-Host "[2/6] Reused all 22 verified car .mesh files from existing archive."
     } else {
         Write-Host "[2/6] Importing 22 Blender custom GLBs (ECU laptop + 4 rims + 4 spinner pieces + 13 beater parts) via WolvenKit.CLI import -k..."
         foreach ($j in $glbJobs) {
@@ -803,10 +954,50 @@ try {
         }
     }
 
+    if ($importDecalsFromGlb) {
+        Write-Host "[2b/6] Importing 4 Blender custom decal GLBs via WolvenKit.CLI import -k..."
+        foreach ($dj in $decalGlbJobs) {
+            $srcGlb = Join-Path $GlbDir ($dj.Name + ".glb")
+            $sub = Join-Path $ImportDir $dj.Name
+            New-Item -ItemType Directory -Path $sub -Force | Out-Null
+            Copy-Item -LiteralPath $dj.Tpl -Destination (Join-Path $sub ($dj.Name + ".mesh")) -Force
+            Copy-Item -LiteralPath $srcGlb -Destination (Join-Path $sub ($dj.Name + ".glb")) -Force
+            Invoke-Wkit -Arguments @("import", (Join-Path $sub ($dj.Name + ".glb")), "-o", $sub, "-k") | Out-Null
+            Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $sub ($dj.Name + ".mesh")), "-o", $JsonDir) | Out-Null
+        }
+    } else {
+        if (-not $didUnbundleReuse) {
+            if (-not (Test-Path -LiteralPath $OutArchivePath)) {
+                throw "Missing decal GLBs in '$GlbDir' and no existing archive '$OutArchivePath' to reuse from. Run build_decals_pack.py first."
+            }
+            New-Item -ItemType Directory -Path $ReuseExtract -Force | Out-Null
+            Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $ReuseExtract, "-r", '\.mesh$') | Out-Null
+        }
+        foreach ($dj in $decalGlbJobs) {
+            $rel = $dj.OutDir.Substring($StageRoot.Length + 1) + "\" + $dj.Name + ".mesh"
+            $srcMesh = Join-Path $ReuseExtract $rel
+            if (-not (Test-Path -LiteralPath $srcMesh)) {
+                throw "Missing decal GLB '$($dj.Name).glb' in '$GlbDir' and missing '$rel' in '$OutArchivePath'. Run build_decals_pack.py first."
+            }
+            Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $dj.OutDir ($dj.Name + ".mesh")) -Force
+        }
+        Write-Host "[2b/6] Reused all 4 verified decal .mesh files from existing archive."
+    }
+
     Write-Host "[3/6] Serializing vanilla .ent, .app, and donor CrystalCoat paint meshes for all 4 beaters..."
     foreach ($f in @($TplEntMaiMai,$TplAppMaiMai,$TplBodyMaiMai,$TplEntGalena,$TplAppGalena,$TplBodyGalena,$TplEntHella,$TplAppHella,$TplBodyHella,$TplEntHozuki,$TplAppHozuki,$TplHoodHozuki)) {
         Invoke-Wkit -Arguments @("convert", "serialize", $f, "-o", $JsonDir) | Out-Null
     }
+
+    $matCarbon  = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.036 -Metallic 0.15 -Roughness 0.40
+    $matBillet  = New-MetalBaseMat -R 0.160 -G 0.170 -B 0.200 -Metallic 0.88 -Roughness 0.26
+    $matTi      = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.92 -Roughness 0.22
+    $matChrome  = New-MetalBaseMat -R 0.880 -G 0.900 -B 0.940 -Metallic 0.98 -Roughness 0.07
+    $matLamp    = New-MetalBaseMat -R 1.000 -G 0.940 -B 0.720 -Metallic 0.02 -Roughness 0.10 -EmissiveColor @(255, 238, 165) -EmissiveEV 3.6
+    $matCyan    = New-MetalBaseMat -R 0.020 -G 0.880 -B 0.980 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(10, 235, 255) -EmissiveEV 3.2
+    $matMagenta = New-MetalBaseMat -R 0.980 -G 0.080 -B 0.720 -Metallic 0.08 -Roughness 0.14 -EmissiveColor @(255, 25, 195) -EmissiveEV 3.4
+    $matRed     = New-MetalBaseMat -R 0.960 -G 0.040 -B 0.060 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(255, 20, 30) -EmissiveEV 3.4
+    $matAmber   = New-MetalBaseMat -R 0.980 -G 0.580 -B 0.050 -Metallic 0.05 -Roughness 0.18 -EmissiveColor @(255, 160, 15) -EmissiveEV 3.0
 
     if (-not $usePackedMeshes) {
         $matMaiMaiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_makigai_maimai__ext01_body_01.mesh.json") -SlotName "urban_04" -EnsureCoatLayerMin $true
@@ -815,15 +1006,6 @@ try {
         $matHozukiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_mizutani_hozuki__ext01_hood_player_01.mesh.json") -SlotName "ext_player_01" -EnsureCoatLayerMin $false
 
         Write-Host "[4/6] Patching CR2W materials (engine\materials\metal_base.remt + preload=@()) & building 24 beater .app presets + 4 .ent files..."
-        $matCarbon  = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.036 -Metallic 0.15 -Roughness 0.40
-        $matBillet  = New-MetalBaseMat -R 0.160 -G 0.170 -B 0.200 -Metallic 0.88 -Roughness 0.26
-        $matTi      = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.92 -Roughness 0.22
-        $matChrome  = New-MetalBaseMat -R 0.880 -G 0.900 -B 0.940 -Metallic 0.98 -Roughness 0.07
-        $matLamp    = New-MetalBaseMat -R 1.000 -G 0.940 -B 0.720 -Metallic 0.02 -Roughness 0.10 -EmissiveColor @(255, 238, 165) -EmissiveEV 3.6
-        $matCyan    = New-MetalBaseMat -R 0.020 -G 0.880 -B 0.980 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(10, 235, 255) -EmissiveEV 3.2
-        $matMagenta = New-MetalBaseMat -R 0.980 -G 0.080 -B 0.720 -Metallic 0.08 -Roughness 0.14 -EmissiveColor @(255, 25, 195) -EmissiveEV 3.4
-        $matRed     = New-MetalBaseMat -R 0.960 -G 0.040 -B 0.060 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(255, 20, 30) -EmissiveEV 3.4
-        $matAmber   = New-MetalBaseMat -R 0.980 -G 0.580 -B 0.050 -Metallic 0.05 -Roughness 0.18 -EmissiveColor @(255, 160, 15) -EmissiveEV 3.0
 
     # Shared Engine-Bay ECU Laptop
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_ecu_laptop.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_ecu_laptop.patched.mesh.json") `
@@ -914,7 +1096,32 @@ try {
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_spoiler_03_chassis_gt.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_spoiler_03_chassis_gt.patched.mesh.json") `
         -AppearanceName "default" -SlotNames @("hozuki_carbon", "hozuki_metal") -Materials @($matCarbon, $matTi)
     } else {
-        Write-Host "[4/6] Building 24 beater .app presets (4 stock-player + 20 custom) + 4 .ent files (reusing packed meshes)..."
+        Write-Host "[4/6] Building 24 beater .app presets (4 stock-player + 20 custom) + 4 .ent files (reusing packed car meshes)..."
+    }
+
+    if ($importDecalsFromGlb) {
+        Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_decal_01_stripes.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_decal_01_stripes.patched.mesh.json") `
+            -AppearanceName "default" -SlotNames @("decal_primary_white", "decal_accent_crimson") -Materials @(
+                (New-MetalBaseMat -R 0.940 -G 0.950 -B 0.970 -Metallic 0.08 -Roughness 0.22),
+                (New-MetalBaseMat -R 0.860 -G 0.050 -B 0.080 -Metallic 0.18 -Roughness 0.20)
+            )
+        Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_decal_02_number79.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_decal_02_number79.patched.mesh.json") `
+            -AppearanceName "default" -SlotNames @("decal_plate_white", "decal_ink_black", "decal_accent_amber") -Materials @(
+                (New-MetalBaseMat -R 0.940 -G 0.940 -B 0.920 -Metallic 0.05 -Roughness 0.28),
+                (New-MetalBaseMat -R 0.025 -G 0.028 -B 0.035 -Metallic 0.10 -Roughness 0.32),
+                (New-MetalBaseMat -R 0.960 -G 0.620 -B 0.040 -Metallic 0.22 -Roughness 0.22)
+            )
+        Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_decal_03_cyber_emblem.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_decal_03_cyber_emblem.patched.mesh.json") `
+            -AppearanceName "default" -SlotNames @("decal_carbon", "decal_titanium", "decal_cyan_emissive") -Materials @(
+                $matCarbon,
+                $matTi,
+                $matCyan
+            )
+        Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_decal_04_drift_slash.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_decal_04_drift_slash.patched.mesh.json") `
+            -AppearanceName "default" -SlotNames @("decal_accent_magenta", "decal_accent_cyan") -Materials @(
+                $matMagenta,
+                $matCyan
+            )
     }
 
     $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
@@ -1165,6 +1372,10 @@ try {
         $rel = $j.OutDir.Substring($StageRoot.Length + 1) + "\" + $j.Name + ".mesh"
         [void]$expectedDepot.Add($rel)
     }
+    foreach ($dj in $decalGlbJobs) {
+        $rel = $dj.OutDir.Substring($StageRoot.Length + 1) + "\" + $dj.Name + ".mesh"
+        [void]$expectedDepot.Add($rel)
+    }
 
     # Extract clean non-physical entMeshComponent template from MaiMai player_01 (safe across all 4 beaters!)
     $maimaiRefApp = Get-Content -LiteralPath (Join-Path $JsonDir "makigai_maimai__basic.app.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -1227,6 +1438,16 @@ try {
             Move-Item -LiteralPath $deser -Destination $final -Force
         }
     }
+    if ($importDecalsFromGlb) {
+        foreach ($dj in $decalGlbJobs) {
+            $pj = Join-Path $JsonDir ($dj.Name + ".patched.mesh.json")
+            Invoke-Wkit -Arguments @("convert", "deserialize", $pj, "-o", $dj.OutDir) | Out-Null
+            $deser = Join-Path $dj.OutDir ($dj.Name + ".patched.mesh")
+            $final = Join-Path $dj.OutDir ($dj.Name + ".mesh")
+            if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
+            Move-Item -LiteralPath $deser -Destination $final -Force
+        }
+    }
     foreach ($bc in $beaterConfigs) {
         Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($bc.StockAppName + ".app.json")), "-o", $bc.AppStageDir) | Out-Null
         foreach ($as in $bc.Specs) {
@@ -1257,6 +1478,11 @@ resource:
   scope:
     cb2079_props:
       - base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh
+    cb2079_decals:
+      - base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh
+      - base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh
+      - base\vehicles\cb2079\decals\cb2079_decal_03_cyber_emblem.mesh
+      - base\vehicles\cb2079\decals\cb2079_decal_04_drift_slash.mesh
     cb2079_wheels:
       - base\vehicles\cb2079\wheels\wheel_01_te37.mesh
       - base\vehicles\cb2079\wheels\wheel_02_mesh.mesh
@@ -1353,6 +1579,10 @@ resource:
             }
             $hasEcu = $false
             $foundSpinners = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundScaledSpinners = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundDecals = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundScaledWheels = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundScaledTires = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundLights = New-Object 'System.Collections.Generic.HashSet[string]'
             $expectedLights = @("cb2079_underglow_l", "cb2079_underglow_r", "cb2079_underglow_f", "cb2079_underglow_b", "cb2079_nos_light", "cb2079_nos_purge_light")
             foreach ($chk in $chunks) {
@@ -1365,6 +1595,22 @@ resource:
                 if ($cn -in @("cb2079_spinner_fl", "cb2079_spinner_fr", "cb2079_spinner_bl", "cb2079_spinner_br")) {
                     if ([int]$chk.isEnabled -ne 1) { throw "Spinner component $cn must be isEnabled=1 in $($rf.Name)." }
                     [void]$foundSpinners.Add($cn)
+                }
+                if ($cn -match '^cb2079_spinner_(sm|lg)_(fl|fr|bl|br)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Scaled spinner $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundScaledSpinners.Add($cn)
+                }
+                if ($cn -match '^cb2079_decal_[1-4]_(sm|md|lg)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Decal component $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundDecals.Add($cn)
+                }
+                if ($cn -match '^cb2079_wheel_(sm|lg)_(fl|fr|bl|br)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Scaled wheel $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundScaledWheels.Add($cn)
+                }
+                if ($cn -match '^cb2079_tire_(sm|lg)_(fl|fr|bl|br)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Scaled tire $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundScaledTires.Add($cn)
                 }
                 if ($cn -in $expectedLights) {
                     if ([int]$chk.emissiveOnly -ne 0 -or [int]$chk.turnOnByDefault -ne 0) {
@@ -1384,11 +1630,17 @@ resource:
             if ($foundLights.Count -ne 6) {
                 throw "Light guard fail on $($rf.Name): expected 6 cb2079_* lights, found $($foundLights.Count)/6."
             }
-            if ($rf.Name -match '_spinner\.app$' -and $foundSpinners.Count -ne 4) {
-                throw "Spinner .app $($rf.Name) missing cb2079_spinner_{fl,fr,bl,br} (found $($foundSpinners.Count)/4)."
+            if ($foundDecals.Count -ne 12) {
+                throw "Decal guard fail on $($rf.Name): expected 12 cb2079_decal_* components, found $($foundDecals.Count)/12."
             }
-            $spInfo = if ($rf.Name -match '_spinner\.app$') { " spinners=4/4" } else { "" }
-            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
+            if ($foundScaledWheels.Count -ne 8 -or $foundScaledTires.Count -ne 8) {
+                throw "Wheel-size guard fail on $($rf.Name): expected 8 scaled wheels & 8 scaled tires, found $($foundScaledWheels.Count)/8 & $($foundScaledTires.Count)/8."
+            }
+            if ($rf.Name -match '_spinner\.app$' -and ($foundSpinners.Count -ne 4 -or $foundScaledSpinners.Count -ne 8)) {
+                throw "Spinner .app $($rf.Name) missing spinners (base=$($foundSpinners.Count)/4, scaled=$($foundScaledSpinners.Count)/8)."
+            }
+            $spInfo = if ($rf.Name -match '_spinner\.app$') { " spinners=4+8" } else { "" }
+            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 decals=12/12 wsize=8+8 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
         } elseif ($rf.Extension -eq ".ent") {
             $entApps = @($ro.Data.RootChunk.appearances)
             $eaCount = $entApps.Count

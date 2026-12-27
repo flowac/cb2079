@@ -9,6 +9,11 @@ resource:
   scope:
     cb2079_props:
       - base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh
+    cb2079_decals:
+      - base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh
+      - base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh
+      - base\vehicles\cb2079\decals\cb2079_decal_03_cyber_emblem.mesh
+      - base\vehicles\cb2079\decals\cb2079_decal_04_drift_slash.mesh
     cb2079_wheels:
       - base\vehicles\cb2079\wheels\wheel_01_te37.mesh
       - base\vehicles\cb2079\wheels\wheel_02_mesh.mesh

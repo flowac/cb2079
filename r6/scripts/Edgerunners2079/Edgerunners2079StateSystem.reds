@@ -119,6 +119,42 @@ public class Cb2079Facts {
         return StringToName("cb2079_s" + IntToString(slot) + "_tune_aero");
     }
 
+    public static func SlotDecalStock(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_decal_stock");
+    }
+
+    public static func SlotDecal(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_decal");
+    }
+
+    public static func SlotDecalSize(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_decal_size");
+    }
+
+    public static func SlotDecalZone(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_decal_zone");
+    }
+
+    public static func SlotDecalU(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_decal_u");
+    }
+
+    public static func SlotDecalV(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_decal_v");
+    }
+
+    public static func SlotDecalN(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_decal_n");
+    }
+
+    public static func SlotDecalRot(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_decal_rot");
+    }
+
+    public static func SlotWheelSize(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_wheel_size");
+    }
+
     public static func IsCooldownActive(gi: GameInstance, dayFact: CName, secFact: CName) -> Bool {
         let qs: ref<QuestsSystem> = GameInstance.GetQuestsSystem(gi);
         let expDay: Int32 = qs.GetFact(dayFact);
@@ -425,62 +461,32 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         }
         // Slot 0: Loaner
         if recordID == t"Vehicle.cb2079_loaner_maimai" { return 0; }
-        // Slot 1: MaiMai P126
-        if recordID == t"Vehicle.v_standard2_makigai_maimai_player"
-            || recordID == t"Vehicle.cb2079_maimai_t0"
-            || recordID == t"Vehicle.cb2079_maimai_t1"
-            || recordID == t"Vehicle.cb2079_maimai_t2"
-            || recordID == t"Vehicle.cb2079_maimai_t3"
-            || recordID == t"Vehicle.cb2079_maimai_t0_slammed"
-            || recordID == t"Vehicle.cb2079_maimai_t0_lifted"
-            || recordID == t"Vehicle.cb2079_maimai_t1_slammed"
-            || recordID == t"Vehicle.cb2079_maimai_t1_lifted"
-            || recordID == t"Vehicle.cb2079_maimai_t2_slammed"
-            || recordID == t"Vehicle.cb2079_maimai_t2_lifted"
-            || recordID == t"Vehicle.cb2079_maimai_t3_slammed"
-            || recordID == t"Vehicle.cb2079_maimai_t3_lifted" { return 1; }
-        // Slot 2: Thorton Galena G240
-        if recordID == t"Vehicle.v_standard2_thorton_galena_player"
-            || recordID == t"Vehicle.cb2079_galena_t0"
-            || recordID == t"Vehicle.cb2079_galena_t1"
-            || recordID == t"Vehicle.cb2079_galena_t2"
-            || recordID == t"Vehicle.cb2079_galena_t3"
-            || recordID == t"Vehicle.cb2079_galena_t0_slammed"
-            || recordID == t"Vehicle.cb2079_galena_t0_lifted"
-            || recordID == t"Vehicle.cb2079_galena_t1_slammed"
-            || recordID == t"Vehicle.cb2079_galena_t1_lifted"
-            || recordID == t"Vehicle.cb2079_galena_t2_slammed"
-            || recordID == t"Vehicle.cb2079_galena_t2_lifted"
-            || recordID == t"Vehicle.cb2079_galena_t3_slammed"
-            || recordID == t"Vehicle.cb2079_galena_t3_lifted" { return 2; }
-        // Slot 3: Archer Hella EC-D
-        if recordID == t"Vehicle.v_standard2_archer_hella_player"
-            || recordID == t"Vehicle.cb2079_hella_t0"
-            || recordID == t"Vehicle.cb2079_hella_t1"
-            || recordID == t"Vehicle.cb2079_hella_t2"
-            || recordID == t"Vehicle.cb2079_hella_t3"
-            || recordID == t"Vehicle.cb2079_hella_t0_slammed"
-            || recordID == t"Vehicle.cb2079_hella_t0_lifted"
-            || recordID == t"Vehicle.cb2079_hella_t1_slammed"
-            || recordID == t"Vehicle.cb2079_hella_t1_lifted"
-            || recordID == t"Vehicle.cb2079_hella_t2_slammed"
-            || recordID == t"Vehicle.cb2079_hella_t2_lifted"
-            || recordID == t"Vehicle.cb2079_hella_t3_slammed"
-            || recordID == t"Vehicle.cb2079_hella_t3_lifted" { return 3; }
-        // Slot 4: Mizutani Hozuki
-        if recordID == t"Vehicle.v_standard2_mizutani_hozuki_player"
-            || recordID == t"Vehicle.cb2079_hozuki_t0"
-            || recordID == t"Vehicle.cb2079_hozuki_t1"
-            || recordID == t"Vehicle.cb2079_hozuki_t2"
-            || recordID == t"Vehicle.cb2079_hozuki_t3"
-            || recordID == t"Vehicle.cb2079_hozuki_t0_slammed"
-            || recordID == t"Vehicle.cb2079_hozuki_t0_lifted"
-            || recordID == t"Vehicle.cb2079_hozuki_t1_slammed"
-            || recordID == t"Vehicle.cb2079_hozuki_t1_lifted"
-            || recordID == t"Vehicle.cb2079_hozuki_t2_slammed"
-            || recordID == t"Vehicle.cb2079_hozuki_t2_lifted"
-            || recordID == t"Vehicle.cb2079_hozuki_t3_slammed"
-            || recordID == t"Vehicle.cb2079_hozuki_t3_lifted" { return 4; }
+        // Slots 1..4: Vanilla base records
+        if recordID == t"Vehicle.v_standard2_makigai_maimai_player" { return 1; }
+        if recordID == t"Vehicle.v_standard2_thorton_galena_player" { return 2; }
+        if recordID == t"Vehicle.v_standard2_archer_hella_player"   { return 3; }
+        if recordID == t"Vehicle.v_standard2_mizutani_hozuki_player" { return 4; }
+        // Slots 1..4: Deterministic tier x stance x wheelSize matrix (permanently in sync with RevokeAllRecordsForSlot)
+        let s: Int32 = 1;
+        while s <= 4 {
+            let t: Int32 = 0;
+            while t <= 3 {
+                let st: Int32 = 0;
+                while st <= 2 {
+                    let ws: Int32 = 0;
+                    while ws <= 2 {
+                        let recStr: String = this.GetRecordStringForSlotTierStanceAndWheelSize(s, t, st, ws);
+                        if recordID == TDBID.Create(recStr) {
+                            return s;
+                        }
+                        ws += 1;
+                    }
+                    st += 1;
+                }
+                t += 1;
+            }
+            s += 1;
+        }
         // Slots 5..14: Blacklist Trophies (#10 Rozar -> #1 Yorinobu)
         if recordID == t"Vehicle.cb2079_trophy_10_rozar"    { return 5; }
         if recordID == t"Vehicle.cb2079_trophy_09_david"    { return 6; }
@@ -532,6 +538,42 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             }
         }
         return baseRec;
+    }
+
+    public func GetRecordStringForSlotTierStanceAndWheelSize(slot: Int32, tier: Int32, stance: Int32, wheelSize: Int32) -> String {
+        let baseRec: String = this.GetRecordStringForSlotTierAndStance(slot, tier, stance);
+        if slot >= 1 && slot <= 4 && NotEquals(baseRec, "") {
+            let clampedWs: Int32 = Clamp(wheelSize, 0, 2);
+            if clampedWs == 1 {
+                return baseRec + "_wsm";
+            }
+            if clampedWs == 2 {
+                return baseRec + "_wlg";
+            }
+        }
+        return baseRec;
+    }
+
+    public func GetWheelSizeFromRecord(recordID: TweakDBID) -> Int32 {
+        let s: Int32 = 1;
+        while s <= 4 {
+            let t: Int32 = 0;
+            while t <= 3 {
+                let st: Int32 = 0;
+                while st <= 2 {
+                    if recordID == TDBID.Create(this.GetRecordStringForSlotTierStanceAndWheelSize(s, t, st, 1)) {
+                        return 1;
+                    }
+                    if recordID == TDBID.Create(this.GetRecordStringForSlotTierStanceAndWheelSize(s, t, st, 2)) {
+                        return 2;
+                    }
+                    st += 1;
+                }
+                t += 1;
+            }
+            s += 1;
+        }
+        return 0;
     }
 
     public func GetVanillaBaseRecordString(slot: Int32) -> String {
@@ -595,6 +637,15 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotTuneDrift(slot), 0);
         this.SetFact(Cb2079Facts.SlotTuneNos(slot), 0);
         this.SetFact(Cb2079Facts.SlotTuneAero(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalStock(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecal(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalSize(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalZone(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalU(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalV(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalN(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalRot(slot), 0);
+        this.SetFact(Cb2079Facts.SlotWheelSize(slot), 0);
     }
 
     public func RevokeAllRecordsForSlot(slot: Int32) -> Void {
@@ -617,9 +668,13 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             while t <= 3 {
                 let st: Int32 = 0;
                 while st <= 2 {
-                    let recStr: String = this.GetRecordStringForSlotTierAndStance(slot, t, st);
-                    vs.UnregisterPlayerVehicle(GarageVehicleID.Resolve(recStr));
-                    vs.EnablePlayerVehicle(recStr, false, true);
+                    let ws: Int32 = 0;
+                    while ws <= 2 {
+                        let recStr: String = this.GetRecordStringForSlotTierStanceAndWheelSize(slot, t, st, ws);
+                        vs.UnregisterPlayerVehicle(GarageVehicleID.Resolve(recStr));
+                        vs.EnablePlayerVehicle(recStr, false, true);
+                        ws += 1;
+                    }
                     st += 1;
                 }
                 t += 1;
@@ -883,6 +938,71 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotTuneDrift(slot), 0);
         this.SetFact(Cb2079Facts.SlotTuneNos(slot), 0);
         this.SetFact(Cb2079Facts.SlotTuneAero(slot), 0);
+    }
+
+    // Per-slot Wheel Size (0=STOCK, 1=SMALL/LOW-PRO, 2=LARGE/OVERSIZED)
+    public func GetSlotWheelSize(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotWheelSize(slot)), 0, 2);
+    }
+
+    public func SetSlotWheelSize(slot: Int32, wheelSize: Int32) -> Void {
+        if slot < 1 || slot > 4 { return; }
+        this.SetFact(Cb2079Facts.SlotWheelSize(slot), Clamp(wheelSize, 0, 2));
+    }
+
+    // Per-slot Decals (Stock decals toggle works on all slots 0..15; custom plates on Beaters 1..4)
+    public func GetSlotStockDecalsEnabled(slot: Int32) -> Bool {
+        if slot < 0 || slot > 15 { return true; }
+        return this.GetFact(Cb2079Facts.SlotDecalStock(slot)) == 0;
+    }
+
+    public func SetSlotStockDecalsEnabled(slot: Int32, enabled: Bool) -> Void {
+        if slot < 0 || slot > 15 { return; }
+        this.SetFact(Cb2079Facts.SlotDecalStock(slot), enabled ? 0 : 1);
+    }
+
+    public func GetSlotDecalStyle(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotDecal(slot)), 0, 4);
+    }
+
+    public func GetSlotDecalSize(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotDecalSize(slot)), 0, 2);
+    }
+
+    public func GetSlotDecalZone(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotDecalZone(slot)), 0, 3);
+    }
+
+    public func GetSlotDecalU(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotDecalU(slot)), -8, 8);
+    }
+
+    public func GetSlotDecalV(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotDecalV(slot)), -8, 8);
+    }
+
+    public func GetSlotDecalN(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotDecalN(slot)), -2, 4);
+    }
+
+    public func GetSlotDecalRot(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotDecalRot(slot)), -12, 12);
+    }
+
+    public func ResetSlotDecalTransform(slot: Int32) -> Void {
+        if slot < 1 || slot > 4 { return; }
+        this.SetFact(Cb2079Facts.SlotDecalU(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalV(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalN(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDecalRot(slot), 0);
     }
 
     // Derive beater chassis tier (0..3) from sum of the 6 modular levels (0..18)

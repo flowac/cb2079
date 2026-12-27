@@ -84,10 +84,15 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('beater_tuning_garage_ui')
         [void]$scenarioSet.Add('apartment_browser_modular_shop')
     }
-    if ($f -match 'GarageTuningSystem|HoodEcu|Edgerunners2079_CarMods|build_car_mods_archive') {
+    if ($f -match 'GarageTuningSystem|HoodEcu|EcuLaptopUI|BrowserShopUI|Edgerunners2079_CarMods|build_car_mods_archive|build_decals_pack|cb2079_wheel_sizes') {
+        [void]$scenarioSet.Add('hood_ecu_laptop_tuning')
         [void]$scenarioSet.Add('car_mods_16_appearances_ecu_prop')
         [void]$scenarioSet.Add('car_mods_visual_showcase')
         [void]$scenarioSet.Add('neon_underglow_and_nos_purge')
+        [void]$scenarioSet.Add('decals_and_wheel_size_ecu')
+    }
+    if ($f -match 'StreetRaceSystem|DriftPhysicsSystem|AiDriftSystem|Edgerunners2079Requests') {
+        [void]$scenarioSet.Add('burnout_street_race_and_ncpd_star')
     }
     if ($f -match 'LossAndPursuitSystem|StateSystem') {
         [void]$scenarioSet.Add('loss_submersion_busted_loaner')

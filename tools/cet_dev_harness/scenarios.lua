@@ -17,7 +17,9 @@ Scenarios.catalog = {
     "car_mods_16_appearances_ecu_prop",
     "ai_rival_drift_prototype",
     "car_mods_visual_showcase",
-    "neon_underglow_and_nos_purge"
+    "neon_underglow_and_nos_purge",
+    "decals_and_wheel_size_ecu",
+    "burnout_street_race_and_ncpd_star"
 }
 
 Scenarios.isDestructive = {
@@ -33,7 +35,9 @@ Scenarios.isDestructive = {
     car_mods_16_appearances_ecu_prop = true,
     ai_rival_drift_prototype = false,
     car_mods_visual_showcase = true,
-    neon_underglow_and_nos_purge = true
+    neon_underglow_and_nos_purge = true,
+    decals_and_wheel_size_ecu = true,
+    burnout_street_race_and_ncpd_star = true
 }
 
 Scenarios.metadata = {
@@ -49,7 +53,9 @@ Scenarios.metadata = {
     car_mods_16_appearances_ecu_prop = { desc = "Verify all 20 custom beater appearances (Slots 0..4), SetSlotBodykitPreset persistence, and live cb2079_ecu_laptop toggle" },
     ai_rival_drift_prototype = { desc = "Verify Approach C AI drift TweakDB flats, 27-ownable vehicle_list integrity, live rival spawn, movement/slip telemetry, and clean despawn" },
     car_mods_visual_showcase = { desc = "Daylight showcase capturing front 3/4, rear 3/4, stance, spinner, and open-hood cb2079_ecu_laptop PNGs across all 4 custom beaters" },
-    neon_underglow_and_nos_purge = { desc = "Nighttime (23:30) visual QA for 4-zone RGB neon underglow, standstill NFS U2 NOS purge smoke/glow, and rear NOS exhaust glow" }
+    neon_underglow_and_nos_purge = { desc = "Nighttime (23:30) visual QA for 4-zone RGB neon underglow, standstill NFS U2 NOS purge smoke/glow, and rear NOS exhaust glow" },
+    decals_and_wheel_size_ecu = { desc = "Verify live ECU decals (stock toggle + custom plate + live U/V/ROT positioning) and wheel size (SM/STOCK/LG + _wlg physics re-summon) with visual QA PNGs" },
+    burnout_street_race_and_ncpd_star = { desc = "Verify intersection burnout trigger, same-direction traffic vs NCPD cruiser fallback, Drag/Sprint finish, and exact +1 wanted star on beating NCPD" }
 }
 
 local function assertTrue(cond, msg)
@@ -916,8 +922,8 @@ function Scenarios.build(name, helpers, params)
                     local player = Game.GetPlayer()
                     if player then
                         -- 27m outside H10 cylinder (same loaded Watson streaming sector -> instant teleport)
-                        local outsideH10Pos = Vector4.new(-1355.0, 1270.59, 123.06, 1.0)
-                        Game.GetTeleportationFacility():Teleport(player, outsideH10Pos, EulerAngles.new(0.0, 0.0, 0.0))
+                        local dstPos = ctx.data.aptSavedPos or Vector4.new(-1355.0, 1270.59, 123.06, 1.0)
+                        Game.GetTeleportationFacility():Teleport(player, dstPos, EulerAngles.new(0.0, 0.0, ctx.data.aptSavedYaw or 0.0))
                     end
                     return "done", "teleported 27m outside H10 apartment cylinder"
                 end
@@ -937,7 +943,8 @@ function Scenarios.build(name, helpers, params)
                     end
                     if ctx.stepElapsed > 1.5 and not ctx.data.aptRestoreRetried then
                         ctx.data.aptRestoreRetried = true
-                        Game.GetTeleportationFacility():Teleport(player, Vector4.new(-1355.0, 1270.59, 123.06, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                        local dstPos2 = ctx.data.aptSavedPos or Vector4.new(-1355.0, 1270.59, 123.06, 1.0)
+                        Game.GetTeleportationFacility():Teleport(player, dstPos2, EulerAngles.new(0.0, 0.0, ctx.data.aptSavedYaw or 0.0))
                     end
                     if ctx.stepElapsed > 6.0 then
                         local pos = player:GetWorldPosition()
@@ -2697,6 +2704,517 @@ function Scenarios.build(name, helpers, params)
                     return "done", "night showcase & Hella wheelie cleaned up, daylight restored"
                 end
             }
+        }
+    end
+
+    if name == "decals_and_wheel_size_ecu" then
+        return {
+            helpers.waitGameplayReadyStep("wait_gameplay_ready"),
+            {
+                name = "prepare_daylight_stage_for_decals",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    stateSys:ResetSlotCustomFacts(3)
+                    garageSys:SetShowcaseTime(13, 30)
+                    if not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage() failed"
+                    end
+                    return "done", "daylight stage prepared for decals & wheel size"
+                end
+            },
+            helpers.waitDelayStep("wait_decals_stage_settle", 0.9),
+            {
+                name = "stage_hella_for_decals_and_ecu",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.staged then
+                        ctx.data.staged = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and v:IsAttached() and stateSys:GetSlotForRecord(v:GetRecordID()) == 3 then
+                        ctx.data.veh = v
+                        -- Stage at front-right 3/4 (yaw=128 deg) so open hood + unobstructed RIGHT DOOR are both visible beside ECU drawer
+                        garageSys:StageShowcaseVehicle(v, 3, 2, 5.2, 128.0)
+                        v:ForceBrakesUntilStoppedOrFor(10.0)
+                        return "done", "Hella staged in daylight (kit=2, front-right 3/4)"
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_hella_stream", 1.2),
+            {
+                name = "dispatch_real_open_hood_on_hella",
+                fn = function(ctx, _)
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then return "abort", "Missing VehicleComponent on Hella" end
+                    if not vc:Cb2079DispatchRealHoodEvent(true) then
+                        return "abort", "Cb2079DispatchRealHoodEvent(true) failed"
+                    end
+                    return "done", "dispatched real VehicleOpenHood event on Hella"
+                end
+            },
+            helpers.waitDelayStep("wait_hood_open", 0.9),
+            {
+                name = "trigger_real_hood_ecu_action",
+                fn = function(ctx, _)
+                    local v = ctx.data.veh
+                    if not v then return "abort", "Missing Hella" end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then return "abort", "Missing VehicleComponent" end
+                    local ecuAct = vc:Cb2079FindRealHoodEcuAction()
+                    if not ecuAct then
+                        return "abort", "GetHoodActions did not return Cb2079OpenEcuLaptopAction"
+                    end
+                    if not ecuAct:Cb2079TriggerProcessRPGAction(v) then
+                        return "abort", "Cb2079TriggerProcessRPGAction returned false"
+                    end
+                    return "done", "real Hood ECU ProcessRPGAction triggered"
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_open", 0.6),
+            {
+                name = "verify_ecu_modal_and_apply_decal_center",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.veh
+                    if not uiSys or not stateSys or not garageSys or not v then
+                        return "abort", "Missing required systems or vehicle"
+                    end
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() or not uiSys:IsEcuRootVisible() or uiSys:GetEcuRootOpacity() < 0.95 or uiSys:GetEcuChildCount() <= 0 then
+                        return "abort", "ECU modal rendered UI assertion failed"
+                    end
+                    -- Switch to Tab 2 -> Popup 9 (Decals)
+                    if not uiSys:InvokeEcuAction(1, 2, 0) or not uiSys:InvokeEcuAction(14, 9, 0) or uiSys:GetEcuOpenPopup() ~= 9 then
+                        return "abort", "Failed to open ECU Popup 9 (Decals)"
+                    end
+                    -- Stock decals toggle on Slot 3 + Slot 15 Javelina
+                    if not uiSys:InvokeEcuAction(19, 3, 0) or stateSys:GetSlotStockDecalsEnabled(3) then
+                        return "abort", "Stock decals OFF toggle failed on Slot 3"
+                    end
+                    if not uiSys:InvokeEcuAction(19, 3, 1) or not stateSys:GetSlotStockDecalsEnabled(3) then
+                        return "abort", "Stock decals ON toggle failed on Slot 3"
+                    end
+                    garageSys:SetSlotStockDecalsEnabled(15, false)
+                    if stateSys:GetSlotStockDecalsEnabled(15) then
+                        return "abort", "Slot 15 Javelina stock decals OFF did not persist"
+                    end
+                    garageSys:SetSlotStockDecalsEnabled(15, true)
+                    -- Select Style 2 (Number 79), Size 2 (LG), Zone 2 (LEFT DOOR - camera-facing driver door beside ECU drawer!)
+                    if not uiSys:InvokeEcuAction(20, 3, 2) or stateSys:GetSlotDecalStyle(3) ~= 2 then
+                        return "abort", "Failed to select Decal Style 2"
+                    end
+                    if not uiSys:InvokeEcuAction(21, 3, 2) or stateSys:GetSlotDecalSize(3) ~= 2 then
+                        return "abort", "Failed to select Decal Size 2 (LG)"
+                    end
+                    if not uiSys:InvokeEcuAction(22, 3, 2) or stateSys:GetSlotDecalZone(3) ~= 2 then
+                        return "abort", "Failed to select Decal Zone 2 (LEFT DOOR)"
+                    end
+                    local vc = v:GetVehicleComponent()
+                    local p0 = vc:Cb2079GetActiveDecalLocalPos(2, 2)
+                    ctx.data.decalX0 = p0.x
+                    ctx.data.decalY0 = p0.y
+                    ctx.data.decalZ0 = p0.z
+                    return "done", string.format("Decal #2 LG on LEFT DOOR applied (x0=%.3f y0=%.3f z0=%.3f), Stock Decals Slot 3 & 15 verified", p0.x, p0.y, p0.z)
+                end
+            },
+            helpers.requestScreenshotStep(name, "decal_hood_center", { requireCapture = true }),
+            {
+                name = "nudge_decal_live_and_verify_transform",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.veh
+                    if not uiSys or not stateSys or not v then return "abort", "Missing refs" end
+                    -- Nudge U +4 (16cm along door), V +2 (8cm up), ROT +3 (+45 deg)
+                    uiSys:InvokeEcuAction(23, 0, 1)
+                    uiSys:InvokeEcuAction(23, 0, 1)
+                    uiSys:InvokeEcuAction(23, 0, 1)
+                    uiSys:InvokeEcuAction(23, 0, 1)
+                    uiSys:InvokeEcuAction(23, 1, 1)
+                    uiSys:InvokeEcuAction(23, 1, 1)
+                    uiSys:InvokeEcuAction(23, 3, 1)
+                    uiSys:InvokeEcuAction(23, 3, 1)
+                    uiSys:InvokeEcuAction(23, 3, 1)
+                    if stateSys:GetSlotDecalU(3) ~= 4 or stateSys:GetSlotDecalV(3) ~= 2 or stateSys:GetSlotDecalRot(3) ~= 3 then
+                        return "abort", string.format("Decal nudge facts mismatch: u=%d v=%d rot=%d", stateSys:GetSlotDecalU(3), stateSys:GetSlotDecalV(3), stateSys:GetSlotDecalRot(3))
+                    end
+                    local vc = v:GetVehicleComponent()
+                    local p1 = vc:Cb2079GetActiveDecalLocalPos(2, 2)
+                    local dy = math.abs(p1.y - (ctx.data.decalY0 or 0.0))
+                    if dy < 0.12 then
+                        return "abort", string.format("Decal local Y did not move live on RIGHT DOOR! y0=%.3f y1=%.3f", ctx.data.decalY0 or 0.0, p1.y)
+                    end
+                    return "done", string.format("Decal live nudge verified on RIGHT DOOR: dy=%.3fm u=4 v=2 rot=45deg", dy)
+                end
+            },
+            helpers.requestScreenshotStep(name, "decal_hood_positioned", { requireCapture = true }),
+            {
+                name = "reset_decal_and_test_wheel_size_resummon",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not uiSys or not stateSys then return "abort", "Missing refs" end
+                    -- Reset decal pos
+                    if not uiSys:InvokeEcuAction(24, 3, 0) or stateSys:GetSlotDecalU(3) ~= 0 or stateSys:GetSlotDecalRot(3) ~= 0 then
+                        return "abort", "Decal RESET POS failed"
+                    end
+                    -- Open Popup 10 (Wheel Size), test SMALL (1) then LARGE (2)
+                    if not uiSys:InvokeEcuAction(14, 10, 0) or uiSys:GetEcuOpenPopup() ~= 10 then
+                        return "abort", "Failed to open ECU Popup 10 (Wheel Size)"
+                    end
+                    if not uiSys:InvokeEcuAction(25, 3, 1) or stateSys:GetSlotWheelSize(3) ~= 1 then
+                        return "abort", "Wheel size SMALL (1) failed"
+                    end
+                    if not uiSys:InvokeEcuAction(25, 3, 2) or stateSys:GetSlotWheelSize(3) ~= 2 then
+                        return "abort", "Wheel size LARGE (2) failed"
+                    end
+                    -- Move old showcase Hella far out of the street AND despawn it before re-summoning _wlg so zero collision occurs!
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local oldV = ctx.data.veh
+                    if oldV and oldV:IsAttached() then
+                        local tp = Game.GetTeleportationFacility()
+                        if tp then
+                            local op = oldV:GetWorldPosition()
+                            tp:Teleport(oldV, Vector4.new(op.x + 80.0, op.y + 80.0, op.z + 1.0, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                        end
+                    end
+                    if garageSys then
+                        garageSys:DespawnShowcaseVehicle(3)
+                    end
+                    -- Click RE-SUMMON WITH PHYSICS (closes ECU modal and spawns _wlg record)
+                    if not uiSys:InvokeEcuAction(26, 3, 0) then
+                        return "abort", "RE-SUMMON WITH PHYSICS action (26) failed"
+                    end
+                    return "done", "Decal reset OK, Wheel Size SMALL->LARGE persisted, old Hella cleared, RE-SUMMON WITH PHYSICS triggered"
+                end
+            },
+            {
+                name = "verify_wlg_physics_record_and_stage_side_profile",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not garageSys or not stateSys or not uiSys then return "abort", "Missing refs" end
+                    if uiSys:IsEcuLaptopOpen() then
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and v:IsAttached() and stateSys:GetSlotForRecord(v:GetRecordID()) == 3 then
+                        local recWs = stateSys:GetWheelSizeFromRecord(v:GetRecordID())
+                        if recWs == 2 then
+                            ctx.data.wlgVeh = v
+                            garageSys:StageShowcaseVehicle(v, 3, 2, 6.0, 90.0)
+                            v:ForceBrakesUntilStoppedOrFor(10.0)
+                            return "done", "Re-summoned Hella verified on _wlg physics record (wheelSize=2) & staged side-profile at 6.0m"
+                        end
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_wlg_stream_and_settle", 1.8),
+            {
+                name = "park_wlg_dead_center_for_side_profile",
+                fn = function(ctx, _)
+                    local v = ctx.data.wlgVeh
+                    local pl = Game.GetPlayer()
+                    local tp = Game.GetTeleportationFacility()
+                    if not v or not v:IsAttached() or not pl or not tp then
+                        return "abort", "Missing _wlg Hella or player before side-profile capture"
+                    end
+                    -- Direct teleport to 6.0m in front of camera WITHOUT re-triggering ScheduleAppearanceChange so vanilla body stays 100% streamed!
+                    local pPos = pl:GetWorldPosition()
+                    local pFwd = pl:GetWorldForward()
+                    local fLen = math.sqrt(pFwd.x * pFwd.x + pFwd.y * pFwd.y)
+                    local fx = fLen > 0.001 and (pFwd.x / fLen) or 0.0
+                    local fy = fLen > 0.001 and (pFwd.y / fLen) or 1.0
+                    local rx = fy
+                    local ry = -fx
+                    local dst = Vector4.new(pPos.x + fx * 6.0 + rx * 0.9, pPos.y + fy * 6.0 + ry * 0.9, pPos.z + 0.25, 1.0)
+                    local yawDeg = math.deg(math.atan2(fy, fx)) - 90.0 + 90.0
+                    tp:Teleport(v, dst, EulerAngles.new(0.0, 0.0, yawDeg))
+                    v:ForceBrakesUntilStoppedOrFor(10.0)
+                    return "done", "_wlg Hella teleported dead-center at 6.0m side-profile (no app reload)"
+                end
+            },
+            helpers.waitDelayStep("wait_wlg_park_frame", 1.5),
+            helpers.requestScreenshotStep(name, "wheel_size_large_side_profile", { requireCapture = true }),
+            {
+                name = "verify_zero_stuck_token_and_cleanup",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if uiSys and uiSys:IsEcuLaptopOpen() then
+                        return "abort", "ECU modal still open (stuck token)"
+                    end
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(3)
+                    end
+                    if garageSys then
+                        garageSys:DespawnShowcaseVehicle(3)
+                    end
+                    ctx.data.veh = nil
+                    ctx.data.wlgVeh = nil
+                    return "done", "Zero stuck token verified & Slot 3 cleaned up"
+                end
+            }
+        }
+    end
+
+    if name == "burnout_street_race_and_ncpd_star" then
+        return {
+            helpers.waitGameplayReadyStep("wait_gameplay_ready"),
+            {
+                name = "teleport_to_city_intersection_for_burnout",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    if not garageSys or not streetSys then
+                        return "abort", "Missing GarageTuningSystem or StreetRaceSystem"
+                    end
+                    streetSys:AbortActiveRace()
+                    streetSys:ClearCooldownForTest()
+                    local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                    if prevSys and prevSys:GetHeatStageAsInt() > 0 then
+                        local deesc = PreventionForceDeescalateRequest.new()
+                        deesc.fakeBlinkingDuration = 0.0
+                        deesc.telemetryInfo = "Cb2079TestReset"
+                        prevSys:QueueRequest(deesc)
+                    end
+                    local tp = Game.GetTeleportationFacility()
+                    if not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage() failed for burnout_street_race_and_ncpd_star"
+                    end
+                    garageSys:SetShowcaseTime(14, 0)
+                    return "done", "staged on verified city road & reset wanted level"
+                end
+            },
+            helpers.waitDelayStep("wait_intersection_stream", 1.2),
+            {
+                name = "stage_at_intersection_and_mount_hella",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.inited then
+                        ctx.data.inited = true
+                        stateSys:ResetSlotCustomFacts(3)
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and v:IsAttached() and stateSys:GetSlotForRecord(v:GetRecordID()) == 3 then
+                        ctx.data.playerVeh = v
+                        garageSys:StageShowcaseVehicle(v, 3, 0, 5.0, 0.0)
+                        local rp = v:GetWorldPosition()
+                        ctx.data.roadX = rp.x
+                        ctx.data.roadY = rp.y
+                        ctx.data.roadZ = rp.z
+                        v:ForceBrakesUntilStoppedOrFor(2.0)
+                        garageSys:MountPlayerInVehicle(v)
+                        return "done", "Hella staged on verified city road and player mounted"
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_mount_settle", 1.2),
+            {
+                name = "hold_burnout_trigger_street_race_1",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    if not driftSys or not streetSys then return "abort", "Missing Drift or StreetRaceSystem" end
+                    if not ctx.data.burnout1Started then
+                        ctx.data.burnout1Started = true
+                        ctx.data.tickCnt0 = driftSys:GetTickCount()
+                        streetSys:ClearCooldownForTest()
+                        driftSys:EnsureTickLoopStarted()
+                        driftSys:SetTestBurnoutInputs(true)
+                        return "wait"
+                    end
+                    local st = streetSys:GetStateInt()
+                    if st >= 2 then
+                        driftSys:SetTestBurnoutInputs(false)
+                        ctx.data.race1RivalKind = streetSys:GetRivalKindInt()
+                        ctx.data.race1IsNcpd = streetSys:IsRivalNcpd()
+                        ctx.data.race1Type = streetSys:GetRaceTypeInt()
+                        return "done", string.format("Burnout triggered race #1: state=%d type=%d rivalKind=%d isNcpd=%s dbg=%s", st, ctx.data.race1Type, ctx.data.race1RivalKind, tostring(ctx.data.race1IsNcpd), tostring(streetSys:GetLastTriggerDebug()))
+                    end
+                    if ctx.stepElapsed > 13.5 then
+                        driftSys:SetTestBurnoutInputs(false)
+                        local pl = Game.GetPlayer()
+                        local mv = pl and pl:GetMountedVehicle() or nil
+                        return "abort", string.format("Burnout #1 did not start (state=%d dbg=%s tickRun=%s tick=%d->%d mounted=%s)", st, tostring(streetSys:GetLastTriggerDebug()), tostring(driftSys:IsTickLoopRunning()), ctx.data.tickCnt0 or 0, driftSys:GetTickCount(), tostring(mv ~= nil))
+                    end
+                    return "wait"
+                end
+            },
+            helpers.requestScreenshotStep(name, "street_race_start", { requireCapture = true }),
+            {
+                name = "complete_race_1_and_verify_reward_and_stars",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    local v = ctx.data.playerVeh
+                    if not streetSys or not v then return "abort", "Missing refs" end
+                    local st = streetSys:GetStateInt()
+                    if st == 2 then
+                        return "wait"
+                    end
+                    if st == 3 then
+                        -- Advance player vehicle ONCE per waypoint index (zero 60Hz teleport spam/damage!)
+                        local curWp = streetSys:GetWaypointIndex()
+                        if ctx.data.lastWpIdx1 ~= curWp then
+                            ctx.data.lastWpIdx1 = curWp
+                            local wp = streetSys:GetActiveWaypointPos()
+                            local tp = Game.GetTeleportationFacility()
+                            if tp and wp and not Vector4.IsXYZZero(wp) then
+                                tp:Teleport(v, Vector4.new(wp.x, wp.y, wp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                                v:ForceBrakesUntilStoppedOrFor(3.0)
+                            end
+                        end
+                        return "wait"
+                    end
+                    if st == 0 and streetSys:GetLastWinnerInt() == 1 then
+                        if not ctx.data.returnedToRoad1 and ctx.data.roadX then
+                            ctx.data.returnedToRoad1 = true
+                            local tp = Game.GetTeleportationFacility()
+                            if tp then
+                                tp:Teleport(v, Vector4.new(ctx.data.roadX, ctx.data.roadY, ctx.data.roadZ + 0.15, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                            end
+                            local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                            if garageSys then
+                                garageSys:FullRepairVehicle(v)
+                            end
+                        end
+                        v:ForceBrakesUntilStoppedOrFor(4.0)
+                        local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                        local heat = prevSys and prevSys:GetHeatStageAsInt() or -1
+                        local expected1 = ctx.data.race1IsNcpd and 1 or 0
+                        if heat ~= expected1 then
+                            -- SetWantedLevel is queued asynchronously via QueueRequest; wait up to 1.5s after finish
+                            if not ctx.data.win1Time then ctx.data.win1Time = ctx.stepElapsed end
+                            if (ctx.stepElapsed - ctx.data.win1Time) < 1.5 then
+                                return "wait"
+                            end
+                            return "abort", string.format("Expected exact wanted star=%d after race #1 (isNcpd=%s), got heat=%d", expected1, tostring(ctx.data.race1IsNcpd), heat)
+                        end
+                        ctx.data.heatAfter1 = heat
+                        return "done", string.format("Race #1 won! isNcpd=%s wantedHeat=%d", tostring(ctx.data.race1IsNcpd), heat)
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_win_star_hud", 1.1),
+            helpers.requestScreenshotStep(name, "street_race_win_star", { requireCapture = true }),
+            {
+                name = "verify_ncpd_star_increment_second_race",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    local v = ctx.data.playerVeh
+                    if not driftSys or not streetSys or not v then return "abort", "Missing refs" end
+                    if not ctx.data.race2Started then
+                        ctx.data.race2Started = true
+                        streetSys:ClearCooldownForTest()
+                        v:ForceBrakesUntilStoppedOrFor(3.0)
+                        driftSys:EnsureTickLoopStarted()
+                        driftSys:SetTestBurnoutInputs(true)
+                        return "wait"
+                    end
+                    local st = streetSys:GetStateInt()
+                    if st == 2 then
+                        driftSys:SetTestBurnoutInputs(false)
+                        ctx.data.race2IsNcpd = streetSys:IsRivalNcpd()
+                        return "wait"
+                    end
+                    if st == 3 then
+                        driftSys:SetTestBurnoutInputs(false)
+                        ctx.data.race2IsNcpd = streetSys:IsRivalNcpd()
+                        local curWp2 = streetSys:GetWaypointIndex()
+                        if ctx.data.lastWpIdx2 ~= curWp2 then
+                            ctx.data.lastWpIdx2 = curWp2
+                            local wp = streetSys:GetActiveWaypointPos()
+                            local tp = Game.GetTeleportationFacility()
+                            if tp and wp and not Vector4.IsXYZZero(wp) then
+                                tp:Teleport(v, Vector4.new(wp.x, wp.y, wp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                                v:ForceBrakesUntilStoppedOrFor(3.0)
+                            end
+                        end
+                        return "wait"
+                    end
+                    if st == 0 and streetSys:GetCompletedRaceCount() >= 2 then
+                        driftSys:SetTestBurnoutInputs(false)
+                        local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                        local heat2 = prevSys and prevSys:GetHeatStageAsInt() or -1
+                        local expectedHeat = (ctx.data.heatAfter1 or 0) + (ctx.data.race2IsNcpd and 1 or 0)
+                        if heat2 ~= expectedHeat then
+                            if not ctx.data.win2Time then ctx.data.win2Time = ctx.stepElapsed end
+                            if (ctx.stepElapsed - ctx.data.win2Time) < 1.5 then
+                                return "wait"
+                            end
+                            return "abort", string.format("Race #2 wanted heat mismatch: expected=%d got=%d (isNcpd=%s)", expectedHeat, heat2, tostring(ctx.data.race2IsNcpd))
+                        end
+                        return "done", string.format("Race #2 won! heat=%d->%d (isNcpd=%s)", ctx.data.heatAfter1 or 0, heat2, tostring(ctx.data.race2IsNcpd))
+                    end
+                    if ctx.stepElapsed > 22.0 then
+                        driftSys:SetTestBurnoutInputs(false)
+                        return "abort", string.format("Race #2 timeout: state=%d completed=%d dbg=%s", st, streetSys:GetCompletedRaceCount(), tostring(streetSys:GetLastTriggerDebug()))
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "cleanup_street_race_scenario",
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if driftSys then driftSys:SetTestBurnoutInputs(false) end
+                    if streetSys then streetSys:AbortActiveRace() end
+                    local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                    if prevSys and prevSys:GetHeatStageAsInt() > 0 then
+                        local deesc = PreventionForceDeescalateRequest.new()
+                        deesc.fakeBlinkingDuration = 0.0
+                        deesc.telemetryInfo = "Cb2079TestCleanup"
+                        prevSys:QueueRequest(deesc)
+                    end
+                    if garageSys then
+                        if ctx.data.playerVeh then
+                            garageSys:UnmountPlayerFromVehicle(ctx.data.playerVeh)
+                        end
+                        garageSys:DespawnShowcaseVehicle(3)
+                    end
+                    ctx.data.playerVeh = nil
+                    return "done", "Street race scenario cleaned up and wanted level cleared"
+                end
+            },
+            helpers.waitDelayStep("wait_post_street_race_calm", 1.2)
         }
     end
 

@@ -1,0 +1,725 @@
+# Cyberpunk 2079 (Patch 2.51): Wheel-Size Physics Parity (Small 0.88x / Large 1.10x)
+# Defines per-chassis VehicleWheelDimensionsSetup presets, Slammed+Large clearance drive models,
+# and 96 lightweight inheritance records (4 beaters x 4 tiers x 3 stances x 2 non-stock sizes)
+# registered in Vehicle.vehicle_list.list via !append-once.
+
+# ===========================================================================
+# 1. Per-Chassis Wheel Dimension Presets (Small 0.88x YZ / 0.95x X, Large 1.10x YZ / 1.04x X)
+# ===========================================================================
+Cb2079.WheelDimFront_MaiMai_Small:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.2024
+  rimRadius: 0.1452
+  tireWidth: 0.190
+  wheelOffset: -0.03
+
+Cb2079.WheelDimBack_MaiMai_Small:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.2024
+  rimRadius: 0.1452
+  tireWidth: 0.190
+  wheelOffset: 0.0
+
+Cb2079.WheelDimensions_MaiMai_Small:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_MaiMai_Small
+  backPreset: Cb2079.WheelDimBack_MaiMai_Small
+
+Cb2079.WheelDimFront_MaiMai_Large:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.2530
+  rimRadius: 0.1815
+  tireWidth: 0.208
+  wheelOffset: -0.03
+
+Cb2079.WheelDimBack_MaiMai_Large:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.2530
+  rimRadius: 0.1815
+  tireWidth: 0.208
+  wheelOffset: 0.0
+
+Cb2079.WheelDimensions_MaiMai_Large:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_MaiMai_Large
+  backPreset: Cb2079.WheelDimBack_MaiMai_Large
+
+# Galena
+Cb2079.WheelDimFront_Galena_Small:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.2816
+  rimRadius: 0.2112
+  tireWidth: 0.2185
+  wheelOffset: 0.06
+
+Cb2079.WheelDimBack_Galena_Small:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.2816
+  rimRadius: 0.2112
+  tireWidth: 0.3230
+  wheelOffset: 0.07
+
+Cb2079.WheelDimensions_Galena_Small:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Galena_Small
+  backPreset: Cb2079.WheelDimBack_Galena_Small
+
+Cb2079.WheelDimFront_Galena_Large:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.3520
+  rimRadius: 0.2640
+  tireWidth: 0.2392
+  wheelOffset: 0.06
+
+Cb2079.WheelDimBack_Galena_Large:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.3520
+  rimRadius: 0.2640
+  tireWidth: 0.3536
+  wheelOffset: 0.07
+
+Cb2079.WheelDimensions_Galena_Large:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Galena_Large
+  backPreset: Cb2079.WheelDimBack_Galena_Large
+
+# Hella
+Cb2079.WheelDimFront_Hella_Small:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.3080
+  rimRadius: 0.2112
+  tireWidth: 0.2660
+  wheelOffset: 0.06
+
+Cb2079.WheelDimBack_Hella_Small:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.3080
+  rimRadius: 0.2112
+  tireWidth: 0.3515
+  wheelOffset: 0.07
+
+Cb2079.WheelDimensions_Hella_Small:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Hella_Small
+  backPreset: Cb2079.WheelDimBack_Hella_Small
+
+Cb2079.WheelDimFront_Hella_Large:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.3850
+  rimRadius: 0.2640
+  tireWidth: 0.2912
+  wheelOffset: 0.06
+
+Cb2079.WheelDimBack_Hella_Large:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.3850
+  rimRadius: 0.2640
+  tireWidth: 0.3848
+  wheelOffset: 0.07
+
+Cb2079.WheelDimensions_Hella_Large:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Hella_Large
+  backPreset: Cb2079.WheelDimBack_Hella_Large
+
+# Hozuki (anchored to R_phys = 0.364 m -> 0.3203 m / 0.4004 m)
+Cb2079.WheelDimFront_Hozuki_Small:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.3203
+  rimRadius: 0.2288
+  tireWidth: 0.2470
+  wheelOffset: 0.05
+
+Cb2079.WheelDimBack_Hozuki_Small:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.3203
+  rimRadius: 0.2288
+  tireWidth: 0.2660
+  wheelOffset: 0.06
+
+Cb2079.WheelDimensions_Hozuki_Small:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Hozuki_Small
+  backPreset: Cb2079.WheelDimBack_Hozuki_Small
+
+Cb2079.WheelDimFront_Hozuki_Large:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.4004
+  rimRadius: 0.2860
+  tireWidth: 0.2704
+  wheelOffset: 0.05
+
+Cb2079.WheelDimBack_Hozuki_Large:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.4004
+  rimRadius: 0.2860
+  tireWidth: 0.2912
+  wheelOffset: 0.06
+
+Cb2079.WheelDimensions_Hozuki_Large:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Hozuki_Large
+  backPreset: Cb2079.WheelDimBack_Hozuki_Large
+
+# ===========================================================================
+# 2. Slammed + Large Fender Clearance Wheel Setup (-0.025 vs -0.055, droop >= 0.10)
+# ===========================================================================
+Cb2079.WheelSetup_FrontSharp_Slammed_Large:
+  $base: Cb2079.WheelSetup_FrontSharp_Slammed
+  wheelsVerticalOffset: -0.025
+  visualSuspensionDroop: 0.10
+
+Cb2079.WheelSetup_Drift_Slammed_Large:
+  $base: Cb2079.WheelSetup_Drift_Slammed
+  wheelsVerticalOffset: -0.025
+  visualSuspensionDroop: 0.10
+
+Cb2079.WheelDrivingSetup_RWD_Slammed_Large:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_RWD
+  frontPreset: Cb2079.WheelSetup_FrontSharp_Slammed_Large
+  backPreset: Cb2079.WheelSetup_Drift_Slammed_Large
+
+Cb2079.WheelDrivingSetup_AWD_Slammed_Large:
+  $base: Vehicle.VehicleWheelDrivingSetup_4_AWD
+  frontPreset: Cb2079.WheelSetup_FrontSharp_Slammed_Large
+  backPreset: Cb2079.WheelSetup_Drift_Slammed_Large
+
+Cb2079.DriveModel_MaiMai_T0_Slammed_Large:
+  $base: Cb2079.DriveModel_MaiMai_T0_Slammed
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Slammed_Large
+
+Cb2079.DriveModel_MaiMai_T3_Slammed_Large:
+  $base: Cb2079.DriveModel_MaiMai_T3_Slammed
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Slammed_Large
+
+Cb2079.DriveModel_Galena_T0_Slammed_Large:
+  $base: Cb2079.DriveModel_Galena_T0_Slammed
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Slammed_Large
+
+Cb2079.DriveModel_Galena_T3_Slammed_Large:
+  $base: Cb2079.DriveModel_Galena_T3_Slammed
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Slammed_Large
+
+Cb2079.DriveModel_Hella_T0_Slammed_Large:
+  $base: Cb2079.DriveModel_Hella_T0_Slammed
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Slammed_Large
+
+Cb2079.DriveModel_Hella_T3_Slammed_Large:
+  $base: Cb2079.DriveModel_Hella_T3_Slammed
+  wheelSetup: Cb2079.WheelDrivingSetup_AWD_Slammed_Large
+
+Cb2079.DriveModel_Hozuki_T0_Slammed_Large:
+  $base: Cb2079.DriveModel_Hozuki_T0_Slammed
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Slammed_Large
+
+Cb2079.DriveModel_Hozuki_T3_Slammed_Large:
+  $base: Cb2079.DriveModel_Hozuki_T3_Slammed
+  wheelSetup: Cb2079.WheelDrivingSetup_RWD_Slammed_Large
+
+# ===========================================================================
+# 3. 96 Ownable Wheel-Size Vehicle Records (4 Beaters x 4 Tiers x 3 Stances x 2 Sizes)
+# ===========================================================================
+# --- Slot 1: MaiMai ---
+Vehicle.cb2079_maimai_t0_wsm:
+  $base: Vehicle.cb2079_maimai_t0
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t0_wlg:
+  $base: Vehicle.cb2079_maimai_t0
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t0_slammed_wsm:
+  $base: Vehicle.cb2079_maimai_t0_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t0_slammed_wlg:
+  $base: Vehicle.cb2079_maimai_t0_slammed
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T0_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t0_lifted_wsm:
+  $base: Vehicle.cb2079_maimai_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t0_lifted_wlg:
+  $base: Vehicle.cb2079_maimai_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t1_wsm:
+  $base: Vehicle.cb2079_maimai_t1
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t1_wlg:
+  $base: Vehicle.cb2079_maimai_t1
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t1_slammed_wsm:
+  $base: Vehicle.cb2079_maimai_t1_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t1_slammed_wlg:
+  $base: Vehicle.cb2079_maimai_t1_slammed
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T0_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t1_lifted_wsm:
+  $base: Vehicle.cb2079_maimai_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t1_lifted_wlg:
+  $base: Vehicle.cb2079_maimai_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t2_wsm:
+  $base: Vehicle.cb2079_maimai_t2
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t2_wlg:
+  $base: Vehicle.cb2079_maimai_t2
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t2_slammed_wsm:
+  $base: Vehicle.cb2079_maimai_t2_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t2_slammed_wlg:
+  $base: Vehicle.cb2079_maimai_t2_slammed
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T3_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t2_lifted_wsm:
+  $base: Vehicle.cb2079_maimai_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t2_lifted_wlg:
+  $base: Vehicle.cb2079_maimai_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t3_wsm:
+  $base: Vehicle.cb2079_maimai_t3
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t3_wlg:
+  $base: Vehicle.cb2079_maimai_t3
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t3_slammed_wsm:
+  $base: Vehicle.cb2079_maimai_t3_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t3_slammed_wlg:
+  $base: Vehicle.cb2079_maimai_t3_slammed
+  vehDriveModelData: Cb2079.DriveModel_MaiMai_T3_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+Vehicle.cb2079_maimai_t3_lifted_wsm:
+  $base: Vehicle.cb2079_maimai_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Small
+
+Vehicle.cb2079_maimai_t3_lifted_wlg:
+  $base: Vehicle.cb2079_maimai_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Large
+
+# --- Slot 2: Galena ---
+Vehicle.cb2079_galena_t0_wsm:
+  $base: Vehicle.cb2079_galena_t0
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t0_wlg:
+  $base: Vehicle.cb2079_galena_t0
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t0_slammed_wsm:
+  $base: Vehicle.cb2079_galena_t0_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t0_slammed_wlg:
+  $base: Vehicle.cb2079_galena_t0_slammed
+  vehDriveModelData: Cb2079.DriveModel_Galena_T0_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t0_lifted_wsm:
+  $base: Vehicle.cb2079_galena_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t0_lifted_wlg:
+  $base: Vehicle.cb2079_galena_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t1_wsm:
+  $base: Vehicle.cb2079_galena_t1
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t1_wlg:
+  $base: Vehicle.cb2079_galena_t1
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t1_slammed_wsm:
+  $base: Vehicle.cb2079_galena_t1_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t1_slammed_wlg:
+  $base: Vehicle.cb2079_galena_t1_slammed
+  vehDriveModelData: Cb2079.DriveModel_Galena_T0_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t1_lifted_wsm:
+  $base: Vehicle.cb2079_galena_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t1_lifted_wlg:
+  $base: Vehicle.cb2079_galena_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t2_wsm:
+  $base: Vehicle.cb2079_galena_t2
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t2_wlg:
+  $base: Vehicle.cb2079_galena_t2
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t2_slammed_wsm:
+  $base: Vehicle.cb2079_galena_t2_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t2_slammed_wlg:
+  $base: Vehicle.cb2079_galena_t2_slammed
+  vehDriveModelData: Cb2079.DriveModel_Galena_T3_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t2_lifted_wsm:
+  $base: Vehicle.cb2079_galena_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t2_lifted_wlg:
+  $base: Vehicle.cb2079_galena_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t3_wsm:
+  $base: Vehicle.cb2079_galena_t3
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t3_wlg:
+  $base: Vehicle.cb2079_galena_t3
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t3_slammed_wsm:
+  $base: Vehicle.cb2079_galena_t3_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t3_slammed_wlg:
+  $base: Vehicle.cb2079_galena_t3_slammed
+  vehDriveModelData: Cb2079.DriveModel_Galena_T3_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+Vehicle.cb2079_galena_t3_lifted_wsm:
+  $base: Vehicle.cb2079_galena_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Small
+
+Vehicle.cb2079_galena_t3_lifted_wlg:
+  $base: Vehicle.cb2079_galena_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Large
+
+# --- Slot 3: Hella ---
+Vehicle.cb2079_hella_t0_wsm:
+  $base: Vehicle.cb2079_hella_t0
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t0_wlg:
+  $base: Vehicle.cb2079_hella_t0
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t0_slammed_wsm:
+  $base: Vehicle.cb2079_hella_t0_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t0_slammed_wlg:
+  $base: Vehicle.cb2079_hella_t0_slammed
+  vehDriveModelData: Cb2079.DriveModel_Hella_T0_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t0_lifted_wsm:
+  $base: Vehicle.cb2079_hella_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t0_lifted_wlg:
+  $base: Vehicle.cb2079_hella_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t1_wsm:
+  $base: Vehicle.cb2079_hella_t1
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t1_wlg:
+  $base: Vehicle.cb2079_hella_t1
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t1_slammed_wsm:
+  $base: Vehicle.cb2079_hella_t1_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t1_slammed_wlg:
+  $base: Vehicle.cb2079_hella_t1_slammed
+  vehDriveModelData: Cb2079.DriveModel_Hella_T0_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t1_lifted_wsm:
+  $base: Vehicle.cb2079_hella_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t1_lifted_wlg:
+  $base: Vehicle.cb2079_hella_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t2_wsm:
+  $base: Vehicle.cb2079_hella_t2
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t2_wlg:
+  $base: Vehicle.cb2079_hella_t2
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t2_slammed_wsm:
+  $base: Vehicle.cb2079_hella_t2_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t2_slammed_wlg:
+  $base: Vehicle.cb2079_hella_t2_slammed
+  vehDriveModelData: Cb2079.DriveModel_Hella_T3_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t2_lifted_wsm:
+  $base: Vehicle.cb2079_hella_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t2_lifted_wlg:
+  $base: Vehicle.cb2079_hella_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t3_wsm:
+  $base: Vehicle.cb2079_hella_t3
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t3_wlg:
+  $base: Vehicle.cb2079_hella_t3
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t3_slammed_wsm:
+  $base: Vehicle.cb2079_hella_t3_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t3_slammed_wlg:
+  $base: Vehicle.cb2079_hella_t3_slammed
+  vehDriveModelData: Cb2079.DriveModel_Hella_T3_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+Vehicle.cb2079_hella_t3_lifted_wsm:
+  $base: Vehicle.cb2079_hella_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Small
+
+Vehicle.cb2079_hella_t3_lifted_wlg:
+  $base: Vehicle.cb2079_hella_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Large
+
+# --- Slot 4: Hozuki ---
+Vehicle.cb2079_hozuki_t0_wsm:
+  $base: Vehicle.cb2079_hozuki_t0
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t0_wlg:
+  $base: Vehicle.cb2079_hozuki_t0
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t0_slammed_wsm:
+  $base: Vehicle.cb2079_hozuki_t0_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t0_slammed_wlg:
+  $base: Vehicle.cb2079_hozuki_t0_slammed
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T0_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t0_lifted_wsm:
+  $base: Vehicle.cb2079_hozuki_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t0_lifted_wlg:
+  $base: Vehicle.cb2079_hozuki_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t1_wsm:
+  $base: Vehicle.cb2079_hozuki_t1
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t1_wlg:
+  $base: Vehicle.cb2079_hozuki_t1
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t1_slammed_wsm:
+  $base: Vehicle.cb2079_hozuki_t1_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t1_slammed_wlg:
+  $base: Vehicle.cb2079_hozuki_t1_slammed
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T0_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t1_lifted_wsm:
+  $base: Vehicle.cb2079_hozuki_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t1_lifted_wlg:
+  $base: Vehicle.cb2079_hozuki_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t2_wsm:
+  $base: Vehicle.cb2079_hozuki_t2
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t2_wlg:
+  $base: Vehicle.cb2079_hozuki_t2
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t2_slammed_wsm:
+  $base: Vehicle.cb2079_hozuki_t2_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t2_slammed_wlg:
+  $base: Vehicle.cb2079_hozuki_t2_slammed
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T3_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t2_lifted_wsm:
+  $base: Vehicle.cb2079_hozuki_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t2_lifted_wlg:
+  $base: Vehicle.cb2079_hozuki_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t3_wsm:
+  $base: Vehicle.cb2079_hozuki_t3
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t3_wlg:
+  $base: Vehicle.cb2079_hozuki_t3
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t3_slammed_wsm:
+  $base: Vehicle.cb2079_hozuki_t3_slammed
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t3_slammed_wlg:
+  $base: Vehicle.cb2079_hozuki_t3_slammed
+  vehDriveModelData: Cb2079.DriveModel_Hozuki_T3_Slammed_Large
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+Vehicle.cb2079_hozuki_t3_lifted_wsm:
+  $base: Vehicle.cb2079_hozuki_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Small
+
+Vehicle.cb2079_hozuki_t3_lifted_wlg:
+  $base: Vehicle.cb2079_hozuki_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
+
+# ===========================================================================
+# 4. Register All 96 Wheel-Size Ownable Records in Vehicle.vehicle_list.list
+# ===========================================================================
+Vehicle.vehicle_list.list:
+  - !append-once Vehicle.cb2079_maimai_t0_wsm
+  - !append-once Vehicle.cb2079_maimai_t0_wlg
+  - !append-once Vehicle.cb2079_maimai_t0_slammed_wsm
+  - !append-once Vehicle.cb2079_maimai_t0_slammed_wlg
+  - !append-once Vehicle.cb2079_maimai_t0_lifted_wsm
+  - !append-once Vehicle.cb2079_maimai_t0_lifted_wlg
+  - !append-once Vehicle.cb2079_maimai_t1_wsm
+  - !append-once Vehicle.cb2079_maimai_t1_wlg
+  - !append-once Vehicle.cb2079_maimai_t1_slammed_wsm
+  - !append-once Vehicle.cb2079_maimai_t1_slammed_wlg
+  - !append-once Vehicle.cb2079_maimai_t1_lifted_wsm
+  - !append-once Vehicle.cb2079_maimai_t1_lifted_wlg
+  - !append-once Vehicle.cb2079_maimai_t2_wsm
+  - !append-once Vehicle.cb2079_maimai_t2_wlg
+  - !append-once Vehicle.cb2079_maimai_t2_slammed_wsm
+  - !append-once Vehicle.cb2079_maimai_t2_slammed_wlg
+  - !append-once Vehicle.cb2079_maimai_t2_lifted_wsm
+  - !append-once Vehicle.cb2079_maimai_t2_lifted_wlg
+  - !append-once Vehicle.cb2079_maimai_t3_wsm
+  - !append-once Vehicle.cb2079_maimai_t3_wlg
+  - !append-once Vehicle.cb2079_maimai_t3_slammed_wsm
+  - !append-once Vehicle.cb2079_maimai_t3_slammed_wlg
+  - !append-once Vehicle.cb2079_maimai_t3_lifted_wsm
+  - !append-once Vehicle.cb2079_maimai_t3_lifted_wlg
+  - !append-once Vehicle.cb2079_galena_t0_wsm
+  - !append-once Vehicle.cb2079_galena_t0_wlg
+  - !append-once Vehicle.cb2079_galena_t0_slammed_wsm
+  - !append-once Vehicle.cb2079_galena_t0_slammed_wlg
+  - !append-once Vehicle.cb2079_galena_t0_lifted_wsm
+  - !append-once Vehicle.cb2079_galena_t0_lifted_wlg
+  - !append-once Vehicle.cb2079_galena_t1_wsm
+  - !append-once Vehicle.cb2079_galena_t1_wlg
+  - !append-once Vehicle.cb2079_galena_t1_slammed_wsm
+  - !append-once Vehicle.cb2079_galena_t1_slammed_wlg
+  - !append-once Vehicle.cb2079_galena_t1_lifted_wsm
+  - !append-once Vehicle.cb2079_galena_t1_lifted_wlg
+  - !append-once Vehicle.cb2079_galena_t2_wsm
+  - !append-once Vehicle.cb2079_galena_t2_wlg
+  - !append-once Vehicle.cb2079_galena_t2_slammed_wsm
+  - !append-once Vehicle.cb2079_galena_t2_slammed_wlg
+  - !append-once Vehicle.cb2079_galena_t2_lifted_wsm
+  - !append-once Vehicle.cb2079_galena_t2_lifted_wlg
+  - !append-once Vehicle.cb2079_galena_t3_wsm
+  - !append-once Vehicle.cb2079_galena_t3_wlg
+  - !append-once Vehicle.cb2079_galena_t3_slammed_wsm
+  - !append-once Vehicle.cb2079_galena_t3_slammed_wlg
+  - !append-once Vehicle.cb2079_galena_t3_lifted_wsm
+  - !append-once Vehicle.cb2079_galena_t3_lifted_wlg
+  - !append-once Vehicle.cb2079_hella_t0_wsm
+  - !append-once Vehicle.cb2079_hella_t0_wlg
+  - !append-once Vehicle.cb2079_hella_t0_slammed_wsm
+  - !append-once Vehicle.cb2079_hella_t0_slammed_wlg
+  - !append-once Vehicle.cb2079_hella_t0_lifted_wsm
+  - !append-once Vehicle.cb2079_hella_t0_lifted_wlg
+  - !append-once Vehicle.cb2079_hella_t1_wsm
+  - !append-once Vehicle.cb2079_hella_t1_wlg
+  - !append-once Vehicle.cb2079_hella_t1_slammed_wsm
+  - !append-once Vehicle.cb2079_hella_t1_slammed_wlg
+  - !append-once Vehicle.cb2079_hella_t1_lifted_wsm
+  - !append-once Vehicle.cb2079_hella_t1_lifted_wlg
+  - !append-once Vehicle.cb2079_hella_t2_wsm
+  - !append-once Vehicle.cb2079_hella_t2_wlg
+  - !append-once Vehicle.cb2079_hella_t2_slammed_wsm
+  - !append-once Vehicle.cb2079_hella_t2_slammed_wlg
+  - !append-once Vehicle.cb2079_hella_t2_lifted_wsm
+  - !append-once Vehicle.cb2079_hella_t2_lifted_wlg
+  - !append-once Vehicle.cb2079_hella_t3_wsm
+  - !append-once Vehicle.cb2079_hella_t3_wlg
+  - !append-once Vehicle.cb2079_hella_t3_slammed_wsm
+  - !append-once Vehicle.cb2079_hella_t3_slammed_wlg
+  - !append-once Vehicle.cb2079_hella_t3_lifted_wsm
+  - !append-once Vehicle.cb2079_hella_t3_lifted_wlg
+  - !append-once Vehicle.cb2079_hozuki_t0_wsm
+  - !append-once Vehicle.cb2079_hozuki_t0_wlg
+  - !append-once Vehicle.cb2079_hozuki_t0_slammed_wsm
+  - !append-once Vehicle.cb2079_hozuki_t0_slammed_wlg
+  - !append-once Vehicle.cb2079_hozuki_t0_lifted_wsm
+  - !append-once Vehicle.cb2079_hozuki_t0_lifted_wlg
+  - !append-once Vehicle.cb2079_hozuki_t1_wsm
+  - !append-once Vehicle.cb2079_hozuki_t1_wlg
+  - !append-once Vehicle.cb2079_hozuki_t1_slammed_wsm
+  - !append-once Vehicle.cb2079_hozuki_t1_slammed_wlg
+  - !append-once Vehicle.cb2079_hozuki_t1_lifted_wsm
+  - !append-once Vehicle.cb2079_hozuki_t1_lifted_wlg
+  - !append-once Vehicle.cb2079_hozuki_t2_wsm
+  - !append-once Vehicle.cb2079_hozuki_t2_wlg
+  - !append-once Vehicle.cb2079_hozuki_t2_slammed_wsm
+  - !append-once Vehicle.cb2079_hozuki_t2_slammed_wlg
+  - !append-once Vehicle.cb2079_hozuki_t2_lifted_wsm
+  - !append-once Vehicle.cb2079_hozuki_t2_lifted_wlg
+  - !append-once Vehicle.cb2079_hozuki_t3_wsm
+  - !append-once Vehicle.cb2079_hozuki_t3_wlg
+  - !append-once Vehicle.cb2079_hozuki_t3_slammed_wsm
+  - !append-once Vehicle.cb2079_hozuki_t3_slammed_wlg
+  - !append-once Vehicle.cb2079_hozuki_t3_lifted_wsm
+  - !append-once Vehicle.cb2079_hozuki_t3_lifted_wlg

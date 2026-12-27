@@ -468,7 +468,8 @@ $beaterYaml = Join-Path $TweaksDir 'cb2079_beater_upgrades.yaml'
 $ammoYaml   = Join-Path $TweaksDir 'cb2079_zero_ammo.yaml'
 $ecuYaml    = Join-Path $TweaksDir 'cb2079_ecu_interactions.yaml'
 
-foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml)) {
+$wheelSizeYaml = Join-Path $TweaksDir 'cb2079_wheel_sizes.yaml'
+foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml)) {
     if (-not [System.IO.File]::Exists($yf)) {
         Add-Failure 'Check2' "Missing TweakXL YAML file: $yf"
     } else {
@@ -530,6 +531,33 @@ if ([System.IO.File]::Exists($beaterYaml)) {
     }
     if ($beaterText -match '!append-once\s+Vehicle\.cb2079_ai_rival_') {
         Add-Failure 'Check2' 'cb2079_beater_upgrades.yaml MUST NOT append non-ownable Vehicle.cb2079_ai_rival_* to Vehicle.vehicle_list.list.'
+    }
+    if ($beaterText -notmatch '(?m)^Vehicle\.cb2079_ai_rival_ncpd:\s*$') {
+        Add-Failure 'Check2' 'cb2079_beater_upgrades.yaml missing non-ownable Vehicle.cb2079_ai_rival_ncpd.'
+    }
+}
+
+# 2.1b Wheel-size ownable records (96 records: 4 beaters x 4 tiers x 3 stances x 2 sizes -> 155 ownables total)
+if ([System.IO.File]::Exists($wheelSizeYaml)) {
+    $wsText = [System.IO.File]::ReadAllText($wheelSizeYaml)
+    if ($wsText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
+        Add-Failure 'Check2' 'cb2079_wheel_sizes.yaml missing Vehicle.vehicle_list.list block.'
+    }
+    foreach ($ch in @('maimai', 'galena', 'hella', 'hozuki')) {
+        foreach ($ti in 0..3) {
+            foreach ($st in @('', '_slammed', '_lifted')) {
+                foreach ($ws in @('_wsm', '_wlg')) {
+                    $recName = "Vehicle.cb2079_${ch}_t${ti}${st}${ws}"
+                    $escWs = [regex]::Escape($recName)
+                    if ($wsText -notmatch ("(?m)^" + $escWs + ":\s*$")) {
+                        Add-Failure 'Check2' "cb2079_wheel_sizes.yaml missing record definition: $recName"
+                    }
+                    if ($wsText -notmatch ("!append-once\s+" + $escWs + "\b")) {
+                        Add-Failure 'Check2' "cb2079_wheel_sizes.yaml missing '!append-once $recName' in Vehicle.vehicle_list.list."
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -617,7 +645,15 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_hozuki_touge_te37',
         'cb2079_hozuki_drift_tuner',
         'cb2079_hozuki_cyber_turbo',
-        'cb2079_hozuki_cyber_spinner'
+        'cb2079_hozuki_cyber_spinner',
+        'cb2079_wheel_sm_fl', 'cb2079_wheel_sm_fr', 'cb2079_wheel_sm_bl', 'cb2079_wheel_sm_br',
+        'cb2079_wheel_lg_fl', 'cb2079_wheel_lg_fr', 'cb2079_wheel_lg_bl', 'cb2079_wheel_lg_br',
+        'cb2079_tire_sm_fl',  'cb2079_tire_sm_fr',  'cb2079_tire_sm_bl',  'cb2079_tire_sm_br',
+        'cb2079_tire_lg_fl',  'cb2079_tire_lg_fr',  'cb2079_tire_lg_bl',  'cb2079_tire_lg_br',
+        'cb2079_tshad_sm_fl', 'cb2079_tshad_sm_fr', 'cb2079_tshad_sm_bl', 'cb2079_tshad_sm_br',
+        'cb2079_tshad_lg_fl', 'cb2079_tshad_lg_fr', 'cb2079_tshad_lg_bl', 'cb2079_tshad_lg_br',
+        'cb2079_spinner_sm_fl', 'cb2079_spinner_sm_fr', 'cb2079_spinner_sm_bl', 'cb2079_spinner_sm_br',
+        'cb2079_spinner_lg_fl', 'cb2079_spinner_lg_fr', 'cb2079_spinner_lg_bl', 'cb2079_spinner_lg_br'
     )
     foreach ($fName in $usedFacts) {
         if ($nonFactCNames -contains $fName) {
@@ -629,7 +665,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         if ($stateText -notmatch [regex]::Escape($fName)) {
             Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
         }
-        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero)$')
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
         if (-not $isSlotFact -and -not $isBlFact -and ($archText -notmatch [regex]::Escape($fName))) {
             Add-Failure 'Check2' "Fact '$fName' not documented in docs/ARCHITECTURE.md."
@@ -683,7 +719,7 @@ if (-not [System.IO.File]::Exists($cetScenariosLua)) {
     Add-Failure 'Check2' "Missing CET harness file: $cetScenariosLua"
 } else {
     $scTxt = [System.IO.File]::ReadAllText($cetScenariosLua)
-    foreach ($badEnum in @('Cb2079SlotKind', 'Cb2079GarageCommand', 'Cb2079RaceDiscipline')) {
+    foreach ($badEnum in @('Cb2079SlotKind', 'Cb2079GarageCommand', 'Cb2079RaceDiscipline', 'ECb2079StreetRaceType', 'ECb2079StreetRivalKind', 'ECb2079StreetRaceState')) {
         if ($scTxt -match ("\b" + $badEnum + "\b")) {
             Add-Failure 'Check2' "tools/cet_dev_harness/scenarios.lua must not reference module-scoped enum: $badEnum"
         }
@@ -1454,8 +1490,47 @@ Assert-Eq (Eval-HpClampProtected $false $false) $false '3m.18 Unowned unoccupied
 Assert-Eq (Eval-HpClampFloor 100.0 999.0 $true)  20.0  '3m.19 Protected vehicle clamps lethal damage at 20% HP (Stage-2 smoke/fire, above decay, no boom)'
 Assert-Eq (Eval-HpClampFloor 100.0 999.0 $false)  0.0  '3m.20 Unprotected NPC vehicle still drops to 0% HP and explodes normally'
 
+# 3n. Decals clamping, Wheel-size record parity & Burnout street race dot-product / +1 wanted star contracts
+function Eval-DecalClamp {
+    param([int]$Zone, [int]$U, [int]$V, [int]$N)
+    $uLim = if ($Zone -ge 2) { 7 } else { 6 }
+    $vLim = if ($Zone -ge 2) { 4 } else { 5 }
+    $cu = [Math]::Max(-$uLim, [Math]::Min($uLim, $U))
+    $cv = [Math]::Max(-$vLim, [Math]::Min($vLim, $V))
+    $cn = [Math]::Max(-2, [Math]::Min(4, $N))
+    return "$cu,$cv,$cn"
+}
+function Eval-WheelSizeRec {
+    param([string]$Base, [int]$Stance, [int]$WheelSize)
+    $s = $Base
+    if ($Stance -eq 1) { $s += '_slammed' } elseif ($Stance -eq 2) { $s += '_lifted' }
+    if ($WheelSize -eq 1) { $s += '_wsm' } elseif ($WheelSize -eq 2) { $s += '_wlg' }
+    return $s
+}
+function Eval-BurnoutSameDir {
+    param([double]$Pfx, [double]$Pfy, [double]$Cfx, [double]$Cfy)
+    return (($Pfx * $Cfx + $Pfy * $Cfy) -ge 0.65)
+}
+function Eval-NcpdWantedIncrement {
+    param([int]$CurHeat, [bool]$IsNcpd, [bool]$PlayerWon)
+    if (-not $PlayerWon -or -not $IsNcpd) { return $CurHeat }
+    if ($CurHeat -lt 5) { return ($CurHeat + 1) }
+    return 5
+}
+
+Assert-Eq (Eval-DecalClamp 0 99 -99 10) '6,-5,4' '3n.1 Hood decal U/V/N clamps to safe panel bounds'
+Assert-Eq (Eval-DecalClamp 2 -99 99 -10) '-7,4,-2' '3n.2 Door decal U/V/N clamps to safe door panel bounds'
+Assert-Eq (Eval-WheelSizeRec 'Vehicle.cb2079_hella_t2' 1 2) 'Vehicle.cb2079_hella_t2_slammed_wlg' '3n.3 Wheel-size record builder composes stance + _wlg'
+Assert-Eq (Eval-WheelSizeRec 'Vehicle.cb2079_maimai_t0' 0 1) 'Vehicle.cb2079_maimai_t0_wsm' '3n.4 Wheel-size record builder composes stock stance + _wsm'
+Assert-Eq (Eval-BurnoutSameDir 0.0 1.0 0.2 0.98) $true '3n.5 Same-direction traffic (dot >= 0.65) accepted as street race rival'
+Assert-Eq (Eval-BurnoutSameDir 0.0 1.0 0.0 -1.0) $false '3n.6 Opposite-direction traffic (dot < 0.65) rejected as street race rival'
+Assert-Eq (Eval-NcpdWantedIncrement 0 $true $true) 1 '3n.7 Beating NCPD at 0 stars increments to exactly 1 star'
+Assert-Eq (Eval-NcpdWantedIncrement 1 $true $true) 2 '3n.8 Beating NCPD at 1 star increments to exactly 2 stars'
+Assert-Eq (Eval-NcpdWantedIncrement 5 $true $true) 5 '3n.9 Beating NCPD at 5 stars caps at 5 stars'
+Assert-Eq (Eval-NcpdWantedIncrement 0 $false $true) 0 '3n.10 Beating civilian traffic keeps wanted level at 0 stars'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3m) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3n) passed.'
 }
 
 # ===========================================================================

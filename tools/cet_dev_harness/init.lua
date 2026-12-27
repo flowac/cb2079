@@ -180,6 +180,7 @@ local function buildLiveSnapshot()
     local meleeSys = getSystem("Edgerunners2079MeleeWorldSystem")
     local uiSys = getSystem("Edgerunners2079GarageUI")
     local aiSys = getSystem("Edgerunners2079AiDriftSystem")
+    local streetSys = getSystem("Edgerunners2079StreetRaceSystem")
 
     local snap = {
         simTime = getSimTimeSec(),
@@ -195,7 +196,8 @@ local function buildLiveSnapshot()
             melee = meleeSys ~= nil,
             garageUI = uiSys ~= nil,
             garageTuning = getSystem("Edgerunners2079GarageTuningSystem") ~= nil,
-            aiDrift = aiSys ~= nil
+            aiDrift = aiSys ~= nil,
+            streetRace = streetSys ~= nil
         }
     }
     if stateSys then
@@ -248,6 +250,24 @@ local function buildLiveSnapshot()
             snap.aiRespawns = aiSys:GetRespawnCount()
         end)
     end
+    if streetSys then
+        pcall(function()
+            snap.streetRaceActive = streetSys:IsRaceActive()
+            snap.streetRaceState = streetSys:GetStateInt()
+            snap.streetRaceType = streetSys:GetRaceTypeInt()
+            snap.streetRivalKind = streetSys:GetRivalKindInt()
+            snap.streetRivalNcpd = streetSys:IsRivalNcpd()
+            snap.streetRivalDist = streetSys:GetRivalDistance()
+            snap.streetTrackedTraffic = streetSys:GetTrackedTrafficCount()
+            snap.streetLastWinner = streetSys:GetLastWinnerInt()
+        end)
+    end
+    pcall(function()
+        local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+        if prevSys then
+            snap.wantedLevel = prevSys:GetHeatStageAsInt()
+        end
+    end)
     local garageSys = getSystem("Edgerunners2079GarageTuningSystem")
     if uiSys then
         pcall(function()
@@ -270,6 +290,23 @@ local function buildLiveSnapshot()
                 if vc then
                     snap.activeVehHoodOpen = (vc:Cb2079GetHoodDoorStateInt() == 1)
                 end
+                if stateSys then
+                    local slot = stateSys:GetSlotForRecord(veh:GetRecordID())
+                    snap.wheelSizeRecord = stateSys:GetWheelSizeFromRecord(veh:GetRecordID())
+                    if slot >= 0 then
+                        snap.decalStock = stateSys:GetSlotStockDecalsEnabled(slot)
+                        if slot >= 1 and slot <= 4 then
+                            snap.decalStyle = stateSys:GetSlotDecalStyle(slot)
+                            snap.decalSize = stateSys:GetSlotDecalSize(slot)
+                            snap.decalZone = stateSys:GetSlotDecalZone(slot)
+                            snap.decalU = stateSys:GetSlotDecalU(slot)
+                            snap.decalV = stateSys:GetSlotDecalV(slot)
+                            snap.decalN = stateSys:GetSlotDecalN(slot)
+                            snap.decalRot = stateSys:GetSlotDecalRot(slot)
+                            snap.wheelSizeFact = stateSys:GetSlotWheelSize(slot)
+                        end
+                    end
+                end
             end
         end)
     end
@@ -290,6 +327,9 @@ local function writeHeartbeat()
         simAdvancing = rpc.simAdvancing,
         isPreGame = isPreGameNow(),
         inMenu = isInMenuNow(),
+        activeTask = rpc.activeTask and rpc.activeTask.name or "",
+        activeStep = (rpc.activeTask and rpc.activeTask.steps[rpc.activeTask.stepIdx]) and tostring(rpc.activeTask.steps[rpc.activeTask.stepIdx].name or "") or "",
+        activeStepIdx = rpc.activeTask and rpc.activeTask.stepIdx or 0,
         pidTime = os.clock()
     })
 end
@@ -358,6 +398,10 @@ local function tickActiveTask(dt)
         writeRpcResult(tId, true, "OK", { logs = logs, data = data })
         writeHeartbeat()
         return
+    end
+    if task.lastHeartbeatStepIdx ~= task.stepIdx then
+        task.lastHeartbeatStepIdx = task.stepIdx
+        writeHeartbeat()
     end
 
     local okCall, status, msg = pcall(step.fn, task, dt)
