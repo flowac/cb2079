@@ -685,6 +685,37 @@ function Build-BeaterCustomAppJson {
         }
     }
 
+    # Append 24 disabled-by-default tire sidewall + shadow components (3 profiles x 4 corners)
+    $tswSpecs = @(
+        @{ Tag = "thin";  Mesh = "base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh"; ShMesh = "base\vehicles\cb2079\wheels\tire_01_ultrathin_shadow.mesh" },
+        @{ Tag = "thick"; Mesh = "base\vehicles\cb2079\wheels\tire_02_thick.mesh";     ShMesh = "base\vehicles\cb2079\wheels\tire_02_thick_shadow.mesh" },
+        @{ Tag = "knob";  Mesh = "base\vehicles\cb2079\wheels\tire_03_knobby.mesh";    ShMesh = "base\vehicles\cb2079\wheels\tire_03_knobby_shadow.mesh" }
+    )
+    $tswIdx = 0
+    $tswPosBits = @([int]$WheelPosBits, 0, 0)
+    foreach ($tsw in $tswSpecs) {
+        foreach ($ct in $cornerTags) {
+            $tswSlot = $cornerSlotMap[$ct]
+            $tswIdx++
+            $tswCruid = [string]($baseCruidInt + 500 + $tswIdx)
+            $tswPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+                -CompName "cb2079_tsw_$($tsw.Tag)_$ct" -MeshPath $tsw.Mesh -MeshApp "default" -SlotName $tswSlot `
+                -Cruid $tswCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+                -YawDeg 0.0 -ScaleXYZ $WheelScale -PosBitsOverride $tswPosBits
+            [void]$keptComps.Add($tswPair[0])
+            [void]$keptChunks.Add($tswPair[1])
+
+            $tswIdx++
+            $tswShCruid = [string]($baseCruidInt + 500 + $tswIdx)
+            $tswShPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+                -CompName "cb2079_tswsh_$($tsw.Tag)_$ct" -MeshPath $tsw.ShMesh -MeshApp "default" -SlotName $tswSlot `
+                -Cruid $tswShCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+                -YawDeg 0.0 -ScaleXYZ $WheelScale -PosBitsOverride $tswPosBits
+            [void]$keptComps.Add($tswShPair[0])
+            [void]$keptChunks.Add($tswShPair[1])
+        }
+    }
+
     if ($null -ne $LightLayout) {
         if ($null -eq $lightTemplateComp) { throw "[$TargetAppName] Missing vanilla vehicleLightComponent template." }
         $baseCruidInt = [int64]$EcuCruid
@@ -891,6 +922,14 @@ try {
         @{ Name = "cb2079_decal_03_cyber_emblem"; Tpl = $TplStaticPart; OutDir = $StageDecals },
         @{ Name = "cb2079_decal_04_drift_slash";  Tpl = $TplStaticPart; OutDir = $StageDecals }
     )
+    $tireSidewallGlbJobs = @(
+        @{ Name = "tire_01_ultrathin";        Tpl = $TplWheel; OutDir = $StageWheels },
+        @{ Name = "tire_02_thick";            Tpl = $TplWheel; OutDir = $StageWheels },
+        @{ Name = "tire_03_knobby";           Tpl = $TplWheel; OutDir = $StageWheels },
+        @{ Name = "tire_01_ultrathin_shadow"; Tpl = $TplWheel; OutDir = $StageWheels },
+        @{ Name = "tire_02_thick_shadow";     Tpl = $TplWheel; OutDir = $StageWheels },
+        @{ Name = "tire_03_knobby_shadow";    Tpl = $TplWheel; OutDir = $StageWheels }
+    )
     $usePackedMeshes = [bool]$ReusePackedMeshes
     if (-not $usePackedMeshes) {
         $missingGlb = $false
@@ -917,6 +956,18 @@ try {
         foreach ($dj in $decalGlbJobs) {
             if (-not (Test-Path -LiteralPath (Join-Path $GlbDir ($dj.Name + ".glb")))) {
                 $importDecalsFromGlb = $false
+                break
+            }
+        }
+    }
+
+    $importTireSidewallsFromGlb = $true
+    if (-not (Test-Path -LiteralPath $GlbDir)) {
+        $importTireSidewallsFromGlb = $false
+    } else {
+        foreach ($tj in $tireSidewallGlbJobs) {
+            if (-not (Test-Path -LiteralPath (Join-Path $GlbDir ($tj.Name + ".glb")))) {
+                $importTireSidewallsFromGlb = $false
                 break
             }
         }
@@ -982,6 +1033,37 @@ try {
             Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $dj.OutDir ($dj.Name + ".mesh")) -Force
         }
         Write-Host "[2b/6] Reused all 4 verified decal .mesh files from existing archive."
+    }
+
+    if ($importTireSidewallsFromGlb) {
+        Write-Host "[2c/6] Importing 6 Blender tire sidewall & shadow GLBs via WolvenKit.CLI import -k..."
+        foreach ($tj in $tireSidewallGlbJobs) {
+            $srcGlb = Join-Path $GlbDir ($tj.Name + ".glb")
+            $sub = Join-Path $ImportDir $tj.Name
+            New-Item -ItemType Directory -Path $sub -Force | Out-Null
+            Copy-Item -LiteralPath $tj.Tpl -Destination (Join-Path $sub ($tj.Name + ".mesh")) -Force
+            Copy-Item -LiteralPath $srcGlb -Destination (Join-Path $sub ($tj.Name + ".glb")) -Force
+            Invoke-Wkit -Arguments @("import", (Join-Path $sub ($tj.Name + ".glb")), "-o", $sub, "-k") | Out-Null
+            Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $sub ($tj.Name + ".mesh")), "-o", $JsonDir) | Out-Null
+        }
+    } else {
+        if (-not $didUnbundleReuse) {
+            if (-not (Test-Path -LiteralPath $OutArchivePath)) {
+                throw "Missing tire sidewall GLBs in '$GlbDir' and no existing archive '$OutArchivePath' to reuse from. Run build_tire_sidewalls_pack.py first."
+            }
+            New-Item -ItemType Directory -Path $ReuseExtract -Force | Out-Null
+            Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $ReuseExtract, "-r", '\.mesh$') | Out-Null
+            $didUnbundleReuse = $true
+        }
+        foreach ($tj in $tireSidewallGlbJobs) {
+            $rel = $tj.OutDir.Substring($StageRoot.Length + 1) + "\" + $tj.Name + ".mesh"
+            $srcMesh = Join-Path $ReuseExtract $rel
+            if (-not (Test-Path -LiteralPath $srcMesh)) {
+                throw "Missing tire sidewall GLB '$($tj.Name).glb' in '$GlbDir' and missing '$rel' in '$OutArchivePath'. Run build_tire_sidewalls_pack.py first."
+            }
+            Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $tj.OutDir ($tj.Name + ".mesh")) -Force
+        }
+        Write-Host "[2c/6] Reused all 6 verified tire sidewall .mesh files from existing archive."
     }
 
     Write-Host "[3/6] Serializing vanilla .ent, .app, and donor CrystalCoat paint meshes for all 4 beaters..."
@@ -1122,6 +1204,19 @@ try {
                 $matMagenta,
                 $matCyan
             )
+    }
+
+    if ($importTireSidewallsFromGlb) {
+        $matTireTread    = New-MetalBaseMat -R 0.018 -G 0.019 -B 0.021 -Metallic 0.02 -Roughness 0.86
+        $matTireSidewall = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.034 -Metallic 0.04 -Roughness 0.72
+        $matTireShadow   = New-MetalBaseMat -R 0.012 -G 0.012 -B 0.014 -Metallic 0.00 -Roughness 0.95
+        foreach ($tName in @("tire_01_ultrathin", "tire_02_thick", "tire_03_knobby")) {
+            Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir ($tName + ".mesh.json")) -OutMeshJsonPath (Join-Path $JsonDir ($tName + ".patched.mesh.json")) `
+                -AppearanceName "default" -SlotNames @("tire_tread", "tire_sidewall") -Materials @($matTireTread, $matTireSidewall)
+            $shName = $tName + "_shadow"
+            Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir ($shName + ".mesh.json")) -OutMeshJsonPath (Join-Path $JsonDir ($shName + ".patched.mesh.json")) `
+                -AppearanceName "default" -SlotNames @("tire_shadow") -Materials @($matTireShadow)
+        }
     }
 
     $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
@@ -1376,6 +1471,10 @@ try {
         $rel = $dj.OutDir.Substring($StageRoot.Length + 1) + "\" + $dj.Name + ".mesh"
         [void]$expectedDepot.Add($rel)
     }
+    foreach ($tj in $tireSidewallGlbJobs) {
+        $rel = $tj.OutDir.Substring($StageRoot.Length + 1) + "\" + $tj.Name + ".mesh"
+        [void]$expectedDepot.Add($rel)
+    }
 
     # Extract clean non-physical entMeshComponent template from MaiMai player_01 (safe across all 4 beaters!)
     $maimaiRefApp = Get-Content -LiteralPath (Join-Path $JsonDir "makigai_maimai__basic.app.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -1448,6 +1547,16 @@ try {
             Move-Item -LiteralPath $deser -Destination $final -Force
         }
     }
+    if ($importTireSidewallsFromGlb) {
+        foreach ($tj in $tireSidewallGlbJobs) {
+            $pj = Join-Path $JsonDir ($tj.Name + ".patched.mesh.json")
+            Invoke-Wkit -Arguments @("convert", "deserialize", $pj, "-o", $tj.OutDir) | Out-Null
+            $deser = Join-Path $tj.OutDir ($tj.Name + ".patched.mesh")
+            $final = Join-Path $tj.OutDir ($tj.Name + ".mesh")
+            if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
+            Move-Item -LiteralPath $deser -Destination $final -Force
+        }
+    }
     foreach ($bc in $beaterConfigs) {
         Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($bc.StockAppName + ".app.json")), "-o", $bc.AppStageDir) | Out-Null
         foreach ($as in $bc.Specs) {
@@ -1492,6 +1601,12 @@ resource:
       - base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh
+      - base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh
+      - base\vehicles\cb2079\wheels\tire_01_ultrathin_shadow.mesh
+      - base\vehicles\cb2079\wheels\tire_02_thick.mesh
+      - base\vehicles\cb2079\wheels\tire_02_thick_shadow.mesh
+      - base\vehicles\cb2079\wheels\tire_03_knobby.mesh
+      - base\vehicles\cb2079\wheels\tire_03_knobby_shadow.mesh
     cb2079_maimai_parts:
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh
@@ -1583,6 +1698,8 @@ resource:
             $foundDecals = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundScaledWheels = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundScaledTires = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundTsw = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundTswSh = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundLights = New-Object 'System.Collections.Generic.HashSet[string]'
             $expectedLights = @("cb2079_underglow_l", "cb2079_underglow_r", "cb2079_underglow_f", "cb2079_underglow_b", "cb2079_nos_light", "cb2079_nos_purge_light")
             foreach ($chk in $chunks) {
@@ -1612,6 +1729,14 @@ resource:
                     if ([int]$chk.isEnabled -ne 0) { throw "Scaled tire $cn must be isEnabled=0 in $($rf.Name)." }
                     [void]$foundScaledTires.Add($cn)
                 }
+                if ($cn -match '^cb2079_tsw_(thin|thick|knob)_(fl|fr|bl|br)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Tire sidewall $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundTsw.Add($cn)
+                }
+                if ($cn -match '^cb2079_tswsh_(thin|thick|knob)_(fl|fr|bl|br)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Tire sidewall shadow $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundTswSh.Add($cn)
+                }
                 if ($cn -in $expectedLights) {
                     if ([int]$chk.emissiveOnly -ne 0 -or [int]$chk.turnOnByDefault -ne 0) {
                         throw "Light guard fail on $($rf.Name)::${cn} (emissiveOnly=$($chk.emissiveOnly) turnOnByDefault=$($chk.turnOnByDefault))."
@@ -1636,11 +1761,14 @@ resource:
             if ($foundScaledWheels.Count -ne 8 -or $foundScaledTires.Count -ne 8) {
                 throw "Wheel-size guard fail on $($rf.Name): expected 8 scaled wheels & 8 scaled tires, found $($foundScaledWheels.Count)/8 & $($foundScaledTires.Count)/8."
             }
+            if ($foundTsw.Count -ne 12 -or $foundTswSh.Count -ne 12) {
+                throw "Tire-sidewall guard fail on $($rf.Name): expected 12 cb2079_tsw_* & 12 cb2079_tswsh_*, found $($foundTsw.Count)/12 & $($foundTswSh.Count)/12."
+            }
             if ($rf.Name -match '_spinner\.app$' -and ($foundSpinners.Count -ne 4 -or $foundScaledSpinners.Count -ne 8)) {
                 throw "Spinner .app $($rf.Name) missing spinners (base=$($foundSpinners.Count)/4, scaled=$($foundScaledSpinners.Count)/8)."
             }
             $spInfo = if ($rf.Name -match '_spinner\.app$') { " spinners=4+8" } else { "" }
-            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 decals=12/12 wsize=8+8 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
+            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 decals=12/12 wsize=8+8 tsw=12+12 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
         } elseif ($rf.Extension -eq ".ent") {
             $entApps = @($ro.Data.RootChunk.appearances)
             $eaCount = $entApps.Count

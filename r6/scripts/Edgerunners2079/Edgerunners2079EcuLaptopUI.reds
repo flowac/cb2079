@@ -9,10 +9,11 @@ public class Cb2079EcuActionData extends inkUserData {
     // 1=SelectTab, 2=Close, 3=DriveModePreset (paramA: 0=toggle, 1=Drift, 2=Grip), 4=AdjustSlider, 5=ResetSliders,
     // 6=UpgradePart, 7=SetPaint, 8=CycleCamber, 9=CycleBodykit, 10=CycleLightCh,
     // 11=Repair, 12=Respray, 13=CycleStance,
-    // 14=OpenPopup (0=close, 1=Paint, 2=Camber, 3=Stance, 4=Bodykit, 5..8=LightCh0..3, 9=Decals, 10=WheelSize),
+    // 14=OpenPopup (0=close, 1=Paint, 2=Camber, 3=Stance, 4=Bodykit, 5..8=LightCh0..3, 9=Decals, 10=WheelSize, 11=TireSidewall),
     // 15=SetCamber, 16=SetStance, 17=SetBodykit, 18=SetLightCh (paramA=ch, paramB=preset),
     // 19=ToggleStockDecals, 20=SetDecalStyle, 21=SetDecalSize, 22=SetDecalZone,
-    // 23=NudgeDecal (paramA=axis 0..3, paramB=delta), 24=ResetDecalPos, 25=SetWheelSize, 26=ResummonPhysics
+    // 23=NudgeDecal (paramA=axis 0..3, paramB=delta), 24=ResetDecalPos, 25=SetWheelSize, 26=ResummonPhysics,
+    // 27=AdjustWheelOffset (paramA=slot, paramB=delta), 28=ResetWheelOffset (paramA=slot), 29=SetTireSidewall (paramA=slot, paramB=0..3)
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -143,7 +144,7 @@ private let m_cb2079EcuRoot: wref<inkCanvas>;
 private let m_cb2079EcuTab: Int32; // 0=ECU Handling, 1=Modular Parts, 2=Live Visuals
 
 @addField(ShardNotificationController)
-private let m_cb2079EcuPopup: Int32; // 0=none, 1=Paint, 2=Camber, 3=Stance, 4=Bodykit, 5..8=LightCh 0..3, 9=Decals, 10=WheelSize
+private let m_cb2079EcuPopup: Int32; // 0=none, 1=Paint, 2=Camber, 3=Stance, 4=Bodykit, 5..8=LightCh 0..3, 9=Decals, 10=WheelSize, 11=TireSidewall
 
 @addField(ShardNotificationController)
 private let m_cb2079DirectStockDecalsOff: Bool;
@@ -156,6 +157,9 @@ private let m_cb2079DirectPaint: Int32;
 
 @addField(ShardNotificationController)
 private let m_cb2079DirectCamber: Int32;
+
+@addField(ShardNotificationController)
+private let m_cb2079DirectWheelOffset: Int32;
 
 @addField(ShardNotificationController)
 private let m_cb2079DirectLight0: Int32;
@@ -732,9 +736,11 @@ private func Cb2079RenderEcuConsole() -> Void {
         // Tab 2: LIVE VISUALS (clickable popup pickers & RGB swatch grids — zero [CYCLE] buttons!)
         let curPaint: Int32 = isRegistered ? stateSys.GetSlotPaint(slot) : this.m_cb2079DirectPaint;
         let curCamber: Int32 = isRegistered ? stateSys.GetSlotCamber(slot) : this.m_cb2079DirectCamber;
+        let curWheelOff: Int32 = isRegistered ? stateSys.GetSlotWheelOffset(slot) : this.m_cb2079DirectWheelOffset;
         let curKit: Int32 = isRegistered ? stateSys.GetSlotBodykit(slot) : 0;
         let curStance: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotStance(slot) : 0;
         let curWs: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotWheelSize(slot) : 0;
+        let curSw: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotTireSidewall(slot) : 0;
         let curStockDecals: Bool = isRegistered ? stateSys.GetSlotStockDecalsEnabled(slot) : !this.m_cb2079DirectStockDecalsOff;
         let curDecalStyle: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotDecalStyle(slot) : 0;
         let curDecalSize: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotDecalSize(slot) : 0;
@@ -745,65 +751,83 @@ private func Cb2079RenderEcuConsole() -> Void {
         let l3: Int32 = isRegistered ? stateSys.GetSlotLightChannel(slot, 3) : this.Cb2079GetDirectLight(3);
 
         if this.m_cb2079EcuPopup == 0 {
-            this.Cb2079AddText(canvas, "BODY, STANCE, DECALS & WHEELS", 20.0, 132.0, 16, yellow);
+            this.Cb2079AddText(canvas, "BODY, STANCE, DECALS & WHEELS", 20.0, 128.0, 15, yellow);
 
             // Paint row
-            this.Cb2079AddRect(canvas, 20.0, 156.0, 780.0, 42.0, panelBg);
-            this.Cb2079AddText(canvas, "PAINT", 32.0, 166.0, 16, yellow);
-            this.Cb2079AddRect(canvas, 170.0, 162.0, 34.0, 28.0, this.Cb2079ColorToHDR(garageSys.GetPaintPresetPrimaryColor(curPaint)));
-            this.Cb2079AddRect(canvas, 204.0, 162.0, 16.0, 28.0, this.Cb2079ColorToHDR(garageSys.GetPaintPresetSecondaryColor(curPaint)));
-            this.Cb2079AddOutline(canvas, 170.0, 162.0, 50.0, 28.0, 2.0, white);
-            this.Cb2079AddText(canvas, garageSys.GetPaintPresetName(curPaint), 232.0, 166.0, 16, white);
-            this.Cb2079AddButton(canvas, "SELECT >", 650.0, 160.0, 140.0, 34.0, btnBg, cyan, 14, 1, 0);
+            this.Cb2079AddRect(canvas, 20.0, 150.0, 780.0, 36.0, panelBg);
+            this.Cb2079AddText(canvas, "PAINT", 32.0, 158.0, 15, yellow);
+            this.Cb2079AddRect(canvas, 170.0, 155.0, 34.0, 24.0, this.Cb2079ColorToHDR(garageSys.GetPaintPresetPrimaryColor(curPaint)));
+            this.Cb2079AddRect(canvas, 204.0, 155.0, 16.0, 24.0, this.Cb2079ColorToHDR(garageSys.GetPaintPresetSecondaryColor(curPaint)));
+            this.Cb2079AddOutline(canvas, 170.0, 155.0, 50.0, 24.0, 2.0, white);
+            this.Cb2079AddText(canvas, garageSys.GetPaintPresetName(curPaint), 232.0, 158.0, 15, white);
+            this.Cb2079AddButton(canvas, "SELECT >", 650.0, 153.0, 140.0, 30.0, btnBg, cyan, 14, 1, 0);
 
             // Camber row
-            this.Cb2079AddRect(canvas, 20.0, 204.0, 780.0, 42.0, panelBg);
-            this.Cb2079AddText(canvas, "CAMBER", 32.0, 214.0, 16, yellow);
-            this.Cb2079AddText(canvas, garageSys.GetCamberDisplayName(curCamber), 170.0, 214.0, 16, white);
-            this.Cb2079AddButton(canvas, "SELECT >", 650.0, 208.0, 140.0, 34.0, btnBg, cyan, 14, 2, 0);
+            this.Cb2079AddRect(canvas, 20.0, 191.0, 780.0, 36.0, panelBg);
+            this.Cb2079AddText(canvas, "CAMBER", 32.0, 199.0, 15, yellow);
+            this.Cb2079AddText(canvas, garageSys.GetCamberDisplayName(curCamber), 170.0, 199.0, 15, white);
+            this.Cb2079AddButton(canvas, "SELECT >", 650.0, 194.0, 140.0, 30.0, btnBg, cyan, 14, 2, 0);
+
+            // Wheel Offset row (ALL cars: Slots 0..15 incl. Javelina + Unregistered)
+            this.Cb2079AddRect(canvas, 20.0, 232.0, 780.0, 36.0, panelBg);
+            this.Cb2079AddText(canvas, "WHEEL OFFSET", 32.0, 240.0, 15, yellow);
+            this.Cb2079AddText(canvas, garageSys.GetWheelOffsetDisplayName(curWheelOff), 170.0, 240.0, 15, curWheelOff == 0 ? white : cyan);
+            this.Cb2079AddButton(canvas, "[-]", 544.0, 235.0, 68.0, 30.0, btnBg, yellow, 27, slot, -1);
+            this.Cb2079AddButton(canvas, "[+]", 620.0, 235.0, 68.0, 30.0, btnBg, yellow, 27, slot, 1);
+            this.Cb2079AddButton(canvas, "RST", 696.0, 235.0, 94.0, 30.0, activeBg, white, 28, slot, 0);
 
             // Stance row
-            this.Cb2079AddRect(canvas, 20.0, 252.0, 780.0, 42.0, panelBg);
-            this.Cb2079AddText(canvas, "STANCE", 32.0, 262.0, 16, yellow);
+            this.Cb2079AddRect(canvas, 20.0, 273.0, 780.0, 36.0, panelBg);
+            this.Cb2079AddText(canvas, "STANCE", 32.0, 281.0, 15, yellow);
             if slot >= 1 && slot <= 4 {
-                this.Cb2079AddText(canvas, garageSys.GetStanceDisplayName(curStance), 170.0, 262.0, 16, white);
-                this.Cb2079AddButton(canvas, "SELECT >", 650.0, 256.0, 140.0, 34.0, btnBg, yellow, 14, 3, 0);
+                this.Cb2079AddText(canvas, garageSys.GetStanceDisplayName(curStance), 170.0, 281.0, 15, white);
+                this.Cb2079AddButton(canvas, "SELECT >", 650.0, 276.0, 140.0, 30.0, btnBg, yellow, 14, 3, 0);
             } else {
-                this.Cb2079AddText(canvas, "BEATERS 1-4 ONLY", 170.0, 262.0, 15, muted);
+                this.Cb2079AddText(canvas, "BEATERS 1-4 ONLY", 170.0, 281.0, 14, muted);
             }
 
             // Bodykit row
-            this.Cb2079AddRect(canvas, 20.0, 300.0, 780.0, 42.0, panelBg);
-            this.Cb2079AddText(canvas, "BODYKIT", 32.0, 310.0, 16, yellow);
+            this.Cb2079AddRect(canvas, 20.0, 314.0, 780.0, 36.0, panelBg);
+            this.Cb2079AddText(canvas, "BODYKIT", 32.0, 322.0, 15, yellow);
             if isRegistered {
-                this.Cb2079AddText(canvas, garageSys.GetBodykitDisplayName(slot, curKit), 170.0, 310.0, 16, white);
-                this.Cb2079AddButton(canvas, "SELECT >", 650.0, 304.0, 140.0, 34.0, btnBg, cyan, 14, 4, 0);
+                this.Cb2079AddText(canvas, garageSys.GetBodykitDisplayName(slot, curKit), 170.0, 322.0, 15, white);
+                this.Cb2079AddButton(canvas, "SELECT >", 650.0, 317.0, 140.0, 30.0, btnBg, cyan, 14, 4, 0);
             } else {
-                this.Cb2079AddText(canvas, "REGISTERED SLOTS ONLY", 170.0, 310.0, 15, muted);
+                this.Cb2079AddText(canvas, "REGISTERED SLOTS ONLY", 170.0, 322.0, 14, muted);
             }
 
             // Decals row (Stock toggle on ALL cars + Live custom plate & positioning on Beaters 1-4)
-            this.Cb2079AddRect(canvas, 20.0, 348.0, 780.0, 42.0, panelBg);
-            this.Cb2079AddText(canvas, "DECALS", 32.0, 358.0, 16, yellow);
+            this.Cb2079AddRect(canvas, 20.0, 355.0, 780.0, 36.0, panelBg);
+            this.Cb2079AddText(canvas, "DECALS", 32.0, 363.0, 15, yellow);
             let decalSummary: String = curStockDecals ? "STOCK ON" : "STOCK OFF";
             if slot >= 1 && slot <= 4 {
                 decalSummary = decalSummary + " | " + garageSys.GetDecalStyleName(curDecalStyle);
             }
-            this.Cb2079AddText(canvas, decalSummary, 170.0, 358.0, 16, white);
-            this.Cb2079AddButton(canvas, "SELECT >", 650.0, 352.0, 140.0, 34.0, btnBg, cyan, 14, 9, 0);
+            this.Cb2079AddText(canvas, decalSummary, 170.0, 363.0, 15, white);
+            this.Cb2079AddButton(canvas, "SELECT >", 650.0, 358.0, 140.0, 30.0, btnBg, cyan, 14, 9, 0);
 
             // Wheel Size row (Beaters 1-4)
-            this.Cb2079AddRect(canvas, 20.0, 396.0, 780.0, 42.0, panelBg);
-            this.Cb2079AddText(canvas, "WHEEL SIZE", 32.0, 406.0, 16, yellow);
+            this.Cb2079AddRect(canvas, 20.0, 396.0, 780.0, 36.0, panelBg);
+            this.Cb2079AddText(canvas, "WHEEL SIZE", 32.0, 404.0, 15, yellow);
             if slot >= 1 && slot <= 4 {
-                this.Cb2079AddText(canvas, garageSys.GetWheelSizeDisplayName(curWs), 170.0, 406.0, 16, white);
-                this.Cb2079AddButton(canvas, "SELECT >", 650.0, 400.0, 140.0, 34.0, btnBg, yellow, 14, 10, 0);
+                this.Cb2079AddText(canvas, garageSys.GetWheelSizeDisplayName(curWs), 170.0, 404.0, 15, white);
+                this.Cb2079AddButton(canvas, "SELECT >", 650.0, 399.0, 140.0, 30.0, btnBg, yellow, 14, 10, 0);
             } else {
-                this.Cb2079AddText(canvas, "BEATERS 1-4 ONLY", 170.0, 406.0, 15, muted);
+                this.Cb2079AddText(canvas, "BEATERS 1-4 ONLY", 170.0, 404.0, 14, muted);
+            }
+
+            // Tire Sidewall row (Beaters 1-4)
+            this.Cb2079AddRect(canvas, 20.0, 437.0, 780.0, 36.0, panelBg);
+            this.Cb2079AddText(canvas, "TIRE SIDEWALL", 32.0, 445.0, 15, yellow);
+            if slot >= 1 && slot <= 4 {
+                this.Cb2079AddText(canvas, garageSys.GetTireSidewallDisplayName(curSw), 170.0, 445.0, 15, curSw > 0 ? cyan : white);
+                this.Cb2079AddButton(canvas, "SELECT >", 650.0, 440.0, 140.0, 30.0, btnBg, yellow, 14, 11, 0);
+            } else {
+                this.Cb2079AddText(canvas, "BEATERS 1-4 ONLY", 170.0, 445.0, 14, muted);
             }
 
             // Independent Light Channels (each with live RGB mini swatch + [SELECT >])
-            this.Cb2079AddText(canvas, "INDEPENDENT LIGHT CHANNELS", 20.0, 448.0, 15, yellow);
+            this.Cb2079AddText(canvas, "INDEPENDENT LIGHT CHANNELS", 20.0, 482.0, 14, yellow);
 
             let chNames: array<String>;
             ArrayPush(chNames, "HEAD LIGHTS");
@@ -818,18 +842,18 @@ private func Cb2079RenderEcuConsole() -> Void {
 
             let ci: Int32 = 0;
             while ci < 4 {
-                let ry: Float = 472.0 + Cast<Float>(ci) * 46.0;
-                this.Cb2079AddRect(canvas, 20.0, ry, 780.0, 40.0, panelBg);
-                this.Cb2079AddText(canvas, chNames[ci], 32.0, ry + 10.0, 15, cyan);
-                this.Cb2079AddRect(canvas, 196.0, ry + 6.0, 38.0, 26.0, this.Cb2079ColorToHDR(garageSys.GetLightPresetColor(chVals[ci])));
-                this.Cb2079AddOutline(canvas, 196.0, ry + 6.0, 38.0, 26.0, 2.0, white);
-                this.Cb2079AddText(canvas, garageSys.GetLightPresetName(chVals[ci]), 248.0, ry + 10.0, 15, white);
-                this.Cb2079AddButton(canvas, "SELECT >", 650.0, ry + 3.0, 140.0, 34.0, btnBg, cyan, 14, 5 + ci, 0);
+                let ry: Float = 504.0 + Cast<Float>(ci) * 42.0;
+                this.Cb2079AddRect(canvas, 20.0, ry, 780.0, 36.0, panelBg);
+                this.Cb2079AddText(canvas, chNames[ci], 32.0, ry + 8.0, 14, cyan);
+                this.Cb2079AddRect(canvas, 196.0, ry + 6.0, 38.0, 24.0, this.Cb2079ColorToHDR(garageSys.GetLightPresetColor(chVals[ci])));
+                this.Cb2079AddOutline(canvas, 196.0, ry + 6.0, 38.0, 24.0, 2.0, white);
+                this.Cb2079AddText(canvas, garageSys.GetLightPresetName(chVals[ci]), 248.0, ry + 8.0, 14, white);
+                this.Cb2079AddButton(canvas, "SELECT >", 650.0, ry + 3.0, 140.0, 30.0, btnBg, cyan, 14, 5 + ci, 0);
                 ci += 1;
             }
 
-            this.Cb2079AddButton(canvas, "REPAIR BODYWORK (750 E$)", 20.0, 668.0, 384.0, 42.0, activeBg, white, 11, slot, 0);
-            this.Cb2079AddButton(canvas, "HEAT-DROP RESPRAY (1000 E$)", 416.0, 668.0, 384.0, 42.0, activeBg, yellow, 12, slot, 0);
+            this.Cb2079AddButton(canvas, "REPAIR BODYWORK (750 E$)", 20.0, 682.0, 384.0, 42.0, activeBg, white, 11, slot, 0);
+            this.Cb2079AddButton(canvas, "HEAT-DROP RESPRAY (1000 E$)", 416.0, 682.0, 384.0, 42.0, activeBg, yellow, 12, slot, 0);
         } else {
             // Active Picker Popup (clean body swap inside left drawer — zero pass-through clicks!)
             let pTitle: String = "SELECTOR";
@@ -843,6 +867,7 @@ private func Cb2079RenderEcuConsole() -> Void {
             else if this.m_cb2079EcuPopup == 8 { pTitle = "UNDERGLOW NEON RGB SWATCHES"; }
             else if this.m_cb2079EcuPopup == 9 { pTitle = "DECALS & LIVE CUSTOM POSITIONING"; }
             else if this.m_cb2079EcuPopup == 10 { pTitle = "WHEEL SIZE & TIRE PHYSICS (BEATERS 1-4)"; }
+            else if this.m_cb2079EcuPopup == 11 { pTitle = "TIRE SIDEWALL & OFF-ROAD KNOBBIES (BEATERS 1-4)"; }
 
             this.Cb2079AddText(canvas, pTitle, 20.0, 136.0, 18, yellow);
             this.Cb2079AddButton(canvas, "[< BACK / DONE]", 620.0, 130.0, 180.0, 36.0, activeBg, white, 14, 0, 0);
@@ -1017,6 +1042,18 @@ private func Cb2079RenderEcuConsole() -> Void {
                 }
                 this.Cb2079AddText(canvas, "VISUALS UPDATE LIVE. RE-SUMMON TO APPLY MATCHING TIRE RADIUS PHYSICS.", 20.0, 424.0, 15, muted);
                 this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 456.0, 420.0, 46.0, activeBg, cyan, 26, slot, 0);
+            } else if this.m_cb2079EcuPopup == 11 {
+                // Popup 11: TIRE SIDEWALL (NORMAL / ULTRA THIN / THICK / OFF-ROAD KNOBBIES + RE-SUMMON)
+                let swi: Int32 = 0;
+                while swi < 4 {
+                    let sy: Float = 192.0 + Cast<Float>(swi) * 70.0;
+                    let isSelSw: Bool = curSw == swi;
+                    this.Cb2079AddButton(canvas, garageSys.GetTireSidewallDisplayName(swi), 20.0, sy, 780.0, 56.0, isSelSw ? activeBg : btnBg, isSelSw ? yellow : white, 29, slot, swi);
+                    if isSelSw { this.Cb2079AddOutline(canvas, 20.0, sy, 780.0, 56.0, 3.0, yellow); }
+                    swi += 1;
+                }
+                this.Cb2079AddText(canvas, "SWAPS LIVE ON STOCK RIM BEAD. KNOBBIES INCLUDE LIFTED OFF-ROAD PHYSICS ON RE-SUMMON.", 20.0, 478.0, 14, muted);
+                this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 510.0, 420.0, 46.0, activeBg, cyan, 26, slot, 0);
             }
         }
     }
@@ -1105,7 +1142,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 this.m_cb2079EcuToast = "STANCE CAMBER SET TO LVL " + IntToString(nextC);
             } else if IsDefined(garageSys) && IsDefined(veh) {
                 this.m_cb2079DirectCamber = (this.m_cb2079DirectCamber + 1) % 4;
-                garageSys.ApplyCamberToVehicle(veh, this.m_cb2079DirectCamber);
+                garageSys.ApplyWheelStanceToVehicle(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset);
                 this.m_cb2079EcuToast = "LIVE CAMBER LVL " + IntToString(this.m_cb2079DirectCamber) + " APPLIED";
             }
             break;
@@ -1164,7 +1201,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             }
             break;
         case 14:
-            this.m_cb2079EcuPopup = Clamp(paramA, 0, 10);
+            this.m_cb2079EcuPopup = Clamp(paramA, 0, 11);
             break;
         case 15:
             if isRegistered && IsDefined(garageSys) {
@@ -1173,7 +1210,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 this.m_cb2079EcuToast = "CAMBER: " + garageSys.GetCamberDisplayName(cVal);
             } else if IsDefined(garageSys) && IsDefined(veh) {
                 this.m_cb2079DirectCamber = Clamp(paramB, 0, 3);
-                garageSys.ApplyCamberToVehicle(veh, this.m_cb2079DirectCamber);
+                garageSys.ApplyWheelStanceToVehicle(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset);
                 this.m_cb2079EcuToast = "LIVE CAMBER: " + garageSys.GetCamberDisplayName(this.m_cb2079DirectCamber);
             }
             this.m_cb2079EcuPopup = 0;
@@ -1267,6 +1304,34 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 garageSys.ResummonSlotVehicleWithPhysics(slot);
                 this.Cb2079CloseEcuModal();
                 return true;
+            }
+            break;
+        case 27:
+            if isRegistered && IsDefined(garageSys) {
+                let nextOff: Int32 = garageSys.AdjustSlotWheelOffset(slot, paramB);
+                this.m_cb2079EcuToast = "WHEEL OFFSET: " + garageSys.GetWheelOffsetDisplayName(nextOff);
+            } else if IsDefined(garageSys) && IsDefined(veh) {
+                this.m_cb2079DirectWheelOffset = Clamp(this.m_cb2079DirectWheelOffset + paramB, -5, 5);
+                garageSys.ApplyWheelStanceToVehicle(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset);
+                this.m_cb2079EcuToast = "LIVE WHEEL OFFSET: " + garageSys.GetWheelOffsetDisplayName(this.m_cb2079DirectWheelOffset);
+            }
+            break;
+        case 28:
+            if isRegistered && IsDefined(garageSys) {
+                garageSys.SetSlotWheelOffset(slot, 0);
+                this.m_cb2079EcuToast = "WHEEL OFFSET RESET: 0mm (STOCK)";
+            } else if IsDefined(garageSys) && IsDefined(veh) {
+                this.m_cb2079DirectWheelOffset = 0;
+                garageSys.ApplyWheelStanceToVehicle(veh, this.m_cb2079DirectCamber, 0);
+                this.m_cb2079EcuToast = "LIVE WHEEL OFFSET RESET: 0mm (STOCK)";
+            }
+            break;
+        case 29:
+            if slot >= 1 && slot <= 4 && IsDefined(garageSys) {
+                let swVal: Int32 = Clamp(paramB, 0, 3);
+                if garageSys.SetSlotTireSidewallPreset(slot, swVal) {
+                    this.m_cb2079EcuToast = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(swVal);
+                }
             }
             break;
         default:

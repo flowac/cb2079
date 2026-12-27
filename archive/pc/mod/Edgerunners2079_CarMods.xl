@@ -23,6 +23,12 @@ resource:
       - base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh
+      - base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh
+      - base\vehicles\cb2079\wheels\tire_01_ultrathin_shadow.mesh
+      - base\vehicles\cb2079\wheels\tire_02_thick.mesh
+      - base\vehicles\cb2079\wheels\tire_02_thick_shadow.mesh
+      - base\vehicles\cb2079\wheels\tire_03_knobby.mesh
+      - base\vehicles\cb2079\wheels\tire_03_knobby_shadow.mesh
     cb2079_maimai_parts:
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh
       - base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh

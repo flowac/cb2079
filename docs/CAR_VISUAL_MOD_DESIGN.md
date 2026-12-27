@@ -92,6 +92,10 @@ Inspecting vanilla `.app` files reveals that CP2077 reuses a single left-side st
   - **REDscript `SetLocalOrientation` Forward-Roll Quaternions** (`a = spinAngleRad`, `s = SinF(a * 0.5)`, `c = CosF(a * 0.5)`):
     - Left (`fl`, `bl`): `Quaternion(-s, 0.0, 0.0, c)` (`EulerAngles(Pitch = -spinDeg, Roll = 0, Yaw = 0)`)
     - Right (`fr`, `br`): `Quaternion(0.0, +s, c, 0.0)` (`q_base_R * q_x(+a)`, preserving `180 deg Z` outward facing while rolling top-of-wheel toward `+Y`!)
+  - **Wheel Offset (`AnimFeature_CamberData`) & Custom Tire Mesh Guardrails:**
+    - `AnimFeature_CamberData` (`n"wheel_data"`) shifts `brake_*` bones together with `wheel_*`, so two-piece DUB/Cyber spinners stay coaxial automatically at any wheel offset (`kShiftSpinnersWithWheelOffset = false`; `kWheelOffsetOutboardSign = -1.0` yields clean outward poke on `+` and inward tuck on `-`).
+    - Keep custom tire bead outer profiles strictly inboard of `X_RIM_OUT = -0.272 m` for `R <= R_LIP = 0.299 m` so rim flanges gleam unobstructed with zero bead gap.
+    - Do NOT enable custom `entMeshComponent` shadow-proxy drums (`cb2079_tswsh_*`) over sculpted 3D tire meshes (they render as opaque cylinders that occlude knobby lugs); keep them OFF so the tire mesh itself casts clean native shadows.
 
 ---
 

@@ -537,7 +537,7 @@ if ([System.IO.File]::Exists($beaterYaml)) {
     }
 }
 
-# 2.1b Wheel-size ownable records (96 records: 4 beaters x 4 tiers x 3 stances x 2 sizes -> 155 ownables total)
+# 2.1b Wheel-size & Off-Road Knobby ownable records (96 _wsm/_wlg + 16 _wkn = 112 records -> 171 ownables total)
 if ([System.IO.File]::Exists($wheelSizeYaml)) {
     $wsText = [System.IO.File]::ReadAllText($wheelSizeYaml)
     if ($wsText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
@@ -545,6 +545,14 @@ if ([System.IO.File]::Exists($wheelSizeYaml)) {
     }
     foreach ($ch in @('maimai', 'galena', 'hella', 'hozuki')) {
         foreach ($ti in 0..3) {
+            $knRec = "Vehicle.cb2079_${ch}_t${ti}_wkn"
+            $escKn = [regex]::Escape($knRec)
+            if ($wsText -notmatch ("(?m)^" + $escKn + ":\s*$")) {
+                Add-Failure 'Check2' "cb2079_wheel_sizes.yaml missing knobby record definition: $knRec"
+            }
+            if ($wsText -notmatch ("!append-once\s+" + $escKn + "\b")) {
+                Add-Failure 'Check2' "cb2079_wheel_sizes.yaml missing '!append-once $knRec' in Vehicle.vehicle_list.list."
+            }
             foreach ($st in @('', '_slammed', '_lifted')) {
                 foreach ($ws in @('_wsm', '_wlg')) {
                     $recName = "Vehicle.cb2079_${ch}_t${ti}${st}${ws}"
@@ -653,7 +661,13 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_tshad_sm_fl', 'cb2079_tshad_sm_fr', 'cb2079_tshad_sm_bl', 'cb2079_tshad_sm_br',
         'cb2079_tshad_lg_fl', 'cb2079_tshad_lg_fr', 'cb2079_tshad_lg_bl', 'cb2079_tshad_lg_br',
         'cb2079_spinner_sm_fl', 'cb2079_spinner_sm_fr', 'cb2079_spinner_sm_bl', 'cb2079_spinner_sm_br',
-        'cb2079_spinner_lg_fl', 'cb2079_spinner_lg_fr', 'cb2079_spinner_lg_bl', 'cb2079_spinner_lg_br'
+        'cb2079_spinner_lg_fl', 'cb2079_spinner_lg_fr', 'cb2079_spinner_lg_bl', 'cb2079_spinner_lg_br',
+        'cb2079_tsw_thin_fl',   'cb2079_tsw_thin_fr',   'cb2079_tsw_thin_bl',   'cb2079_tsw_thin_br',
+        'cb2079_tswsh_thin_fl', 'cb2079_tswsh_thin_fr', 'cb2079_tswsh_thin_bl', 'cb2079_tswsh_thin_br',
+        'cb2079_tsw_thick_fl',  'cb2079_tsw_thick_fr',  'cb2079_tsw_thick_bl',  'cb2079_tsw_thick_br',
+        'cb2079_tswsh_thick_fl','cb2079_tswsh_thick_fr','cb2079_tswsh_thick_bl','cb2079_tswsh_thick_br',
+        'cb2079_tsw_knob_fl',   'cb2079_tsw_knob_fr',   'cb2079_tsw_knob_bl',   'cb2079_tsw_knob_br',
+        'cb2079_tswsh_knob_fl', 'cb2079_tswsh_knob_fr', 'cb2079_tswsh_knob_bl', 'cb2079_tswsh_knob_br'
     )
     foreach ($fName in $usedFacts) {
         if ($nonFactCNames -contains $fName) {
@@ -665,7 +679,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         if ($stateText -notmatch [regex]::Escape($fName)) {
             Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
         }
-        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size)$')
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size|wheel_offset|tire_sidewall)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
         if (-not $isSlotFact -and -not $isBlFact -and ($archText -notmatch [regex]::Escape($fName))) {
             Add-Failure 'Check2' "Fact '$fName' not documented in docs/ARCHITECTURE.md."
@@ -798,7 +812,7 @@ if ([string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
 if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
     $knownRecords = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     # Index all mod-defined YAML records first
-    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml)) {
         if ([System.IO.File]::Exists($myf)) {
             foreach ($ln in [System.IO.File]::ReadAllLines($myf)) {
                 if ($ln -match '^([A-Za-z0-9_]+\.[A-Za-z0-9_]+):\s*$') {
@@ -819,7 +833,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
         }
     }
     # Validate all references in mod YAML files
-    foreach ($myf in @($driftYaml, $beaterYaml, $ecuYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ecuYaml, $wheelSizeYaml)) {
         if (-not [System.IO.File]::Exists($myf)) { continue }
         $fName = Split-Path $myf -Leaf
         $inVehicleBlock = $false
@@ -832,7 +846,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
             if ($inVehicleBlock -and $ln -match '^\s+(hasTurboCharger|hasSpoiler)\s*:') {
                 Add-Failure 'Check2' "${fName}:$($li + 1): Invalid top-level '$($Matches[1])' on Vehicle record (belongs on VehicleDataPackage)."
             }
-            if ($ln -match '^\s+(\$base|vehDriveModelData|vehDriveModelDataAI|drivingParamsRace|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
+            if ($ln -match '^\s+(\$base|vehDriveModelData|vehDriveModelDataAI|drivingParamsRace|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset|vehWheelDimensionsSetup)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
                 $refRec = $Matches[2]
                 if (-not $knownRecords.Contains($refRec)) {
                     Add-Failure 'Check2' "${fName}:$($li + 1): Unresolved TweakDB reference '$refRec' in $($Matches[1])."
@@ -1529,8 +1543,44 @@ Assert-Eq (Eval-NcpdWantedIncrement 1 $true $true) 2 '3n.8 Beating NCPD at 1 sta
 Assert-Eq (Eval-NcpdWantedIncrement 5 $true $true) 5 '3n.9 Beating NCPD at 5 stars caps at 5 stars'
 Assert-Eq (Eval-NcpdWantedIncrement 0 $false $true) 0 '3n.10 Beating civilian traffic keeps wanted level at 0 stars'
 
+# 3o. Wheel Offset clamping, Tire Sidewall <-> Wheel Size mutual exclusivity, record mapping, and zPreview math
+function Eval-WheelOffsetClamp {
+    param([int]$Step)
+    return [Math]::Max(-5, [Math]::Min(5, $Step))
+}
+function Eval-SidewallMutualExclusivity {
+    param([int]$WheelSize, [int]$TireSidewall)
+    $sw = [Math]::Max(0, [Math]::Min(3, $TireSidewall))
+    $ws = if ($sw -gt 0) { 0 } else { [Math]::Max(0, [Math]::Min(2, $WheelSize)) }
+    return "$ws,$sw"
+}
+function Eval-SlotConfigRec {
+    param([string]$Base, [int]$Stance, [int]$WheelSize, [int]$TireSidewall)
+    $sw = [Math]::Max(0, [Math]::Min(3, $TireSidewall))
+    if ($sw -eq 3) { return "${Base}_wkn" }
+    if ($sw -eq 1) { return (Eval-WheelSizeRec $Base $Stance 1) }
+    if ($sw -eq 2) { return (Eval-WheelSizeRec $Base $Stance 2) }
+    return (Eval-WheelSizeRec $Base $Stance $WheelSize)
+}
+function Eval-SidewallZPreviewMm {
+    param([int]$TargetClass, [int]$SpawnedClass, [double]$RPhys)
+    $muls = @(1.00, 0.88, 1.10, 1.24)
+    $dz = ($muls[$TargetClass] - $muls[$SpawnedClass]) * $RPhys
+    return [int][Math]::Round($dz * 1000.0)
+}
+
+Assert-Eq (Eval-WheelOffsetClamp 9) 5 '3o.1 Wheel offset clamps high to +5 (+60mm)'
+Assert-Eq (Eval-WheelOffsetClamp -8) -5 '3o.2 Wheel offset clamps low to -5 (-60mm)'
+Assert-Eq (Eval-SidewallMutualExclusivity 2 3) '0,3' '3o.3 Selecting Knobby sidewall forces stock 1.00x rim bead (ws=0)'
+Assert-Eq (Eval-SidewallMutualExclusivity 2 0) '2,0' '3o.4 Normal sidewall preserves Large wheel size (ws=2)'
+Assert-Eq (Eval-SlotConfigRec 'Vehicle.cb2079_hella_t1' 1 0 3) 'Vehicle.cb2079_hella_t1_wkn' '3o.5 Knobby sidewall maps directly to lifted _wkn physics record'
+Assert-Eq (Eval-SlotConfigRec 'Vehicle.cb2079_hella_t1' 0 0 1) 'Vehicle.cb2079_hella_t1_wsm' '3o.6 Ultra Thin sidewall reuses _wsm (0.88x) physics record'
+Assert-Eq (Eval-SlotConfigRec 'Vehicle.cb2079_hella_t1' 2 0 2) 'Vehicle.cb2079_hella_t1_lifted_wlg' '3o.7 Thick sidewall reuses _wlg (1.10x) physics record'
+Assert-Eq (Eval-SidewallZPreviewMm 3 0 0.35) 84 '3o.8 Knobby zPreview on stock Hella lifts +84mm before re-summon'
+Assert-Eq (Eval-SidewallZPreviewMm 3 3 0.35) 0 '3o.9 Knobby zPreview is 0mm once spawned on _wkn record'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3n) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3o) passed.'
 }
 
 # ===========================================================================

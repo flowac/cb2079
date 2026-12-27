@@ -155,6 +155,14 @@ public class Cb2079Facts {
         return StringToName("cb2079_s" + IntToString(slot) + "_wheel_size");
     }
 
+    public static func SlotWheelOffset(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_wheel_offset");
+    }
+
+    public static func SlotTireSidewall(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_tire_sidewall");
+    }
+
     public static func IsCooldownActive(gi: GameInstance, dayFact: CName, secFact: CName) -> Bool {
         let qs: ref<QuestsSystem> = GameInstance.GetQuestsSystem(gi);
         let expDay: Int32 = qs.GetFact(dayFact);
@@ -466,11 +474,14 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if recordID == t"Vehicle.v_standard2_thorton_galena_player" { return 2; }
         if recordID == t"Vehicle.v_standard2_archer_hella_player"   { return 3; }
         if recordID == t"Vehicle.v_standard2_mizutani_hozuki_player" { return 4; }
-        // Slots 1..4: Deterministic tier x stance x wheelSize matrix (permanently in sync with RevokeAllRecordsForSlot)
+        // Slots 1..4: Deterministic tier x stance x wheelSize + off-road knobby (_wkn) matrix (permanently in sync with RevokeAllRecordsForSlot)
         let s: Int32 = 1;
         while s <= 4 {
             let t: Int32 = 0;
             while t <= 3 {
+                if recordID == TDBID.Create(this.GetRecordStringForSlotAndTier(s, t) + "_wkn") {
+                    return s;
+                }
                 let st: Int32 = 0;
                 while st <= 2 {
                     let ws: Int32 = 0;
@@ -554,11 +565,31 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         return baseRec;
     }
 
-    public func GetWheelSizeFromRecord(recordID: TweakDBID) -> Int32 {
+    public func GetRecordStringForSlotConfig(slot: Int32, tier: Int32, stance: Int32, wheelSize: Int32, tireSidewall: Int32) -> String {
+        if slot >= 1 && slot <= 4 {
+            let sw: Int32 = Clamp(tireSidewall, 0, 3);
+            if sw == 3 {
+                return this.GetRecordStringForSlotAndTier(slot, tier) + "_wkn";
+            }
+            if sw == 1 {
+                return this.GetRecordStringForSlotTierStanceAndWheelSize(slot, tier, stance, 1);
+            }
+            if sw == 2 {
+                return this.GetRecordStringForSlotTierStanceAndWheelSize(slot, tier, stance, 2);
+            }
+        }
+        return this.GetRecordStringForSlotTierStanceAndWheelSize(slot, tier, stance, wheelSize);
+    }
+
+    // Returns spawned physics radius class: 0=Stock(1.00x), 1=Small/UltraThin(0.88x), 2=Large/Thick(1.10x), 3=Knobby(1.24x)
+    public func GetPhysicsRadiusClassFromRecord(recordID: TweakDBID) -> Int32 {
         let s: Int32 = 1;
         while s <= 4 {
             let t: Int32 = 0;
             while t <= 3 {
+                if recordID == TDBID.Create(this.GetRecordStringForSlotAndTier(s, t) + "_wkn") {
+                    return 3;
+                }
                 let st: Int32 = 0;
                 while st <= 2 {
                     if recordID == TDBID.Create(this.GetRecordStringForSlotTierStanceAndWheelSize(s, t, st, 1)) {
@@ -572,6 +603,14 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
                 t += 1;
             }
             s += 1;
+        }
+        return 0;
+    }
+
+    public func GetWheelSizeFromRecord(recordID: TweakDBID) -> Int32 {
+        let rc: Int32 = this.GetPhysicsRadiusClassFromRecord(recordID);
+        if rc == 1 || rc == 2 {
+            return rc;
         }
         return 0;
     }
@@ -646,6 +685,8 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotDecalN(slot), 0);
         this.SetFact(Cb2079Facts.SlotDecalRot(slot), 0);
         this.SetFact(Cb2079Facts.SlotWheelSize(slot), 0);
+        this.SetFact(Cb2079Facts.SlotWheelOffset(slot), 0);
+        this.SetFact(Cb2079Facts.SlotTireSidewall(slot), 0);
     }
 
     public func RevokeAllRecordsForSlot(slot: Int32) -> Void {
@@ -666,6 +707,9 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if slot >= 1 && slot <= 4 {
             let t: Int32 = 0;
             while t <= 3 {
+                let wknRec: String = this.GetRecordStringForSlotAndTier(slot, t) + "_wkn";
+                vs.UnregisterPlayerVehicle(GarageVehicleID.Resolve(wknRec));
+                vs.EnablePlayerVehicle(wknRec, false, true);
                 let st: Int32 = 0;
                 while st <= 2 {
                     let ws: Int32 = 0;
@@ -949,6 +993,28 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func SetSlotWheelSize(slot: Int32, wheelSize: Int32) -> Void {
         if slot < 1 || slot > 4 { return; }
         this.SetFact(Cb2079Facts.SlotWheelSize(slot), Clamp(wheelSize, 0, 2));
+    }
+
+    // Per-slot Wheel Offset (-5..+5, 12mm/step -> +/-60mm; works on ALL slots 0..15 incl. Javelina)
+    public func GetSlotWheelOffset(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 15 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotWheelOffset(slot)), -5, 5);
+    }
+
+    public func SetSlotWheelOffset(slot: Int32, offsetStep: Int32) -> Void {
+        if slot < 0 || slot > 15 { return; }
+        this.SetFact(Cb2079Facts.SlotWheelOffset(slot), Clamp(offsetStep, -5, 5));
+    }
+
+    // Per-slot Tire Sidewall (Beaters 1..4: 0=NORMAL, 1=ULTRA THIN, 2=THICK, 3=OFF-ROAD KNOBBIES)
+    public func GetSlotTireSidewall(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotTireSidewall(slot)), 0, 3);
+    }
+
+    public func SetSlotTireSidewall(slot: Int32, sidewall: Int32) -> Void {
+        if slot < 1 || slot > 4 { return; }
+        this.SetFact(Cb2079Facts.SlotTireSidewall(slot), Clamp(sidewall, 0, 3));
     }
 
     // Per-slot Decals (Stock decals toggle works on all slots 0..15; custom plates on Beaters 1..4)

@@ -19,6 +19,7 @@ Scenarios.catalog = {
     "car_mods_visual_showcase",
     "neon_underglow_and_nos_purge",
     "decals_and_wheel_size_ecu",
+    "wheel_offset_and_tire_sidewalls_ecu",
     "burnout_street_race_and_ncpd_star"
 }
 
@@ -37,6 +38,7 @@ Scenarios.isDestructive = {
     car_mods_visual_showcase = true,
     neon_underglow_and_nos_purge = true,
     decals_and_wheel_size_ecu = true,
+    wheel_offset_and_tire_sidewalls_ecu = true,
     burnout_street_race_and_ncpd_star = true
 }
 
@@ -55,6 +57,7 @@ Scenarios.metadata = {
     car_mods_visual_showcase = { desc = "Daylight showcase capturing front 3/4, rear 3/4, stance, spinner, and open-hood cb2079_ecu_laptop PNGs across all 4 custom beaters" },
     neon_underglow_and_nos_purge = { desc = "Nighttime (23:30) visual QA for 4-zone RGB neon underglow, standstill NFS U2 NOS purge smoke/glow, and rear NOS exhaust glow" },
     decals_and_wheel_size_ecu = { desc = "Verify live ECU decals (stock toggle + custom plate + live U/V/ROT positioning) and wheel size (SM/STOCK/LG + _wlg physics re-summon) with visual QA PNGs" },
+    wheel_offset_and_tire_sidewalls_ecu = { desc = "Verify live Wheel Offset (-5..+5) on Hella Dub Spinner & Slot 15 Javelina plus 4 Tire Sidewall profiles (Normal/UltraThin/Thick/Off-Road Knobbies + _wkn lifted physics) via real ECU with zoomed visual QA PNGs" },
     burnout_street_race_and_ncpd_star = { desc = "Verify intersection burnout trigger, same-direction traffic vs NCPD cruiser fallback, Drag/Sprint finish, and exact +1 wanted star on beating NCPD" }
 }
 
@@ -3215,6 +3218,419 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             helpers.waitDelayStep("wait_post_street_race_calm", 1.2)
+        }
+    end
+
+    if name == "wheel_offset_and_tire_sidewalls_ecu" then
+        return {
+            helpers.waitGameplayReadyStep("wait_gameplay_ready"),
+            {
+                name = "prepare_daylight_stage_wo_tsw",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    stateSys:ResetSlotCustomFacts(3)
+                    stateSys:SetSlotWheelOffset(15, 0)
+                    garageSys:SetShowcaseTime(13, 30)
+                    if not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage() failed"
+                    end
+                    return "done", "daylight stage prepared for wheel offset & tire sidewalls"
+                end
+            },
+            helpers.waitDelayStep("wait_wo_stage_settle", 0.9),
+            {
+                name = "stage_hella_spinner_for_offset",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    if not ctx.data.stagedSpinner then
+                        ctx.data.stagedSpinner = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and v:IsAttached() and stateSys:GetSlotForRecord(v:GetRecordID()) == 3 then
+                        ctx.data.veh = v
+                        -- Kit 5 Dub Spinner at crisp front-3/4 angle so wheel poke/tuck & spinner alignment are clearly visible
+                        garageSys:StageShowcaseVehicle(v, 3, 5, 4.6, 136.0)
+                        v:ForceBrakesUntilStoppedOrFor(12.0)
+                        return "done", "Hella Kit 5 Dub Spinner staged at front-3/4"
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_hella_spinner_stream", 1.2),
+            {
+                name = "open_hood_and_ecu_for_offset",
+                fn = function(ctx, _)
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then return "abort", "Missing VehicleComponent" end
+                    if not vc:Cb2079DispatchRealHoodEvent(true) then
+                        return "abort", "Cb2079DispatchRealHoodEvent(true) failed"
+                    end
+                    return "done", "Hella hood opened"
+                end
+            },
+            helpers.waitDelayStep("wait_wo_hood_open", 0.9),
+            {
+                name = "trigger_real_ecu_wo",
+                fn = function(ctx, _)
+                    local v = ctx.data.veh
+                    if not v then return "abort", "Missing Hella" end
+                    local vc = v:GetVehicleComponent()
+                    local ecuAct = vc and vc:Cb2079FindRealHoodEcuAction() or nil
+                    if not ecuAct then return "abort", "Missing Cb2079OpenEcuLaptopAction" end
+                    if not ecuAct:Cb2079TriggerProcessRPGAction(v) then
+                        return "abort", "Cb2079TriggerProcessRPGAction failed"
+                    end
+                    return "done", "Real Hood ECU opened"
+                end
+            },
+            helpers.waitDelayStep("wait_wo_ecu_open", 0.6),
+            {
+                name = "ecu_set_offset_minus5_tuck",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not uiSys or not stateSys then return "abort", "Missing systems" end
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:IsEcuRootVisible() or uiSys:GetEcuRootOpacity() < 0.95 then
+                        return "abort", "ECU rendered UI assertion failed"
+                    end
+                    if not uiSys:InvokeEcuAction(1, 2, 0) then
+                        return "abort", "Failed to switch ECU to Tab 2 (VISUALS)"
+                    end
+                    for _ = 1, 5 do
+                        uiSys:InvokeEcuAction(27, 3, -1)
+                    end
+                    if stateSys:GetSlotWheelOffset(3) ~= -5 then
+                        return "abort", "Expected Slot 3 wheel_offset == -5, got " .. tostring(stateSys:GetSlotWheelOffset(3))
+                    end
+                    return "done", "ECU Wheel Offset set to -5 (-60mm TUCK)"
+                end
+            },
+            helpers.waitDelayStep("wait_tuck_render", 0.4),
+            helpers.requestScreenshotStep(name, "wo_hella_spinner_tuck_m5", { requireCapture = true }),
+            {
+                name = "ecu_set_offset_plus5_poke",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not uiSys or not stateSys then return "abort", "Missing systems" end
+                    uiSys:InvokeEcuAction(28, 3, 0)
+                    if stateSys:GetSlotWheelOffset(3) ~= 0 then
+                        return "abort", "Reset Wheel Offset failed"
+                    end
+                    for _ = 1, 5 do
+                        uiSys:InvokeEcuAction(27, 3, 1)
+                    end
+                    if stateSys:GetSlotWheelOffset(3) ~= 5 then
+                        return "abort", "Expected Slot 3 wheel_offset == +5, got " .. tostring(stateSys:GetSlotWheelOffset(3))
+                    end
+                    return "done", "ECU Wheel Offset set to +5 (+60mm POKE) on Hella Dub Spinner"
+                end
+            },
+            helpers.waitDelayStep("wait_poke_render", 0.4),
+            helpers.requestScreenshotStep(name, "wo_hella_spinner_poke_p5", { requireCapture = true }),
+            {
+                name = "switch_to_kit2_side_profile",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.veh
+                    if not uiSys or not garageSys or not v then return "abort", "Missing refs" end
+                    -- Reset offset to 0 and stage Kit 2 (keep SlotBodykit=0 so _wkn re-summon streams vanilla body cleanly before close-range Kit 2 swap)
+                    uiSys:InvokeEcuAction(28, 3, 0)
+                    garageSys:StageShowcaseVehicle(v, 3, 2, 4.4, 92.0)
+                    v:ForceBrakesUntilStoppedOrFor(12.0)
+                    return "done", "Hella Kit 2 staged in side-profile (waiting for appearance stream)"
+                end
+            },
+            helpers.waitDelayStep("wait_kit2_stream_settle", 1.3),
+            {
+                name = "open_popup11_and_select_normal_tire",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not uiSys then return "abort", "Missing GarageUI" end
+                    if not uiSys:InvokeEcuAction(14, 11, 0) or uiSys:GetEcuOpenPopup() ~= 11 then
+                        return "abort", "Failed to open ECU Popup 11 (TIRE SIDEWALL)"
+                    end
+                    uiSys:InvokeEcuAction(29, 3, 0)
+                    return "done", "Popup 11 open, NORMAL (1.00x) active"
+                end
+            },
+            helpers.waitDelayStep("wait_tsw_normal", 0.5),
+            helpers.requestScreenshotStep(name, "tsw_hella_normal", { requireCapture = true }),
+            {
+                name = "ecu_select_ultrathin_sidewall",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not uiSys or not stateSys then return "abort", "Missing systems" end
+                    if not uiSys:InvokeEcuAction(29, 3, 1) or stateSys:GetSlotTireSidewall(3) ~= 1 then
+                        return "abort", "Failed to select ULTRA THIN (1) sidewall"
+                    end
+                    if stateSys:GetSlotWheelSize(3) ~= 0 then
+                        return "abort", "Zero bead-gap invariant violated: wheelSize != 0 when sidewall=1"
+                    end
+                    return "done", "Selected ULTRA THIN (0.88x) via ECU Popup 11"
+                end
+            },
+            helpers.waitDelayStep("wait_tsw_thin", 0.5),
+            helpers.requestScreenshotStep(name, "tsw_hella_ultrathin", { requireCapture = true }),
+            {
+                name = "ecu_select_thick_sidewall",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not uiSys or not stateSys then return "abort", "Missing systems" end
+                    if not uiSys:InvokeEcuAction(29, 3, 2) or stateSys:GetSlotTireSidewall(3) ~= 2 then
+                        return "abort", "Failed to select THICK (2) sidewall"
+                    end
+                    return "done", "Selected THICK (1.10x) via ECU Popup 11"
+                end
+            },
+            helpers.waitDelayStep("wait_tsw_thick", 0.5),
+            helpers.requestScreenshotStep(name, "tsw_hella_thick", { requireCapture = true }),
+            {
+                name = "ecu_select_knobby_live_preview",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not uiSys or not stateSys then return "abort", "Missing systems" end
+                    if not uiSys:InvokeEcuAction(29, 3, 3) or stateSys:GetSlotTireSidewall(3) ~= 3 then
+                        return "abort", "Failed to select OFF-ROAD KNOBBIES (3) sidewall"
+                    end
+                    return "done", "Selected OFF-ROAD KNOBBIES (1.24x) live in ECU Popup 11"
+                end
+            },
+            helpers.waitDelayStep("wait_tsw_knobby_live", 0.5),
+            helpers.requestScreenshotStep(name, "tsw_hella_knobby_live", { requireCapture = true }),
+            {
+                name = "ecu_resummon_knobby_physics",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not uiSys then return "abort", "Missing GarageUI" end
+                    -- Clear old showcase Hella out of the street before re-summoning _wkn so zero collision occurs
+                    local oldV = ctx.data.veh
+                    if oldV and oldV:IsAttached() then
+                        local tp = Game.GetTeleportationFacility()
+                        if tp then
+                            local op = oldV:GetWorldPosition()
+                            tp:Teleport(oldV, Vector4.new(op.x + 80.0, op.y + 80.0, op.z + 1.0, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                        end
+                    end
+                    if garageSys then
+                        garageSys:DespawnShowcaseVehicle(3)
+                    end
+                    if not uiSys:InvokeEcuAction(26, 3, 0) then
+                        return "abort", "Failed to invoke RE-SUMMON WITH PHYSICS (Action 26) for _wkn"
+                    end
+                    return "done", "Triggered physics re-summon (_wkn)"
+                end
+            },
+            {
+                name = "wait_knobby_wkn_spawn_and_park_ai",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not uiSys or not pl then return "abort", "Missing systems" end
+                    if uiSys:IsEcuLaptopOpen() then
+                        return "wait"
+                    end
+                    if not ctx.data.woStagePos then
+                        local p0 = pl:GetWorldPosition()
+                        ctx.data.woStagePos = Vector4.new(p0.x, p0.y, p0.z, 1.0)
+                        ctx.data.woStageYaw = pl:GetWorldYaw()
+                    end
+                    local v = ctx.data.knobbyVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetPhysicsRadiusClassFromRecord(cand:GetRecordID()) == 3 then
+                            v = cand
+                            ctx.data.knobbyVeh = v
+                        else
+                            return "wait"
+                        end
+                    end
+                    -- Stand 2.5m beside _wkn Hella until summon AI hits <5m arrival, shuts off, and streams full LOD0 body!
+                    local vPos = v:GetWorldPosition()
+                    Game.GetTeleportationFacility():Teleport(
+                        pl,
+                        Vector4.new(vPos.x + 2.5, vPos.y, vPos.z + 0.3, 1.0),
+                        EulerAngles.new(0.0, 0.0, ctx.data.woStageYaw or 0.0)
+                    )
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z)
+                    if spd < 0.5 then
+                        if not ctx.data.knobbyStopT then ctx.data.knobbyStopT = ctx.stepElapsed end
+                        if (ctx.stepElapsed - ctx.data.knobbyStopT) >= 0.45 and ctx.stepElapsed >= 0.8 then
+                            return "done", string.format("_wkn Hella summon AI parked & body streamed (spd=%.2f)", spd)
+                        end
+                    else
+                        ctx.data.knobbyStopT = nil
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "return_stage_knobby_wkn",
+                fn = function(ctx, _)
+                    local v = ctx.data.knobbyVeh
+                    local pl = Game.GetPlayer()
+                    if not v or not v:IsAttached() or not pl then
+                        return "abort", "Missing _wkn Hella or player before return_stage"
+                    end
+                    if ctx.data.woStagePos then
+                        Game.GetTeleportationFacility():Teleport(
+                            pl,
+                            ctx.data.woStagePos,
+                            EulerAngles.new(0.0, 0.0, ctx.data.woStageYaw or 0.0)
+                        )
+                    end
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    return "done", "Player returned to woStagePos (separate frame before StageShowcaseVehicle)"
+                end
+            },
+            helpers.waitDelayStep("wait_knobby_player_return", 0.3),
+            {
+                name = "pose_knobby_wkn_on_stage",
+                fn = function(ctx, _)
+                    local v = ctx.data.knobbyVeh
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not v or not v:IsAttached() or not garageSys then
+                        return "abort", "Missing _wkn Hella before pose"
+                    end
+                    garageSys:StageShowcaseVehicle(v, 3, 2, 5.2, 112.0)
+                    return "done", "_wkn Hella posed dead-center at 5.2m front-side 3/4 with Kit 2"
+                end
+            },
+            helpers.waitDelayStep("wait_knobby_kit2_render", 1.6),
+            helpers.requestScreenshotStep(name, "tsw_hella_knobby_physics", { requireCapture = true }),
+            {
+                name = "spawn_and_park_ai_slot15_javelina",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local vs = Game.GetVehicleSystem()
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not vs or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.spawnedJav then
+                        ctx.data.spawnedJav = true
+                        garageSys:DespawnShowcaseVehicle(3)
+                        stateSys:SetSlotWheelOffset(15, 5)
+                        vs:EnablePlayerVehicle("Vehicle.v_sport2_quadra_type66_nomad_player", true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, TweakDBID.new("Vehicle.v_sport2_quadra_type66_nomad_player"), false)
+                        return "wait"
+                    end
+                    local v = ctx.data.javVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 15 then
+                            v = cand
+                            ctx.data.javVeh = v
+                        else
+                            return "wait"
+                        end
+                    end
+                    -- Stand 2.5m beside Slot 15 Javelina until summon AI hits <5m arrival, shuts off, and streams full LOD0 body!
+                    local vPos = v:GetWorldPosition()
+                    Game.GetTeleportationFacility():Teleport(
+                        pl,
+                        Vector4.new(vPos.x + 2.5, vPos.y, vPos.z + 0.3, 1.0),
+                        EulerAngles.new(0.0, 0.0, ctx.data.woStageYaw or 0.0)
+                    )
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z)
+                    if spd < 0.5 then
+                        if not ctx.data.javStopT then ctx.data.javStopT = ctx.stepElapsed end
+                        if (ctx.stepElapsed - ctx.data.javStopT) >= 0.45 and ctx.stepElapsed >= 0.8 then
+                            if stateSys:GetSlotWheelOffset(15) ~= 5 then
+                                return "abort", "Slot 15 Javelina wheel_offset did not persist"
+                            end
+                            return "done", string.format("Slot 15 Javelina summon AI parked & body streamed (spd=%.2f)", spd)
+                        end
+                    else
+                        ctx.data.javStopT = nil
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "return_stage_javelina",
+                fn = function(ctx, _)
+                    local v = ctx.data.javVeh
+                    local pl = Game.GetPlayer()
+                    if not v or not v:IsAttached() or not pl then
+                        return "abort", "Missing Slot 15 Javelina or player before return_stage"
+                    end
+                    if ctx.data.woStagePos then
+                        Game.GetTeleportationFacility():Teleport(
+                            pl,
+                            ctx.data.woStagePos,
+                            EulerAngles.new(0.0, 0.0, ctx.data.woStageYaw or 0.0)
+                        )
+                    end
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    return "done", "Player returned to woStagePos (separate frame before Javelina pose)"
+                end
+            },
+            helpers.waitDelayStep("wait_javelina_player_return", 0.3),
+            {
+                name = "pose_javelina_on_stage",
+                fn = function(ctx, _)
+                    local v = ctx.data.javVeh
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not v or not v:IsAttached() or not garageSys then
+                        return "abort", "Missing Slot 15 Javelina before pose"
+                    end
+                    garageSys:StageShowcaseVehicle(v, 15, -1, 4.8, 132.0)
+                    garageSys:ApplyWheelStanceToVehicle(v, 0, 5)
+                    return "done", "Slot 15 Javelina posed dead-center at 4.8m front-3/4 with +5 (+60mm) offset"
+                end
+            },
+            helpers.waitDelayStep("wait_javelina_render", 1.2),
+            helpers.requestScreenshotStep(name, "wo_javelina_poke_p5", { requireCapture = true }),
+            {
+                name = "cleanup_wo_tsw_scenario",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if garageSys then
+                        garageSys:DespawnShowcaseVehicle(3)
+                        garageSys:DespawnShowcaseVehicle(15)
+                    end
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(3)
+                        stateSys:SetSlotWheelOffset(15, 0)
+                    end
+                    ctx.data.veh = nil
+                    ctx.data.knobbyVeh = nil
+                    ctx.data.javVeh = nil
+                    return "done", "Cleaned up wheel offset & tire sidewall scenario and despawned Slot 3 + Slot 15"
+                end
+            },
+            helpers.waitDelayStep("wait_post_wo_tsw", 0.8)
         }
     end
 

@@ -162,6 +162,85 @@ Cb2079.WheelDimensions_Hozuki_Large:
   backPreset: Cb2079.WheelDimBack_Hozuki_Large
 
 # ===========================================================================
+# 1b. Per-Chassis Off-Road Knobby Wheel Dimension Presets (1.24x Visual-Matched)
+# ===========================================================================
+Cb2079.WheelDimFront_MaiMai_Knobby:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.288
+  rimRadius: 0.165
+  tireWidth: 0.225
+  wheelOffset: -0.03
+
+Cb2079.WheelDimBack_MaiMai_Knobby:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.288
+  rimRadius: 0.165
+  tireWidth: 0.225
+  wheelOffset: 0.0
+
+Cb2079.WheelDimensions_MaiMai_Knobby:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_MaiMai_Knobby
+  backPreset: Cb2079.WheelDimBack_MaiMai_Knobby
+
+Cb2079.WheelDimFront_Galena_Knobby:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.426
+  rimRadius: 0.240
+  tireWidth: 0.270
+  wheelOffset: 0.06
+
+Cb2079.WheelDimBack_Galena_Knobby:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.426
+  rimRadius: 0.240
+  tireWidth: 0.380
+  wheelOffset: 0.07
+
+Cb2079.WheelDimensions_Galena_Knobby:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Galena_Knobby
+  backPreset: Cb2079.WheelDimBack_Galena_Knobby
+
+Cb2079.WheelDimFront_Hella_Knobby:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.455
+  rimRadius: 0.240
+  tireWidth: 0.320
+  wheelOffset: 0.06
+
+Cb2079.WheelDimBack_Hella_Knobby:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.455
+  rimRadius: 0.240
+  tireWidth: 0.410
+  wheelOffset: 0.07
+
+Cb2079.WheelDimensions_Hella_Knobby:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Hella_Knobby
+  backPreset: Cb2079.WheelDimBack_Hella_Knobby
+
+Cb2079.WheelDimFront_Hozuki_Knobby:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.446
+  rimRadius: 0.260
+  tireWidth: 0.295
+  wheelOffset: 0.05
+
+Cb2079.WheelDimBack_Hozuki_Knobby:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.446
+  rimRadius: 0.260
+  tireWidth: 0.315
+  wheelOffset: 0.06
+
+Cb2079.WheelDimensions_Hozuki_Knobby:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_Hozuki_Knobby
+  backPreset: Cb2079.WheelDimBack_Hozuki_Knobby
+
+# ===========================================================================
 # 2. Slammed + Large Fender Clearance Wheel Setup (-0.025 vs -0.055, droop >= 0.10)
 # ===========================================================================
 Cb2079.WheelSetup_FrontSharp_Slammed_Large:
@@ -624,7 +703,74 @@ Vehicle.cb2079_hozuki_t3_lifted_wlg:
   vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Large
 
 # ===========================================================================
-# 4. Register All 96 Wheel-Size Ownable Records in Vehicle.vehicle_list.list
+# 3b. 16 Off-Road Knobby Vehicle Records (4 Beaters x 4 Tiers, Built-In Lifted)
+# ===========================================================================
+Vehicle.cb2079_maimai_t0_wkn:
+  $base: Vehicle.cb2079_maimai_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Knobby
+
+Vehicle.cb2079_maimai_t1_wkn:
+  $base: Vehicle.cb2079_maimai_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Knobby
+
+Vehicle.cb2079_maimai_t2_wkn:
+  $base: Vehicle.cb2079_maimai_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Knobby
+
+Vehicle.cb2079_maimai_t3_wkn:
+  $base: Vehicle.cb2079_maimai_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_MaiMai_Knobby
+
+Vehicle.cb2079_galena_t0_wkn:
+  $base: Vehicle.cb2079_galena_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Knobby
+
+Vehicle.cb2079_galena_t1_wkn:
+  $base: Vehicle.cb2079_galena_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Knobby
+
+Vehicle.cb2079_galena_t2_wkn:
+  $base: Vehicle.cb2079_galena_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Knobby
+
+Vehicle.cb2079_galena_t3_wkn:
+  $base: Vehicle.cb2079_galena_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Galena_Knobby
+
+Vehicle.cb2079_hella_t0_wkn:
+  $base: Vehicle.cb2079_hella_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Knobby
+
+Vehicle.cb2079_hella_t1_wkn:
+  $base: Vehicle.cb2079_hella_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Knobby
+
+Vehicle.cb2079_hella_t2_wkn:
+  $base: Vehicle.cb2079_hella_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Knobby
+
+Vehicle.cb2079_hella_t3_wkn:
+  $base: Vehicle.cb2079_hella_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hella_Knobby
+
+Vehicle.cb2079_hozuki_t0_wkn:
+  $base: Vehicle.cb2079_hozuki_t0_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Knobby
+
+Vehicle.cb2079_hozuki_t1_wkn:
+  $base: Vehicle.cb2079_hozuki_t1_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Knobby
+
+Vehicle.cb2079_hozuki_t2_wkn:
+  $base: Vehicle.cb2079_hozuki_t2_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Knobby
+
+Vehicle.cb2079_hozuki_t3_wkn:
+  $base: Vehicle.cb2079_hozuki_t3_lifted
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_Hozuki_Knobby
+
+# ===========================================================================
+# 4. Register All 112 Wheel-Size & Knobby Ownable Records in Vehicle.vehicle_list.list
 # ===========================================================================
 Vehicle.vehicle_list.list:
   - !append-once Vehicle.cb2079_maimai_t0_wsm
@@ -723,3 +869,19 @@ Vehicle.vehicle_list.list:
   - !append-once Vehicle.cb2079_hozuki_t3_slammed_wlg
   - !append-once Vehicle.cb2079_hozuki_t3_lifted_wsm
   - !append-once Vehicle.cb2079_hozuki_t3_lifted_wlg
+  - !append-once Vehicle.cb2079_maimai_t0_wkn
+  - !append-once Vehicle.cb2079_maimai_t1_wkn
+  - !append-once Vehicle.cb2079_maimai_t2_wkn
+  - !append-once Vehicle.cb2079_maimai_t3_wkn
+  - !append-once Vehicle.cb2079_galena_t0_wkn
+  - !append-once Vehicle.cb2079_galena_t1_wkn
+  - !append-once Vehicle.cb2079_galena_t2_wkn
+  - !append-once Vehicle.cb2079_galena_t3_wkn
+  - !append-once Vehicle.cb2079_hella_t0_wkn
+  - !append-once Vehicle.cb2079_hella_t1_wkn
+  - !append-once Vehicle.cb2079_hella_t2_wkn
+  - !append-once Vehicle.cb2079_hella_t3_wkn
+  - !append-once Vehicle.cb2079_hozuki_t0_wkn
+  - !append-once Vehicle.cb2079_hozuki_t1_wkn
+  - !append-once Vehicle.cb2079_hozuki_t2_wkn
+  - !append-once Vehicle.cb2079_hozuki_t3_wkn

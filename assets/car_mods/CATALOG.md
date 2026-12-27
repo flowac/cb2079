@@ -78,6 +78,8 @@ All 4 beaters, 4 reusable wheels, and the toggleable engine-bay ECU laptop prop 
 - **Reusable Wheel & Two-Piece Spinner Pack** (`build_wheels_pack.py` & `build_spinner_wheels.py`, QA: `wheels_pack_render.png`, `spinner_wheels_render.png`, `spinner_fitment_check.png`):
   - One-piece rims: `wheel_01_te37.mesh`, `wheel_02_mesh.mesh`, `wheel_03_tuner10.mesh`, `wheel_04_turbofan.mesh`
   - Two-piece free-spinning rims (`cb2079_spinner_{fl,fr,bl,br}` on `brake_*` slots, `0.002 mm` concentricity): `wheel_05_dub_{barrel,spinner}.mesh`, `wheel_06_cyber_{barrel,spinner}.mesh`
+- **Reusable Tire Sidewall & Off-Road Knobby Pack** (`build_tire_sidewalls_pack.py`, QA: `tire_sidewalls_pack_render.png`):
+  - 3 custom profiles + 3 matched low-poly shadow cylinders (anchored to exact `0.267 m` Quartz bead, `cb2079_tsw_{thin,thick,knob}_{fl,fr,bl,br}` & `cb2079_tswsh_*` across all 24 `.app`s): `tire_01_ultrathin{,_shadow}.mesh` (`0.88x`), `tire_02_thick{,_shadow}.mesh` (`1.10x`), `tire_03_knobby{,_shadow}.mesh` (`1.24x` with 28-pitch 3D mud lugs & sidewall biters).
 - **Slot 1 — Makigai MaiMai P126** (`build_maimai_kits.py`, QA: `maimai_touge_widebody_{turnaround,clearance}.png`, worst steer/bump clearance `14.5 mm`):
   - Meshes: `cb2079_maimai_spoiler_02_gt_wing`, `cb2079_maimai_spoiler_01_ducktail`, `cb2079_maimai_aero_02_touge_widebody`
   - Appearances (`v_standard2_makigai_maimai_01_basic_01.ent`): `cb2079_maimai_touge_te37` (clean GT-wing-only silhouette), `cb2079_maimai_street_ducktail`, `cb2079_maimai_tuner_gt`, `cb2079_maimai_cyber_turbo`, `cb2079_maimai_dub_spinner`
