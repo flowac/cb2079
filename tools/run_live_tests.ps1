@@ -152,6 +152,7 @@ function Assert-DestructiveGate {
 }
 
 function Test-ProcessHangState {
+    [CmdletBinding()]
     param(
         [bool]$IsResponding,
         [double]$UnresponsiveSec,
@@ -477,8 +478,10 @@ function Invoke-CetRpc {
                 $hbMtime = if ([System.IO.File]::Exists($readyPath)) { [System.IO.File]::GetLastWriteTimeUtc($readyPath) } else { [DateTime]::MinValue }
                 if ($hbMtime -gt $hangLastProgressUtc) { $hangLastProgressUtc = $hbMtime }
                 $stalledSec = ([DateTime]::UtcNow - $hangLastProgressUtc).TotalSeconds
-                if (Test-ProcessHangState -IsResponding $GameProc.Responding -CpuDeltaSec 0.0 -HeartbeatAgeSec $stalledSec -ThresholdSec $HangThresholdSec) {
-                    throw "Process hang detected (stalled $([math]::Round($stalledSec, 1))s >= ${HangThresholdSec}s) during RPC action '$($Payload['action'])'."
+                $unrespSec = if (-not $GameProc.Responding) { $stalledSec } else { 0.0 }
+                $hangState = Test-ProcessHangState -IsResponding $GameProc.Responding -UnresponsiveSec $unrespSec -CheckHeartbeat $true -HeartbeatAgeSec $stalledSec -ThresholdSec $HangThresholdSec
+                if ($hangState.IsHung) {
+                    throw "Process hang detected ($($hangState.Reason)) during RPC action '$($Payload['action'])'."
                 }
             } catch {
                 if ($_.Exception.Message -match 'hang detected') { throw }
