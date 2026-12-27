@@ -6,7 +6,7 @@ Read only the doc(s) relevant to your task before planning, auditing, or editing
 - `docs/BLENDER_CHAR_STEERING.md` - Blender MCP + WolvenKit CP2077 character, hair, outfit, ragdoll stress-test, and packing steering rules.
 - `docs/CAR_VISUAL_MOD_DESIGN.md` - Blender + WolvenKit CP2077 (Patch 2.51) custom vehicle visual mod design guide (reusable wheel packs, CrystalCoat widebody aero, steer/bump clearance gates, CR2W crash guards).
 - `docs/VOICE_TTS_LEARNINGS.md` - Offline Qwen3-TTS VoiceDesign and FFmpeg Wwise voice mastering learnings.
-- `skills/` & `agents/` & `rules/AGENTS.md` - Portable Antigravity skills (`cp2077-blender-char`, `cp2077-blender-car`, `pi`, `audio-engineering`, `git-identity-scrub`, `macos-disk-sweep`) and `/pi` Swarm stage agent specs (`ingest`, `plan`, `red-team`, `author`, `verify`).
+- `../cp-devkit/{skills,agents,rules}` - Canonical portable Antigravity skills (`cp2077-blender-char`, `cp2077-blender-car`, `pi`, `audio-engineering`, `git-identity-scrub`, `macos-disk-sweep`) and `/pi` Swarm stage agent specs (`ingest`, `plan`, `red-team`, `author`, `verify`).
 
 ## 1. Non-Negotiable Patch 2.51 Guardrails
 

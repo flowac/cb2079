@@ -1,6 +1,6 @@
 # Cyberpunk 2077 - `cb2079`
 
-Modding workspace, REDengine (Patch 2.51) engineering learnings, and portable Antigravity skills/agents bundle for **Cyberpunk 2077 (Patch 2.51)**.
+Modding workspace and REDengine (Patch 2.51) engineering learnings for **Cyberpunk 2077 (Patch 2.51)** (portable Antigravity `skills/`, `agents/`, and `rules/` live in the sibling `../cp-devkit` repo).
 
 ## Target Mod Stack (Patch 2.51)
 
@@ -22,14 +22,7 @@ Modding workspace, REDengine (Patch 2.51) engineering learnings, and portable An
 | `tools/deploy_to_gamedir.ps1` | Guarded, content-hashed mod deployment helper for `<GameDir>` with broker `HUMAN_PAUSE`/cooldown guards, stale-archive cleanup, and CET state preservation. |
 | `tools/init_vanilla_cache.ps1` | Populates and verifies the immutable `%LOCALAPPDATA%\cp_broker\vanilla_251_cache` for offline REDscript compilation. |
 | `tools/test_cp_lock.ps1` | Self-contained, sandboxed offline test suite for `cp_lock.ps1`, `deploy_to_gamedir.ps1`, and `init_vanilla_cache.ps1`. |
-| `rules/AGENTS.md` | Global task routing rules for domain skills and `/pi` Swarm pipeline. |
-| `agents/*.md` | Swarm stage agent role specs (`ingest`, `plan`, `red-team`, `author`, `verify`). |
-| `skills/cp2077-blender-char/` | End-to-end Blender MCP + WolvenKit CP2077 character, hair, outfit, UV baking, and exoskeleton authoring skill. |
-| `skills/cp2077-blender-car/` | End-to-end Blender (`bpy`/MCP) + WolvenKit CP2077 custom vehicle visual mod authoring skill. |
-| `skills/pi/` | Master orchestrator skill for the 5-stage Swarm coding pipeline (`ingest -> plan [-> red-team] -> author <-> verify`). |
-| `skills/audio-engineering/` | Diagnostic-first audio restoration, mixing, mastering, and DJ mix skill (`SKILL.md` + `references/audio-playbooks.md`). |
-| `skills/git-identity-scrub/` | Non-squashing Git author/committer identity and privacy leak audit/scrub skill. |
-| `skills/macos-disk-sweep/` | Read-only macOS disk audit and guided cleanup skill. |
+| `../cp-devkit/{skills,agents,rules}` | Canonical sibling repo hosting portable Antigravity skills, `/pi` Swarm agent specs, and global routing rules. |
 
 ## Shared Host Timeshare (`tools/cp_lock.ps1`)
 
