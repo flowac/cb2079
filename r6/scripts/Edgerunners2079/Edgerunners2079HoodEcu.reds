@@ -4,9 +4,20 @@ module Edgerunners2079
 // Player-Car Hood Alarm Suppression, and Future 3D Prop Hook (cb2079_ecu_laptop)
 
 public class Cb2079OpenEcuLaptopAction extends ActionBool {
-    public func SetProperties() -> Void {
-        this.actionName = n"Cb2079OpenEcuHood";
-        this.prop = DeviceActionPropertyFunctions.SetUpProperty_Bool(this.actionName, true, n"LocKey#23293", n"LocKey#23293");
+    private let m_useTrunkFallback: Bool;
+
+    public func SetProperties(useTrunkFallback: Bool) -> Void {
+        this.m_useTrunkFallback = useTrunkFallback;
+        this.actionName = useTrunkFallback ? n"Cb2079OpenEcuTrunk" : n"Cb2079OpenEcuHood";
+        this.prop = DeviceActionPropertyFunctions.SetUpProperty_Bool(this.actionName, true, n"LocKey#Edgerunners2079_OpenEcuLaptop", n"LocKey#Edgerunners2079_OpenEcuLaptop");
+    }
+
+    public func GetTweakDBChoiceRecord() -> String {
+        return this.m_useTrunkFallback ? "Cb2079OpenEcuTrunk" : "Cb2079OpenEcuHood";
+    }
+
+    public func GetTweakDBChoiceID() -> TweakDBID {
+        return this.m_useTrunkFallback ? t"Interactions.Cb2079OpenEcuTrunk" : t"Interactions.Cb2079OpenEcuHood";
     }
 
     public func Cb2079SetPromptCaption(label: String) -> Void {
@@ -51,18 +62,6 @@ public class Cb2079OpenEcuLaptopAction extends ActionBool {
     }
 }
 
-@wrapMethod(interactionItemLogicController)
-private func SetLabel(data: script_ref<InteractionChoiceData>, isItemBroken: Bool) -> Void {
-    wrappedMethod(data, isItemBroken);
-    if !isItemBroken && ArraySize(Deref(data).data) > 0 {
-        let act: ref<DeviceAction> = FromVariant<ref<DeviceAction>>(Deref(data).data[0]);
-        if IsDefined(act as Cb2079OpenEcuLaptopAction) {
-            inkTextRef.SetText(this.m_label, "Open ECU Laptop");
-            inkTextRef.SetText(this.m_labelFail, "Open ECU Laptop");
-        }
-    }
-}
-
 @addMethod(VehicleComponentPS)
 public func Cb2079IsEcuEligible() -> Bool {
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
@@ -83,11 +82,13 @@ private func ActionCb2079OpenEcuLaptop(useTrunkFallback: Bool) -> ref<Cb2079Open
     let action: ref<Cb2079OpenEcuLaptopAction> = new Cb2079OpenEcuLaptopAction();
     action.clearanceLevel = DefaultActionsParametersHolder.GetInteractiveClearance();
     action.SetUp(this);
-    action.SetProperties();
+    action.SetProperties(useTrunkFallback);
     action.AddDeviceName(this.GetDeviceName());
     let empty: array<ref<DeviceAction>>;
     let recName: String = useTrunkFallback ? "Cb2079OpenEcuTrunk" : "Cb2079OpenEcuHood";
-    action.CreateInteraction(empty, recName);
+    let recID: TweakDBID = useTrunkFallback ? t"Interactions.Cb2079OpenEcuTrunk" : t"Interactions.Cb2079OpenEcuHood";
+    action.CreateInteraction(empty, recName, recID);
+    action.interactionChoice.choiceMetaData.tweakDBName = recName;
     action.Cb2079SetPromptCaption("Open ECU Laptop");
     return action;
 }
@@ -106,7 +107,13 @@ public func GetHoodActions(actions: script_ref<array<ref<DeviceAction>>>, const 
     if Equals(this.GetDoorInteractionState(EVehicleDoor.hood), VehicleDoorInteractionState.Disabled) {
         return;
     }
-    if Equals(this.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Open) {
+    let hoodState: VehicleDoorState = this.GetDoorState(EVehicleDoor.hood);
+    if Equals(hoodState, VehicleDoorState.Detached) {
+        return;
+    }
+    let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(owner.GetGame());
+    let requireHood: Bool = IsDefined(stateSys) && stateSys.IsHoodRequiredForEcu();
+    if !requireHood || Equals(hoodState, VehicleDoorState.Open) {
         ArrayPush(Deref(actions), this.ActionCb2079OpenEcuLaptop(false));
     }
 }
@@ -142,12 +149,6 @@ public func OnOpenHood(evt: ref<VehicleOpenHood>) -> EntityNotificationType {
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
     if IsDefined(owner) && (this.GetIsPlayerVehicle() || owner.IsPlayerVehicle()) {
         this.SetDoorState(EVehicleDoor.hood, VehicleDoorState.Open, false);
-        if !Cb2079QuestExemptions.IsExemptVehicleObject(owner) {
-            let vc: ref<VehicleComponent> = owner.GetVehicleComponent();
-            if IsDefined(vc) {
-                vc.Cb2079SetEcuLaptopVisible(true);
-            }
-        }
         return EntityNotificationType.SendThisEventToEntity;
     }
     return wrappedMethod(evt);
@@ -159,10 +160,6 @@ public func OnCloseHood(evt: ref<VehicleCloseHood>) -> EntityNotificationType {
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
     if IsDefined(owner) && (this.GetIsPlayerVehicle() || owner.IsPlayerVehicle()) {
         this.SetDoorState(EVehicleDoor.hood, VehicleDoorState.Closed, false);
-        let vc: ref<VehicleComponent> = owner.GetVehicleComponent();
-        if IsDefined(vc) {
-            vc.Cb2079SetEcuLaptopVisible(false);
-        }
         return EntityNotificationType.SendThisEventToEntity;
     }
     return wrappedMethod(evt);
@@ -248,7 +245,7 @@ public func Cb2079FindRealHoodEcuAction() -> ref<Cb2079OpenEcuLaptopAction> {
 protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
-    if IsDefined(veh) {
+    if IsDefined(veh) && veh.IsAttached() {
         let ps: ref<VehicleComponentPS> = this.GetPS();
         let isPlayerCar: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
         if isPlayerCar && !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
@@ -261,12 +258,16 @@ protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
 @wrapMethod(VehicleComponent)
 protected cb func OnCloseHood(evt: ref<VehicleCloseHood>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
-    this.Cb2079SetEcuLaptopVisible(false);
     let veh: ref<VehicleObject> = this.GetVehicle();
-    if IsDefined(veh) {
-        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(veh.GetGame());
-        if IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() && Equals(uiSys.GetEcuLaptopVehicle(), veh) {
-            uiSys.CloseEcuLaptop();
+    if IsDefined(veh) && veh.IsAttached() {
+        this.Cb2079SetEcuLaptopVisible(false);
+        let gi: GameInstance = veh.GetGame();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(stateSys) && stateSys.IsHoodRequiredForEcu() {
+            let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+            if IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() && Equals(uiSys.GetEcuLaptopVehicle(), veh) {
+                uiSys.CloseEcuLaptop();
+            }
         }
     }
     return ret;

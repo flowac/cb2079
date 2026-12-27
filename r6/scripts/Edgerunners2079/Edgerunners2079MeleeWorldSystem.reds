@@ -27,7 +27,12 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
         this.m_delayGen += 1;
         ArrayClear(this.m_pendingNpcs);
         ArrayClear(this.m_convertedNpcs);
-        let player: ref<PlayerPuppet> = GetPlayer(this.GetGameInstance());
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if !IsDefined(stateSys) || !stateSys.IsMeleeOnlyEnabled() {
+            return;
+        }
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
         if IsDefined(player) {
             this.StripPlayerAmmoOneShot(player);
         }
@@ -41,6 +46,10 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
 
     public func StripPlayerAmmoOneShot(player: ref<PlayerPuppet>) -> Void {
         let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if !IsDefined(stateSys) || !stateSys.IsMeleeOnlyEnabled() {
+            return;
+        }
         if !IsDefined(player) || Cb2079QuestExemptions.IsExemptSceneForCombat(gi, player) {
             return;
         }
@@ -80,6 +89,10 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
         if !IsDefined(request) {
             return;
         }
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || !stateSys.IsMeleeOnlyEnabled() {
+            return;
+        }
         let eid: EntityID = request.entityId;
         if ArrayContains(this.m_pendingNpcs, eid) || ArrayContains(this.m_convertedNpcs, eid) {
             return;
@@ -108,6 +121,11 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
             return;
         }
         ArrayRemove(this.m_pendingNpcs, entityId);
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if !IsDefined(stateSys) || !stateSys.IsMeleeOnlyEnabled() {
+            return;
+        }
         let npc: ref<NPCPuppet> = npcRef;
         if !IsDefined(npc) || !npc.IsAttached() || npc.IsDead() {
             return;
@@ -115,7 +133,6 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
         if Cb2079QuestExemptions.IsExemptNpc(npc) {
             return;
         }
-        let gi: GameInstance = this.GetGameInstance();
         let ts: ref<TransactionSystem> = GameInstance.GetTransactionSystem(gi);
         if !IsDefined(ts) {
             return;
@@ -198,18 +215,22 @@ public class Edgerunners2079MeleeWorldSystem extends ScriptableSystem {
     }
 }
 
-// One-shot ammo strip on player attach
+// One-shot ammo strip on player attach (gated by cb2079_melee_only)
 @wrapMethod(PlayerPuppet)
 protected cb func OnGameAttached() -> Bool {
     let ret: Bool = wrappedMethod();
-    let meleeSys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(this.GetGame());
-    if IsDefined(meleeSys) {
-        meleeSys.StripPlayerAmmoOneShot(this);
+    let gi: GameInstance = this.GetGame();
+    let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+    if IsDefined(stateSys) && stateSys.IsMeleeOnlyEnabled() {
+        let meleeSys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(gi);
+        if IsDefined(meleeSys) {
+            meleeSys.StripPlayerAmmoOneShot(this);
+        }
     }
     return ret;
 }
 
-// Block ranged weapons in player equipment system outside exempt scenes (preserves Sandevistan/Berserk/Overclock)
+// Block ranged weapons in player equipment system outside exempt scenes when melee-only is enabled
 @wrapMethod(EquipmentSystemPlayerData)
 public final func CheckWeaponAgainstGameplayRestrictions(weaponItem: ItemID, opt suppressDriverWarnings: Bool, opt isLeftWeapon: Bool) -> Bool {
     let allowed: Bool = wrappedMethod(weaponItem, suppressDriverWarnings, isLeftWeapon);
@@ -217,20 +238,28 @@ public final func CheckWeaponAgainstGameplayRestrictions(weaponItem: ItemID, opt
         return false;
     }
     let owner: ref<PlayerPuppet> = this.m_owner as PlayerPuppet;
-    if IsDefined(owner) && !Cb2079QuestExemptions.IsExemptSceneForCombat(owner.GetGame(), owner) {
-        if WeaponObject.IsRanged(weaponItem) {
-            return false;
+    if IsDefined(owner) {
+        let gi: GameInstance = owner.GetGame();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(stateSys) && stateSys.IsMeleeOnlyEnabled() && !Cb2079QuestExemptions.IsExemptSceneForCombat(gi, owner) {
+            if WeaponObject.IsRanged(weaponItem) {
+                return false;
+            }
         }
     }
     return true;
 }
 
-// Block DriverCombat firearms & mounted vehicle weapons outside exempt scenes
+// Block DriverCombat firearms & mounted vehicle weapons outside exempt scenes when melee-only is enabled
 @wrapMethod(DriverCombatFirearmsDecisions)
 public const func ToDrive(const stateContext: ref<StateContext>, const scriptInterface: ref<StateGameScriptInterface>) -> Bool {
     let player: ref<PlayerPuppet> = scriptInterface.executionOwner as PlayerPuppet;
-    if IsDefined(player) && !Cb2079QuestExemptions.IsExemptSceneForCombat(scriptInterface.GetGame(), player) {
-        return true;
+    if IsDefined(player) {
+        let gi: GameInstance = scriptInterface.GetGame();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(stateSys) && stateSys.IsMeleeOnlyEnabled() && !Cb2079QuestExemptions.IsExemptSceneForCombat(gi, player) {
+            return true;
+        }
     }
     return wrappedMethod(stateContext, scriptInterface);
 }
@@ -238,8 +267,12 @@ public const func ToDrive(const stateContext: ref<StateContext>, const scriptInt
 @wrapMethod(DriverCombatMountedWeaponsDecisions)
 public const func ToDrive(const stateContext: ref<StateContext>, const scriptInterface: ref<StateGameScriptInterface>) -> Bool {
     let player: ref<PlayerPuppet> = scriptInterface.executionOwner as PlayerPuppet;
-    if IsDefined(player) && !Cb2079QuestExemptions.IsExemptSceneForCombat(scriptInterface.GetGame(), player) {
-        return true;
+    if IsDefined(player) {
+        let gi: GameInstance = scriptInterface.GetGame();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(stateSys) && stateSys.IsMeleeOnlyEnabled() && !Cb2079QuestExemptions.IsExemptSceneForCombat(gi, player) {
+            return true;
+        }
     }
     return wrappedMethod(stateContext, scriptInterface);
 }
@@ -248,13 +281,17 @@ public const func ToDrive(const stateContext: ref<StateContext>, const scriptInt
 @wrapMethod(NPCPuppet)
 protected cb func OnGameAttached() -> Bool {
     let ret: Bool = wrappedMethod();
-    if Equals(this.GetNPCType(), gamedataNPCType.Human) && !Cb2079QuestExemptions.IsExemptNpc(this) {
-        let sys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(this.GetGame());
-        if IsDefined(sys) {
-            let req: ref<Cb2079NpcMeleeConvertRequest> = new Cb2079NpcMeleeConvertRequest();
-            req.npc = this;
-            req.entityId = this.GetEntityID();
-            sys.QueueRequest(req);
+    let gi: GameInstance = this.GetGame();
+    let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+    if IsDefined(stateSys) && stateSys.IsMeleeOnlyEnabled() {
+        if Equals(this.GetNPCType(), gamedataNPCType.Human) && !Cb2079QuestExemptions.IsExemptNpc(this) {
+            let sys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(gi);
+            if IsDefined(sys) {
+                let req: ref<Cb2079NpcMeleeConvertRequest> = new Cb2079NpcMeleeConvertRequest();
+                req.npc = this;
+                req.entityId = this.GetEntityID();
+                sys.QueueRequest(req);
+            }
         }
     }
     return ret;
@@ -264,13 +301,17 @@ protected cb func OnGameAttached() -> Bool {
 protected cb func OnItemAddedToSlot(evt: ref<ItemAddedToSlot>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     if IsDefined(evt) && WeaponObject.IsRanged(evt.GetItemID()) {
-        if Equals(this.GetNPCType(), gamedataNPCType.Human) && !Cb2079QuestExemptions.IsExemptNpc(this) {
-            let sys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(this.GetGame());
-            if IsDefined(sys) {
-                let req: ref<Cb2079NpcMeleeConvertRequest> = new Cb2079NpcMeleeConvertRequest();
-                req.npc = this;
-                req.entityId = this.GetEntityID();
-                sys.QueueRequest(req);
+        let gi: GameInstance = this.GetGame();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(stateSys) && stateSys.IsMeleeOnlyEnabled() {
+            if Equals(this.GetNPCType(), gamedataNPCType.Human) && !Cb2079QuestExemptions.IsExemptNpc(this) {
+                let sys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(gi);
+                if IsDefined(sys) {
+                    let req: ref<Cb2079NpcMeleeConvertRequest> = new Cb2079NpcMeleeConvertRequest();
+                    req.npc = this;
+                    req.entityId = this.GetEntityID();
+                    sys.QueueRequest(req);
+                }
             }
         }
     }

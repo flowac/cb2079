@@ -1042,6 +1042,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
             return false;
         }
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || !stateSys.IsHoodRequiredForEcu() {
+            return true;
+        }
         let hoodNoInteract: Bool = veh.MatchVisualTag(n"NoHood")
             || Equals(ps.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Detached)
             || Equals(ps.GetDoorInteractionState(EVehicleDoor.hood), VehicleDoorInteractionState.Disabled);

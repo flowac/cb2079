@@ -738,6 +738,14 @@ private func Cb2079RenderShopPage() -> Void {
         let chaseLabel: String = chaseCamOn ? "[NFS CHASE CAM: ON]" : "[NFS CHASE CAM: OFF]";
         this.Cb2079AddButton(root, chaseLabel, 780.0, 504.0, 470.0, 40.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 33, 0, 0);
         if chaseCamOn { this.Cb2079AddOutline(root, 780.0, 504.0, 470.0, 40.0, 2.0, cyan); }
+        let requireHoodOn: Bool = stateSys.IsHoodRequiredForEcu();
+        let requireHoodLabel: String = requireHoodOn ? "[ECU REQUIRE HOOD: ON]" : "[ECU REQUIRE HOOD: OFF]";
+        this.Cb2079AddButton(root, requireHoodLabel, 380.0, 556.0, 424.0, 40.0, requireHoodOn ? activeBg : btnBg, requireHoodOn ? yellow : white, 34, 0, 0);
+        if requireHoodOn { this.Cb2079AddOutline(root, 380.0, 556.0, 424.0, 40.0, 2.0, yellow); }
+        let meleeOnlyOn: Bool = stateSys.IsMeleeOnlyEnabled();
+        let meleeOnlyLabel: String = meleeOnlyOn ? "[MELEE-ONLY WORLD: ON]" : "[MELEE-ONLY WORLD: OFF]";
+        this.Cb2079AddButton(root, meleeOnlyLabel, 826.0, 556.0, 424.0, 40.0, meleeOnlyOn ? activeBg : btnBg, meleeOnlyOn ? yellow : white, 35, 0, 0);
+        if meleeOnlyOn { this.Cb2079AddOutline(root, 826.0, 556.0, 424.0, 40.0, 2.0, yellow); }
     } else if this.m_cb2079SelectedTab == 4 {
         // Tab 4: NCPD CrimeNet Police Violations DB & Rolling 5-Case Rap Sheet
         let muted: HDRColor = this.Cb2079MakeColor(0.62, 0.70, 0.78, 1.0);
@@ -1108,6 +1116,29 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
                 let nextCam: Bool = !stateSys.IsChaseCamAutoFollow();
                 stateSys.SetChaseCamAutoFollow(nextCam);
                 this.m_cb2079ToastMsg = nextCam ? "NFS CHASE FOLLOW CAMERA: ON (SMOOTH AUTO-ALIGN)" : "NFS CHASE FOLLOW CAMERA: OFF (MANUAL FREE-LOOK)";
+            }
+            break;
+        case 34:
+            if IsDefined(stateSys) {
+                let nextReqHood: Bool = !stateSys.IsHoodRequiredForEcu();
+                stateSys.SetHoodRequiredForEcu(nextReqHood);
+                this.m_cb2079ToastMsg = nextReqHood ? "ECU REQUIRE HOOD: ON (MUST OPEN HOOD/TRUNK FIRST)" : "ECU REQUIRE HOOD: OFF (ALWAYS AVAILABLE NEAR CAR)";
+            }
+            break;
+        case 35:
+            if IsDefined(stateSys) {
+                let nextMelee: Bool = !stateSys.IsMeleeOnlyEnabled();
+                stateSys.SetMeleeOnlyEnabled(nextMelee);
+                if nextMelee {
+                    let meleeSys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(gi);
+                    let player: ref<PlayerPuppet> = GetPlayer(gi);
+                    if IsDefined(meleeSys) && IsDefined(player) {
+                        meleeSys.StripPlayerAmmoOneShot(player);
+                    }
+                    this.m_cb2079ToastMsg = "MELEE-ONLY WORLD: ON (RUN toggle_melee_only.ps1 -Enable + RESTART FOR LOOT/CARS)";
+                } else {
+                    this.m_cb2079ToastMsg = "MELEE-ONLY WORLD: OFF (VANILLA GUNPLAY RESTORED)";
+                }
             }
             break;
         default:

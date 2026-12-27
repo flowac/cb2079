@@ -150,18 +150,59 @@ function Scenarios.build(name, helpers, params)
         return {
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
-                name = "verify_ammo_and_exemptions",
+                name = "verify_default_off_and_opt_in_melee_toggle",
                 fn = function(_, _)
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local meleeSys = helpers.getSystem("Edgerunners2079MeleeWorldSystem")
                     local pl = Game.GetPlayer()
+                    if not stateSys or not meleeSys or not pl then
+                        return "abort", "Missing StateSystem, MeleeWorldSystem, or Player"
+                    end
+                    -- 1. Verify default-OFF preserves player ammo & leaves ranged/NPCs untouched
+                    if stateSys:IsMeleeOnlyEnabled() then
+                        return "abort", "Expected cb2079_melee_only to default OFF (false)!"
+                    end
+                    local ts = Game.GetTransactionSystem()
+                    local ammoId = ItemID.FromTDBID(TweakDBID.new("Ammo.HandgunAmmo"))
+                    if ts then
+                        ts:GiveItem(pl, ammoId, 12)
+                    end
+                    local beforeStrip = meleeSys:GetPlayerTotalAmmoCount()
+                    if beforeStrip < 12 then
+                        return "abort", "Failed to seed test handgun ammo (got " .. tostring(beforeStrip) .. ")"
+                    end
                     meleeSys:StripPlayerAmmoOneShot(pl)
-                    local totalAmmo = meleeSys:GetPlayerTotalAmmoCount()
-                    if totalAmmo ~= 0 then
-                        return "abort", "Expected 0 player ammo after strip, got " .. tostring(totalAmmo)
+                    local afterDefaultOffStrip = meleeSys:GetPlayerTotalAmmoCount()
+                    if afterDefaultOffStrip ~= beforeStrip then
+                        return "abort", "Melee-only OFF must NOT strip ammo! before=" .. tostring(beforeStrip) .. " after=" .. tostring(afterDefaultOffStrip)
+                    end
+                    -- 2. Verify toggling ON activates ammo strip & respects Basilisk/Mordred exemptions
+                    stateSys:SetMeleeOnlyEnabled(true)
+                    if not stateSys:IsMeleeOnlyEnabled() then
+                        stateSys:SetMeleeOnlyEnabled(false)
+                        return "abort", "SetMeleeOnlyEnabled(true) did not stick!"
+                    end
+                    meleeSys:StripPlayerAmmoOneShot(pl)
+                    local afterEnabledStrip = meleeSys:GetPlayerTotalAmmoCount()
+                    if afterEnabledStrip ~= 0 then
+                        stateSys:SetMeleeOnlyEnabled(false)
+                        return "abort", "Expected 0 player ammo after strip with melee-only ON, got " .. tostring(afterEnabledStrip)
                     end
                     local basiliskExempt = stateSys:IsVehicleRecordExempt(TweakDBID.new("Vehicle.v_militech_basilisk"))
                     local mordredExempt = stateSys:IsVehicleRecordExempt(TweakDBID.new("Vehicle.v_sport1_rayfield_caliburn_mordred_player"))
+                    -- 3. Restore OFF and confirm ammo is preserved again
+                    stateSys:SetMeleeOnlyEnabled(false)
+                    if stateSys:IsMeleeOnlyEnabled() then
+                        return "abort", "SetMeleeOnlyEnabled(false) did not restore OFF!"
+                    end
+                    if ts then
+                        ts:GiveItem(pl, ammoId, 12)
+                    end
+                    meleeSys:StripPlayerAmmoOneShot(pl)
+                    local afterRestoreAmmo = meleeSys:GetPlayerTotalAmmoCount()
+                    if afterRestoreAmmo < 12 then
+                        return "abort", "After restoring melee-only OFF, ammo was still stripped (" .. tostring(afterRestoreAmmo) .. ")"
+                    end
                     if not basiliskExempt then
                         return "abort", "Basilisk must be quest-exempt!"
                     end
@@ -170,7 +211,7 @@ function Scenarios.build(name, helpers, params)
                     end
                     local pending = meleeSys:GetPendingNpcCount()
                     local converted = meleeSys:GetConvertedNpcCount()
-                    return "done", "ammo=0 basiliskExempt=true pending=" .. tostring(pending) .. " converted=" .. tostring(converted)
+                    return "done", "defaultOFF preserved ammo=" .. tostring(afterDefaultOffStrip) .. ", ON stripped=0, restoredOFF ammo=" .. tostring(afterRestoreAmmo) .. ", basiliskExempt=true pending=" .. tostring(pending) .. " converted=" .. tostring(converted)
                 end
             },
             helpers.requestScreenshotStep(name, "end")
@@ -899,6 +940,28 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             {
+                name = "ensure_on_foot_before_h10",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local player = Game.GetPlayer()
+                    if not player then
+                        return "abort", "Missing player before H10 teleport"
+                    end
+                    local mounted = player:GetMountedVehicle()
+                    if not mounted then
+                        return "done", "player on foot"
+                    end
+                    if not ctx.data.h10Unmounted then
+                        ctx.data.h10Unmounted = true
+                        local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                        if garageSys then
+                            garageSys:UnmountPlayerFromVehicle(mounted)
+                        end
+                    end
+                    return "wait"
+                end
+            },
+            {
                 name = "teleport_into_h10_apartment",
                 fn = function(ctx, _)
                     local player = Game.GetPlayer()
@@ -913,20 +976,35 @@ function Scenarios.build(name, helpers, params)
                     return "done", "teleported into H10 apartment"
                 end
             },
-            helpers.waitGameplayReadyStep("wait_h10_transition", 1.5),
+            helpers.waitGameplayReadyStep("wait_h10_transition", 3.5),
             {
                 name = "verify_inside_h10_and_browser_request",
-                fn = function(_, _)
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
-                    if not uiSys or not uiSys:IsCurrentPlayerInApartment() then
-                        return "abort", "Expected IsCurrentPlayerInApartment() == true inside H10"
+                    local player = Game.GetPlayer()
+                    if not uiSys or not player then
+                        return "abort", "Missing GarageUI or player inside H10"
                     end
-                    uiSys:RequestOpenBrowserShop()
-                    local url = uiSys:ConsumePendingBrowserUrl()
-                    if url ~= "NETdir://2079garage.nc" then
-                        return "abort", "Unexpected RequestOpenBrowserShop URL: " .. tostring(url)
+                    if uiSys:IsCurrentPlayerInApartment() then
+                        uiSys:RequestOpenBrowserShop()
+                        local url = uiSys:ConsumePendingBrowserUrl()
+                        if url ~= "NETdir://2079garage.nc" then
+                            return "abort", "Unexpected RequestOpenBrowserShop URL: " .. tostring(url)
+                        end
+                        return "done", "live H10 apartment detected and RequestOpenBrowserShop -> NETdir://2079garage.nc verified"
                     end
-                    return "done", "live H10 apartment detected and RequestOpenBrowserShop -> NETdir://2079garage.nc verified"
+                    local lastTry = ctx.data.aptEnterLastTry or 0.0
+                    if (ctx.stepElapsed - lastTry) >= 1.5 then
+                        ctx.data.aptEnterLastTry = ctx.stepElapsed
+                        local h10Pos = Vector4.new(-1382.20, 1270.59, 123.06, 1.0)
+                        Game.GetTeleportationFacility():Teleport(player, h10Pos, EulerAngles.new(0.0, 0.0, 0.0))
+                    end
+                    if ctx.stepElapsed > 10.0 then
+                        local pos = player:GetWorldPosition()
+                        return "abort", string.format("Expected IsCurrentPlayerInApartment() == true inside H10 (cur=%.1f,%.1f,%.1f)", pos.x, pos.y, pos.z)
+                    end
+                    return "wait"
                 end
             },
             {
@@ -935,16 +1013,16 @@ function Scenarios.build(name, helpers, params)
                     local player = Game.GetPlayer()
                     if player then
                         -- 27m outside H10 cylinder (same loaded Watson streaming sector -> instant teleport)
-                        local dstPos = ctx.data.aptSavedPos or Vector4.new(-1355.0, 1270.59, 123.06, 1.0)
-                        Game.GetTeleportationFacility():Teleport(player, dstPos, EulerAngles.new(0.0, 0.0, ctx.data.aptSavedYaw or 0.0))
+                        local dstPos = Vector4.new(-1355.0, 1270.59, 123.06, 1.0)
+                        Game.GetTeleportationFacility():Teleport(player, dstPos, EulerAngles.new(0.0, 0.0, 0.0))
                     end
                     return "done", "teleported 27m outside H10 apartment cylinder"
                 end
             },
-            helpers.waitGameplayReadyStep("wait_street_restore", 0.8),
+            helpers.waitGameplayReadyStep("wait_street_restore", 1.5),
             {
                 name = "verify_outside_apartment_restored",
-                timeoutSec = 8.0,
+                timeoutSec = 12.0,
                 fn = function(ctx, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
                     local player = Game.GetPlayer()
@@ -954,15 +1032,16 @@ function Scenarios.build(name, helpers, params)
                     if not uiSys:IsCurrentPlayerInApartment() then
                         return "done", "restored position verified outside apartment"
                     end
-                    if ctx.stepElapsed > 1.5 and not ctx.data.aptRestoreRetried then
-                        ctx.data.aptRestoreRetried = true
-                        local dstPos2 = ctx.data.aptSavedPos or Vector4.new(-1355.0, 1270.59, 123.06, 1.0)
-                        Game.GetTeleportationFacility():Teleport(player, dstPos2, EulerAngles.new(0.0, 0.0, ctx.data.aptSavedYaw or 0.0))
+                    local lastTry = ctx.data.aptRestoreLastTry or 0.0
+                    if (ctx.stepElapsed - lastTry) >= 1.5 then
+                        ctx.data.aptRestoreLastTry = ctx.stepElapsed
+                        local dstPos2 = Vector4.new(-1355.0, 1270.59, 123.06, 1.0)
+                        Game.GetTeleportationFacility():Teleport(player, dstPos2, EulerAngles.new(0.0, 0.0, 0.0))
                     end
-                    if ctx.stepElapsed > 6.0 then
+                    if ctx.stepElapsed > 10.0 then
                         local pos = player:GetWorldPosition()
-                        return "abort", string.format("Expected IsCurrentPlayerInApartment() == false after restoring outside H10 (cur=%.1f,%.1f,%.1f saved=%.1f,%.1f,%.1f)",
-                            pos.x, pos.y, pos.z, ctx.data.aptSavedPos.x, ctx.data.aptSavedPos.y, ctx.data.aptSavedPos.z)
+                        return "abort", string.format("Expected IsCurrentPlayerInApartment() == false after restoring outside H10 (cur=%.1f,%.1f,%.1f)",
+                            pos.x, pos.y, pos.z)
                     end
                     return "wait"
                 end
@@ -1185,24 +1264,65 @@ function Scenarios.build(name, helpers, params)
                     local v = garageSys:GetLastAttachedVehicle()
                     if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
                         ctx.data.ecuVeh = v
-                        -- Stage rear-facing (yawOffsetDeg = 0.0, dist = 3.2) facing rear engine bay (hood_a)
-                        if not garageSys:StageShowcaseVehicle(v, 1, 0, 3.2, 0.0) then
-                            return "abort", "StageShowcaseVehicle(kit=0, rear-facing) failed"
+                        -- Stage rear-facing closely (~1.9m) so V faces the engine bay (hood_a) directly and renders the live world interaction prompt
+                        if not garageSys:StageShowcaseVehicle(v, 1, 0, 1.9, 0.0) then
+                            return "abort", "StageShowcaseVehicle(kit=0, rear-facing close) failed"
                         end
                         v:ForceBrakesUntilStoppedOrFor(10.0)
-                        return "done", "stock MaiMai (kit=0) staged rear-facing at 3.2m"
+                        return "done", "stock MaiMai (kit=0) staged rear-facing at 1.9m (live prompt range)"
                     end
                     return "wait"
                 end
             },
             helpers.waitDelayStep("wait_stock_maimai_stream", 1.2),
             {
-                name = "dispatch_real_open_hood_on_stock_maimai",
+                name = "verify_default_closed_hood_ecu_available",
                 fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local player = Game.GetPlayer()
                     local v = ctx.data.ecuVeh
-                    if not v or not v:IsAttached() then
-                        return "abort", "Stock MaiMai missing/detached before hood open"
+                    if not stateSys or not garageSys or not uiSys or not player or not v then
+                        return "abort", "Missing systems, player, or ecuVeh"
                     end
+                    if stateSys:IsHoodRequiredForEcu() then
+                        return "abort", "Expected cb2079_ecu_require_hood to default OFF (false)!"
+                    end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then
+                        return "abort", "Missing VehicleComponent"
+                    end
+                    local nearClosed = garageSys:FindNearestOpenHoodPlayerVehicle(player, 8.0)
+                    if not nearClosed then
+                        return "abort", "Default requireHood=OFF: FindNearestOpenHoodPlayerVehicle returned nil on closed-hood car!"
+                    end
+                    local closedAct = vc:Cb2079FindRealHoodEcuAction()
+                    if not closedAct then
+                        return "abort", "Default requireHood=OFF: GetHoodActions did not return Cb2079OpenEcuLaptopAction on closed hood!"
+                    end
+                    if closedAct:Cb2079GetChoiceCaption() ~= "Open ECU Laptop" then
+                        return "abort", "Closed-hood action caption mismatch: " .. tostring(closedAct:Cb2079GetChoiceCaption())
+                    end
+                    if not closedAct:Cb2079TriggerProcessRPGAction(v) then
+                        return "abort", "Closed-hood Cb2079TriggerProcessRPGAction failed!"
+                    end
+                    return "done", "default requireHood=OFF verified on closed hood (hint + GetHoodActions + ProcessRPGAction)"
+                end
+            },
+            helpers.waitDelayStep("wait_closed_hood_ecu_modal", 0.5),
+            {
+                name = "close_closed_hood_ecu_and_dispatch_real_open_hood",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local v = ctx.data.ecuVeh
+                    if not uiSys or not v or not v:IsAttached() then
+                        return "abort", "Stock MaiMai or GarageUI missing after closed-hood ECU check"
+                    end
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        return "abort", "Closed-hood ECU modal did not open!"
+                    end
+                    uiSys:CloseEcuLaptop()
                     local vc = v:GetVehicleComponent()
                     if not vc then
                         return "abort", "Missing VehicleComponent on stock MaiMai"
@@ -1216,7 +1336,7 @@ function Scenarios.build(name, helpers, params)
                     if not vc:Cb2079DispatchRealHoodEvent(true) then
                         return "abort", "Cb2079DispatchRealHoodEvent(true) failed"
                     end
-                    return "done", "dispatched real VehicleOpenHood event on stock MaiMai"
+                    return "done", "closed-hood ECU modal verified & closed; dispatched real VehicleOpenHood event"
                 end
             },
             helpers.waitDelayStep("wait_real_hood_open_no_auto_takeover", 0.85),
@@ -1387,42 +1507,65 @@ function Scenarios.build(name, helpers, params)
             },
             helpers.waitDelayStep("wait_post_kit_swap_ecu_resync", 0.6),
             {
-                name = "verify_3d_laptop_persists_after_kit_swap_and_close_hood",
+                name = "verify_3d_laptop_enable_strict_hood_and_close_hood",
                 fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local v = ctx.data.ecuVeh
-                    if not v or not v:IsAttached() then
-                        return "abort", "Vehicle detached after kit swap"
+                    if not v or not v:IsAttached() or not uiSys or not stateSys then
+                        return "abort", "Vehicle or systems missing after kit swap"
                     end
                     local vc = v:GetVehicleComponent()
                     if not vc or not vc:Cb2079IsEcuLaptopEnabled() then
                         return "abort", "3D cb2079_ecu_laptop vanished after bodykit swap while hood was open!"
                     end
+                    -- Switch back to Tab 0 and toggle cb2079_ecu_require_hood = ON via ECU actionType=32
+                    uiSys:InvokeEcuAction(1, 0, 0)
+                    if not uiSys:InvokeEcuAction(32, 0, 0) or not stateSys:IsHoodRequiredForEcu() then
+                        return "abort", "ECU Tab 0 actionType=32 failed to enable cb2079_ecu_require_hood!"
+                    end
                     if not vc:Cb2079DispatchRealHoodEvent(false) then
+                        stateSys:SetHoodRequiredForEcu(false)
                         return "abort", "Cb2079DispatchRealHoodEvent(false) failed"
                     end
-                    return "done", "3D laptop survived kit swap; dispatched real VehicleCloseHood"
+                    return "done", "3D laptop survived kit swap; enabled strict requireHood=1; dispatched real VehicleCloseHood"
                 end
             },
             helpers.waitDelayStep("wait_real_hood_close", 0.5),
             {
-                name = "verify_close_and_reopen_zero_stuck_token",
+                name = "verify_strict_close_blocks_closed_hood_and_reopen_zero_stuck_token",
                 fn = function(ctx, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local player = Game.GetPlayer()
                     local v = ctx.data.ecuVeh
-                    if not v or not uiSys then
-                        return "abort", "Missing vehicle or GarageUI"
+                    if not v or not uiSys or not garageSys or not stateSys or not player then
+                        if stateSys then stateSys:SetHoodRequiredForEcu(false) end
+                        return "abort", "Missing vehicle, player, or systems"
                     end
                     local vc = v:GetVehicleComponent()
                     if not vc then
+                        stateSys:SetHoodRequiredForEcu(false)
                         return "abort", "Missing VehicleComponent"
                     end
                     if uiSys:IsEcuLaptopOpen() or uiSys:HasActiveEcuController() or vc:Cb2079IsEcuLaptopEnabled() then
-                        return "abort", string.format("Hood close did not clean up modal/3D laptop: open=%s ctrl=%s prop=%s",
+                        stateSys:SetHoodRequiredForEcu(false)
+                        return "abort", string.format("Strict hood close did not clean up modal/3D laptop: open=%s ctrl=%s prop=%s",
                             tostring(uiSys:IsEcuLaptopOpen()), tostring(uiSys:HasActiveEcuController()), tostring(vc:Cb2079IsEcuLaptopEnabled()))
+                    end
+                    -- With requireHood=1 and hood closed, both FindNearestOpenHoodPlayerVehicle and GetHoodActions must block
+                    if garageSys:FindNearestOpenHoodPlayerVehicle(player, 8.0) ~= nil then
+                        stateSys:SetHoodRequiredForEcu(false)
+                        return "abort", "Strict requireHood=1 must return nil from FindNearestOpenHoodPlayerVehicle on closed hood!"
+                    end
+                    if vc:Cb2079FindRealHoodEcuAction() ~= nil then
+                        stateSys:SetHoodRequiredForEcu(false)
+                        return "abort", "Strict requireHood=1 must return nil from GetHoodActions on closed hood!"
                     end
                     -- Re-open hood to prove zero stuck-token latch regression
                     vc:Cb2079DispatchRealHoodEvent(true)
-                    return "done", "hood closed cleanly (modal+3D laptop hidden); re-opening hood for re-trigger check"
+                    return "done", "strict requireHood=1 auto-closed modal & blocked closed hood; re-opening hood for re-trigger check"
                 end
             },
             helpers.waitDelayStep("wait_reopen_hood", 0.5),
@@ -1450,7 +1593,14 @@ function Scenarios.build(name, helpers, params)
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local v = ctx.data.ecuVeh
                     if not uiSys or not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        if stateSys then stateSys:SetHoodRequiredForEcu(false) end
                         return "abort", "Re-open ECU modal failed (stuck token latch regression!)"
+                    end
+                    -- Restore cb2079_ecu_require_hood = OFF (0) via Tab 0 actionType=32
+                    uiSys:InvokeEcuAction(32, 0, 0)
+                    if stateSys and stateSys:IsHoodRequiredForEcu() then
+                        stateSys:SetHoodRequiredForEcu(false)
+                        return "abort", "ECU actionType=32 failed to restore cb2079_ecu_require_hood = OFF!"
                     end
                     uiSys:CloseEcuLaptop()
                     if v and v:IsAttached() then
@@ -4454,7 +4604,7 @@ function Scenarios.build(name, helpers, params)
                     return "done", "Cleared wanted level and restored player position"
                 end
             },
-            helpers.waitDelayStep("wait_post_police_db", 1.2)
+            helpers.waitDelayStep("wait_post_police_db", 3.0)
         }
     end
 

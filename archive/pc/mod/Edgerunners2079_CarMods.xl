@@ -75,3 +75,7 @@ resource:
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_spinner.app
     cb2079_police_appearances:
       - base\vehicles\cb2079\police\cb2079_ncpd_roadblock_spike.app
+localization:
+  onscreens:
+    en-us:
+      - edgerunners2079\localization\en-us\onscreens.json

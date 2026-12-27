@@ -23,6 +23,8 @@ public class Cb2079Facts {
     public static func TotalInfractions() -> CName { return n"cb2079_total_infractions"; }
     public static func TotalRoadblocksBreached() -> CName { return n"cb2079_total_roadblocks_breached"; }
     public static func ChaseCamOff() -> CName { return n"cb2079_chase_cam_off"; }
+    public static func RequireHoodForEcu() -> CName { return n"cb2079_ecu_require_hood"; }
+    public static func MeleeOnlyEnabled() -> CName { return n"cb2079_melee_only"; }
 
     // NCPD Police Violations DB — Lifetime summary facts
     public static func DbPursuitsTotal() -> CName { return n"cb2079_db_pursuits_total"; }
@@ -552,6 +554,22 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     public func SetChaseCamAutoFollow(enabled: Bool) -> Void {
         this.SetFact(Cb2079Facts.ChaseCamOff(), enabled ? 0 : 1);
+    }
+
+    public func IsHoodRequiredForEcu() -> Bool {
+        return this.GetFact(Cb2079Facts.RequireHoodForEcu()) > 0;
+    }
+
+    public func SetHoodRequiredForEcu(enabled: Bool) -> Void {
+        this.SetFact(Cb2079Facts.RequireHoodForEcu(), enabled ? 1 : 0);
+    }
+
+    public func IsMeleeOnlyEnabled() -> Bool {
+        return this.GetFact(Cb2079Facts.MeleeOnlyEnabled()) > 0;
+    }
+
+    public func SetMeleeOnlyEnabled(enabled: Bool) -> Void {
+        this.SetFact(Cb2079Facts.MeleeOnlyEnabled(), enabled ? 1 : 0);
     }
 
     // Overflow-safe cumulative fact add (capped at 2,000,000,000)

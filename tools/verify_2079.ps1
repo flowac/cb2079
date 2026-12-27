@@ -113,6 +113,10 @@ foreach ($rf in $redsFiles) {
     if ($content -match '\bnew\s+inkBorder\s*\(') {
         Add-Failure 'Check0' "$($rf.Name): Forbidden 'new inkBorder()' (abstract class)."
     }
+    # Zero @wrapMethod(interactionItemLogicController) / SetLabel(script_ref<InteractionChoiceData>) (Cyberpunk2077.exe+0xAA6312 NULL+0x14 crash)
+    if ($content -match '@wrapMethod\s*\(\s*interactionItemLogicController\s*\)' -or $content -match 'func\s+SetLabel\s*\([^)]*script_ref\s*<\s*InteractionChoiceData\s*>') {
+        Add-Failure 'Check0' "$($rf.Name): Forbidden @wrapMethod(interactionItemLogicController) / SetLabel(script_ref<InteractionChoiceData>) causes Patch 2.51 0xAA6312 crash; use ArchiveXL onscreens.json instead."
+    }
     # Public enums only
     for ($i = 0; $i -lt $lines.Length; $i++) {
         $ln = $lines[$i]
@@ -474,7 +478,9 @@ Write-Output '--- Running Check 2: TweakXL, Registry & Structural Parity ---'
 
 $driftYaml  = Join-Path $TweaksDir 'cb2079_carbon_drift.yaml'
 $beaterYaml = Join-Path $TweaksDir 'cb2079_beater_upgrades.yaml'
-$ammoYaml   = Join-Path $TweaksDir 'cb2079_zero_ammo.yaml'
+$ammoYamlActive = Join-Path $TweaksDir 'cb2079_zero_ammo.yaml'
+$ammoYamlOpt    = Join-Path (Join-Path (Join-Path $RepoRoot 'r6') 'tweaks') 'Edgerunners2079_optional\cb2079_zero_ammo.yaml'
+$ammoYaml   = if ([System.IO.File]::Exists($ammoYamlActive)) { $ammoYamlActive } else { $ammoYamlOpt }
 $ecuYaml    = Join-Path $TweaksDir 'cb2079_ecu_interactions.yaml'
 
 $wheelSizeYaml = Join-Path $TweaksDir 'cb2079_wheel_sizes.yaml'
@@ -819,6 +825,16 @@ if ([System.IO.File]::Exists($ecuYaml)) {
     if ($ecuYamlTxt -notmatch 'action:\s*Choice3\b') {
         Add-Failure 'Check2' 'cb2079_ecu_interactions.yaml missing Choice3 for Interactions.Cb2079OpenEcuTrunk.'
     }
+    if ($ecuYamlTxt -notmatch 'LocKey#Edgerunners2079_OpenEcuLaptop') {
+        Add-Failure 'Check2' 'cb2079_ecu_interactions.yaml missing LocKey#Edgerunners2079_OpenEcuLaptop caption.'
+    }
+}
+$carModsXl = Join-Path (Join-Path (Join-Path $RepoRoot 'archive') 'pc') 'mod\Edgerunners2079_CarMods.xl'
+if ([System.IO.File]::Exists($carModsXl)) {
+    $xlTxt = [System.IO.File]::ReadAllText($carModsXl)
+    if ($xlTxt -notmatch 'localization:' -or $xlTxt -notmatch 'edgerunners2079\\localization\\en-us\\onscreens\.json') {
+        Add-Failure 'Check2' 'Edgerunners2079_CarMods.xl missing localization.onscreens entry for edgerunners2079\localization\en-us\onscreens.json.'
+    }
 }
 $hoodEcuFile = Join-Path $ScriptsDir 'Edgerunners2079HoodEcu.reds'
 if (-not [System.IO.File]::Exists($hoodEcuFile)) {
@@ -946,6 +962,23 @@ Assert-Eq (Invoke-NpcConvertFilter 'npc_03' $true  $false) 'DEDUPED' '3a.4 Dupli
 [void]$pendingNpc.Remove('npc_03')
 [void]$convertedNpc.Add('npc_03')
 Assert-Eq (Invoke-NpcConvertFilter 'npc_03' $true  $false) 'DEDUPED' '3a.5 Already converted NPC deduped'
+
+# Test 3a2: Default-OFF Gating Semantics (cb2079_ecu_require_hood=0, cb2079_melee_only=0)
+function Test-EcuHoodReady {
+    param([int]$RequireHoodFact, [bool]$IsHoodOpen)
+    if ($RequireHoodFact -le 0) { return $true }
+    return $IsHoodOpen
+}
+function Test-MeleeOnlyActive {
+    param([int]$MeleeOnlyFact)
+    return ($MeleeOnlyFact -gt 0)
+}
+Assert-Eq (Test-EcuHoodReady 0 $false) $true  '3a2.1 Default cb2079_ecu_require_hood=0 allows closed-hood ECU'
+Assert-Eq (Test-EcuHoodReady 0 $true)  $true  '3a2.2 Default cb2079_ecu_require_hood=0 allows open-hood ECU'
+Assert-Eq (Test-EcuHoodReady 1 $false) $false '3a2.3 Strict cb2079_ecu_require_hood=1 blocks closed-hood ECU'
+Assert-Eq (Test-EcuHoodReady 1 $true)  $true  '3a2.4 Strict cb2079_ecu_require_hood=1 allows open-hood ECU'
+Assert-Eq (Test-MeleeOnlyActive 0)     $false '3a2.5 Default cb2079_melee_only=0 disables melee-only hooks'
+Assert-Eq (Test-MeleeOnlyActive 1)     $true  '3a2.6 Enabled cb2079_melee_only=1 activates melee-only hooks'
 
 # Test 3b: 3.0s Continuous Submersion Debounce
 $submergedAccum = 0.0

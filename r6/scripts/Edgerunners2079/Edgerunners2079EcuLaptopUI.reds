@@ -70,7 +70,9 @@ public func Cb2079ShowEcuLaptop(veh: ref<VehicleObject>, slot: Int32) -> Bool {
     }
     this.m_cb2079EcuToken = tok;
     this.m_cb2079EcuToken.RegisterListener(this, n"OnCb2079EcuLaptopClosed");
-    this.m_isBlockingPopupOpened = true;
+    if IsDefined(this.m_cb2079EcuToken) {
+        this.m_isBlockingPopupOpened = true;
+    }
     return true;
 }
 
@@ -691,6 +693,10 @@ private func Cb2079RenderEcuConsole() -> Void {
         let driftMode: Bool = stateSys.IsDriftMode();
         let chaseCamOn: Bool = stateSys.IsChaseCamAutoFollow();
         let chaseLabel: String = chaseCamOn ? "[NFS CHASE CAM: ON]" : "[NFS CHASE CAM: OFF]";
+        let requireHoodOn: Bool = stateSys.IsHoodRequiredForEcu();
+        let requireHoodLabel: String = requireHoodOn ? "[ECU REQUIRE HOOD: ON]" : "[ECU REQUIRE HOOD: OFF]";
+        let meleeOnlyOn: Bool = stateSys.IsMeleeOnlyEnabled();
+        let meleeOnlyLabel: String = meleeOnlyOn ? "[MELEE-ONLY WORLD: ON]" : "[MELEE-ONLY WORLD: OFF]";
         this.Cb2079AddText(canvas, "DRIVE MODE PRESETS (AUTO-SETS HANDLING SLIDERS)", 20.0, 134.0, 16, yellow);
         this.Cb2079AddButton(canvas, "CARBON DRIFT  (DRIFT +3 / AERO -1)", 20.0, 162.0, 384.0, 42.0, driftMode ? activeBg : btnBg, driftMode ? cyan : white, 3, 1, 0);
         if driftMode { this.Cb2079AddOutline(canvas, 20.0, 162.0, 384.0, 42.0, 3.0, cyan); }
@@ -702,6 +708,10 @@ private func Cb2079RenderEcuConsole() -> Void {
             this.Cb2079AddText(canvas, "Switch to [2] VISUALS for live paint/camber/repair, or [3] RAP SHEET.", 20.0, 272.0, 16, white);
             this.Cb2079AddButton(canvas, chaseLabel, 20.0, 324.0, 384.0, 40.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 31, 0, 0);
             if chaseCamOn { this.Cb2079AddOutline(canvas, 20.0, 324.0, 384.0, 40.0, 2.0, cyan); }
+            this.Cb2079AddButton(canvas, requireHoodLabel, 416.0, 324.0, 384.0, 40.0, requireHoodOn ? activeBg : btnBg, requireHoodOn ? yellow : white, 32, 0, 0);
+            if requireHoodOn { this.Cb2079AddOutline(canvas, 416.0, 324.0, 384.0, 40.0, 2.0, yellow); }
+            this.Cb2079AddButton(canvas, meleeOnlyLabel, 20.0, 376.0, 384.0, 40.0, meleeOnlyOn ? activeBg : btnBg, meleeOnlyOn ? yellow : white, 33, 0, 0);
+            if meleeOnlyOn { this.Cb2079AddOutline(canvas, 20.0, 376.0, 384.0, 40.0, 2.0, yellow); }
         } else {
             let tDrift: Int32 = stateSys.GetSlotHandlingSlider(slot, 0);
             let tAero: Int32 = stateSys.GetSlotHandlingSlider(slot, 2);
@@ -724,7 +734,11 @@ private func Cb2079RenderEcuConsole() -> Void {
             this.Cb2079AddButton(canvas, "[RESET HANDLING TO STOCK (0 / 0)]", 20.0, 536.0, 384.0, 40.0, btnBg, yellow, 5, slot, 0);
             this.Cb2079AddButton(canvas, chaseLabel, 416.0, 536.0, 384.0, 40.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 31, 0, 0);
             if chaseCamOn { this.Cb2079AddOutline(canvas, 416.0, 536.0, 384.0, 40.0, 2.0, cyan); }
-            this.Cb2079AddText(canvas, "Fine-tune [-] / [+] freely after choosing a Drive Mode preset.", 20.0, 594.0, 15, white);
+            this.Cb2079AddButton(canvas, requireHoodLabel, 20.0, 588.0, 384.0, 40.0, requireHoodOn ? activeBg : btnBg, requireHoodOn ? yellow : white, 32, 0, 0);
+            if requireHoodOn { this.Cb2079AddOutline(canvas, 20.0, 588.0, 384.0, 40.0, 2.0, yellow); }
+            this.Cb2079AddButton(canvas, meleeOnlyLabel, 416.0, 588.0, 384.0, 40.0, meleeOnlyOn ? activeBg : btnBg, meleeOnlyOn ? yellow : white, 33, 0, 0);
+            if meleeOnlyOn { this.Cb2079AddOutline(canvas, 416.0, 588.0, 384.0, 40.0, 2.0, yellow); }
+            this.Cb2079AddText(canvas, "Fine-tune [-] / [+] freely after choosing a Drive Mode preset.", 20.0, 644.0, 15, white);
         }
     } else if this.m_cb2079EcuTab == 1 {
         if !isRegistered {
@@ -1521,6 +1535,28 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 this.m_cb2079EcuToast = nextCam ? "NFS CHASE FOLLOW CAMERA: ON (SMOOTH AUTO-ALIGN)" : "NFS CHASE FOLLOW CAMERA: OFF (MANUAL FREE-LOOK)";
             }
             break;
+        case 32:
+            if IsDefined(stateSys) {
+                let nextReqHood: Bool = !stateSys.IsHoodRequiredForEcu();
+                stateSys.SetHoodRequiredForEcu(nextReqHood);
+                this.m_cb2079EcuToast = nextReqHood ? "ECU REQUIRE HOOD: ON (MUST OPEN HOOD/TRUNK FIRST)" : "ECU REQUIRE HOOD: OFF (ALWAYS AVAILABLE NEAR CAR)";
+            }
+            break;
+        case 33:
+            if IsDefined(stateSys) {
+                let nextMelee: Bool = !stateSys.IsMeleeOnlyEnabled();
+                stateSys.SetMeleeOnlyEnabled(nextMelee);
+                if nextMelee {
+                    let meleeSys: ref<Edgerunners2079MeleeWorldSystem> = Edgerunners2079MeleeWorldSystem.Get(gi);
+                    if IsDefined(meleeSys) && IsDefined(player) {
+                        meleeSys.StripPlayerAmmoOneShot(player);
+                    }
+                    this.m_cb2079EcuToast = "MELEE-ONLY WORLD: ON (RUN toggle_melee_only.ps1 -Enable + RESTART FOR LOOT/CARS)";
+                } else {
+                    this.m_cb2079EcuToast = "MELEE-ONLY WORLD: OFF (VANILLA GUNPLAY RESTORED)";
+                }
+            }
+            break;
         default:
             return false;
     }
@@ -1554,7 +1590,8 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
 
 @wrapMethod(ShardNotificationController)
 protected cb func OnInitialize() -> Bool {
-    let data: ref<ShardReadPopupData> = this.GetRootWidget().GetUserData(n"ShardReadPopupData") as ShardReadPopupData;
+    let initRootW: wref<inkWidget> = this.GetRootWidget();
+    let data: ref<ShardReadPopupData> = IsDefined(initRootW) ? (initRootW.GetUserData(n"ShardReadPopupData") as ShardReadPopupData) : null;
     if IsDefined(data) && data.m_cb2079IsEcuLaptop {
         this.m_data = data;
         this.m_cb2079EcuActive = true;

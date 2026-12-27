@@ -1,4 +1,5 @@
-# Cyberpunk 2079: Zero-Ammo Night City & Non-Quest Vehicle Disarmament
+# Cyberpunk 2079: Zero-Ammo Night City & Non-Quest Vehicle Disarmament (Optional TweakXL Module)
+# Disabled by default; enable via: .\tools\toggle_melee_only.ps1 -Enable (and restart game).
 # Explicitly leaves Vehicle.v_militech_basilisk and quest-only variants armed.
 
 # 1. Clear Ammo Loot Tables
@@ -15,7 +16,7 @@ Ammo.RecipeShotgunAmmo.craftingResult: ""
 Ammo.RecipeSniperRifleAmmo.craftingResult: ""
 
 # 3. Disarm the 11 Non-Quest Armed Player Vehicles + Caliburn Mordred
-# (Driver combat firearm draw is also blocked in Edgerunners2079MeleeWorldSystem.reds)
+# (Driver combat firearm draw is also gated in Edgerunners2079MeleeWorldSystem.reds)
 Vehicle.v_sport1_herrera_outlaw_heist_player:
   weapons: []
 

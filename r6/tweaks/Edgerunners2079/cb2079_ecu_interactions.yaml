@@ -7,11 +7,11 @@
 Interactions.Cb2079OpenEcuHood:
   $base: Interactions.OpenHood
   name: Cb2079OpenEcuHood
-  caption: "LocKey#23293"
+  caption: "LocKey#Edgerunners2079_OpenEcuLaptop"
   action: Choice2
 
 Interactions.Cb2079OpenEcuTrunk:
   $base: Interactions.OpenTrunk
   name: Cb2079OpenEcuTrunk
-  caption: "LocKey#23293"
+  caption: "LocKey#Edgerunners2079_OpenEcuLaptop"
   action: Choice3
