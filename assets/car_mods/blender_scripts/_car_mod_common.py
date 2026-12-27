@@ -349,7 +349,7 @@ def add_gt_wing(
         camber = -camber_z * math.sin(ang)
         prof_pts.append((xc, camber - thick * 0.85))
 
-    aoa = math.radians(10.0)
+    aoa = math.radians(-10.0)
     ca, sa = math.cos(aoa), math.sin(aoa)
     rings = []
     for i in range(n_span):
@@ -384,7 +384,7 @@ def add_gt_wing(
             bm,
             center=(ex, y_center - 0.025, z_wing + 0.015),
             size=(0.012, endplate_len, endplate_h),
-            mat_idx=mat_carbon, rot_euler=(math.radians(7.0), 0.0, 0.0),
+            mat_idx=mat_carbon, rot_euler=(math.radians(-7.0), 0.0, 0.0),
             bevel=0.003, bevel_segs=1
         )
         # Top/bottom aero lip on endplate
@@ -405,7 +405,7 @@ def add_gt_wing(
             t = j / (n_u - 1)
             z = upright_z_bot + t * h_up
             # Smooth swept stanchion curve from bottom mount up to wing chord
-            y_mid = upright_y_bot * (1.0 - t) + (y_center + 0.01) * t + (0.045 * math.sin(t * math.pi) if not chassis_mount else -0.035 * math.sin(t * math.pi))
+            y_mid = upright_y_bot * (1.0 - t) + (y_center + 0.01) * t + (-0.045 * math.sin(t * math.pi) if not chassis_mount else -0.035 * math.sin(t * math.pi))
             w_chord = (0.115 if chassis_mount else 0.095) * (1.0 - 0.25 * t)
             t_x = 0.016
             ring = [

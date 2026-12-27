@@ -404,11 +404,14 @@ function Build-BeaterCustomAppJson {
         [string]$OutAppJsonPath,
         [string]$WheelMeshDepot,
         [string]$TireMeshDepot,
+        [string]$TireShadowMeshDepot = "",
         [string[]]$WheelCompNames,
         [string[]]$TireCompNames,
+        [string[]]$TireShadowCompNames = @(),
         [double[]]$WheelScale,
         [int]$WheelPosBits,
         [string[]]$DisableCompNames,
+        [hashtable]$CleanRearBumper = $null,
         [hashtable]$EcuPlacement,
         [string]$EcuCruid,
         [object[]]$CustomParts,
@@ -459,8 +462,29 @@ function Build-BeaterCustomAppJson {
             $lightTemplateChunk = Deep-Clone $ch
         }
 
+        if ($ctype -match 'LightComponent' -and $cname -match '(?i)license_plate|plate_light') {
+            foreach ($o in @($c, $ch)) {
+                $o.isEnabled = 0
+                if ($null -ne $o.PSObject.Properties["intensity"]) { $o.intensity = 0.0 }
+                if ($null -ne $o.PSObject.Properties["turnOnByDefault"]) { $o.turnOnByDefault = 0 }
+            }
+        }
+
         if ($cname -in $DisableCompNames) {
-            foreach ($o in @($c, $ch)) { $o.isEnabled = 0 }
+            foreach ($o in @($c, $ch)) {
+                $o.isEnabled = 0
+                if ($null -ne $o.PSObject.Properties["chunkMask"]) {
+                    $o.chunkMask = "0"
+                }
+            }
+        }
+
+        if (-not $KeepStockWheels -and $null -ne $CleanRearBumper -and $cname -eq [string]$CleanRearBumper.Comp) {
+            foreach ($o in @($c, $ch)) {
+                $o.mesh.DepotPath.'$value' = [string]$CleanRearBumper.Mesh
+                $o.mesh.DepotPath.'$storage' = "string"
+                $o.meshAppearance.'$value' = [string]$CleanRearBumper.App
+            }
         }
 
         if (-not $KeepStockWheels -and $cname -in $WheelCompNames) {
@@ -480,6 +504,20 @@ function Build-BeaterCustomAppJson {
             foreach ($o in @($c, $ch)) {
                 if (-not [string]::IsNullOrWhiteSpace($TireMeshDepot)) {
                     $o.mesh.DepotPath.'$value' = $TireMeshDepot
+                    $o.mesh.DepotPath.'$storage' = "string"
+                    $o.meshAppearance.'$value' = "default"
+                }
+                $o.visualScale.X = $WheelScale[0]
+                $o.visualScale.Y = $WheelScale[1]
+                $o.visualScale.Z = $WheelScale[2]
+                $o.localTransform.Position.x.Bits = $WheelPosBits
+            }
+        }
+
+        if (-not $KeepStockWheels -and $cname -in $TireShadowCompNames) {
+            foreach ($o in @($c, $ch)) {
+                if (-not [string]::IsNullOrWhiteSpace($TireShadowMeshDepot)) {
+                    $o.mesh.DepotPath.'$value' = $TireShadowMeshDepot
                     $o.mesh.DepotPath.'$storage' = "string"
                     $o.meshAppearance.'$value' = "default"
                 }
@@ -521,10 +559,10 @@ function Build-BeaterCustomAppJson {
         if ($null -eq $lightTemplateComp) { throw "[$TargetAppName] Missing vanilla vehicleLightComponent template." }
         $baseCruidInt = [int64]$EcuCruid
         $lightSpecs = @(
-            @{ Name = "cb2079_underglow_l";     Type = "Utility"; Pos = $LightLayout.UnderglowL; Radius = 2.8; Intensity = 550.0; Fog = 25; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 1 },
-            @{ Name = "cb2079_underglow_r";     Type = "Utility"; Pos = $LightLayout.UnderglowR; Radius = 2.8; Intensity = 550.0; Fog = 25; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 2 },
-            @{ Name = "cb2079_underglow_f";     Type = "Utility"; Pos = $LightLayout.UnderglowF; Radius = 2.8; Intensity = 550.0; Fog = 25; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 3 },
-            @{ Name = "cb2079_underglow_b";     Type = "Utility"; Pos = $LightLayout.UnderglowB; Radius = 2.8; Intensity = 550.0; Fog = 25; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 4 },
+            @{ Name = "cb2079_underglow_l";     Type = "Default"; Pos = $LightLayout.UnderglowL; Radius = 2.4; Intensity = 520.0; Fog = 22; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 1 },
+            @{ Name = "cb2079_underglow_r";     Type = "Default"; Pos = $LightLayout.UnderglowR; Radius = 2.4; Intensity = 520.0; Fog = 22; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 2 },
+            @{ Name = "cb2079_underglow_f";     Type = "Default"; Pos = $LightLayout.UnderglowF; Radius = 2.1; Intensity = 460.0; Fog = 18; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 3 },
+            @{ Name = "cb2079_underglow_b";     Type = "Default"; Pos = $LightLayout.UnderglowB; Radius = 2.1; Intensity = 460.0; Fog = 18; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 4 },
             @{ Name = "cb2079_nos_light";       Type = "Default"; Pos = $LightLayout.NosExhaust; Radius = 4.0; Intensity = 850.0; Fog = 45; Color = @(30, 180, 255);  FStr = 0.45; FPer = 0.08; Off = 5 },
             @{ Name = "cb2079_nos_purge_light"; Type = "Default"; Pos = $LightLayout.NosPurge;   Radius = 3.4; Intensity = 750.0; Fog = 60; Color = @(140, 235, 255); FStr = 0.35; FPer = 0.06; Off = 6 }
         )
@@ -559,6 +597,11 @@ function Build-BeaterCustomAppJson {
         $cid = [string]$c.id
         if (-not $seenCruids.Add($cid)) { throw "[$TargetAppName] Duplicate CRUID '$cid' at index $i." }
         $cruidDict[$i.ToString()] = $cid
+
+        $compName = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
+        if ($compName -in $DisableCompNames) {
+            continue
+        }
 
         if ($null -ne $c.PSObject.Properties["mesh"] -and $null -ne $c.mesh -and $null -ne $c.mesh.DepotPath) {
             $dp = [string]$c.mesh.DepotPath.'$value'
@@ -875,6 +918,7 @@ try {
     }
 
     $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
+    $QuartzTireShadowDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01_shadow.mesh"
 
     # --- Build 24 .app Presets (6 per beater: 1 stock-player + 5 custom, ALL with cb2079_ecu_laptop isEnabled=0 + 6 lights!) ---
     # Calibrated brake_* slot offsets (exact SE(3) concentricity < 0.002mm with widebody wheel_*):
@@ -895,17 +939,20 @@ try {
             AppStageDir = $StageMaiMai
             WheelComps = @("wheel_fl_02", "wheel_fr_02", "wheel_bl_02", "wheel_br_02")
             TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a")
+            TireShadowComps = @()
             SwapTireDepot = ""
+            SwapTireShadowDepot = ""
+            CleanRearBumper = $null
             WheelScale = @(0.75, 0.66, 0.66)
             StockPosBits = 11796
             WidePosBits = 6291
             DisableComps = @()
             EcuPlacement = @{ Pos = @(0.24, -1.04, 0.14); Yaw = 180.0 }
             LightLayout = @{
-                UnderglowL = @(-0.72,  0.00, -0.30)
-                UnderglowR = @( 0.72,  0.00, -0.30)
-                UnderglowF = @( 0.00,  1.05, -0.30)
-                UnderglowB = @( 0.00, -1.00, -0.30)
+                UnderglowL = @(-0.68,  0.00, -0.34)
+                UnderglowR = @( 0.68,  0.00, -0.34)
+                UnderglowF = @( 0.00,  0.76, -0.36)
+                UnderglowB = @( 0.00, -0.72, -0.36)
                 NosExhaust = @( 0.00, -1.32, -0.24)
                 NosPurge   = @( 0.00,  0.78,  0.42)
             }
@@ -950,17 +997,20 @@ try {
             AppStageDir = $StageGalena
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_02_bl_a", "wheel_02_br")
             TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_02_bl_a", "tire_01_br_a")
+            TireShadowComps = @("tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_02_bl_a_shadow", "tire_01_br_a_shadow")
             SwapTireDepot = $QuartzTireDepot
-            WheelScale = @(0.85, 0.86, 0.86)
+            SwapTireShadowDepot = $QuartzTireShadowDepot
+            CleanRearBumper = @{ Comp = "bumper_b_01"; Mesh = "base\vehicles\standard\v_standard2_thorton_galena\entities\meshes\v_standard2_thorton_galena__ext01_bumper_b_01.mesh"; App = "urban_01" }
+            WheelScale = @(0.88, 0.975, 0.975)
             StockPosBits = 0
             WidePosBits = -6816
-            DisableComps = @("trunk_spoiler")
+            DisableComps = @("trunk_spoiler", "trunk_spoiler_shadow")
             EcuPlacement = @{ Pos = @(-0.34, 1.58, 0.02); Yaw = -15.0 }
             LightLayout = @{
-                UnderglowL = @(-0.85,  0.00, -0.44)
-                UnderglowR = @( 0.85,  0.00, -0.44)
-                UnderglowF = @( 0.00,  1.85, -0.44)
-                UnderglowB = @( 0.00, -1.85, -0.44)
+                UnderglowL = @(-0.80,  0.00, -0.50)
+                UnderglowR = @( 0.80,  0.00, -0.50)
+                UnderglowF = @( 0.00,  1.35, -0.52)
+                UnderglowB = @( 0.00, -1.35, -0.52)
                 NosExhaust = @( 0.00, -2.28, -0.32)
                 NosPurge   = @( 0.00,  1.35,  0.32)
             }
@@ -983,10 +1033,10 @@ try {
                 @{ Name = "cb2079_galena_cyber_spinner"; Wheel = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"; Wide = $true; EcuCruid = "920790000000002490"; Parts = @(
                     @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002401"; Enabled = 1 },
                     @{ Name = "cb2079_galena_spoiler_02_gt_wing";   Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh";   App = "default";  Slot = "Base"; Cruid = "920790000000002402"; Enabled = 1 },
-                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000002411"; Enabled = 1; Scale = @(0.85, 0.86, 0.86); PosBits = @(3670, 0, 0);  Yaw = 0.0 },
-                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000002412"; Enabled = 1; Scale = @(0.85, 0.86, 0.86); PosBits = @(-3670, 0, 0); Yaw = 180.0 },
-                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000002413"; Enabled = 1; Scale = @(0.85, 0.86, 0.86); PosBits = @(-6947, 0, 0); Yaw = 0.0 },
-                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000002414"; Enabled = 1; Scale = @(0.85, 0.86, 0.86); PosBits = @(6947, 0, 0);  Yaw = 180.0 }
+                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000002411"; Enabled = 1; Scale = @(0.88, 0.975, 0.975); PosBits = @(3670, 0, 0);  Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000002412"; Enabled = 1; Scale = @(0.88, 0.975, 0.975); PosBits = @(-3670, 0, 0); Yaw = 180.0 },
+                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000002413"; Enabled = 1; Scale = @(0.88, 0.975, 0.975); PosBits = @(-6947, 0, 0); Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000002414"; Enabled = 1; Scale = @(0.88, 0.975, 0.975); PosBits = @(6947, 0, 0);  Yaw = 180.0 }
                 ) }
             )
         },
@@ -1004,17 +1054,20 @@ try {
             AppStageDir = $StageHella
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a")
             TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a")
+            TireShadowComps = @("tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_01_bl_a_shadow", "tire_01_br_a_shadow")
             SwapTireDepot = $QuartzTireDepot
-            WheelScale = @(0.90, 0.92, 0.92)
+            SwapTireShadowDepot = $QuartzTireShadowDepot
+            CleanRearBumper = @{ Comp = "bumper_b_01"; Mesh = "base\vehicles\standard\v_standard2_archer_hella\entities\meshes\v_standard2_archer_hella__ext01_bumper_b_01.mesh"; App = "police_02" }
+            WheelScale = @(0.94, 1.04, 1.04)
             StockPosBits = 5898
             WidePosBits = -1966
             DisableComps = @()
             EcuPlacement = @{ Pos = @(-0.44, 1.96, 0.01); Yaw = -15.0 }
             LightLayout = @{
-                UnderglowL = @(-0.98,  0.00, -0.52)
-                UnderglowR = @( 0.98,  0.00, -0.52)
-                UnderglowF = @( 0.00,  2.45, -0.52)
-                UnderglowB = @( 0.00, -2.55, -0.52)
+                UnderglowL = @(-0.92,  0.00, -0.58)
+                UnderglowR = @( 0.92,  0.00, -0.58)
+                UnderglowF = @( 0.00,  1.80, -0.60)
+                UnderglowB = @( 0.00, -1.85, -0.60)
                 NosExhaust = @( 0.00, -3.12, -0.42)
                 NosPurge   = @( 0.00,  1.95,  0.38)
             }
@@ -1039,10 +1092,10 @@ try {
                 @{ Name = "cb2079_hella_dub_spinner"; Wheel = "base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh"; Wide = $true; EcuCruid = "920790000000003490"; Parts = @(
                     @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003401"; Enabled = 1 },
                     @{ Name = "cb2079_hella_spoiler_01_louvers_lip";  Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh";  App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003402"; Enabled = 1 },
-                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000003411"; Enabled = 1; Scale = @(0.90, 0.92, 0.92); PosBits = @(8520, 0, 0);  Yaw = 0.0 },
-                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000003412"; Enabled = 1; Scale = @(0.90, 0.92, 0.92); PosBits = @(-8520, 0, 0); Yaw = 180.0 },
-                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000003413"; Enabled = 1; Scale = @(0.90, 0.92, 0.92); PosBits = @(-2097, 0, 0); Yaw = 0.0 },
-                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000003414"; Enabled = 1; Scale = @(0.90, 0.92, 0.92); PosBits = @(2097, 0, 0);  Yaw = 180.0 }
+                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000003411"; Enabled = 1; Scale = @(0.94, 1.04, 1.04); PosBits = @(8520, 0, 0);  Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000003412"; Enabled = 1; Scale = @(0.94, 1.04, 1.04); PosBits = @(-8520, 0, 0); Yaw = 180.0 },
+                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000003413"; Enabled = 1; Scale = @(0.94, 1.04, 1.04); PosBits = @(-2097, 0, 0); Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000003414"; Enabled = 1; Scale = @(0.94, 1.04, 1.04); PosBits = @(2097, 0, 0);  Yaw = 180.0 }
                 ) }
             )
         },
@@ -1060,17 +1113,20 @@ try {
             AppStageDir = $StageHozuki
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a")
             TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a")
+            TireShadowComps = @("tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_01_bl_a_shadow", "tire_01_br_a_shadow")
             SwapTireDepot = $QuartzTireDepot
-            WheelScale = @(0.88, 0.90, 0.90)
+            SwapTireShadowDepot = $QuartzTireShadowDepot
+            CleanRearBumper = $null
+            WheelScale = @(0.90, 1.02, 1.02)
             StockPosBits = 15073
             WidePosBits = 7209
-            DisableComps = @("spoiler_player_01", "wing_a")
+            DisableComps = @("spoiler_player_01", "wing_a", "wing_a_shadow")
             EcuPlacement = @{ Pos = @(-0.36, 1.54, 0.02); Yaw = -15.0 }
             LightLayout = @{
-                UnderglowL = @(-0.92,  0.00, -0.48)
-                UnderglowR = @( 0.92,  0.00, -0.48)
-                UnderglowF = @( 0.00,  2.15, -0.48)
-                UnderglowB = @( 0.00, -1.95, -0.48)
+                UnderglowL = @(-0.88,  0.00, -0.54)
+                UnderglowR = @( 0.88,  0.00, -0.54)
+                UnderglowF = @( 0.00,  1.55, -0.56)
+                UnderglowB = @( 0.00, -1.45, -0.56)
                 NosExhaust = @( 0.00, -2.42, -0.36)
                 NosPurge   = @( 0.00,  1.55,  0.34)
             }
@@ -1094,10 +1150,10 @@ try {
                 @{ Name = "cb2079_hozuki_cyber_spinner";   Wheel = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"; Wide = $true; EcuCruid = "920790000000004490"; Parts = @(
                     @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004401"; Enabled = 1 },
                     @{ Name = "cb2079_hozuki_spoiler_01_ducktail";     Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh";     App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004402"; Enabled = 1 },
-                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000004411"; Enabled = 1; Scale = @(0.88, 0.90, 0.90); PosBits = @(17695, 0, 0);  Yaw = 0.0 },
-                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000004412"; Enabled = 1; Scale = @(0.88, 0.90, 0.90); PosBits = @(-17695, 0, 0); Yaw = 180.0 },
-                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000004413"; Enabled = 1; Scale = @(0.88, 0.90, 0.90); PosBits = @(7078, 0, 0);   Yaw = 0.0 },
-                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000004414"; Enabled = 1; Scale = @(0.88, 0.90, 0.90); PosBits = @(-7078, 0, 0);  Yaw = 180.0 }
+                    @{ Name = "cb2079_spinner_fl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_left";  Cruid = "920790000000004411"; Enabled = 1; Scale = @(0.90, 1.02, 1.02); PosBits = @(17695, 0, 0);  Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_fr"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_front_right"; Cruid = "920790000000004412"; Enabled = 1; Scale = @(0.90, 1.02, 1.02); PosBits = @(-17695, 0, 0); Yaw = 180.0 },
+                    @{ Name = "cb2079_spinner_bl"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_left";   Cruid = "920790000000004413"; Enabled = 1; Scale = @(0.90, 1.02, 1.02); PosBits = @(7078, 0, 0);   Yaw = 0.0 },
+                    @{ Name = "cb2079_spinner_br"; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh"; App = "default"; Slot = "brake_back_right";  Cruid = "920790000000004414"; Enabled = 1; Scale = @(0.90, 1.02, 1.02); PosBits = @(-7078, 0, 0);  Yaw = 180.0 }
                 ) }
             )
         }
@@ -1142,10 +1198,11 @@ try {
             $posBits = if ($as.Wide) { $bc.WidePosBits } else { $bc.StockPosBits }
             Build-BeaterCustomAppJson -FullAppObj $fullAppObj -SourcePlayerAppName "player_01" `
                 -TargetAppName $as.Name -OutAppJsonPath (Join-Path $JsonDir ($as.Name + ".app.json")) `
-                -WheelMeshDepot $as.Wheel -TireMeshDepot $bc.SwapTireDepot `
-                -WheelCompNames $bc.WheelComps -TireCompNames $bc.TireComps `
+                -WheelMeshDepot $as.Wheel -TireMeshDepot $bc.SwapTireDepot -TireShadowMeshDepot $bc.SwapTireShadowDepot `
+                -WheelCompNames $bc.WheelComps -TireCompNames $bc.TireComps -TireShadowCompNames $bc.TireShadowComps `
                 -WheelScale $bc.WheelScale -WheelPosBits $posBits `
-                -DisableCompNames $bc.DisableComps -EcuPlacement $bc.EcuPlacement -EcuCruid $as.EcuCruid `
+                -DisableCompNames $bc.DisableComps -CleanRearBumper $bc.CleanRearBumper `
+                -EcuPlacement $bc.EcuPlacement -EcuCruid $as.EcuCruid `
                 -CustomParts $as.Parts -LightLayout $bc.LightLayout -StaticPartTemplateComp $sharedPartComp -StaticPartTemplateChunk $sharedPartChunk
             [void]$expectedDepot.Add("$($bc.AppDepotDir)\$($as.Name).app")
         }

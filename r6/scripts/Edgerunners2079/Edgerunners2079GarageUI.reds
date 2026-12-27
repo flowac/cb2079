@@ -85,6 +85,16 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         return IsDefined(ctrl) ? ctrl.Cb2079GetLastToast() : "";
     }
 
+    public func GetEcuOpenPopup() -> Int32 {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) ? ctrl.Cb2079GetOpenPopup() : 0;
+    }
+
+    public func GetEcuPanelWidth() -> Float {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) ? ctrl.Cb2079GetPanelWidth() : 0.0;
+    }
+
     public func InvokeEcuAction(actionType: Int32, paramA: Int32, paramB: Int32) -> Bool {
         let ctrl: ref<ShardNotificationController> = this.m_ecuController;
         if !IsDefined(ctrl) {

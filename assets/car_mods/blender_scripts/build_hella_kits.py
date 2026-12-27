@@ -13,7 +13,7 @@ Exact Base-local measurements from v_standard2_archer_hella_01__basic_01.rig:
   - Body bounds: X=[-1.062,+1.062], Y=[-2.895,+2.780], Z=[-0.628,+0.656]
   - Hood bounds: X=[-0.866,+0.866], Y=[+1.332,+2.577], Z=[+0.038,+0.192]
   - Trunk bounds: X=[-0.708,+0.708], Y=[-2.820,-1.580], Z=[-0.040,+0.369]
-  - Quartz wheel scale=(0.90, 0.92, 0.92), widebody spacer pos.x=-0.015m (Bits=-1966)
+  - Quartz wheel scale=(0.94, 1.04, 1.04), widebody spacer pos.x=-0.015m (Bits=-1966)
 """
 
 import math
@@ -79,17 +79,17 @@ def build_hella_widebody_muscle(bvh, mats):
 
     # 1. Smooth Widebody Muscle Overfenders (slot 0 CrystalCoat paint)
     # FL hub=(-0.825, 1.685, -0.440), fender_top_Z=+0.166, side_X=1.043
-    # r_in=0.430, r_out=0.515, z_ell=1.03, zc=-0.390 -> top=+0.140 (< +0.166!)
+    # r_in=0.472, r_out=0.538, z_ell=1.03, zc=-0.390 -> top=+0.164 (< +0.166!)
     cm.add_raycast_overfender(
-        bm, bvh, yc=1.685, zc=-0.390, r_in=0.435, r_out=0.515, z_ell=1.03,
-        flare_w=0.075, body_x_fallback=1.042,
+        bm, bvh, yc=1.685, zc=-0.390, r_in=0.472, r_out=0.538, z_ell=1.03,
+        flare_w=0.088, body_x_fallback=1.042,
         theta_start_deg=-8.0, theta_end_deg=188.0, n_steps=36,
         style="muscle", mat_paint=0, mat_rivet=2, rivet_count=0, tuck_in=0.034
     )
     # Rear hub=(-0.825, -1.685, -0.440), quarter top Z=+0.409 -> wide haunch!
     cm.add_raycast_overfender(
-        bm, bvh, yc=-1.685, zc=-0.390, r_in=0.435, r_out=0.535, z_ell=1.04,
-        flare_w=0.085, body_x_fallback=1.058,
+        bm, bvh, yc=-1.685, zc=-0.390, r_in=0.472, r_out=0.555, z_ell=1.04,
+        flare_w=0.092, body_x_fallback=1.058,
         theta_start_deg=-8.0, theta_end_deg=188.0, n_steps=36,
         style="muscle", mat_paint=0, mat_rivet=2, rivet_count=0, tuck_in=0.034
     )
@@ -134,14 +134,15 @@ def build_hella_louvers_lip(mats):
     bm = bmesh.new()
 
     # 1. CrystalCoat-Painted NASCAR / Muscle Trunk Ducktail Lip (trunk Y=-2.82, Z=+0.32..+0.37)
+    # Negative X rotation tilts leading edge (+Y) down onto trunk deck and sweeps trailing edge (-Y) UP!
     cm.add_box(
-        bm, center=(0.0, -2.80, 0.365), size=(1.68, 0.165, 0.095),
-        mat_idx=0, rot_euler=(math.radians(32.0), 0.0, 0.0), bevel=0.012, bevel_segs=2
+        bm, center=(0.0, -2.75, 0.365), size=(1.68, 0.175, 0.095),
+        mat_idx=0, rot_euler=(math.radians(-32.0), 0.0, 0.0), bevel=0.012, bevel_segs=2
     )
     # Matte carbon contrast gurney edge
     cm.add_box(
-        bm, center=(0.0, -2.85, 0.412), size=(1.62, 0.025, 0.032),
-        mat_idx=1, rot_euler=(math.radians(38.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
+        bm, center=(0.0, -2.815, 0.422), size=(1.62, 0.025, 0.032),
+        mat_idx=1, rot_euler=(math.radians(-38.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
     )
 
     # 2. 6-Slat Rear Window Louvers spanning Hella rear glass (Y from -1.38 to -1.96, Z from 0.63 down to 0.38)
@@ -155,14 +156,14 @@ def build_hella_louvers_lip(mats):
             bm, center=(0.0, sy, sz), size=(sw, 0.110, 0.016),
             mat_idx=1, rot_euler=(math.radians(-6.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
         )
-    # Side mounting rails & center spine connecting all 6 louver slats cleanly onto rear deck/pillars
+    # Side mounting rails & center spine tightened onto rear glass border
     for side in (-1.0, 1.0):
         cm.add_box(
-            bm, center=(side * 0.64, -1.67, 0.498), size=(0.032, 0.64, 0.038),
+            bm, center=(side * 0.625, -1.67, 0.490), size=(0.036, 0.64, 0.044),
             mat_idx=1, rot_euler=(math.radians(23.5), 0.0, side * math.radians(-6.0)), bevel=0.004, bevel_segs=1
         )
     cm.add_box(
-        bm, center=(0.0, -1.67, 0.502), size=(0.024, 0.62, 0.032),
+        bm, center=(0.0, -1.67, 0.496), size=(0.024, 0.62, 0.036),
         mat_idx=1, rot_euler=(math.radians(23.5), 0.0, 0.0), bevel=0.003, bevel_segs=1
     )
 
@@ -217,8 +218,8 @@ def main():
     for o in (obj_int, obj_wide, obj_louver, obj_gt):
         cm.export_glb_object(o, glb_dir)
 
-    # Preview wheels (Deep-Dish Mesh wheel_02_mesh at widebody muscle stance)
-    w_scale = (0.90, 0.92, 0.92)
+    # Preview wheels (Deep-Dish Mesh wheel_02_mesh at true Quartz-to-Hella radius scale)
+    w_scale = (0.94, 1.04, 1.04)
     w_posx = -0.015
     wheels = cm.place_preview_wheels(donors_glb, glb_dir, "wheel_02_mesh", rel, w_scale, w_posx)
     fl_hub = rel["wheel_front_left"]

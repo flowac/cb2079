@@ -6,13 +6,15 @@ Battle-tested engineering guide for authoring custom *Cyberpunk 2077* vehicle ri
 
 ## 1. Provenance, Hygiene & Multi-Agent Timeshare
 
+- **Continuous Learning Rule:** Whenever a Blender render, WolvenKit round-trip, or live GITL screenshot pass catches a new visual, coordinate, or CR2W quirk, update this playbook in the same session so the fix is permanently captured.
+- **Exact `player_01` Donor Parity:** Always import the *exact* meshes referenced by the target `.app`'s `player_01` appearance (not generic `_01` fallbacks — e.g., Hella and Galena `player_01` mount `ext01_junk_bumper_b_01.mesh` unless swapped to clean `ext01_bumper_b_01.mesh` in custom `.app`s). Require zoomed side-profile (`±90 deg`) and rear-3/4 close-ups to verify aero seams, spoiler pitch, exhaust clearance, and tire-to-ground contact.
 - **100% Vanilla + Scratch Geometry Only:** Every custom wheel, overfender, splitter, canard, side skirt, diffuser, exhaust, and wing is procedurally built in reproducible Python (`bpy`) scripts anchored against read-only extracted vanilla donor meshes. Never import or reuse third-party / Nexus Mods assets.
 - **Strict Temp vs. Repo Separation:**
   - Commit to Git: `assets/car_mods/blender_scripts/*.py`, `assets/car_mods/samples/*.png` (`< 2 MB` each), `assets/car_mods/CATALOG.md`, `tools/build_car_mods_archive.ps1`, and verified `archive/pc/mod/*.archive` + `*.xl`.
   - Keep out of Git (`%TEMP%\cb2079_blender_work\` or unique `%TEMP%\cb2079_blender_<pid>_<tag>\`): unbundled vanilla `.mesh`/`.app`/`.ent`/`.rig`, exported donor `.glb` proxies, working `.blend` files, intermediate custom `.glb`s, and serialized CR2W `.json` dumps.
   - Never write temp files or unverified archives into `<GameDir>` or `<SavedGames>`.
 - **Multi-Agent Host Timeshare (`tools/cp_lock.ps1`):**
-  - **Batch parametric builds & CPU Cycles/Eevee renders (preferred):** Run headless `blender.exe --background --python <script.py>` under `-LockProfile blender_headless_cpu` (locks only your worktree, allowing zero-contention parallel execution alongside live game tests in sibling repos).
+  - **Batch parametric builds & CPU Cycles/Eevee renders (preferred):** Run headless `blender.exe --background --python-exit-code 1 --python <script.py>` under `-LockProfile blender_headless_cpu` (always pass `--python-exit-code 1` because Blender otherwise exits `0` even on unhandled Python `AssertionError`!). Locks only your worktree for zero-contention parallel execution alongside live game tests.
   - **Interactive Blender MCP (`blender_blender`):** Acquire `cp_lock.ps1 hold -LockProfile blender_mcp_session -Worktree "." -AcquireTimeoutSeconds 600 -MaxRunSeconds 900` before MCP tool calls and release immediately after the pass (respects `HUMAN_PAUSE` exit `20` and Option 1 direct-launch unmanaged `Cyberpunk2077.exe` + 30s post-exit human cooldown exit `21`, while `blender_headless_cpu` and `wkit_export_import` run unimpeded). Never call `bpy.ops.wm.read_factory_settings()` (breaks the MCP server; clear scenes by removing objects/collections/orphan datablocks).
   - **WolvenKit CLI unbundle / export / import / convert / pack:** Always wrap in `cp_lock.ps1 run -LockProfile wkit_export_import -Worktree "<Worktree>" -AcquireTimeoutSeconds 600 -MaxRunSeconds 900`. Never nest `cp_lock.ps1 run` inside an active `hold` lease.
   - **PowerShell 5.1 Invocation Note:** When invoking `cp_lock.ps1` from PowerShell, pass the command array via `& .\tools\cp_lock.ps1 run ... -Command @("powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",".\tools\build_car_mods_archive.ps1")` (not comma-joined through `powershell.exe -File`, which flattens the array into one string and triggers `CreateProcessW failed: 2`).
@@ -23,10 +25,11 @@ Battle-tested engineering guide for authoring custom *Cyberpunk 2077* vehicle ri
 
 Always extract the target chassis's vanilla `.ent`, `.app`, `.rig`, and exterior `.mesh` parts into `%TEMP%` and measure exact bounds in `bpy` — never eyeball coordinates!
 
-### Axis Conventions
+### Axis Conventions & Right-Hand-Rule Spoiler Pitch
 - **`+Y`** = Forward (front bumper), **`-Y`** = Rear (rear bumper / hatch)
 - **`+Z`** = Up (roof), **`-Z`** = Down (ground)
 - **`-X`** = Driver Left (outboard left wheel face), **`+X`** = Passenger Right
+- **CRITICAL Spoiler Pitch Sign (`-X` = Downforce):** Under the right-hand rule with `+Y = Forward` and `+Z = Up`, a **positive `+X`** rotation lifts `+Y` (leading edge) UP and drops `-Y` (trailing edge) DOWN (backwards / lift!). Every GT wing airfoil, endplate, rally box wing, and trunk ducktail MUST use **negative `-X` pitch** (e.g., `aoa = -10.0 deg`, endplate `-7.0 deg`, ducktails `-26..-40 deg`) so the leading edge tilts down into airflow and the trailing edge sweeps cleanly upward.
 
 ### `Base`-Local vs. Vehicle-Root Space (Critical Gotcha!)
 In CP2077 vehicle `.app` appearances, body panels (`body_01`, bumpers, hoods, trunks, spoilers, doors) are bound to `entHardTransformBinding` (`bindName = "vehicle_slots"`) on named `.rig` bones (`Base`, `bumper_front_b`, `bumper_back_b`, `hood_a`, `trunk_a`, `door_fl_a/b/c`, `wheel_front_left`, etc.):
@@ -55,7 +58,7 @@ Inspecting vanilla `.app` files reveals that CP2077 reuses a single left-side st
   - 0-bone static mesh (`entMeshComponent`, no armature needed!) bound to `vehicle_slots :: wheel_front_left / wheel_front_right / wheel_back_left / wheel_back_right`.
   - Spin axis: local **`X`**.
   - Outboard face: **`-X`** (`X in [-0.272, +0.024 m]`).
-  - Inner bead / outer lip radius: **`R_bead = 0.267 m`**, **`R_lip = 0.299 m`** (fits flush inside `v_standard2_archer_quartz__ext01_tire_fl_01.mesh`, which spans `R in [0.260, 0.402 m]`, `X in [-0.303, +0.026 m]`).
+  - Inner bead / outer lip radius: **`R_bead = 0.267 m`**, **`R_lip = 0.299 m`** (fits flush inside `v_standard2_archer_quartz__ext01_tire_fl_01.mesh`, whose measured outer tread radius is **`R_quartz = 0.3569 m`**, `X in [-0.303, +0.026 m]`).
 - **Automatic L/R Mirroring & Chassis Scaling:**
   - Right-side slots (`wheel_front_right`, `wheel_back_right`) are already rotated `180 deg` around `Z` in the `.ent`/`.rig`! One single static `-X`-outboard `.mesh` works on all 4 corners without needing a separate right-hand mesh.
   - Cross-chassis sizing is handled purely in `.app` via `visualScale` (e.g., MaiMai `player_01` scales Quartz wheels by `visualScale = (0.75, 0.66, 0.66)`).
@@ -65,11 +68,14 @@ Inspecting vanilla `.app` files reveals that CP2077 reuses a single left-side st
   - Stock MaiMai `player_01` places `wheel_*_02` and `tire_01_*_a` at `Position.x.Bits = 11796` (`+0.090 m` inboard toward center).
   - Shifting `Position.x.Bits` to `6291` (`+0.048 m`) on **both** `wheel_*_02` and `tire_01_*_a` pushes every wheel **`+42 mm` outward per side**, sitting dead-flush inside `+65 mm` widebody overfenders without touching physics wheel-collider radii!
 
-- **Cross-Chassis Tire Matching (Mismatched Stock Junk Wheels):** When a vehicle's stock `player_01` appearance uses mismatched junk wheels/tires (e.g. Galena mixes front and rear Quadra Turbo wheels/tires), swap **both** the 4 wheel components (`wheel_01_te37..wheel_04_turbofan.mesh`) **and** all 4 tire components to vanilla `v_standard2_archer_quartz__ext01_tire_fl_01.mesh` (`meshAppearance = "default"`) with identical `visualScale` and `Position.x.Bits` — guaranteeing zero bead gap across every chassis:
-  - **MaiMai:** `scale=(0.75, 0.66, 0.66)`, stock `Bits=+11796`, widebody `Bits=+6291`
-  - **Galena:** `scale=(0.85, 0.86, 0.86)`, stock `Bits=0`, widebody `Bits=-6816`
-  - **Hella:** `scale=(0.90, 0.92, 0.92)`, stock `Bits=+5898`, widebody `Bits=-1966`
-  - **Hozuki:** `scale=(0.88, 0.90, 0.90)`, stock `Bits=+15073`, widebody `Bits=+7209`
+- **Cross-Chassis Tire & Tire-Shadow Matching (True Physics Radius Parity):** When a vehicle's stock `player_01` appearance uses mismatched junk wheels/tires, swap **all three** sets — wheels (`wheel_01..06`), tires (`v_standard2_archer_quartz__ext01_tire_fl_01.mesh`), **and** tire shadow meshes (`tire_*_shadow` -> `v_standard2_archer_quartz__ext01_tire_fl_01_shadow.mesh`) — with identical `visualScale` and `Position.x.Bits` (and match `cb2079_spinner_*` scales). Always compute `WheelScale_YZ = R_chassis_physics / 0.3569` so visual tire bottoms kiss the pavement cleanly (delta `< 1 mm`, zero floating):
+  - **MaiMai (`R_phys = 0.236 m`):** `scale=(0.75, 0.66, 0.66)`, stock `Bits=+11796`, widebody `Bits=+6291`
+  - **Galena (`R_phys = 0.348 m`):** `scale=(0.88, 0.975, 0.975)`, stock `Bits=0`, widebody `Bits=-6816`
+  - **Hella (`R_phys = 0.372 m`):** `scale=(0.94, 1.04, 1.04)`, stock `Bits=+5898`, widebody `Bits=-1966`
+  - **Hozuki (`R_phys = 0.364 m`):** `scale=(0.90, 1.02, 1.02)`, stock `Bits=+15073`, widebody `Bits=+7209`
+- **Slammed Suspension Droop Tuning:** When lowering `wheelsVerticalOffset` (e.g. `-0.055`), keep `visualSuspensionDroop >= 0.10`, `visualSuspensionCompressionLength >= 0.06`, `logicalSuspensionCompressionLength >= 0.28`, and moderate `springStiffness` (`~28.0`, damping `~7200`) so heavy chassis (Hella `1580 kg`) never bottom the visual droop stop above pavement.
+- **Hard Component Disable & Clean Rear Bumper Swap:** Setting `isEnabled = 0` alone can leak vanilla spoilers/wings (`spoiler_player_01`, `wing_a`, `trunk_spoiler`). For every disabled component (including shadow counterparts `wing_a_shadow`, `trunk_spoiler_shadow`), set `isEnabled = 0`, set `chunkMask = "0"`, and **omit** it from `entVisualControllerComponent.appearanceDependency` (`vcDeps`) and `resolvedDependencies`. On custom Hella/Galena kits (keeping `cb2079_*_stock` vanilla), swap `bumper_b_01` from `ext01_junk_bumper_b_01.mesh` to clean `ext01_bumper_b_01.mesh` (`police_02` / `urban_01`) so rear diffusers seat flush with zero gap.
+- **Pure Neon Underglow (`Type = "Default"`):** Never tag custom underglow lights as `Utility` or call `vehicleController.SetLightColor(vehicleELightType.Utility, ...)` — that bleeds neon color onto vanilla license-plate / utility lights. Use `Type = "Default"` on `cb2079_underglow_{l,r,f,b}`, tuck front/rear lamps inboard under the floorpan away from plate recesses, and drive them exclusively via `VehicleComponent.Cb2079ApplyUnderglow()`.
 
 ### Engine-Bay Toggle Props (`cb2079_ecu_laptop`)
 - Author toggleable engine-bay props as 0-bone static `.mesh` files resting on `Z = 0` with screen/front facing `+Y`.

@@ -66,7 +66,7 @@ private func SetLabel(data: script_ref<InteractionChoiceData>, isItemBroken: Boo
 @addMethod(VehicleComponentPS)
 public func Cb2079IsEcuEligible() -> Bool {
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
-    if !IsDefined(owner) || owner.IsCrowdVehicle() {
+    if !IsDefined(owner) {
         return false;
     }
     if !(this.GetIsPlayerVehicle() || owner.IsPlayerVehicle()) {
@@ -142,6 +142,12 @@ public func OnOpenHood(evt: ref<VehicleOpenHood>) -> EntityNotificationType {
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
     if IsDefined(owner) && (this.GetIsPlayerVehicle() || owner.IsPlayerVehicle()) {
         this.SetDoorState(EVehicleDoor.hood, VehicleDoorState.Open, false);
+        if !Cb2079QuestExemptions.IsExemptVehicleObject(owner) {
+            let vc: ref<VehicleComponent> = owner.GetVehicleComponent();
+            if IsDefined(vc) {
+                vc.Cb2079SetEcuLaptopVisible(true);
+            }
+        }
         return EntityNotificationType.SendThisEventToEntity;
     }
     return wrappedMethod(evt);
@@ -153,6 +159,10 @@ public func OnCloseHood(evt: ref<VehicleCloseHood>) -> EntityNotificationType {
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
     if IsDefined(owner) && (this.GetIsPlayerVehicle() || owner.IsPlayerVehicle()) {
         this.SetDoorState(EVehicleDoor.hood, VehicleDoorState.Closed, false);
+        let vc: ref<VehicleComponent> = owner.GetVehicleComponent();
+        if IsDefined(vc) {
+            vc.Cb2079SetEcuLaptopVisible(false);
+        }
         return EntityNotificationType.SendThisEventToEntity;
     }
     return wrappedMethod(evt);
@@ -238,7 +248,7 @@ public func Cb2079FindRealHoodEcuAction() -> ref<Cb2079OpenEcuLaptopAction> {
 protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
-    if IsDefined(veh) && !veh.IsCrowdVehicle() {
+    if IsDefined(veh) {
         let ps: ref<VehicleComponentPS> = this.GetPS();
         let isPlayerCar: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
         if isPlayerCar && !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
@@ -274,4 +284,29 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
         }
     }
     return ret;
+}
+
+// Anywhere-near-car [R] (Reload) shortcut on foot when standing within 8m of a player car with an open hood
+@wrapMethod(PlayerPuppet)
+protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
+    if Equals(ListenerAction.GetName(action), n"Reload") && ListenerAction.IsButtonJustPressed(action) {
+        if !IsDefined(this.GetMountedVehicle()) && !this.IsInCombat() {
+            let gi: GameInstance = this.GetGame();
+            if !Cb2079QuestExemptions.IsExemptSceneForOnFootEcu(gi, this) {
+                let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+                if IsDefined(uiSys) && !uiSys.IsEcuLaptopOpen() && !uiSys.IsHubOpen() {
+                    let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+                    if IsDefined(garageSys) {
+                        let nearVeh: ref<VehicleObject> = garageSys.FindNearestOpenHoodPlayerVehicle(this, 8.0);
+                        if IsDefined(nearVeh) {
+                            uiSys.OpenEcuLaptopForVehicle(nearVeh);
+                            ListenerActionConsumer.Consume(consumer);
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return wrappedMethod(action, consumer);
 }

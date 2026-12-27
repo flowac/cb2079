@@ -11,7 +11,7 @@ All coordinates measured in Base-local space from v_standard2_thorton_galena_01_
   - FL/BL wheel hubs: (-0.630, +1.310, -0.400) / (-0.630, -1.310, -0.400)
   - Body bounds: X=[-0.889,+0.889], Y=[-1.964,+2.162], Z=[-0.546,+0.843]
   - Front fender top Z=+0.208, Rear quarter top Z=+0.449, Roof Z_max=+0.843
-  - Quartz wheel scale=(0.85, 0.86, 0.86), widebody spacer pos.x=-0.052m (Bits=-6816)
+  - Quartz wheel scale=(0.88, 0.975, 0.975), widebody spacer pos.x=-0.052m (Bits=-6816)
 """
 
 import math
@@ -33,15 +33,15 @@ def build_galena_rally_flares(bvh, mats):
     # Front hub Y=+1.310, Z=-0.400; keep arch top well below fender shoulder Z=+0.208!
     # r_in=0.395, r_out=0.478, z_ell=1.04 -> zc=-0.355 -> top=0.142 (< 0.208!), clearance at +10cm bump > 20mm!
     cm.add_raycast_overfender(
-        bm, bvh, yc=1.310, zc=-0.345, r_in=0.415, r_out=0.505, z_ell=1.03,
-        flare_w=0.072, body_x_fallback=0.875,
+        bm, bvh, yc=1.310, zc=-0.345, r_in=0.452, r_out=0.532, z_ell=1.03,
+        flare_w=0.082, body_x_fallback=0.875,
         theta_start_deg=-10.0, theta_end_deg=190.0, n_steps=34,
         style="boxy", mat_paint=0, mat_rivet=2, rivet_count=0, tuck_in=0.032
     )
     # Rear hub Y=-1.310, Z=-0.400; rear quarter is tall (Z=+0.449) -> muscular Group-B haunch!
     cm.add_raycast_overfender(
-        bm, bvh, yc=-1.310, zc=-0.345, r_in=0.415, r_out=0.525, z_ell=1.04,
-        flare_w=0.082, body_x_fallback=0.885,
+        bm, bvh, yc=-1.310, zc=-0.345, r_in=0.452, r_out=0.548, z_ell=1.04,
+        flare_w=0.088, body_x_fallback=0.885,
         theta_start_deg=-10.0, theta_end_deg=190.0, n_steps=34,
         style="boxy", mat_paint=0, mat_rivet=2, rivet_count=0, tuck_in=0.032
     )
@@ -123,25 +123,25 @@ def build_galena_rally_box_wing(mats):
     # Galena roof ends at Y=-0.75..trunk_a top Y=-1.15, Z=+0.712..+0.843
     # Sweep boxy side cheeks from Y=-0.88 down-back to Y=-1.46, Z=+0.76..+0.96
     span = 1.38
-    # Main upper painted wing box (tilted slightly up for rally downforce!)
+    # Main upper painted wing box (negative X rotation tilts +Y leading edge down, -Y trailing edge UP for downforce!)
     cm.add_box(
         bm, center=(0.0, -1.24, 0.905), size=(span, 0.34, 0.055),
-        mat_idx=0, rot_euler=(math.radians(11.0), 0.0, 0.0), bevel=0.008, bevel_segs=2
+        mat_idx=0, rot_euler=(math.radians(-11.0), 0.0, 0.0), bevel=0.008, bevel_segs=2
     )
     # Matte carbon upper gurney flap + lower splitter slat
     cm.add_box(
-        bm, center=(0.0, -1.40, 0.945), size=(span - 0.04, 0.032, 0.042),
-        mat_idx=1, rot_euler=(math.radians(22.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
+        bm, center=(0.0, -1.40, 0.955), size=(span - 0.04, 0.032, 0.042),
+        mat_idx=1, rot_euler=(math.radians(-22.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
     )
     cm.add_box(
         bm, center=(0.0, -1.26, 0.805), size=(span - 0.06, 0.20, 0.022),
-        mat_idx=1, rot_euler=(math.radians(6.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
+        mat_idx=1, rot_euler=(math.radians(-6.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
     )
-    # Chunky Group-B painted boxy side end-cheeks anchoring down onto Galena roof rails (Z=0.73..0.95)
+    # Chunky Group-B painted boxy side end-cheeks anchoring down onto Galena roof rails (Z=0.71..0.95)
     for side in (-1.0, 1.0):
         cm.add_box(
-            bm, center=(side * (span * 0.5 + 0.022), -1.16, 0.835), size=(0.048, 0.52, 0.235),
-            mat_idx=0, rot_euler=(math.radians(8.0), 0.0, 0.0), bevel=0.008, bevel_segs=2
+            bm, center=(side * (span * 0.5 + 0.022), -1.16, 0.825), size=(0.048, 0.52, 0.245),
+            mat_idx=0, rot_euler=(math.radians(-8.0), 0.0, 0.0), bevel=0.008, bevel_segs=2
         )
         # Center vertical rally divider fin
         cm.add_box(
@@ -201,8 +201,8 @@ def main():
     cm.export_glb_object(obj_box, glb_dir)
     cm.export_glb_object(obj_gt, glb_dir)
 
-    # Place preview TE37 wheels at widebody rally flush stance (scale=(0.85,0.86,0.86), pos_x=-0.052m)
-    w_scale = (0.85, 0.86, 0.86)
+    # Place preview TE37 wheels at true Quartz-to-Galena radius scale (scale=(0.88,0.975,0.975), pos_x=-0.052m)
+    w_scale = (0.88, 0.975, 0.975)
     w_posx = -0.052
     wheels = cm.place_preview_wheels(donors_glb, glb_dir, "wheel_01_te37", rel, w_scale, w_posx)
     fl_hub = rel["wheel_front_left"]

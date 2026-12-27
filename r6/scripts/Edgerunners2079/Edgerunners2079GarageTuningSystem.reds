@@ -190,6 +190,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     private let m_armorAppliedEntities: array<EntityID>;
     private let m_ecuTargetVehicle: wref<VehicleObject>;
     private let m_lastAttachedVehicle: wref<VehicleObject>;
+    private let m_trackedPlayerVehicles: array<wref<VehicleObject>>;
 
     // 60 Hz free-spinning flywheel spinner state (with cached component refs & reusable callback)
     private let m_spinnerVehicle: wref<VehicleObject>;
@@ -210,6 +211,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     private let m_spinnerAngleRad: Float;
     private let m_spinnerCumulativeRad: Float;
     private let m_spinnerLastAppliedAngle: Float;
+    private let m_spinnerTestCoastMode: Bool;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageTuningSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageTuningSystem") as Edgerunners2079GarageTuningSystem;
@@ -217,6 +219,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
         ArrayClear(this.m_armorAppliedEntities);
+        ArrayClear(this.m_trackedPlayerVehicles);
         this.m_ecuTargetVehicle = null;
         this.m_lastAttachedVehicle = null;
         this.StopSpinnerTickLoop();
@@ -224,6 +227,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func OnDetach() -> Void {
         ArrayClear(this.m_armorAppliedEntities);
+        ArrayClear(this.m_trackedPlayerVehicles);
         this.m_ecuTargetVehicle = null;
         this.m_lastAttachedVehicle = null;
         this.StopSpinnerTickLoop();
@@ -291,6 +295,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func StopSpinnerTickLoop() -> Void {
         this.m_spinnerTickGen += 1;
         this.m_spinnerTickRunning = false;
+        this.m_spinnerTestCoastMode = false;
         this.m_spinnerVehicle = null;
         this.InvalidateSpinnerComponentCache();
         this.m_spinnerMissingTicks = 0;
@@ -312,18 +317,18 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     }
 
     private func ScheduleNextSpinnerTick(gen: Int32) -> Void {
-        if !IsDefined(this.m_spinnerCallback) {
-            this.m_spinnerCallback = new Cb2079SpinnerTickCallback();
-            this.m_spinnerCallback.system = this;
-        }
-        this.m_spinnerCallback.generation = gen;
-        this.m_spinnerTickDelayId = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(this.m_spinnerCallback, 0.016, false);
+        let cb: ref<Cb2079SpinnerTickCallback> = new Cb2079SpinnerTickCallback();
+        cb.system = this;
+        cb.generation = gen;
+        this.m_spinnerCallback = cb;
+        this.m_spinnerTickDelayId = GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(cb, 0.016, false);
     }
 
     public func EnsureSpinnerLoopForVehicle(veh: ref<VehicleObject>) -> Void {
         if !IsDefined(veh) || !veh.IsAttached() {
             return;
         }
+        this.m_spinnerTestCoastMode = false;
         if !Equals(this.m_spinnerVehicle, veh) {
             this.InvalidateSpinnerComponentCache();
             this.m_spinnerVehicle = veh;
@@ -332,10 +337,37 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.EnsureSpinnerTickLoopStarted();
     }
 
+    private func ZeroShowcaseVehicleVelocity(veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return;
+        }
+        let vel: Vector4 = veh.GetLinearVelocity();
+        if Vector4.Length(vel) > 0.15 {
+            let mass: Float = ClampF(veh.GetTotalMass(), 650.0, 2600.0);
+            let stopImp: Vector4;
+            stopImp.X = -vel.X * mass;
+            stopImp.Y = -vel.Y * mass;
+            stopImp.Z = -vel.Z * mass;
+            stopImp.W = 0.0;
+            let evt: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+            evt.radius = 2.0;
+            let pos: Vector4 = veh.GetWorldPosition();
+            evt.worldPosition.X = pos.X;
+            evt.worldPosition.Y = pos.Y;
+            evt.worldPosition.Z = pos.Z + 0.35;
+            evt.worldImpulse = Vector4.Vector4To3(stopImp);
+            veh.QueueEvent(evt);
+        }
+    }
+
     public func TriggerSpinnerCoastForTest(veh: ref<VehicleObject>, initOmega: Float) -> Bool {
         if !IsDefined(veh) || !veh.IsAttached() {
             return false;
         }
+        this.StopSpinnerTickLoop();
+        veh.TurnEngineOn(false);
+        this.ZeroShowcaseVehicleVelocity(veh);
+        veh.ForceBrakesUntilStoppedOrFor(10.0);
         this.InvalidateSpinnerComponentCache();
         this.m_spinnerVehicle = veh;
         this.m_spinnerMissingTicks = 0;
@@ -344,6 +376,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_spinnerCumulativeRad = 0.0;
         this.m_spinnerLastAppliedAngle = -999.0;
         this.m_spinnerOmega = ClampF(initOmega, -45.0, 45.0);
+        this.m_spinnerTestCoastMode = true;
         this.EnsureSpinnerTickLoopStarted();
         return true;
     }
@@ -439,11 +472,11 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_spinnerTickCount += 1;
 
         let player: ref<PlayerPuppet> = GetPlayer(gi);
-        let within20m: Bool = IsDefined(player) && Vector4.DistanceSquared(player.GetWorldPosition(), veh.GetWorldPosition()) <= 400.0;
+        let within20m: Bool = this.m_spinnerTestCoastMode || (IsDefined(player) && Vector4.DistanceSquared(player.GetWorldPosition(), veh.GetWorldPosition()) <= 400.0);
 
         let vel: Vector4 = veh.GetLinearVelocity();
         let fwd: Vector4 = veh.GetWorldForward();
-        let signedFwdSpeed: Float = vel.X * fwd.X + vel.Y * fwd.Y;
+        let signedFwdSpeed: Float = this.m_spinnerTestCoastMode ? 0.0 : (vel.X * fwd.X + vel.Y * fwd.Y);
 
         // Turn spinners off cleanly whenever V is > 20m away from a parked car (preserve m_spinnerVehicle for auto-wake <= 20m)
         if !within20m && AbsF(signedFwdSpeed) < 0.8 {
@@ -520,7 +553,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func ResolveLiveVehicleForSlot(slot: Int32) -> ref<VehicleObject> {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 14 {
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 {
             return null;
         }
         let target: ref<VehicleObject> = this.GetEcuTargetVehicle();
@@ -534,6 +567,105 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return null;
     }
 
+    public func TrackPlayerVehicle(veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() || !IsDefined(veh as CarObject) {
+            return;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        let isPlayerCar: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
+        if !isPlayerCar || Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+            return;
+        }
+        // Prune dead/detached entries and check if already tracked
+        let i: Int32 = ArraySize(this.m_trackedPlayerVehicles) - 1;
+        let already: Bool = false;
+        while i >= 0 {
+            let cur: ref<VehicleObject> = this.m_trackedPlayerVehicles[i];
+            if !IsDefined(cur) || !cur.IsAttached() {
+                ArrayErase(this.m_trackedPlayerVehicles, i);
+            } else if Equals(cur, veh) {
+                already = true;
+            }
+            i -= 1;
+        }
+        if !already {
+            while ArraySize(this.m_trackedPlayerVehicles) >= 16 {
+                ArrayErase(this.m_trackedPlayerVehicles, 0);
+            }
+            ArrayPush(this.m_trackedPlayerVehicles, veh);
+        }
+    }
+
+    public func IsVehicleHoodReadyForEcu(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() || !IsDefined(veh as CarObject) {
+            return false;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        if !IsDefined(ps) {
+            return false;
+        }
+        if !(ps.GetIsPlayerVehicle() || veh.IsPlayerVehicle()) {
+            return false;
+        }
+        if Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+            return false;
+        }
+        let hoodNoInteract: Bool = veh.MatchVisualTag(n"NoHood")
+            || Equals(ps.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Detached)
+            || Equals(ps.GetDoorInteractionState(EVehicleDoor.hood), VehicleDoorInteractionState.Disabled);
+        if !hoodNoInteract {
+            return Equals(ps.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Open);
+        }
+        if !veh.MatchVisualTag(n"NoTrunk") && !Equals(ps.GetDoorInteractionState(EVehicleDoor.trunk), VehicleDoorInteractionState.Disabled) {
+            return Equals(ps.GetDoorState(EVehicleDoor.trunk), VehicleDoorState.Open);
+        }
+        return false;
+    }
+
+    public func FindNearestOpenHoodPlayerVehicle(player: ref<PlayerPuppet>, maxDist: Float) -> ref<VehicleObject> {
+        if !IsDefined(player) {
+            return null;
+        }
+        let pPos: Vector4 = player.GetWorldPosition();
+        let maxDistSq: Float = maxDist * maxDist;
+        let bestVeh: ref<VehicleObject> = null;
+        let bestDistSq: Float = maxDistSq + 1.0;
+
+        let i: Int32 = ArraySize(this.m_trackedPlayerVehicles) - 1;
+        while i >= 0 {
+            let cand: ref<VehicleObject> = this.m_trackedPlayerVehicles[i];
+            if !IsDefined(cand) || !cand.IsAttached() {
+                ArrayErase(this.m_trackedPlayerVehicles, i);
+            } else if this.IsVehicleHoodReadyForEcu(cand) {
+                let dSq: Float = Vector4.DistanceSquared(pPos, cand.GetWorldPosition());
+                if dSq <= maxDistSq && dSq < bestDistSq {
+                    bestDistSq = dSq;
+                    bestVeh = cand;
+                }
+            }
+            i -= 1;
+        }
+
+        // Fallbacks: m_lastAttachedVehicle and m_ecuTargetVehicle
+        let lastV: ref<VehicleObject> = this.m_lastAttachedVehicle;
+        if IsDefined(lastV) && lastV.IsAttached() && this.IsVehicleHoodReadyForEcu(lastV) {
+            let dSq2: Float = Vector4.DistanceSquared(pPos, lastV.GetWorldPosition());
+            if dSq2 <= maxDistSq && dSq2 < bestDistSq {
+                bestDistSq = dSq2;
+                bestVeh = lastV;
+            }
+        }
+        let tgtV: ref<VehicleObject> = this.m_ecuTargetVehicle;
+        if IsDefined(tgtV) && tgtV.IsAttached() && this.IsVehicleHoodReadyForEcu(tgtV) {
+            let dSq3: Float = Vector4.DistanceSquared(pPos, tgtV.GetWorldPosition());
+            if dSq3 <= maxDistSq && dSq3 < bestDistSq {
+                bestDistSq = dSq3;
+                bestVeh = tgtV;
+            }
+        }
+        return bestVeh;
+    }
+
     private func OnCb2079VehicleAttachRequest(request: ref<Cb2079VehicleAttachRequest>) -> Void {
         if !IsDefined(request) {
             return;
@@ -541,6 +673,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let veh: ref<VehicleObject> = request.vehicle;
         if IsDefined(veh) {
             this.m_lastAttachedVehicle = veh;
+            this.TrackPlayerVehicle(veh);
             let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(this.GetGameInstance());
             if IsDefined(lossSys) {
                 lossSys.ApplyVehicleHpClamp(veh);
@@ -673,8 +806,102 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return c;
     }
 
+    // Shared palette & display labels (single source of truth for ECU UI and Browser Shop UI)
+    public func GetLightPresetName(preset: Int32) -> String {
+        switch preset {
+            case 1: return "CYBER CYAN";
+            case 2: return "HOT MAGENTA";
+            case 3: return "EDGERUNNER YELLOW";
+            case 4: return "ARASAKA CRIMSON";
+            case 5: return "ACID GREEN";
+            case 6: return "MIDNIGHT VIOLET";
+            default: return "STOCK / OFF";
+        }
+    }
+
+    public func GetLightPresetColor(preset: Int32) -> Color {
+        if preset <= 0 {
+            let c: Color;
+            c.Red = Cast<Uint8>(120); c.Green = Cast<Uint8>(130); c.Blue = Cast<Uint8>(145); c.Alpha = Cast<Uint8>(255);
+            return c;
+        }
+        return this.MakePresetColor(preset);
+    }
+
+    public func GetCamberDisplayName(level: Int32) -> String {
+        switch level {
+            case 1: return "STREET (-3 DEG)";
+            case 2: return "TRACK (-6.5 DEG)";
+            case 3: return "STANCE (-10 DEG)";
+            default: return "STOCK (0 DEG)";
+        }
+    }
+
+    public func GetPaintPresetName(paintIdx: Int32) -> String {
+        switch paintIdx {
+            case 1: return "MIDNIGHT CARBON";
+            case 2: return "ARASAKA CRIMSON";
+            case 3: return "EDGERUNNER YELLOW";
+            case 4: return "ROCKPORT SILVER";
+            case 5: return "TOKYO MAGENTA";
+            case 6: return "TOXIC LIME";
+            case 7: return "PEARL WHITE / GOLD";
+            case 8: return "STEALTH SLATE";
+            default: return "STOCK FACTORY";
+        }
+    }
+
+    public func GetPaintPresetPrimaryColor(paintIdx: Int32) -> Color {
+        let c: Color;
+        c.Alpha = Cast<Uint8>(255);
+        switch paintIdx {
+            case 1: c.Red = Cast<Uint8>(20);  c.Green = Cast<Uint8>(24);  c.Blue = Cast<Uint8>(32);  break;
+            case 2: c.Red = Cast<Uint8>(190); c.Green = Cast<Uint8>(16);  c.Blue = Cast<Uint8>(28);  break;
+            case 3: c.Red = Cast<Uint8>(245); c.Green = Cast<Uint8>(205); c.Blue = Cast<Uint8>(12);  break;
+            case 4: c.Red = Cast<Uint8>(210); c.Green = Cast<Uint8>(220); c.Blue = Cast<Uint8>(232); break;
+            case 5: c.Red = Cast<Uint8>(230); c.Green = Cast<Uint8>(22);  c.Blue = Cast<Uint8>(132); break;
+            case 6: c.Red = Cast<Uint8>(65);  c.Green = Cast<Uint8>(235); c.Blue = Cast<Uint8>(60);  break;
+            case 7: c.Red = Cast<Uint8>(242); c.Green = Cast<Uint8>(240); c.Blue = Cast<Uint8>(235); break;
+            case 8: c.Red = Cast<Uint8>(48);  c.Green = Cast<Uint8>(56);  c.Blue = Cast<Uint8>(68);  break;
+            default: c.Red = Cast<Uint8>(110); c.Green = Cast<Uint8>(118); c.Blue = Cast<Uint8>(130); break;
+        }
+        return c;
+    }
+
+    public func GetPaintPresetSecondaryColor(paintIdx: Int32) -> Color {
+        let c: Color;
+        c.Alpha = Cast<Uint8>(255);
+        switch paintIdx {
+            case 1: c.Red = Cast<Uint8>(0);   c.Green = Cast<Uint8>(220); c.Blue = Cast<Uint8>(255); break;
+            case 2: c.Red = Cast<Uint8>(20);  c.Green = Cast<Uint8>(20);  c.Blue = Cast<Uint8>(24);  break;
+            case 3: c.Red = Cast<Uint8>(28);  c.Green = Cast<Uint8>(28);  c.Blue = Cast<Uint8>(34);  break;
+            case 4: c.Red = Cast<Uint8>(24);  c.Green = Cast<Uint8>(85);  c.Blue = Cast<Uint8>(215); break;
+            case 5: c.Red = Cast<Uint8>(25);  c.Green = Cast<Uint8>(18);  c.Blue = Cast<Uint8>(38);  break;
+            case 6: c.Red = Cast<Uint8>(18);  c.Green = Cast<Uint8>(24);  c.Blue = Cast<Uint8>(20);  break;
+            case 7: c.Red = Cast<Uint8>(218); c.Green = Cast<Uint8>(175); c.Blue = Cast<Uint8>(55);  break;
+            case 8: c.Red = Cast<Uint8>(255); c.Green = Cast<Uint8>(95);  c.Blue = Cast<Uint8>(25);  break;
+            default: c.Red = Cast<Uint8>(75); c.Green = Cast<Uint8>(82);  c.Blue = Cast<Uint8>(92);  break;
+        }
+        return c;
+    }
+
     public func ApplyLightChannelToVehicle(veh: ref<VehicleObject>, channelId: Int32, preset: Int32) -> Void {
         if !IsDefined(veh) {
+            return;
+        }
+        // Channel 3 (Underglow): drive ONLY our dedicated cb2079_underglow_{l,r,f,b} components so
+        // neon underglow NEVER bleeds onto vanilla Utility / license-plate lights!
+        if channelId == 3 {
+            let vcUg: ref<VehicleComponent> = veh.GetVehicleComponent();
+            if IsDefined(vcUg) {
+                if preset <= 0 {
+                    let blackCol: Color;
+                    vcUg.Cb2079ApplyUnderglow(blackCol, false);
+                } else {
+                    let ugCol: Color = this.MakePresetColor(preset);
+                    vcUg.Cb2079ApplyUnderglow(ugCol, true);
+                }
+            }
             return;
         }
         let acc: ref<vehicleController> = veh.GetAccessoryController();
@@ -685,28 +912,14 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         switch channelId {
             case 0: lType = vehicleELightType.Head; break;
             case 1: lType = vehicleELightType.Brake; break;
-            case 2: lType = vehicleELightType.Interior; break;
-            default: lType = vehicleELightType.Utility; break;
+            default: lType = vehicleELightType.Interior; break;
         }
         if preset <= 0 {
             acc.ResetLightColor(lType, 0.1);
-            if channelId == 3 {
-                let vcOff: ref<VehicleComponent> = veh.GetVehicleComponent();
-                if IsDefined(vcOff) {
-                    let blackCol: Color;
-                    vcOff.Cb2079ApplyUnderglow(blackCol, false);
-                }
-            }
             return;
         }
         let c: Color = this.MakePresetColor(preset);
         acc.SetLightColor(lType, c, 0.1, true);
-        if channelId == 3 {
-            let vcOn: ref<VehicleComponent> = veh.GetVehicleComponent();
-            if IsDefined(vcOn) {
-                vcOn.Cb2079ApplyUnderglow(c, true);
-            }
-        }
     }
 
     public func ApplyLightPresetToVehicle(veh: ref<VehicleObject>, preset: Int32) -> Void {
@@ -855,9 +1068,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 let stateSys0: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi0);
                 let ps0: ref<VehicleComponentPS> = veh.GetVehiclePS();
                 let hoodOpen0: Bool = IsDefined(ps0) && Equals(ps0.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Open);
-                let camberLvl0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= 14) ? stateSys0.GetSlotCamber(slot) : 0;
+                let camberLvl0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= 15) ? stateSys0.GetSlotCamber(slot) : 0;
                 let ugPreset0: Int32 = 0;
-                if IsDefined(stateSys0) && slot >= 0 && slot <= 14 {
+                if IsDefined(stateSys0) && slot >= 0 && slot <= 15 {
                     ugPreset0 = stateSys0.GetSlotLightChannel(slot, 3);
                     if ugPreset0 <= 0 {
                         ugPreset0 = stateSys0.GetFact(Cb2079Facts.SlotLightPreset(slot));
@@ -921,7 +1134,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             let hoodOpen: Bool = IsDefined(ps) && Equals(ps.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Open);
             let camberLvl: Int32 = 0;
             let ugPreset: Int32 = 0;
-            if IsDefined(stateSys) && slot >= 0 && slot <= 14 {
+            if IsDefined(stateSys) && slot >= 0 && slot <= 15 {
                 camberLvl = stateSys.GetSlotCamber(slot);
                 ugPreset = stateSys.GetSlotLightChannel(slot, 3);
                 if ugPreset <= 0 {
@@ -1064,44 +1277,8 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             vc.DisableCurrentCustomization();
             return;
         }
-        let pri: Color;
-        let sec: Color;
-        pri.Alpha = Cast<Uint8>(255);
-        sec.Alpha = Cast<Uint8>(255);
-        switch paintIdx {
-            case 1: // Midnight Carbon
-                pri.Red = Cast<Uint8>(20);  pri.Green = Cast<Uint8>(24);  pri.Blue = Cast<Uint8>(32);
-                sec.Red = Cast<Uint8>(0);   sec.Green = Cast<Uint8>(220); sec.Blue = Cast<Uint8>(255);
-                break;
-            case 2: // Arasaka Crimson
-                pri.Red = Cast<Uint8>(190); pri.Green = Cast<Uint8>(16);  pri.Blue = Cast<Uint8>(28);
-                sec.Red = Cast<Uint8>(20);  sec.Green = Cast<Uint8>(20);  sec.Blue = Cast<Uint8>(24);
-                break;
-            case 3: // Edgerunner Yellow
-                pri.Red = Cast<Uint8>(245); pri.Green = Cast<Uint8>(205); pri.Blue = Cast<Uint8>(12);
-                sec.Red = Cast<Uint8>(28);  sec.Green = Cast<Uint8>(28);  sec.Blue = Cast<Uint8>(34);
-                break;
-            case 4: // Rockport Silver-Blue
-                pri.Red = Cast<Uint8>(210); pri.Green = Cast<Uint8>(220); pri.Blue = Cast<Uint8>(232);
-                sec.Red = Cast<Uint8>(24);  sec.Green = Cast<Uint8>(85);  sec.Blue = Cast<Uint8>(215);
-                break;
-            case 5: // Tokyo Drift Magenta
-                pri.Red = Cast<Uint8>(230); pri.Green = Cast<Uint8>(22);  pri.Blue = Cast<Uint8>(132);
-                sec.Red = Cast<Uint8>(25);  sec.Green = Cast<Uint8>(18);  sec.Blue = Cast<Uint8>(38);
-                break;
-            case 6: // Toxic Lime
-                pri.Red = Cast<Uint8>(65);  pri.Green = Cast<Uint8>(235); pri.Blue = Cast<Uint8>(60);
-                sec.Red = Cast<Uint8>(18);  sec.Green = Cast<Uint8>(24);  sec.Blue = Cast<Uint8>(20);
-                break;
-            case 7: // Pearl White & Gold
-                pri.Red = Cast<Uint8>(242); pri.Green = Cast<Uint8>(240); pri.Blue = Cast<Uint8>(235);
-                sec.Red = Cast<Uint8>(218); sec.Green = Cast<Uint8>(175); sec.Blue = Cast<Uint8>(55);
-                break;
-            default: // Stealth Matte Slate
-                pri.Red = Cast<Uint8>(48);  pri.Green = Cast<Uint8>(56);  pri.Blue = Cast<Uint8>(68);
-                sec.Red = Cast<Uint8>(255); sec.Green = Cast<Uint8>(95);  sec.Blue = Cast<Uint8>(25);
-                break;
-        }
+        let pri: Color = this.GetPaintPresetPrimaryColor(paintIdx);
+        let sec: Color = this.GetPaintPresetSecondaryColor(paintIdx);
         vc.Cb2079ApplyGenericPaint(pri, sec);
     }
 
@@ -1158,7 +1335,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func UpgradeSlotModularPart(slot: Int32, catId: Int32) -> Bool {
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 14 || catId < 0 || catId > 5 {
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 || catId < 0 || catId > 5 {
             return false;
         }
         if stateSys.IsSlotLostOrImpounded(slot) {
@@ -1195,7 +1372,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func SetSlotPaintPreset(slot: Int32, paintIdx: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 14 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(paintIdx, 0, 8);
@@ -1209,7 +1386,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func SetSlotLightChannelPreset(slot: Int32, channelId: Int32, preset: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 14 || channelId < 0 || channelId > 3 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 || channelId < 0 || channelId > 3 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(preset, 0, 6);
@@ -1223,7 +1400,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func SetSlotCamberLevel(slot: Int32, level: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 14 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(level, 0, 3);
@@ -1237,7 +1414,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func SetSlotBodykitPreset(slot: Int32, kitIdx: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 14 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(kitIdx, 0, this.GetBodykitMaxIndex(slot));
@@ -1252,7 +1429,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func RepairSlotBodywork(slot: Int32) -> Bool {
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 14 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         if !stateSys.TrySpendMoney(750) {
@@ -1308,7 +1485,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func ExecuteResprayHeatDropForSlot(slot: Int32) -> Bool {
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 14 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > 15 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         if Cb2079Facts.IsCooldownActive(gi, Cb2079Facts.ResprayCdDay(), Cb2079Facts.ResprayCdSec()) {
@@ -1437,13 +1614,22 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
 
         let stagePos: Vector4 = player.GetWorldPosition();
+        let foundRoad: Bool = false;
         let prevSpawn: ref<PreventionSpawnSystem> = GameInstance.GetPreventionSpawnSystem(gi);
         if IsDefined(prevSpawn) {
             let roadInfo: NearestRoadFromPlayerInfo;
             prevSpawn.GetNearestRoadFromPlayerInfo(roadInfo);
-            if !Vector4.IsXYZZero(roadInfo.point) && Vector4.Distance2D(stagePos, roadInfo.point) <= 80.0 {
+            if !Vector4.IsXYZZero(roadInfo.point) && Vector4.Distance2D(stagePos, roadInfo.point) <= 80.0 && AbsF(stagePos.Z - roadInfo.point.Z) <= 8.0 {
                 stagePos = roadInfo.point;
+                foundRoad = true;
             }
+        }
+        // Fallback to flat open Heywood Vista Del Rey road if player is on an indoor balcony/rooftop far from road level
+        if !foundRoad {
+            stagePos.X = -1206.0;
+            stagePos.Y = -960.0;
+            stagePos.Z = 11.5;
+            stagePos.W = 1.0;
         }
         stagePos = this.GroundShowcasePosTight(gi, stagePos, 0.15);
 
@@ -1552,8 +1738,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if IsDefined(tp) {
             tp.Teleport(veh, targetPos, rot);
         }
-        veh.TurnEngineOn(true);
-        veh.PhysicsWakeUp();
+        veh.TurnEngineOn(false);
+        this.ZeroShowcaseVehicleVelocity(veh);
+        veh.ForceBrakesUntilStoppedOrFor(15.0);
         if kitIdx >= 0 {
             this.ApplyBodykitToVehicle(veh, slot, kitIdx);
         }
@@ -1725,9 +1912,6 @@ protected cb func OnVehicleLightSetupEvent(evt: ref<VehicleLightSetupEvent>) -> 
 @wrapMethod(VehicleObject)
 protected cb func OnGameAttached() -> Bool {
     let ret: Bool = wrappedMethod();
-    if this.IsCrowdVehicle() {
-        return ret;
-    }
     let ps: ref<VehicleComponentPS> = this.GetVehiclePS();
     if !this.IsPlayerVehicle() && (!IsDefined(ps) || !ps.GetIsPlayerVehicle()) {
         return ret;

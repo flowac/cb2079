@@ -92,7 +92,7 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
     }
 
     public func GetBustedThresholdForSlot(slot: Int32) -> Float {
-        if slot < 0 || slot > 14 {
+        if slot < 0 || slot > 15 {
             return 5.0;
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());

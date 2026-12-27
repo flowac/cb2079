@@ -343,23 +343,23 @@ Cb2079.DriveModel_AI_Drift:
 Cb2079.WheelSetup_FrontSharp_Slammed:
   $base: Cb2079.WheelSetup_FrontSharp
   wheelsVerticalOffset: -0.055
-  visualSuspensionDroop: 0.05
-  visualSuspensionCompressionLength: 0.035
-  logicalSuspensionCompressionLength: 0.22
-  springStiffness: 42.0
-  springDamping: 9200.0
-  springReboundDamping: 9200.0
+  visualSuspensionDroop: 0.10
+  visualSuspensionCompressionLength: 0.06
+  logicalSuspensionCompressionLength: 0.28
+  springStiffness: 28.0
+  springDamping: 7200.0
+  springReboundDamping: 7200.0
   swaybarStiffness: 28.0
 
 Cb2079.WheelSetup_Drift_Slammed:
   $base: Cb2079.WheelSetup_Drift
   wheelsVerticalOffset: -0.055
-  visualSuspensionDroop: 0.05
-  visualSuspensionCompressionLength: 0.035
-  logicalSuspensionCompressionLength: 0.22
-  springStiffness: 42.0
-  springDamping: 9200.0
-  springReboundDamping: 9200.0
+  visualSuspensionDroop: 0.10
+  visualSuspensionCompressionLength: 0.06
+  logicalSuspensionCompressionLength: 0.28
+  springStiffness: 28.0
+  springDamping: 7200.0
+  springReboundDamping: 7200.0
   swaybarStiffness: 28.0
 
 Cb2079.WheelDrivingSetup_RWD_Slammed:

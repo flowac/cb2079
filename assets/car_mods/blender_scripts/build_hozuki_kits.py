@@ -13,7 +13,7 @@ Exact Base-local measurements from v_standard2_mizutani_hozuki_01__basic_01.rig:
   - Front fender top Z=+0.210, Rear quarter top Z=+0.445, Roof Z_max=+0.701
   - Trunk A (rear glass/hatch): Y=[-2.085,-1.171], Z=[+0.208,+0.655]
   - Trunk B (rear tail panel):  Y=[-2.202,-2.009], Z=[-0.110,+0.217]
-  - Quartz wheel scale=(0.88, 0.90, 0.90), widebody spacer pos.x=+0.055m (Bits=+7209)
+  - Quartz wheel scale=(0.90, 1.02, 1.02), widebody spacer pos.x=+0.055m (Bits=+7209)
 """
 
 import math
@@ -32,16 +32,16 @@ def build_hozuki_rocket_widebody(bvh, mats):
     bm = bmesh.new()
 
     # 1. Riveted Rocket Bunny Front & Rear Overfenders (slot 0 CrystalCoat paint, slot 2 titanium rivets)
-    # FL hub=(-0.820, 1.430, -0.400), fender_top_Z=+0.210 -> r_in=0.425, r_out=0.508, zc=-0.352 -> top=+0.171 (< +0.210!)
+    # FL hub=(-0.820, 1.430, -0.400), fender_top_Z=+0.210 -> r_in=0.442, r_out=0.522, zc=-0.352 -> top=+0.186 (< +0.210!)
     cm.add_raycast_overfender(
-        bm, bvh, yc=1.430, zc=-0.352, r_in=0.425, r_out=0.508, z_ell=1.03,
+        bm, bvh, yc=1.430, zc=-0.352, r_in=0.442, r_out=0.522, z_ell=1.03,
         flare_w=0.075, body_x_fallback=0.935,
         theta_start_deg=-10.0, theta_end_deg=190.0, n_steps=36,
         style="riveted", mat_paint=0, mat_rivet=2, rivet_count=9, tuck_in=0.032
     )
     # BL hub=(-0.820, -1.430, -0.400), rear quarter top Z=+0.445 -> aggressive Pandem haunch!
     cm.add_raycast_overfender(
-        bm, bvh, yc=-1.430, zc=-0.352, r_in=0.425, r_out=0.530, z_ell=1.04,
+        bm, bvh, yc=-1.430, zc=-0.352, r_in=0.442, r_out=0.542, z_ell=1.04,
         flare_w=0.088, body_x_fallback=0.945,
         theta_start_deg=-10.0, theta_end_deg=190.0, n_steps=36,
         style="riveted", mat_paint=0, mat_rivet=2, rivet_count=10, tuck_in=0.032
@@ -105,20 +105,21 @@ def build_hozuki_ducktail(mats):
     """Swept Rocket Bunny riveted JDM ducktail rear spoiler hugging the Hozuki tail."""
     bm = bmesh.new()
     # Hozuki trunk_a/b meet around Y=-2.08..-2.18, Z=+0.215
+    # Negative X rotation seats front (+Y) onto tail deck and sweeps trailing edge (-Y) UP!
     cm.add_box(
-        bm, center=(0.0, -2.10, 0.285), size=(1.56, 0.24, 0.088),
-        mat_idx=0, rot_euler=(math.radians(34.0), 0.0, 0.0), bevel=0.014, bevel_segs=2
+        bm, center=(0.0, -2.08, 0.275), size=(1.56, 0.24, 0.088),
+        mat_idx=0, rot_euler=(math.radians(-34.0), 0.0, 0.0), bevel=0.014, bevel_segs=2
     )
     # Wrap-around quarter-panel ducktail extensions
     for side in (-1.0, 1.0):
         cm.add_box(
-            bm, center=(side * 0.80, -2.02, 0.275), size=(0.16, 0.22, 0.075),
-            mat_idx=0, rot_euler=(math.radians(26.0), 0.0, side * math.radians(18.0)), bevel=0.010, bevel_segs=2
+            bm, center=(side * 0.80, -2.01, 0.268), size=(0.16, 0.22, 0.075),
+            mat_idx=0, rot_euler=(math.radians(-26.0), 0.0, side * math.radians(18.0)), bevel=0.010, bevel_segs=2
         )
     # Matte carbon contrast gurney lip
     cm.add_box(
-        bm, center=(0.0, -2.19, 0.352), size=(1.50, 0.028, 0.036),
-        mat_idx=1, rot_euler=(math.radians(40.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
+        bm, center=(0.0, -2.175, 0.355), size=(1.50, 0.028, 0.036),
+        mat_idx=1, rot_euler=(math.radians(-40.0), 0.0, 0.0), bevel=0.003, bevel_segs=1
     )
     return cm.finalize_mesh_object("cb2079_hozuki_spoiler_01_ducktail", bm, [mats[0], mats[1]], paint_mat_idx=0)
 
@@ -129,7 +130,7 @@ def build_hozuki_chassis_gt(mats):
     cm.add_gt_wing(
         bm,
         y_center=-2.26, z_wing=0.86, span=1.88, chord=0.32, camber_z=0.030,
-        upright_x=0.52, upright_y_bot=-2.18, upright_z_bot=-0.38,
+        upright_x=0.36, upright_y_bot=-2.18, upright_z_bot=-0.38,
         endplate_h=0.26, endplate_len=0.44,
         mat_carbon=0, mat_metal=1, chassis_mount=True
     )
@@ -170,8 +171,8 @@ def main():
     for o in (obj_wide, obj_duck, obj_gt):
         cm.export_glb_object(o, glb_dir)
 
-    # Preview wheels (Arasaka 10-Spoke wheel_03_tuner10 at Rocket Bunny widebody stance)
-    w_scale = (0.88, 0.90, 0.90)
+    # Preview wheels (Arasaka 10-Spoke wheel_03_tuner10 at true Quartz-to-Hozuki radius scale)
+    w_scale = (0.90, 1.02, 1.02)
     w_posx = 0.055
     wheels = cm.place_preview_wheels(donors_glb, glb_dir, "wheel_03_tuner10", rel, w_scale, w_posx)
     fl_hub = rel["wheel_front_left"]

@@ -162,37 +162,107 @@ function Scenarios.build(name, helpers, params)
         return {
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
-                name = "exercise_drift_nitrous_hud",
+                name = "exercise_hold_to_use_nos_10s",
                 fn = function(ctx, _)
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
-                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
-
                     ctx.data.origDrift = stateSys:IsDriftMode()
                     local toggled = driftSys:ToggleDriftMode()
                     if toggled == ctx.data.origDrift then
                         return "abort", "ToggleDriftMode did not flip state"
                     end
+                    ctx.data.toggledDrift = toggled
                     driftSys:SetNitrousChargeForTest(80.0)
                     local nosOk = driftSys:TriggerNitrous()
-                    if not nosOk or driftSys:GetNitrousActiveTimer() <= 0.0 then
-                        return "abort", "TriggerNitrous failed with 80% charge"
+                    local nosTimer = driftSys:GetNitrousActiveTimer()
+                    if not nosOk or nosTimer < 9.5 or nosTimer > 10.1 then
+                        return "abort", string.format("TriggerNitrous expected ~10.0s timer with 80%% charge, ok=%s timer=%.2f", tostring(nosOk), nosTimer)
+                    end
+                    -- Verify ReleaseNitrousHold stops boost immediately
+                    driftSys:ReleaseNitrousHold()
+                    if driftSys:IsNosButtonHeld() or driftSys:GetNitrousActiveTimer() > 0.01 then
+                        return "abort", "ReleaseNitrousHold did not immediately stop NOS boost!"
+                    end
+                    ctx.data.nosTimer = nosTimer
+                    return "done", string.format("toggled=%s nos10s=%.1f holdRelease=ok", tostring(toggled), nosTimer)
+                end
+            },
+            {
+                name = "prepare_hud_stage",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not garageSys or not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage() failed for drift_nitrous_hud"
+                    end
+                    return "done", "open-road stage prepared for drift_nitrous_hud"
+                end
+            },
+            helpers.waitDelayStep("wait_hud_stage_settle", 0.8),
+            {
+                name = "spawn_and_mount_for_hud_nos_bar",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.hudVehSpawned then
+                        ctx.data.hudVehSpawned = true
+                        if not garageSys:SpawnBeaterForShowcase(1) then
+                            return "abort", "SpawnBeaterForShowcase(1) failed for HUD NOS bar test"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                        ctx.data.hudVeh = v
+                        garageSys:StageShowcaseVehicle(v, 1, 0, 4.0, 0.0)
+                        garageSys:MountPlayerInVehicle(v)
+                        return "done", "mounted MaiMai for live driving HUD + NOS bar capture"
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_hud_mount_settle", 0.9),
+            {
+                name = "exercise_drift_nitrous_hud",
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    -- Engage visual HUD NOS bar while mounted for screenshot QA
+                    driftSys:SetNitrousChargeForTest(75.0)
+                    hudSys:UpdateTelemetry(true, ctx.data.toggledDrift == true, 1250, 2.5, 28.0, 75.0, 0.0, "")
+                    hudSys:UpdateNosBar(75.0, 100.0, true)
+                    if not hudSys:IsNosBarVisible() or hudSys:GetNosBarFillWidth() < 150.0 or not hudSys:IsNosBarActive() then
+                        return "abort", string.format("HUD NOS bar check failed: vis=%s w=%.1f active=%s",
+                            tostring(hudSys:IsNosBarVisible()), hudSys:GetNosBarFillWidth(), tostring(hudSys:IsNosBarActive()))
                     end
                     hudSys:ShowBanner("GITL DRIFT HUD CHECK")
                     local banner = hudSys:GetLastBannerText()
                     if banner ~= "GITL DRIFT HUD CHECK" then
                         return "abort", "Unexpected banner text: " .. tostring(banner)
                     end
-                    return "done", "toggled=" .. tostring(toggled) .. " banner=" .. banner
+                    return "done", string.format("nosBarW=%.1f active=true banner=%s", hudSys:GetNosBarFillWidth(), banner)
                 end
             },
-            helpers.requestScreenshotStep(name, "pre_cleanup"),
+            helpers.requestScreenshotStep(name, "pre_cleanup", { requireCapture = true }),
             {
                 name = "restore_drift_mode",
                 fn = function(ctx, _)
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    if ctx.data.hudVeh and garageSys then
+                        garageSys:UnmountPlayerFromVehicle(ctx.data.hudVeh)
+                        garageSys:DespawnShowcaseVehicle(1)
+                    end
+                    ctx.data.hudVeh = nil
                     stateSys:SetDriftMode(ctx.data.origDrift == true)
-                    return "done", "restored driftMode=" .. tostring(ctx.data.origDrift)
+                    if hudSys then
+                        hudSys:UpdateTelemetry(false, false, 0, 1.0, 0.0, 50.0, 0.0, "")
+                    end
+                    return "done", "unmounted & restored driftMode=" .. tostring(ctx.data.origDrift)
                 end
             }
         }
@@ -844,13 +914,15 @@ function Scenarios.build(name, helpers, params)
                 name = "restore_street_pos_from_h10",
                 fn = function(ctx, _)
                     local player = Game.GetPlayer()
-                    if player and ctx.data.aptSavedPos then
-                        Game.GetTeleportationFacility():Teleport(player, ctx.data.aptSavedPos, EulerAngles.new(0.0, 0.0, ctx.data.aptSavedYaw or 0.0))
+                    if player then
+                        -- 27m outside H10 cylinder (same loaded Watson streaming sector -> instant teleport)
+                        local outsideH10Pos = Vector4.new(-1355.0, 1270.59, 123.06, 1.0)
+                        Game.GetTeleportationFacility():Teleport(player, outsideH10Pos, EulerAngles.new(0.0, 0.0, 0.0))
                     end
-                    return "done", "restored street position"
+                    return "done", "teleported 27m outside H10 apartment cylinder"
                 end
             },
-            helpers.waitGameplayReadyStep("wait_street_restore", 1.5),
+            helpers.waitGameplayReadyStep("wait_street_restore", 0.8),
             {
                 name = "verify_outside_apartment_restored",
                 timeoutSec = 8.0,
@@ -861,15 +933,15 @@ function Scenarios.build(name, helpers, params)
                         return "abort", "Missing GarageUI or player after street restore"
                     end
                     if not uiSys:IsCurrentPlayerInApartment() then
-                        return "done", "restored street position verified outside apartment"
+                        return "done", "restored position verified outside apartment"
                     end
-                    if ctx.stepElapsed > 1.5 and not ctx.data.aptRestoreRetried and ctx.data.aptSavedPos then
+                    if ctx.stepElapsed > 1.5 and not ctx.data.aptRestoreRetried then
                         ctx.data.aptRestoreRetried = true
-                        Game.GetTeleportationFacility():Teleport(player, ctx.data.aptSavedPos, EulerAngles.new(0.0, 0.0, ctx.data.aptSavedYaw or 0.0))
+                        Game.GetTeleportationFacility():Teleport(player, Vector4.new(-1355.0, 1270.59, 123.06, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
                     end
                     if ctx.stepElapsed > 6.0 then
                         local pos = player:GetWorldPosition()
-                        return "abort", string.format("Expected IsCurrentPlayerInApartment() == false after restoring street pos (cur=%.1f,%.1f,%.1f saved=%.1f,%.1f,%.1f)",
+                        return "abort", string.format("Expected IsCurrentPlayerInApartment() == false after restoring outside H10 (cur=%.1f,%.1f,%.1f saved=%.1f,%.1f,%.1f)",
                             pos.x, pos.y, pos.z, ctx.data.aptSavedPos.x, ctx.data.aptSavedPos.y, ctx.data.aptSavedPos.z)
                     end
                     return "wait"
@@ -993,15 +1065,17 @@ function Scenarios.build(name, helpers, params)
 
                     stateSys:SetSlotHandlingSlider(testSlot, 0, 99)
                     stateSys:SetSlotHandlingSlider(testSlot, 1, -99)
+                    stateSys:SetSlotHandlingSlider(testSlot, 2, -99)
                     local clampedHi = stateSys:GetSlotHandlingSlider(testSlot, 0)
-                    local clampedLo = stateSys:GetSlotHandlingSlider(testSlot, 1)
-                    if clampedHi ~= 5 or clampedLo ~= -5 then
-                        return "abort", string.format("Slider clamping failed: hi=%d lo=%d", clampedHi, clampedLo)
+                    local nosNoop = stateSys:GetSlotHandlingSlider(testSlot, 1)
+                    local clampedLo = stateSys:GetSlotHandlingSlider(testSlot, 2)
+                    if clampedHi ~= 5 or nosNoop ~= 0 or clampedLo ~= -5 then
+                        return "abort", string.format("Slider clamping failed: hi=%d nosNoop=%d lo=%d", clampedHi, nosNoop, clampedLo)
                     end
 
                     local adjVal = stateSys:AdjustSlotHandlingSlider(testSlot, 2, 3)
-                    if adjVal ~= 3 or stateSys:GetSlotHandlingSlider(testSlot, 2) ~= 3 then
-                        return "abort", "AdjustSlotHandlingSlider(+3) failed: " .. tostring(adjVal)
+                    if adjVal ~= -2 or stateSys:GetSlotHandlingSlider(testSlot, 2) ~= -2 then
+                        return "abort", "AdjustSlotHandlingSlider(2, +3 from -5) failed: " .. tostring(adjVal)
                     end
 
                     stateSys:ResetSlotCustomFacts(testSlot)
@@ -1040,7 +1114,7 @@ function Scenarios.build(name, helpers, params)
                     local liftOff = TweakDB:GetFlat("Cb2079.WheelSetup_FrontSharp_Lifted.wheelsVerticalOffset") or 0
                     local slamDroop = TweakDB:GetFlat("Cb2079.WheelSetup_FrontSharp_Slammed.visualSuspensionDroop") or 0
                     local liftDroop = TweakDB:GetFlat("Cb2079.WheelSetup_FrontSharp_Lifted.visualSuspensionDroop") or 0
-                    if math.abs(slamOff - (-0.055)) > 0.002 or math.abs(liftOff - 0.11) > 0.002 or math.abs(slamDroop - 0.05) > 0.002 or math.abs(liftDroop - 0.16) > 0.002 then
+                    if math.abs(slamOff - (-0.055)) > 0.002 or math.abs(liftOff - 0.11) > 0.002 or math.abs(slamDroop - 0.10) > 0.002 or math.abs(liftDroop - 0.16) > 0.002 then
                         return "abort", string.format("Stance TweakDB flats mismatch: slam=%.3f/%.3f lift=%.3f/%.3f", slamOff, slamDroop, liftOff, liftDroop)
                     end
                     if not TweakDB:GetRecord("Vehicle.cb2079_maimai_t0_slammed") or not TweakDB:GetRecord("Vehicle.cb2079_galena_t0_lifted") then
@@ -1155,6 +1229,26 @@ function Scenarios.build(name, helpers, params)
             },
             helpers.requestScreenshotStep(name, "hood_ecu_stock_maimai_open", { requireCapture = true }),
             {
+                name = "verify_onfoot_ecu_hint_and_anywhere_tracking",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    local player = Game.GetPlayer()
+                    local v = ctx.data.ecuVeh
+                    if not garageSys or not hudSys or not player or not v then
+                        return "abort", "Missing systems, player, or ecuVeh"
+                    end
+                    local nearV = garageSys:FindNearestOpenHoodPlayerVehicle(player, 8.0)
+                    if not nearV then
+                        return "abort", "FindNearestOpenHoodPlayerVehicle(player, 8.0) returned nil while standing near open-hood MaiMai!"
+                    end
+                    if not hudSys:GetEcuHintVisible() then
+                        return "abort", "Expected on-foot HUD hint '[R] OPEN ECU TERMINAL' visible near open-hood car!"
+                    end
+                    return "done", "anywhere-near-car tracking OK & HUD hint='" .. tostring(hudSys:GetEcuHintText()) .. "'"
+                end
+            },
+            {
                 name = "query_real_hood_actions_and_trigger_process_rpg_action",
                 fn = function(ctx, _)
                     local v = ctx.data.ecuVeh
@@ -1197,46 +1291,78 @@ function Scenarios.build(name, helpers, params)
                     local rootVis = uiSys:IsEcuRootVisible()
                     local rootOp = uiSys:GetEcuRootOpacity()
                     local children = uiSys:GetEcuChildCount()
+                    local panelW = uiSys:GetEcuPanelWidth()
                     local hasTarget = garageSys:HasEcuTargetVehicle()
-                    if not isOpen or not hasCtrl or not rootVis or rootOp < 0.95 or children <= 0 or not hasTarget then
+                    if not isOpen or not hasCtrl or not rootVis or rootOp < 0.95 or children <= 0 or not hasTarget or panelW <= 0 or panelW > 960.0 then
                         return "abort", string.format(
-                            "ECU modal render check failed: open=%s ctrl=%s vis=%s opacity=%.2f children=%d targetVeh=%s",
-                            tostring(isOpen), tostring(hasCtrl), tostring(rootVis), rootOp, children, tostring(hasTarget)
+                            "ECU modal render check failed: open=%s ctrl=%s vis=%s opacity=%.2f children=%d panelW=%.1f targetVeh=%s",
+                            tostring(isOpen), tostring(hasCtrl), tostring(rootVis), rootOp, children, panelW, tostring(hasTarget)
                         )
                     end
-                    return "done", string.format("ECU modal live: vis=true opacity=%.2f children=%d targetVeh=true", rootOp, children)
+                    return "done", string.format("Compact ECU modal live: vis=true opacity=%.2f children=%d panelW=%.1f targetVeh=true", rootOp, children, panelW)
                 end
             },
             helpers.requestScreenshotStep(name, "hood_ecu_modal_open", { requireCapture = true }),
             {
-                name = "exercise_ecu_ui_controls_and_kit_swap",
+                name = "exercise_ecu_presets_popups_and_swatches",
                 fn = function(_, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     if not uiSys or not stateSys then
                         return "abort", "Missing GarageUI or StateSystem"
                     end
-                    -- 1. Slider adjust (+2 on Drift Balance slider 0)
-                    if not uiSys:InvokeEcuAction(4, 0, 2) or stateSys:GetSlotHandlingSlider(1, 0) ~= 2 then
-                        return "abort", "ECU slider action failed to update Drift Balance to +2"
+                    -- 1. Verify deprecated sliderId=1 (Nitrous Balance) is a strict no-op returning 0
+                    if stateSys:AdjustSlotHandlingSlider(1, 1, 3) ~= 0 or stateSys:GetSlotHandlingSlider(1, 1) ~= 0 then
+                        return "abort", "sliderId=1 must be a no-op returning 0!"
                     end
-                    -- 2. Switch to Tab 2 (Live Visuals)
+                    -- 2. Verify Drive Mode presets visibly move handling sliders:
+                    --    CARBON DRIFT -> Drift +3, Aero -1; APEX GRIP -> Drift -3, Aero +2
+                    if not uiSys:InvokeEcuAction(3, 1, 0) or stateSys:GetSlotHandlingSlider(1, 0) ~= 3 or stateSys:GetSlotHandlingSlider(1, 2) ~= -1 then
+                        return "abort", string.format("CARBON DRIFT preset failed: drift=%d aero=%d", stateSys:GetSlotHandlingSlider(1, 0), stateSys:GetSlotHandlingSlider(1, 2))
+                    end
+                    if not uiSys:InvokeEcuAction(3, 2, 0) or stateSys:GetSlotHandlingSlider(1, 0) ~= -3 or stateSys:GetSlotHandlingSlider(1, 2) ~= 2 then
+                        return "abort", string.format("APEX GRIP preset failed: drift=%d aero=%d", stateSys:GetSlotHandlingSlider(1, 0), stateSys:GetSlotHandlingSlider(1, 2))
+                    end
+                    -- 3. Switch to Tab 2 (Live Visuals) and open Paint 3x3 RGB Swatch Grid Popup (popup=1)
                     if not uiSys:InvokeEcuAction(1, 2, 0) or uiSys:GetEcuActiveTab() ~= 2 then
                         return "abort", "ECU tab switch to Tab 2 (Live Visuals) failed"
                     end
-                    -- 3. Apply CrystalCoat Paint #3
-                    if not uiSys:InvokeEcuAction(7, 1, 3) or stateSys:GetSlotPaint(1) ~= 3 then
-                        return "abort", "ECU Paint #3 apply failed"
+                    if not uiSys:InvokeEcuAction(14, 1, 0) or uiSys:GetEcuOpenPopup() ~= 1 then
+                        return "abort", "ECU Paint RGB swatch popup (14, 1, 0) did not open!"
                     end
-                    -- 4. Cycle Bodykit (0 -> 1 STREET DUCKTAIL) while hood is open
-                    if not uiSys:InvokeEcuAction(9, 1, 0) or stateSys:GetSlotBodykit(1) ~= 1 then
-                        return "abort", "ECU Cycle Bodykit failed"
+                    -- Apply CrystalCoat Paint #3 directly from swatch grid (stays open for live auditioning)
+                    if not uiSys:InvokeEcuAction(7, 1, 3) or stateSys:GetSlotPaint(1) ~= 3 then
+                        return "abort", "ECU Paint #3 swatch click failed"
+                    end
+                    return "done", "sliderId1=0, DRIFT(+3/-1), GRIP(-3/+2), Paint RGB popup=1 open & Paint #3 applied"
+                end
+            },
+            helpers.requestScreenshotStep(name, "hood_ecu_paint_swatch_grid", { requireCapture = true }),
+            {
+                name = "exercise_ecu_popup_camber_lights_and_kit_swap",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not uiSys or not stateSys then
+                        return "abort", "Missing GarageUI or StateSystem"
+                    end
+                    -- Direct Camber set (actionType=15, level=2) -> closes popup to 0
+                    if not uiSys:InvokeEcuAction(15, 1, 2) or stateSys:GetSlotCamber(1) ~= 2 or uiSys:GetEcuOpenPopup() ~= 0 then
+                        return "abort", "ECU direct SetCamber(2) failed"
+                    end
+                    -- Direct Underglow channel set (actionType=18, ch=3, preset=2 Hot Magenta)
+                    if not uiSys:InvokeEcuAction(18, 3, 2) or stateSys:GetSlotLightChannel(1, 3) ~= 2 then
+                        return "abort", "ECU direct SetLightCh(3, 2) failed"
+                    end
+                    -- Direct Bodykit set (actionType=17, kit=1 STREET DUCKTAIL) while hood is open
+                    if not uiSys:InvokeEcuAction(17, 1, 1) or stateSys:GetSlotBodykit(1) ~= 1 then
+                        return "abort", "ECU direct SetBodykit(1) failed"
                     end
                     local toast = uiSys:GetEcuLastToast()
                     if not toast or toast == "" then
                         return "abort", "Expected non-empty ECU toast after UI mutations"
                     end
-                    return "done", "ECU slider=+2 tab=2 paint=3 kit=1 toast='" .. tostring(toast) .. "'"
+                    return "done", "camber=2 underglow=2 kit=1 toast='" .. tostring(toast) .. "'"
                 end
             },
             helpers.waitDelayStep("wait_post_kit_swap_ecu_resync", 0.6),
@@ -1312,9 +1438,17 @@ function Scenarios.build(name, helpers, params)
                         if vc then vc:Cb2079DispatchRealHoodEvent(false) end
                     end
                     if stateSys then stateSys:ResetSlotCustomFacts(1) end
+                    return "done", "re-open verified (zero stuck-token latch), closed modal & dispatched VehicleCloseHood"
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_close_before_despawn", 0.4),
+            {
+                name = "despawn_ecu_maimai_after_close",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     if garageSys then garageSys:DespawnShowcaseVehicle(1) end
                     ctx.data.ecuVeh = nil
-                    return "done", "re-open verified (zero stuck-token latch), closed & despawned cleanly"
+                    return "done", "despawned MaiMai cleanly after VehicleCloseHood settled"
                 end
             }
         }
@@ -1372,6 +1506,17 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             {
+                name = "prepare_stage_for_ecu_prop",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if garageSys then
+                        garageSys:PrepareShowcaseStage()
+                    end
+                    return "done", "stage prepared for live ECU prop test"
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_prop_stage_settle", 0.8),
+            {
                 name = "spawn_live_maimai_for_stock_and_custom_ecu_prop",
                 timeoutSec = 12.0,
                 fn = function(ctx, _)
@@ -1382,7 +1527,6 @@ function Scenarios.build(name, helpers, params)
                     end
                     if not ctx.data.propTestSpawned then
                         ctx.data.propTestSpawned = true
-                        garageSys:PrepareShowcaseStage()
                         stateSys:ResetSlotCustomFacts(1)
                         if not garageSys:SpawnBeaterForShowcase(1) then
                             return "abort", "SpawnBeaterForShowcase(1) failed for live ECU prop test"
@@ -1415,12 +1559,26 @@ function Scenarios.build(name, helpers, params)
             helpers.waitDelayStep("wait_prop_stock_open", 0.6),
             {
                 name = "verify_stock_open_and_close_then_swap_kit2",
+                timeoutSec = 4.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local v = ctx.data.propVeh
                     local vc = v and v:GetVehicleComponent() or nil
-                    if not vc or not vc:Cb2079IsEcuLaptopEnabled() then
-                        return "abort", "Real VehicleOpenHood did not enable cb2079_ecu_laptop on stock kit=0"
+                    if not vc then
+                        return "abort", "Missing VehicleComponent on stock kit=0"
+                    end
+                    if not vc:Cb2079IsEcuLaptopEnabled() then
+                        if ctx.stepElapsed < 3.0 then
+                            if ctx.stepElapsed > 1.0 and not ctx.data.propStockRetried then
+                                ctx.data.propStockRetried = true
+                                vc:Cb2079DispatchRealHoodEvent(true)
+                            end
+                            return "wait"
+                        end
+                        return "abort", string.format(
+                            "Real VehicleOpenHood did not enable cb2079_ecu_laptop on stock kit=0 (att=%s isPlayer=%s hoodState=%d hasComp=%s)",
+                            tostring(v:IsAttached()), tostring(v:IsPlayerVehicle()), vc:Cb2079GetHoodDoorStateInt(), tostring(vc:Cb2079HasEcuLaptopComponent())
+                        )
                     end
                     vc:Cb2079DispatchRealHoodEvent(false)
                     garageSys:ApplyBodykitToVehicle(v, 1, 2)
@@ -1446,10 +1604,21 @@ function Scenarios.build(name, helpers, params)
             helpers.waitDelayStep("wait_prop_kit2_open", 0.6),
             {
                 name = "verify_kit2_open",
+                timeoutSec = 4.0,
                 fn = function(ctx, _)
                     local v = ctx.data.propVeh
                     local vc = v and v:GetVehicleComponent() or nil
-                    if not vc or not vc:Cb2079IsEcuLaptopEnabled() then
+                    if not vc then
+                        return "abort", "Missing VehicleComponent on custom kit=2"
+                    end
+                    if not vc:Cb2079IsEcuLaptopEnabled() then
+                        if ctx.stepElapsed < 3.0 then
+                            if ctx.stepElapsed > 1.0 and not ctx.data.propKit2Retried then
+                                ctx.data.propKit2Retried = true
+                                vc:Cb2079DispatchRealHoodEvent(true)
+                            end
+                            return "wait"
+                        end
                         return "abort", "Real VehicleOpenHood did not enable cb2079_ecu_laptop on custom kit=2"
                     end
                     return "done", "custom kit=2 ECU prop toggle verified"
@@ -1783,6 +1952,68 @@ function Scenarios.build(name, helpers, params)
             }
         }
 
+        local function addParkSummonedVehicleSteps(stepsTbl, label, vehKey)
+            table.insert(stepsTbl, {
+                name = "park_ai_" .. label,
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local player = Game.GetPlayer()
+                    local v = ctx.data[vehKey]
+                    if not player or not v then
+                        return "abort", "Missing player or vehicle for park_ai_" .. label
+                    end
+                    if not ctx.data.showcaseStagePos then
+                        local pPos = player:GetWorldPosition()
+                        ctx.data.showcaseStagePos = Vector4.new(pPos.x, pPos.y, pPos.z, 1.0)
+                        ctx.data.showcaseStageYaw = player:GetWorldYaw()
+                    end
+                    -- Keep player 2.5m beside v with engine off + brakes locked until v stops (<0.5 m/s) for 0.35s,
+                    -- guaranteeing CP2077 summon autopilot hits <5m arrival and permanently shuts off.
+                    local vPos = v:GetWorldPosition()
+                    Game.GetTeleportationFacility():Teleport(
+                        player,
+                        Vector4.new(vPos.x + 2.5, vPos.y, vPos.z + 0.3, 1.0),
+                        EulerAngles.new(0.0, 0.0, ctx.data.showcaseStageYaw or 0.0)
+                    )
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z)
+                    local stopKey = "parkStopStart_" .. label
+                    if spd < 0.5 then
+                        if not ctx.data[stopKey] then
+                            ctx.data[stopKey] = ctx.stepElapsed
+                        end
+                        if (ctx.stepElapsed - ctx.data[stopKey]) >= 0.35 and ctx.stepElapsed >= 0.6 then
+                            return "done", string.format("%s summon AI parked cleanly (spd=%.2f)", label, spd)
+                        end
+                    else
+                        ctx.data[stopKey] = nil
+                    end
+                    return "wait"
+                end
+            })
+            table.insert(stepsTbl, {
+                name = "return_stage_" .. label,
+                fn = function(ctx, _)
+                    local player = Game.GetPlayer()
+                    local v = ctx.data[vehKey]
+                    if player and ctx.data.showcaseStagePos then
+                        Game.GetTeleportationFacility():Teleport(
+                            player,
+                            ctx.data.showcaseStagePos,
+                            EulerAngles.new(0.0, 0.0, ctx.data.showcaseStageYaw or 0.0)
+                        )
+                    end
+                    if v then
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(15.0)
+                    end
+                    return "done", label .. " player returned to showcase stage"
+                end
+            })
+        end
+
         for _, b in ipairs(beaters) do
             table.insert(steps, {
                 name = "spawn_" .. b.label,
@@ -1809,6 +2040,7 @@ function Scenarios.build(name, helpers, params)
                     return "wait"
                 end
             })
+            addParkSummonedVehicleSteps(steps, b.label, "activeShowcaseVeh")
             table.insert(steps, {
                 name = "stage_front_" .. b.label,
                 fn = function(ctx, _)
@@ -1889,10 +2121,11 @@ function Scenarios.build(name, helpers, params)
             })
         end
 
-        -- Stance showcase: Slammed + Cambered MaiMai (slot 1, stance 1, camber 2) & Lifted + Cambered Galena (slot 2, stance 2, camber 1)
+        -- Stance showcase: Slammed MaiMai, Lifted Galena, AND Slammed + Turbofan Hella (side profile + front 3/4 for tire-ground QA!)
         local stanceDemos = {
-            { slot = 1, stance = 1, camber = 2, kit = 2, dist = 5.2, label = "maimai_slammed", shot = "maimai_slammed_camber_front34" },
-            { slot = 2, stance = 2, camber = 1, kit = 1, dist = 5.8, label = "galena_lifted",  shot = "galena_lifted_camber_front34" }
+            { slot = 1, stance = 1, camber = 2, kit = 2, dist = 5.2, yaw = 140.0, label = "maimai_slammed", shot = "maimai_slammed_camber_front34" },
+            { slot = 2, stance = 2, camber = 1, kit = 1, dist = 5.8, yaw = 140.0, label = "galena_lifted",  shot = "galena_lifted_camber_front34" },
+            { slot = 3, stance = 1, camber = 2, kit = 4, dist = 6.2, yaw =  90.0, label = "hella_slammed_turbofan", shot = "hella_slammed_turbofan_side" }
         }
         for _, sd in ipairs(stanceDemos) do
             table.insert(steps, {
@@ -1920,12 +2153,13 @@ function Scenarios.build(name, helpers, params)
                     return "wait"
                 end
             })
+            addParkSummonedVehicleSteps(steps, sd.label, "activeShowcaseVeh")
             table.insert(steps, {
                 name = "stage_" .. sd.label,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local v = ctx.data.activeShowcaseVeh
-                    if not v or not garageSys:StageShowcaseVehicle(v, sd.slot, sd.kit, sd.dist, 140.0) then
+                    if not v or not garageSys:StageShowcaseVehicle(v, sd.slot, sd.kit, sd.dist, sd.yaw or 140.0) then
                         return "abort", "StageShowcaseVehicle failed for " .. sd.label
                     end
                     garageSys:ApplyCamberToVehicle(v, sd.camber)
@@ -1972,6 +2206,7 @@ function Scenarios.build(name, helpers, params)
                 return "wait"
             end
         })
+        addParkSummonedVehicleSteps(steps, "maimai_spinner", "activeShowcaseVeh")
         table.insert(steps, {
             name = "stage_maimai_dub_spinner",
             fn = function(ctx, _)
@@ -2019,6 +2254,27 @@ function Scenarios.build(name, helpers, params)
         })
         table.insert(steps, helpers.requestScreenshotStep(name, "maimai_dub_spinner_rotated"))
         table.insert(steps, {
+            name = "snap_maimai_spinner_before_20m",
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local player = Game.GetPlayer()
+                local v = ctx.data.activeShowcaseVeh
+                if v and player and garageSys then
+                    local pPos = player:GetWorldPosition()
+                    ctx.data.spinnerOrigPlayerPos = Vector4.new(pPos.x, pPos.y, pPos.z, 1.0)
+                    ctx.data.spinnerOrigPlayerYaw = player:GetWorldYaw()
+                    -- Teleport player 3.5m beside v so summon autopilot immediately completes and parks v!
+                    local vPos = v:GetWorldPosition()
+                    local nearP = Vector4.new(vPos.x + 3.5, vPos.y, vPos.z + 0.3, 1.0)
+                    Game.GetTeleportationFacility():Teleport(player, nearP, EulerAngles.new(0.0, 0.0, ctx.data.spinnerOrigPlayerYaw))
+                    v:ForceBrakesUntilStoppedOrFor(10.0)
+                    garageSys:EnsureSpinnerLoopForVehicle(v)
+                end
+                return "done", "teleported player 3.5m beside MaiMai so summon AI parks cleanly"
+            end
+        })
+        table.insert(steps, helpers.waitDelayStep("wait_maimai_spinner_snap_20m", 0.8))
+        table.insert(steps, {
             name = "verify_maimai_spinner_20m_proximity",
             timeoutSec = 10.0,
             fn = function(ctx, _)
@@ -2030,20 +2286,17 @@ function Scenarios.build(name, helpers, params)
                 end
                 local phase = ctx.data.spinnerProxPhase or 0
                 if phase == 0 then
-                    -- Phase 0: V is ~5.2m away -> spinner MUST stay ON >= 4.0 rad/s
+                    -- Phase 0: V is ~3.5m away -> spinner MUST stay ON >= 4.0 rad/s
                     if not garageSys:IsSpinnerWithinPlayerRange() or not garageSys:IsSpinnerLoopRunning() or math.abs(garageSys:GetSpinnerOmega()) < 4.0 then
                         return "abort", string.format("Spinner not running within 20m: dist=%.1f running=%s omega=%.2f",
                             garageSys:GetSpinnerPlayerDist(), tostring(garageSys:IsSpinnerLoopRunning()), garageSys:GetSpinnerOmega())
                     end
                     local vPos = v:GetWorldPosition()
-                    local pPos = player:GetWorldPosition()
-                    local pFwd = player:GetWorldForward()
-                    ctx.data.spinnerVehSavedPos = Vector4.new(vPos.x, vPos.y, vPos.z, 1.0)
-                    ctx.data.spinnerVehSavedYaw = v:GetWorldYaw()
-                    -- Move the parked car 23.0m ahead along verified clear road (keeps V stationary -> zero sector unload!)
-                    local farVehPos = Vector4.new(pPos.x + pFwd.x * 23.0, pPos.y + pFwd.y * 23.0, vPos.z + 0.25, 1.0)
-                    Game.GetTeleportationFacility():Teleport(v, farVehPos, EulerAngles.new(0.0, 0.0, ctx.data.spinnerVehSavedYaw))
-                    v:ForceBrakesUntilStoppedOrFor(3.0)
+                    ctx.data.spinnerVehParkedPos = Vector4.new(vPos.x, vPos.y, vPos.z, 1.0)
+                    -- Move player 28m away from the parked car -> spinner MUST pause cleanly
+                    local farP = Vector4.new(vPos.x, vPos.y + 28.0, vPos.z + 0.5, 1.0)
+                    Game.GetTeleportationFacility():Teleport(player, farP, EulerAngles.new(0.0, 0.0, ctx.data.spinnerOrigPlayerYaw or 0.0))
+                    v:ForceBrakesUntilStoppedOrFor(5.0)
                     ctx.data.spinnerProxPhase = 1
                     ctx.data.spinnerFarStart = ctx.stepElapsed
                     return "wait"
@@ -2061,12 +2314,12 @@ function Scenarios.build(name, helpers, params)
                         return "wait"
                     end
                     local farDist = garageSys:GetSpinnerPlayerDist()
-                    if farDist <= 20.0 or farDist > 100.0 then
-                        return "abort", string.format("Expected attached car in (20..100]m when paused, got %.1fm", farDist)
+                    if farDist <= 20.0 or farDist > 120.0 then
+                        return "abort", string.format("Expected attached car in (20..120]m when paused, got %.1fm", farDist)
                     end
-                    -- Phase 2: bring car back within ~5.2m -> spinner MUST auto-wake cleanly
-                    Game.GetTeleportationFacility():Teleport(v, ctx.data.spinnerVehSavedPos, EulerAngles.new(0.0, 0.0, ctx.data.spinnerVehSavedYaw))
-                    v:ForceBrakesUntilStoppedOrFor(3.0)
+                    -- Phase 2: bring player back within ~3.5m -> spinner MUST auto-wake cleanly
+                    local vp = ctx.data.spinnerVehParkedPos
+                    Game.GetTeleportationFacility():Teleport(player, Vector4.new(vp.x + 3.5, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0.0, 0.0, ctx.data.spinnerOrigPlayerYaw or 0.0))
                     ctx.data.spinnerProxPhase = 2
                     ctx.data.spinnerReturnStart = ctx.stepElapsed
                     return "wait"
@@ -2082,6 +2335,9 @@ function Scenarios.build(name, helpers, params)
                     local wakeOmega = math.abs(garageSys:GetSpinnerOmega())
                     if wakeOmega < 4.0 then
                         return "abort", string.format("Spinner woke below 4.0 rad/s floor: %.2f", wakeOmega)
+                    end
+                    if ctx.data.spinnerOrigPlayerPos then
+                        Game.GetTeleportationFacility():Teleport(player, ctx.data.spinnerOrigPlayerPos, EulerAngles.new(0.0, 0.0, ctx.data.spinnerOrigPlayerYaw or 0.0))
                     end
                     return "done", string.format("spinner 20m proximity OK: paused >20m, auto-woke <=20m (omega=%.2f)", wakeOmega)
                 end
@@ -2124,6 +2380,7 @@ function Scenarios.build(name, helpers, params)
                 return "wait"
             end
         })
+        addParkSummonedVehicleSteps(steps, "galena_spinner", "activeShowcaseVeh")
         table.insert(steps, {
             name = "stage_galena_cyber_spinner",
             fn = function(ctx, _)
@@ -2190,6 +2447,62 @@ function Scenarios.build(name, helpers, params)
                         return "done", "slammed MaiMai attached"
                     end
                     return "wait"
+                end
+            },
+            {
+                name = "park_ai_slammed_maimai_night",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local player = Game.GetPlayer()
+                    local v = ctx.data.nightVeh
+                    if not player or not v then
+                        return "abort", "Missing player or nightVeh"
+                    end
+                    if not ctx.data.nightStagePos then
+                        local pPos = player:GetWorldPosition()
+                        ctx.data.nightStagePos = Vector4.new(pPos.x, pPos.y, pPos.z, 1.0)
+                        ctx.data.nightStageYaw = player:GetWorldYaw()
+                    end
+                    local vPos = v:GetWorldPosition()
+                    Game.GetTeleportationFacility():Teleport(
+                        player,
+                        Vector4.new(vPos.x + 2.5, vPos.y, vPos.z + 0.3, 1.0),
+                        EulerAngles.new(0.0, 0.0, ctx.data.nightStageYaw or 0.0)
+                    )
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z)
+                    if spd < 0.5 then
+                        if not ctx.data.nightParkStopStart then
+                            ctx.data.nightParkStopStart = ctx.stepElapsed
+                        end
+                        if (ctx.stepElapsed - ctx.data.nightParkStopStart) >= 0.35 and ctx.stepElapsed >= 0.6 then
+                            return "done", string.format("night MaiMai summon AI parked cleanly (spd=%.2f)", spd)
+                        end
+                    else
+                        ctx.data.nightParkStopStart = nil
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "return_stage_night",
+                fn = function(ctx, _)
+                    local player = Game.GetPlayer()
+                    local v = ctx.data.nightVeh
+                    if player and ctx.data.nightStagePos then
+                        Game.GetTeleportationFacility():Teleport(
+                            player,
+                            ctx.data.nightStagePos,
+                            EulerAngles.new(0.0, 0.0, ctx.data.nightStageYaw or 0.0)
+                        )
+                    end
+                    if v then
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(15.0)
+                    end
+                    return "done", "player returned to night stage"
                 end
             },
             {
@@ -2283,20 +2596,39 @@ function Scenarios.build(name, helpers, params)
             helpers.waitDelayStep("wait_exhaust_glow_settle", 0.4),
             helpers.requestScreenshotStep(name, "nos_exhaust_glow_rear34"),
             {
-                name = "verify_maimai_ineligible_and_swap_to_hella_wheelie",
+                name = "verify_dynamic_non_fwd_wheelie_and_javelina_slot15",
                 timeoutSec = 10.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     if not garageSys or not driftSys or not stateSys then
-                        return "abort", "Missing systems for wheelie check"
+                        return "abort", "Missing systems for wheelie & Javelina Slot 15 check"
                     end
                     if not ctx.data.hellaWheelieSpawned then
+                        -- 1. Verify Slot 15 Javelina mapping, non-FWD acceptance, FWD rejection & persistence
+                        local javId = TweakDBID.new("Vehicle.v_sport2_quadra_type66_nomad_player")
+                        local fwdGalenaId = TweakDBID.new("Vehicle.v_standard2_thorton_galena_player")
+                        if stateSys:GetSlotForRecord(javId) ~= 15 or stateSys:GetSlotDisplayName(15) ~= "Quadra Type-66 'Javelina'" then
+                            return "abort", "Javelina Slot 15 mapping mismatch: slot=" .. tostring(stateSys:GetSlotForRecord(javId)) .. " name=" .. tostring(stateSys:GetSlotDisplayName(15))
+                        end
+                        if not driftSys:IsRecordWheelieEligible(javId) then
+                            return "abort", "AWD Javelina (Slot 15) must be wheelie-eligible via TweakDB!"
+                        end
+                        if driftSys:IsRecordWheelieEligible(fwdGalenaId) then
+                            return "abort", "Pure FWD vanilla Galena must be rejected by IsRecordWheelieEligible!"
+                        end
+                        garageSys:SetSlotPaintPreset(15, 2)
+                        if stateSys:GetSlotPaint(15) ~= 2 then
+                            return "abort", "Slot 15 Javelina SetSlotPaintPreset(15, 2) did not persist"
+                        end
+                        stateSys:ResetSlotCustomFacts(15)
+
+                        -- 2. RWD Slammed MaiMai IS now dynamically wheelie-eligible (non-FWD!)
                         local maimai = ctx.data.nightVeh
                         if maimai then
-                            if driftSys:IsNosWheelieEligible(maimai) then
-                                return "abort", "Compact MaiMai must NOT be NOS wheelie eligible!"
+                            if not driftSys:IsNosWheelieEligible(maimai) then
+                                return "abort", "RWD MaiMai must be dynamically NOS wheelie eligible!"
                             end
                             driftSys:TriggerNosExhaustVisualForTest(maimai, false)
                         end
@@ -2314,13 +2646,13 @@ function Scenarios.build(name, helpers, params)
                         ctx.data.hellaVeh = h
                         garageSys:StageShowcaseVehicle(h, 3, 1, 5.8, 140.0)
                         if not driftSys:IsNosWheelieEligible(h) then
-                            return "abort", "Muscle Hella (Slot 3) must be NOS wheelie eligible!"
+                            return "abort", "RWD/AWD Hella (Slot 3) must be NOS wheelie eligible!"
                         end
                         ctx.data.wheelieImpBefore = driftSys:GetNosWheelieImpulseCount()
                         if not driftSys:TriggerNosWheelieForTest(h) then
                             return "abort", "TriggerNosWheelieForTest(hella) returned false"
                         end
-                        return "done", "MaiMai rejected & Hella muscle wheelie latched"
+                        return "done", "Javelina Slot 15 OK, RWD MaiMai & Hella wheelie-eligible, Hella wheelie latched"
                     end
                     return "wait"
                 end

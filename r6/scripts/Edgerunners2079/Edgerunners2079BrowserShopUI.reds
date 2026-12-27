@@ -5,7 +5,10 @@ module Edgerunners2079
 // Resolves GameInstance strictly via this.GetOwnerGameObject().GetGame().
 
 public class Cb2079ShopActionData extends inkUserData {
-    public let actionType: Int32; // 1=SelectSlot, 2=SelectTab, 3=UpgradePart, 4=SetPaint, 5=CycleLightCh, 6=CycleCamber, 7=CycleBodykit, 8=Repair, 9=Respray, 10=RebuySlot, 11=ClaimLoaner, 12=AdjustSlider, 13=ResetSliders, 14=CycleStance
+    // 1=SelectSlot, 2=SelectTab, 3=UpgradePart, 4=SetPaint, 5=CycleLightCh, 6=CycleCamber, 7=CycleBodykit,
+    // 8=Repair, 9=Respray, 10=RebuySlot, 11=ClaimLoaner, 12=AdjustSlider, 13=ResetSliders, 14=CycleStance,
+    // 15=OpenPopup, 16=SetCamber, 17=SetStance, 18=SetBodykit, 19=SetLightCh, 20=ApplyDriveModePreset
+    public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
 }
@@ -23,6 +26,9 @@ private let m_cb2079SelectedSlot: Int32;
 private let m_cb2079SelectedTab: Int32; // 0=Performance, 1=Visuals, 2=Blacklist/Rebuy, 3=Handling Tuning
 
 @addField(BrowserController)
+private let m_cb2079ShopPopup: Int32; // 0=none, 1=Paint, 2=Camber, 3=Stance, 4=Bodykit, 5..8=LightCh 0..3
+
+@addField(BrowserController)
 private let m_cb2079ToastMsg: String;
 
 @addMethod(BrowserController)
@@ -30,6 +36,36 @@ private func Cb2079MakeColor(r: Float, g: Float, b: Float, a: Float) -> HDRColor
     let c: HDRColor;
     c.Red = r; c.Green = g; c.Blue = b; c.Alpha = a;
     return c;
+}
+
+@addMethod(BrowserController)
+private func Cb2079ColorToHDR(c: Color) -> HDRColor {
+    return this.Cb2079MakeColor(
+        Cast<Float>(c.Red) / 255.0,
+        Cast<Float>(c.Green) / 255.0,
+        Cast<Float>(c.Blue) / 255.0,
+        1.0
+    );
+}
+
+@addMethod(BrowserController)
+private func Cb2079AddRect(parent: ref<inkCompoundWidget>, x: Float, y: Float, w: Float, h: Float, color: HDRColor) -> ref<inkRectangle> {
+    let r: ref<inkRectangle> = new inkRectangle();
+    r.SetSize(this.Cb2079MakeVec2(w, h));
+    r.SetMargin(this.Cb2079MakeMargin(x, y, 0.0, 0.0));
+    r.SetAnchor(inkEAnchor.TopLeft);
+    r.SetTintColor(color);
+    r.SetInteractive(false);
+    r.Reparent(parent);
+    return r;
+}
+
+@addMethod(BrowserController)
+private func Cb2079AddOutline(parent: ref<inkCompoundWidget>, x: Float, y: Float, w: Float, h: Float, thick: Float, color: HDRColor) -> Void {
+    this.Cb2079AddRect(parent, x, y, w, thick, color);
+    this.Cb2079AddRect(parent, x, y + h - thick, w, thick, color);
+    this.Cb2079AddRect(parent, x, y, thick, h, color);
+    this.Cb2079AddRect(parent, x + w - thick, y, thick, h, color);
 }
 
 @addMethod(BrowserController)
@@ -227,7 +263,7 @@ private func Cb2079RenderShopPage() -> Void {
         this.m_cb2079ShopRoot = null;
     }
 
-    if this.m_cb2079SelectedSlot < 0 || this.m_cb2079SelectedSlot > 14 {
+    if this.m_cb2079SelectedSlot < 0 || this.m_cb2079SelectedSlot > 15 {
         this.m_cb2079SelectedSlot = 1;
     }
 
@@ -261,21 +297,21 @@ private func Cb2079RenderShopPage() -> Void {
     this.Cb2079AddButton(root, "[BLACKLIST & RE-BUY]", 808.0, 56.0, 224.0, 36.0, this.m_cb2079SelectedTab == 2 ? activeBg : panelBg, white, 2, 2, 0);
     this.Cb2079AddButton(root, "[HANDLING TUNING]", 1042.0, 56.0, 214.0, 36.0, this.m_cb2079SelectedTab == 3 ? activeBg : panelBg, white, 2, 3, 0);
 
-    // Left Rail: Garage Roster (Slots 0..4 + active/defeated Trophies 5..14; 1 single snapshot mask, fits all 15 slots above y=526)
-    this.Cb2079AddText(root, "GARAGE ROSTER (SLOTS 0-14)", 24.0, 62.0, 20, yellow);
+    // Left Rail: Garage Roster (Slots 0..4 + active/defeated Trophies 5..14 + Vanilla Javelina 15; fits all 16 slots above y=526)
+    this.Cb2079AddText(root, "GARAGE ROSTER (SLOTS 0-15)", 24.0, 62.0, 20, yellow);
     let unlockedMask: Int32 = stateSys.GetUnlockedSlotMask();
-    let slotY: Float = 94.0;
+    let slotY: Float = 92.0;
     let s: Int32 = 0;
-    while s <= 14 {
+    while s <= 15 {
         let isOwned: Bool = (unlockedMask & Edgerunners2079StateSystem.SlotBit(s)) != 0;
         let showSlot: Bool = (s <= 4) || isOwned || stateSys.IsSlotLostOrImpounded(s);
-        if showSlot && slotY < 515.0 {
+        if showSlot && slotY < 512.0 {
             let statusTag: String = isOwned ? "OWNED" : "LOCKED";
             let tierStr: String = (s >= 1 && s <= 4) ? (" T" + IntToString(stateSys.GetSlotTier(s))) : "";
             let rowLabel: String = "[" + IntToString(s) + "] " + stateSys.GetSlotDisplayName(s) + tierStr + " (" + statusTag + ")";
             let rBg: HDRColor = (s == this.m_cb2079SelectedSlot) ? activeBg : panelBg;
-            this.Cb2079AddButton(root, rowLabel, 24.0, slotY, 336.0, 24.0, rBg, white, 1, s, 0);
-            slotY += 27.0;
+            this.Cb2079AddButton(root, rowLabel, 24.0, slotY, 336.0, 22.0, rBg, white, 1, s, 0);
+            slotY += 25.0;
         }
         s += 1;
     }
@@ -302,34 +338,145 @@ private func Cb2079RenderShopPage() -> Void {
             cat += 1;
         }
     } else if this.m_cb2079SelectedTab == 1 {
-        this.Cb2079AddText(root, "CRYSTALCOAT PAINT SWATCHES (0=STOCK, 1-8 CURATED)", 380.0, 108.0, 20, yellow);
-        let pIdx: Int32 = 0;
-        while pIdx <= 8 {
-            let px: Float = 380.0 + Cast<Float>(pIdx % 3) * 240.0;
-            let py: Float = 144.0 + Cast<Float>(pIdx / 3) * 44.0;
-            let pLabel: String = pIdx == 0 ? "PAINT: 0 (STOCK)" : ("PAINT #" + IntToString(pIdx));
-            let pBg: HDRColor = stateSys.GetSlotPaint(sel) == pIdx ? activeBg : btnBg;
-            this.Cb2079AddButton(root, pLabel, px, py, 225.0, 36.0, pBg, white, 4, sel, pIdx);
-            pIdx += 1;
-        }
+        let curPaint: Int32 = stateSys.GetSlotPaint(sel);
+        let curCamber: Int32 = stateSys.GetSlotCamber(sel);
+        let curStance: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotStance(sel) : 0;
+        let curKit: Int32 = stateSys.GetSlotBodykit(sel);
+        let muted: HDRColor = this.Cb2079MakeColor(0.65, 0.72, 0.80, 1.0);
 
-        this.Cb2079AddText(root, "STANCE, BODYKIT & INDEPENDENT LIGHT CHANNELS", 380.0, 290.0, 20, yellow);
-        this.Cb2079AddButton(root, "CAMBER: LVL " + IntToString(stateSys.GetSlotCamber(sel)) + " [CYCLE]", 380.0, 326.0, 232.0, 36.0, btnBg, white, 6, sel, 0);
-        if sel >= 1 && sel <= 4 {
-            this.Cb2079AddButton(root, "STANCE: " + garageSys.GetStanceDisplayName(stateSys.GetSlotStance(sel)) + " [CYCLE]", 624.0, 326.0, 232.0, 36.0, btnBg, yellow, 14, sel, 0);
+        if this.m_cb2079ShopPopup == 0 {
+            this.Cb2079AddText(root, "BODY, STANCE & CRYSTALCOAT PAINT (CLICK SELECT TO CHOOSE)", 380.0, 108.0, 18, yellow);
+
+            // Paint row
+            this.Cb2079AddRect(root, 380.0, 138.0, 870.0, 44.0, panelBg);
+            this.Cb2079AddText(root, "PAINT", 394.0, 149.0, 17, yellow);
+            this.Cb2079AddRect(root, 540.0, 145.0, 34.0, 30.0, this.Cb2079ColorToHDR(garageSys.GetPaintPresetPrimaryColor(curPaint)));
+            this.Cb2079AddRect(root, 574.0, 145.0, 16.0, 30.0, this.Cb2079ColorToHDR(garageSys.GetPaintPresetSecondaryColor(curPaint)));
+            this.Cb2079AddOutline(root, 540.0, 145.0, 50.0, 30.0, 2.0, white);
+            this.Cb2079AddText(root, garageSys.GetPaintPresetName(curPaint), 604.0, 149.0, 17, white);
+            this.Cb2079AddButton(root, "SELECT >", 1094.0, 142.0, 144.0, 36.0, btnBg, cyan, 15, 1, 0);
+
+            // Camber row
+            this.Cb2079AddRect(root, 380.0, 190.0, 870.0, 44.0, panelBg);
+            this.Cb2079AddText(root, "CAMBER", 394.0, 201.0, 17, yellow);
+            this.Cb2079AddText(root, garageSys.GetCamberDisplayName(curCamber), 540.0, 201.0, 17, white);
+            this.Cb2079AddButton(root, "SELECT >", 1094.0, 194.0, 144.0, 36.0, btnBg, cyan, 15, 2, 0);
+
+            // Stance row
+            this.Cb2079AddRect(root, 380.0, 242.0, 870.0, 44.0, panelBg);
+            this.Cb2079AddText(root, "STANCE", 394.0, 253.0, 17, yellow);
+            if sel >= 1 && sel <= 4 {
+                this.Cb2079AddText(root, garageSys.GetStanceDisplayName(curStance), 540.0, 253.0, 17, white);
+                this.Cb2079AddButton(root, "SELECT >", 1094.0, 246.0, 144.0, 36.0, btnBg, yellow, 15, 3, 0);
+            } else {
+                this.Cb2079AddText(root, "BEATERS 1-4 ONLY", 540.0, 253.0, 16, muted);
+            }
+
+            // Bodykit row
+            this.Cb2079AddRect(root, 380.0, 294.0, 870.0, 44.0, panelBg);
+            this.Cb2079AddText(root, "BODYKIT", 394.0, 305.0, 17, yellow);
+            this.Cb2079AddText(root, garageSys.GetBodykitDisplayName(sel, curKit), 540.0, 305.0, 17, white);
+            this.Cb2079AddButton(root, "SELECT >", 1094.0, 298.0, 144.0, 36.0, btnBg, cyan, 15, 4, 0);
+
+            // Independent Light Channels
+            this.Cb2079AddText(root, "INDEPENDENT LIGHT CHANNELS", 380.0, 354.0, 17, yellow);
+            let chNames: array<String>;
+            ArrayPush(chNames, "HEAD LIGHTS");
+            ArrayPush(chNames, "BRAKE LIGHTS");
+            ArrayPush(chNames, "INTERIOR");
+            ArrayPush(chNames, "UNDERGLOW");
+            let ci: Int32 = 0;
+            while ci < 4 {
+                let ry: Float = 384.0 + Cast<Float>(ci) * 50.0;
+                let lv: Int32 = stateSys.GetSlotLightChannel(sel, ci);
+                this.Cb2079AddRect(root, 380.0, ry, 870.0, 42.0, panelBg);
+                this.Cb2079AddText(root, chNames[ci], 394.0, ry + 10.0, 16, cyan);
+                this.Cb2079AddRect(root, 558.0, ry + 7.0, 38.0, 28.0, this.Cb2079ColorToHDR(garageSys.GetLightPresetColor(lv)));
+                this.Cb2079AddOutline(root, 558.0, ry + 7.0, 38.0, 28.0, 2.0, white);
+                this.Cb2079AddText(root, garageSys.GetLightPresetName(lv), 610.0, ry + 10.0, 16, white);
+                this.Cb2079AddButton(root, "SELECT >", 1094.0, ry + 3.0, 144.0, 36.0, btnBg, cyan, 15, 5 + ci, 0);
+                ci += 1;
+            }
+
+            this.Cb2079AddButton(root, "REPAIR BODYWORK (750 E$)", 380.0, 600.0, 424.0, 40.0, activeBg, white, 8, sel, 0);
+            this.Cb2079AddButton(root, "HEAT-DROP RESPRAY (1000 E$)", 826.0, 600.0, 424.0, 40.0, activeBg, yellow, 9, sel, 0);
         } else {
-            this.Cb2079AddText(root, "STANCE: BEATERS 1-4", 632.0, 334.0, 16, white);
+            let pTitle: String = "SELECTOR";
+            if this.m_cb2079ShopPopup == 1 { pTitle = "CRYSTALCOAT PAINT SWATCHES"; }
+            else if this.m_cb2079ShopPopup == 2 { pTitle = "WHEEL CAMBER STANCE"; }
+            else if this.m_cb2079ShopPopup == 3 { pTitle = "RIDE HEIGHT STANCE (BEATERS 1-4)"; }
+            else if this.m_cb2079ShopPopup == 4 { pTitle = "BODYKIT & WHEELS PRESET"; }
+            else if this.m_cb2079ShopPopup == 5 { pTitle = "HEAD LIGHTS RGB SWATCHES"; }
+            else if this.m_cb2079ShopPopup == 6 { pTitle = "BRAKE LIGHTS RGB SWATCHES"; }
+            else if this.m_cb2079ShopPopup == 7 { pTitle = "INTERIOR LIGHTS RGB SWATCHES"; }
+            else if this.m_cb2079ShopPopup == 8 { pTitle = "UNDERGLOW NEON RGB SWATCHES"; }
+
+            this.Cb2079AddText(root, pTitle, 380.0, 112.0, 19, yellow);
+            this.Cb2079AddButton(root, "[< BACK / DONE]", 1068.0, 106.0, 182.0, 36.0, activeBg, white, 15, 0, 0);
+
+            if this.m_cb2079ShopPopup == 1 {
+                let pIdx: Int32 = 0;
+                while pIdx <= 8 {
+                    let col: Int32 = pIdx % 3;
+                    let row: Int32 = pIdx / 3;
+                    let sx: Float = 380.0 + Cast<Float>(col) * 294.0;
+                    let sy: Float = 158.0 + Cast<Float>(row) * 144.0;
+                    let isSel: Bool = curPaint == pIdx;
+                    this.Cb2079AddButton(root, "", sx, sy, 276.0, 128.0, isSel ? activeBg : panelBg, white, 4, sel, pIdx);
+                    this.Cb2079AddRect(root, sx + 10.0, sy + 10.0, 180.0, 68.0, this.Cb2079ColorToHDR(garageSys.GetPaintPresetPrimaryColor(pIdx)));
+                    this.Cb2079AddRect(root, sx + 190.0, sy + 10.0, 76.0, 68.0, this.Cb2079ColorToHDR(garageSys.GetPaintPresetSecondaryColor(pIdx)));
+                    this.Cb2079AddOutline(root, sx + 10.0, sy + 10.0, 256.0, 68.0, 2.0, white);
+                    this.Cb2079AddText(root, garageSys.GetPaintPresetName(pIdx), sx + 10.0, sy + 90.0, 15, isSel ? cyan : white);
+                    if isSel { this.Cb2079AddOutline(root, sx, sy, 276.0, 128.0, 3.0, cyan); }
+                    pIdx += 1;
+                }
+            } else if this.m_cb2079ShopPopup == 2 {
+                let cLvl: Int32 = 0;
+                while cLvl <= 3 {
+                    let cy: Float = 164.0 + Cast<Float>(cLvl) * 64.0;
+                    let isSel: Bool = curCamber == cLvl;
+                    this.Cb2079AddButton(root, garageSys.GetCamberDisplayName(cLvl), 380.0, cy, 870.0, 52.0, isSel ? activeBg : btnBg, isSel ? cyan : white, 16, sel, cLvl);
+                    if isSel { this.Cb2079AddOutline(root, 380.0, cy, 870.0, 52.0, 3.0, cyan); }
+                    cLvl += 1;
+                }
+            } else if this.m_cb2079ShopPopup == 3 {
+                let st: Int32 = 0;
+                while st <= 2 {
+                    let sy: Float = 164.0 + Cast<Float>(st) * 64.0;
+                    let isSel: Bool = curStance == st;
+                    this.Cb2079AddButton(root, garageSys.GetStanceDisplayName(st), 380.0, sy, 870.0, 52.0, isSel ? activeBg : btnBg, isSel ? yellow : white, 17, sel, st);
+                    if isSel { this.Cb2079AddOutline(root, 380.0, sy, 870.0, 52.0, 3.0, yellow); }
+                    st += 1;
+                }
+            } else if this.m_cb2079ShopPopup == 4 {
+                let maxKit: Int32 = garageSys.GetBodykitMaxIndex(sel);
+                let k: Int32 = 0;
+                while k <= maxKit {
+                    let ky: Float = 160.0 + Cast<Float>(k) * 58.0;
+                    let isSel: Bool = curKit == k;
+                    this.Cb2079AddButton(root, "[" + IntToString(k) + "] " + garageSys.GetBodykitDisplayName(sel, k), 380.0, ky, 870.0, 48.0, isSel ? activeBg : btnBg, isSel ? cyan : white, 18, sel, k);
+                    if isSel { this.Cb2079AddOutline(root, 380.0, ky, 870.0, 48.0, 3.0, cyan); }
+                    k += 1;
+                }
+            } else if this.m_cb2079ShopPopup >= 5 && this.m_cb2079ShopPopup <= 8 {
+                let chId: Int32 = this.m_cb2079ShopPopup - 5;
+                let curChVal: Int32 = stateSys.GetSlotLightChannel(sel, chId);
+                let lp: Int32 = 0;
+                while lp <= 6 {
+                    let col: Int32 = lp % 3;
+                    let row: Int32 = lp / 3;
+                    let sx: Float = 380.0 + Cast<Float>(col) * 294.0;
+                    let sy: Float = 158.0 + Cast<Float>(row) * 136.0;
+                    let isSel: Bool = curChVal == lp;
+                    this.Cb2079AddButton(root, "", sx, sy, 276.0, 120.0, isSel ? activeBg : panelBg, white, 19, chId, lp);
+                    this.Cb2079AddRect(root, sx + 10.0, sy + 10.0, 256.0, 62.0, this.Cb2079ColorToHDR(garageSys.GetLightPresetColor(lp)));
+                    this.Cb2079AddOutline(root, sx + 10.0, sy + 10.0, 256.0, 62.0, 2.0, white);
+                    this.Cb2079AddText(root, garageSys.GetLightPresetName(lp), sx + 10.0, sy + 84.0, 15, isSel ? cyan : white);
+                    if isSel { this.Cb2079AddOutline(root, sx, sy, 276.0, 120.0, 3.0, cyan); }
+                    lp += 1;
+                }
+            }
         }
-        let kitLbl: String = IsDefined(garageSys) ? garageSys.GetBodykitDisplayName(sel, stateSys.GetSlotBodykit(sel)) : ("#" + IntToString(stateSys.GetSlotBodykit(sel)));
-        this.Cb2079AddButton(root, "BODYKIT: " + kitLbl + " [CYCLE]", 868.0, 326.0, 240.0, 36.0, btnBg, white, 7, sel, 0);
-
-        this.Cb2079AddButton(root, "HEAD LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 0)), 380.0, 376.0, 340.0, 36.0, btnBg, cyan, 5, sel, 0);
-        this.Cb2079AddButton(root, "BRAKE LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 1)), 740.0, 376.0, 340.0, 36.0, btnBg, cyan, 5, sel, 1);
-        this.Cb2079AddButton(root, "INTERIOR LIGHTS: #" + IntToString(stateSys.GetSlotLightChannel(sel, 2)), 380.0, 426.0, 340.0, 36.0, btnBg, cyan, 5, sel, 2);
-        this.Cb2079AddButton(root, "UNDERGLOW: #" + IntToString(stateSys.GetSlotLightChannel(sel, 3)), 740.0, 426.0, 340.0, 36.0, btnBg, cyan, 5, sel, 3);
-
-        this.Cb2079AddButton(root, "REPAIR BODYWORK (750 E$)", 380.0, 490.0, 340.0, 40.0, activeBg, white, 8, sel, 0);
-        this.Cb2079AddButton(root, "HEAT-DROP RESPRAY (1000 E$)", 740.0, 490.0, 340.0, 40.0, activeBg, yellow, 9, sel, 0);
     } else if this.m_cb2079SelectedTab == 2 {
         this.Cb2079AddText(root, "BLACKLIST LADDER (#10 ROZAR -> #1 YORINOBU)", 380.0, 108.0, 20, yellow);
         if IsDefined(blSys) {
@@ -351,9 +498,14 @@ private func Cb2079RenderShopPage() -> Void {
         this.Cb2079AddButton(root, "RE-BUY HOZUKI (11000 E$)", 380.0, 560.0, 240.0, 36.0, btnBg, white, 10, 4, 0);
         this.Cb2079AddButton(root, "CLAIM LOANER MAIMAI (0 E$)", 640.0, 560.0, 300.0, 36.0, activeBg, yellow, 11, 0, 0);
     } else if this.m_cb2079SelectedTab == 3 {
-        this.Cb2079AddText(root, stateSys.GetSlotDisplayName(sel) + "  |  ECU HANDLING SLIDERS (SYNCED WITH ENGINE-BAY LAPTOP)", 380.0, 108.0, 19, yellow);
+        let driftMode: Bool = stateSys.IsDriftMode();
+        this.Cb2079AddText(root, stateSys.GetSlotDisplayName(sel) + "  |  DRIVE MODE PRESETS & ECU HANDLING", 380.0, 108.0, 19, yellow);
+        this.Cb2079AddButton(root, "[CARBON DRIFT] (DRIFT +3 / AERO -1)", 380.0, 142.0, 424.0, 40.0, driftMode ? activeBg : btnBg, driftMode ? cyan : white, 20, sel, 1);
+        if driftMode { this.Cb2079AddOutline(root, 380.0, 142.0, 424.0, 40.0, 3.0, cyan); }
+        this.Cb2079AddButton(root, "[APEX GRIP] (DRIFT -3 / AERO +2)", 826.0, 142.0, 424.0, 40.0, !driftMode ? activeBg : btnBg, !driftMode ? cyan : white, 20, sel, 0);
+        if !driftMode { this.Cb2079AddOutline(root, 826.0, 142.0, 424.0, 40.0, 3.0, cyan); }
+
         let tDrift: Int32 = stateSys.GetSlotHandlingSlider(sel, 0);
-        let tNos: Int32 = stateSys.GetSlotHandlingSlider(sel, 1);
         let tAero: Int32 = stateSys.GetSlotHandlingSlider(sel, 2);
 
         let engLvl: Int32 = stateSys.GetSlotModularPart(sel, 0);
@@ -361,20 +513,17 @@ private func Cb2079RenderShopPage() -> Void {
 
         let carryPct: Int32 = Cast<Int32>(((1.0 + Cast<Float>(trnLvl) * 0.15) * (1.0 + Cast<Float>(tDrift) * 0.08)) * 100.0);
         let slipCeil: Int32 = 62 + tDrift * 2;
-        let nosPwrPct: Int32 = Cast<Int32>((1.0 + Cast<Float>(tNos) * 0.07) * 100.0);
-        let nosBurnTenths: Int32 = Cast<Int32>((20.0 / (1.0 + Cast<Float>(tNos) * 0.08)) + 0.5);
         let aeroPct: Int32 = Cast<Int32>((1.0 + Cast<Float>(tAero) * 0.10) * 100.0);
         let topSpdKmh: Int32 = Cast<Int32>((58.0 + Cast<Float>(engLvl) * 6.0 - Cast<Float>(tAero) * 1.2) * 3.6);
 
         let driftReadout: String = "CARRY " + IntToString(carryPct) + "% | CEIL " + IntToString(slipCeil) + " DEG";
-        let nosReadout: String = "THRUST " + IntToString(nosPwrPct) + "% | BURN " + IntToString(nosBurnTenths / 10) + "." + IntToString(nosBurnTenths % 10) + "S";
         let aeroReadout: String = "AERO " + IntToString(aeroPct) + "% | CAP " + IntToString(topSpdKmh) + " KM/H";
 
-        this.Cb2079AddSliderRow(root, "DRIFT BALANCE", "TIGHT / GRIP", "LOOSE / ANGLE", driftReadout, 0, tDrift, 380.0, 152.0);
-        this.Cb2079AddSliderRow(root, "NITROUS BALANCE", "LONG BURN", "MAX THRUST", nosReadout, 1, tNos, 380.0, 278.0);
-        this.Cb2079AddSliderRow(root, "AERO DOWNFORCE", "LOW DRAG / TOP", "HIGH DOWNFORCE", aeroReadout, 2, tAero, 380.0, 404.0);
+        this.Cb2079AddSliderRow(root, "DRIFT BALANCE", "TIGHT / GRIP", "LOOSE / ANGLE", driftReadout, 0, tDrift, 380.0, 206.0);
+        this.Cb2079AddSliderRow(root, "AERO DOWNFORCE", "LOW DRAG / TOP", "HIGH DOWNFORCE", aeroReadout, 2, tAero, 380.0, 336.0);
 
-        this.Cb2079AddButton(root, "[RESET HANDLING TO STOCK (0 / 0 / 0)]", 380.0, 540.0, 380.0, 40.0, btnBg, yellow, 13, sel, 0);
+        this.Cb2079AddText(root, "NITROUS: FIXED 10.0s FULL-TANK BURN (SCALES WITH NITROUS & ENGINE PARTS)", 380.0, 466.0, 15, this.Cb2079MakeColor(0.65, 0.72, 0.80, 1.0));
+        this.Cb2079AddButton(root, "[RESET HANDLING TO STOCK (0 / 0)]", 380.0, 504.0, 380.0, 40.0, btnBg, yellow, 13, sel, 0);
     }
 
     // Footer Toast
@@ -410,10 +559,12 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
     switch data.actionType {
         case 1:
             this.m_cb2079SelectedSlot = data.paramA;
+            this.m_cb2079ShopPopup = 0;
             this.m_cb2079ToastMsg = "SELECTED SLOT " + IntToString(data.paramA);
             break;
         case 2:
             this.m_cb2079SelectedTab = data.paramA;
+            this.m_cb2079ShopPopup = 0;
             break;
         case 3:
             if IsDefined(garageSys) && garageSys.UpgradeSlotModularPart(data.paramA, data.paramB) {
@@ -486,7 +637,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
         case 13:
             if IsDefined(stateSys) {
                 stateSys.ResetSlotHandlingSliders(data.paramA);
-                this.m_cb2079ToastMsg = "SLOT " + IntToString(data.paramA) + " HANDLING SLIDERS RESET TO STOCK (0/0/0)";
+                this.m_cb2079ToastMsg = "SLOT " + IntToString(data.paramA) + " HANDLING SLIDERS RESET TO STOCK (0 / 0)";
             }
             break;
         case 14:
@@ -497,6 +648,51 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
                 } else {
                     this.m_cb2079ToastMsg = "STANCE CHANGE BLOCKED (SLOT UNAVAILABLE)";
                 }
+            }
+            break;
+        case 15:
+            this.m_cb2079ShopPopup = Clamp(data.paramA, 0, 8);
+            break;
+        case 16:
+            if IsDefined(garageSys) {
+                let cVal: Int32 = Clamp(data.paramB, 0, 3);
+                garageSys.SetSlotCamberLevel(data.paramA, cVal);
+                this.m_cb2079ToastMsg = "CAMBER: " + garageSys.GetCamberDisplayName(cVal);
+            }
+            this.m_cb2079ShopPopup = 0;
+            break;
+        case 17:
+            if data.paramA >= 1 && data.paramA <= 4 && IsDefined(garageSys) {
+                let sVal: Int32 = Clamp(data.paramB, 0, 2);
+                if garageSys.SetSlotStancePreset(data.paramA, sVal) {
+                    this.m_cb2079ToastMsg = "STANCE: " + garageSys.GetStanceDisplayName(sVal) + " (AUTO-CAMBER PAIRED)";
+                } else {
+                    this.m_cb2079ToastMsg = "STANCE CHANGE BLOCKED";
+                }
+            }
+            this.m_cb2079ShopPopup = 0;
+            break;
+        case 18:
+            if IsDefined(garageSys) {
+                let kVal: Int32 = Clamp(data.paramB, 0, garageSys.GetBodykitMaxIndex(data.paramA));
+                garageSys.SetSlotBodykitPreset(data.paramA, kVal);
+                this.m_cb2079ToastMsg = "BODYKIT: " + garageSys.GetBodykitDisplayName(data.paramA, kVal);
+            }
+            this.m_cb2079ShopPopup = 0;
+            break;
+        case 19:
+            if IsDefined(garageSys) {
+                let lVal: Int32 = Clamp(data.paramB, 0, 6);
+                garageSys.SetSlotLightChannelPreset(this.m_cb2079SelectedSlot, data.paramA, lVal);
+                this.m_cb2079ToastMsg = "LIGHT CH #" + IntToString(data.paramA) + ": " + garageSys.GetLightPresetName(lVal);
+            }
+            break;
+        case 20:
+            let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
+            if IsDefined(driftSys) {
+                let isDrift: Bool = data.paramB != 0;
+                driftSys.ApplyDriveModePreset(data.paramA, isDrift);
+                this.m_cb2079ToastMsg = isDrift ? "PRESET: CARBON DRIFT (DRIFT +3 / AERO -1)" : "PRESET: APEX GRIP (DRIFT -3 / AERO +2)";
             }
             break;
         default:
@@ -546,6 +742,7 @@ private func UnloadCurrentWebsite() -> Void {
         }
         this.m_cb2079ShopRoot = null;
         this.m_cb2079ShopActive = false;
+        this.m_cb2079ShopPopup = 0;
         this.m_currentPage = null;
         return;
     }

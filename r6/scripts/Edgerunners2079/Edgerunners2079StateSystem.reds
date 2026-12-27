@@ -309,6 +309,36 @@ public class Cb2079QuestExemptions {
         }
         return false;
     }
+
+    public static func IsExemptSceneForOnFootEcu(gi: GameInstance, player: ref<PlayerPuppet>) -> Bool {
+        if !IsDefined(player) {
+            return true;
+        }
+        // Allow SceneTier 1 (gameplay) & SceneTier 2 (casual walking banter), block cutscenes (tier >= 3)
+        let tier: Int32 = Cb2079QuestExemptions.GetSceneTier(player);
+        if tier >= 3 {
+            return true;
+        }
+        let bdSys: ref<BraindanceSystem> = GameInstance.GetScriptableSystemsContainer(gi).Get(n"BraindanceSystem") as BraindanceSystem;
+        if IsDefined(bdSys) && bdSys.GetIsInBraindance() {
+            return true;
+        }
+        if StatusEffectSystem.ObjectHasStatusEffect(player, t"GameplayRestriction.CyberspacePresence") {
+            return true;
+        }
+        let bbSys: ref<BlackboardSystem> = GameInstance.GetBlackboardSystem(gi);
+        if IsDefined(bbSys) {
+            let uiBB: ref<IBlackboard> = bbSys.Get(GetAllBlackboardDefs().UI_System);
+            if IsDefined(uiBB) && uiBB.GetBool(GetAllBlackboardDefs().UI_System.IsInMenu) {
+                return true;
+            }
+        }
+        let pmSys: ref<PhotoModeSystem> = GameInstance.GetPhotoModeSystem(gi);
+        if IsDefined(pmSys) && pmSys.IsPhotoModeActive() {
+            return true;
+        }
+        return false;
+    }
 }
 
 public class Edgerunners2079StateSystem extends ScriptableSystem {
@@ -383,7 +413,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if slot >= 1 && slot <= 4 {
             return Cb2079SlotKind.Beater;
         }
-        if slot >= 5 && slot <= 14 {
+        if slot >= 5 && slot <= 15 {
             return Cb2079SlotKind.Trophy;
         }
         return Cb2079SlotKind.None;
@@ -462,6 +492,8 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if recordID == t"Vehicle.cb2079_trophy_03_meredith" { return 12; }
         if recordID == t"Vehicle.cb2079_trophy_02_hanako"   { return 13; }
         if recordID == t"Vehicle.cb2079_trophy_01_yorinobu" { return 14; }
+        // Slot 15: Pure Vanilla Quadra Type-66 'Javelina' (never duplicated or revoked)
+        if recordID == t"Vehicle.v_sport2_quadra_type66_nomad_player" { return 15; }
         return -1;
     }
 
@@ -483,6 +515,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             case 12: return "Vehicle.cb2079_trophy_03_meredith";
             case 13: return "Vehicle.cb2079_trophy_02_hanako";
             case 14: return "Vehicle.cb2079_trophy_01_yorinobu";
+            case 15: return "Vehicle.v_sport2_quadra_type66_nomad_player";
             default: return "";
         }
     }
@@ -507,6 +540,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             case 2: return "Vehicle.v_standard2_thorton_galena_player";
             case 3: return "Vehicle.v_standard2_archer_hella_player";
             case 4: return "Vehicle.v_standard2_mizutani_hozuki_player";
+            case 15: return "Vehicle.v_sport2_quadra_type66_nomad_player";
             default: return "";
         }
     }
@@ -528,6 +562,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             case 12: return "#3 Meredith's Sport R-7";
             case 13: return "#2 Hanako's Caliburn";
             case 14: return "#1 Yorinobu's Outlaw";
+            case 15: return "Quadra Type-66 'Javelina'";
             default: return "Unknown Slot";
         }
     }
@@ -538,7 +573,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func ResetSlotCustomFacts(slot: Int32) -> Void {
-        if slot < 0 || slot > 14 {
+        if slot < 0 || slot > 15 {
             return;
         }
         this.SetFact(Cb2079Facts.SlotTier(slot), 0);
@@ -563,6 +598,10 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func RevokeAllRecordsForSlot(slot: Int32) -> Void {
+        // Slot 15 is pure vanilla Quadra Type-66 'Javelina' — never revoke or mutate vanilla ownership!
+        if slot == 15 {
+            return;
+        }
         let gi: GameInstance = this.GetGameInstance();
         let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
         if !IsDefined(vs) {
@@ -597,7 +636,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func ReconcileGarageSlots() -> Void {
         // Clear any stale legacy SlotLost/SlotImpounded facts from older saves (perm loss canceled)
         let slot: Int32 = 0;
-        while slot <= 14 {
+        while slot <= 15 {
             if this.GetFact(Cb2079Facts.SlotLost(slot)) > 0 {
                 this.SetFact(Cb2079Facts.SlotLost(slot), 0);
             }
@@ -693,27 +732,27 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func GetSlotKindId(slot: Int32) -> Int32 {
         if slot == 0 { return 1; }
         if slot >= 1 && slot <= 4 { return 2; }
-        if slot >= 5 && slot <= 14 { return 3; }
+        if slot >= 5 && slot <= 15 { return 3; }
         return 0;
     }
 
     public func IsSlotLost(slot: Int32) -> Bool {
-        if slot < 0 || slot > 14 { return false; }
+        if slot < 0 || slot > 15 { return false; }
         return this.GetFact(Cb2079Facts.SlotLost(slot)) > 0;
     }
 
     public func IsSlotImpounded(slot: Int32) -> Bool {
-        if slot < 0 || slot > 14 { return false; }
+        if slot < 0 || slot > 15 { return false; }
         return this.GetFact(Cb2079Facts.SlotImpounded(slot)) > 0;
     }
 
     public func GetSlotTier(slot: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         return this.GetFact(Cb2079Facts.SlotTier(slot));
     }
 
     public func GetSlotCamber(slot: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         return this.GetFact(Cb2079Facts.SlotCamber(slot));
     }
 
@@ -723,22 +762,22 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func GetSlotBodykit(slot: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         return this.GetFact(Cb2079Facts.SlotBodykit(slot));
     }
 
     public func GetSlotPaint(slot: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         return this.GetFact(Cb2079Facts.SlotPaint(slot));
     }
 
     public func GetSlotLightPreset(slot: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         return this.GetFact(Cb2079Facts.SlotLightPreset(slot));
     }
 
     public func GetSlotArmor(slot: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         return this.GetFact(Cb2079Facts.SlotArmor(slot));
     }
 
@@ -760,7 +799,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     // Modular performance part getters/setters (catId: 0=Engine, 1=Trans, 2=Nitrous, 3=Susp, 4=Brakes, 5=Armor)
     public func GetSlotModularPart(slot: Int32, catId: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         switch catId {
             case 0: return Clamp(this.GetFact(Cb2079Facts.SlotEngine(slot)), 0, 3);
             case 1: return Clamp(this.GetFact(Cb2079Facts.SlotTrans(slot)), 0, 3);
@@ -773,7 +812,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func SetSlotModularPart(slot: Int32, catId: Int32, level: Int32) -> Void {
-        if slot < 0 || slot > 14 { return; }
+        if slot < 0 || slot > 15 { return; }
         let lv: Int32 = Clamp(level, 0, 3);
         switch catId {
             case 0: this.SetFact(Cb2079Facts.SlotEngine(slot), lv); break;
@@ -788,7 +827,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     // Independent light-channel getters/setters (channelId: 0=Head, 1=Brake, 2=Interior, 3=Utility)
     public func GetSlotLightChannel(slot: Int32, channelId: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         switch channelId {
             case 0: return Clamp(this.GetFact(Cb2079Facts.SlotLightHead(slot)), 0, 6);
             case 1: return Clamp(this.GetFact(Cb2079Facts.SlotLightBrake(slot)), 0, 6);
@@ -799,7 +838,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func SetSlotLightChannel(slot: Int32, channelId: Int32, preset: Int32) -> Void {
-        if slot < 0 || slot > 14 { return; }
+        if slot < 0 || slot > 15 { return; }
         let p: Int32 = Clamp(preset, 0, 6);
         switch channelId {
             case 0: this.SetFact(Cb2079Facts.SlotLightHead(slot), p); break;
@@ -810,37 +849,37 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         }
     }
 
-    // Per-slot ECU Handling Tuning sliders (sliderId: 0=Drift Balance, 1=Nitrous Balance, 2=Aero Downforce; range -5..+5, 0=neutral stock)
+    // Per-slot ECU Handling Tuning sliders (sliderId: 0=Drift Balance, 1=Deprecated no-op, 2=Aero Downforce; range -5..+5, 0=neutral stock)
     public func GetSlotHandlingSlider(slot: Int32, sliderId: Int32) -> Int32 {
-        if slot < 0 || slot > 14 { return 0; }
+        if slot < 0 || slot > 15 { return 0; }
         switch sliderId {
             case 0: return Clamp(this.GetFact(Cb2079Facts.SlotTuneDrift(slot)), -5, 5);
-            case 1: return Clamp(this.GetFact(Cb2079Facts.SlotTuneNos(slot)), -5, 5);
+            case 1: return 0;
             case 2: return Clamp(this.GetFact(Cb2079Facts.SlotTuneAero(slot)), -5, 5);
             default: return 0;
         }
     }
 
     public func SetSlotHandlingSlider(slot: Int32, sliderId: Int32, val: Int32) -> Void {
-        if slot < 0 || slot > 14 { return; }
+        if slot < 0 || slot > 15 { return; }
         let clamped: Int32 = Clamp(val, -5, 5);
         switch sliderId {
             case 0: this.SetFact(Cb2079Facts.SlotTuneDrift(slot), clamped); break;
-            case 1: this.SetFact(Cb2079Facts.SlotTuneNos(slot), clamped); break;
+            case 1: break;
             case 2: this.SetFact(Cb2079Facts.SlotTuneAero(slot), clamped); break;
             default: break;
         }
     }
 
     public func AdjustSlotHandlingSlider(slot: Int32, sliderId: Int32, delta: Int32) -> Int32 {
-        if slot < 0 || slot > 14 || sliderId < 0 || sliderId > 2 { return 0; }
+        if slot < 0 || slot > 15 || sliderId < 0 || sliderId > 2 || sliderId == 1 { return 0; }
         let nextVal: Int32 = Clamp(this.GetSlotHandlingSlider(slot, sliderId) + delta, -5, 5);
         this.SetSlotHandlingSlider(slot, sliderId, nextVal);
         return nextVal;
     }
 
     public func ResetSlotHandlingSliders(slot: Int32) -> Void {
-        if slot < 0 || slot > 14 { return; }
+        if slot < 0 || slot > 15 { return; }
         this.SetFact(Cb2079Facts.SlotTuneDrift(slot), 0);
         this.SetFact(Cb2079Facts.SlotTuneNos(slot), 0);
         this.SetFact(Cb2079Facts.SlotTuneAero(slot), 0);
@@ -901,6 +940,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
             case 12: return 4096;
             case 13: return 8192;
             case 14: return 16384;
+            case 15: return 32768;
             default: return 0;
         }
     }
@@ -917,7 +957,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         let i: Int32 = 0;
         while i < ArraySize(unlocked) {
             let s: Int32 = this.GetSlotForRecord(unlocked[i].recordID);
-            if s >= 0 && s <= 14 && !this.IsSlotLostOrImpounded(s) {
+            if s >= 0 && s <= 15 && !this.IsSlotLostOrImpounded(s) {
                 mask = mask | Edgerunners2079StateSystem.SlotBit(s);
             }
             i += 1;
@@ -926,7 +966,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func IsSlotUnlockedOwned(slot: Int32) -> Bool {
-        if slot < 0 || slot > 14 || this.IsSlotLostOrImpounded(slot) {
+        if slot < 0 || slot > 15 || this.IsSlotLostOrImpounded(slot) {
             return false;
         }
         return (this.GetUnlockedSlotMask() & Edgerunners2079StateSystem.SlotBit(slot)) != 0;

@@ -9,7 +9,7 @@ Zero-extra-dependency runtime stack: `RED4ext 1.32.0+`, `REDscript 1.0.5+`, `Twe
 - **UIInteractions Hub ID Range**: `207901..207999`
 - **TweakXL Prefix**: `Vehicle.cb2079_*`, `Cb2079.*`
 
-## 2. Explicit Slot Registry (`Slots 0..14`)
+## 2. Explicit Slot Registry (`Slots 0..15`)
 
 | Slot | Role | Vanilla Base Record | Tier / Trophy TweakXL Record(s) | Permanent Loss Rule |
 | :--- | :--- | :--- | :--- | :--- |
@@ -28,6 +28,7 @@ Zero-extra-dependency runtime stack: `RED4ext 1.32.0+`, `REDscript 1.0.5+`, `Twe
 | `12` | Blacklist #3 Trophy (Meredith Stout) | `Vehicle.v_sport1_quadra_sport_r7_player` | `Vehicle.cb2079_trophy_03_meredith` | One-of-one permanent loss forever |
 | `13` | Blacklist #2 Trophy (Hanako Arasaka) | `Vehicle.v_sport1_rayfield_caliburn_player` | `Vehicle.cb2079_trophy_02_hanako` | One-of-one permanent loss forever |
 | `14` | Blacklist #1 Trophy (Yorinobu Arasaka) | `Vehicle.v_sport1_herrera_outlaw_player` | `Vehicle.cb2079_trophy_01_yorinobu` | One-of-one permanent loss forever |
+| `15` | Pure Vanilla Special (`Quadra Type-66 'Javelina'`) | `Vehicle.v_sport2_quadra_type66_nomad_player` | *(pure vanilla record — never duplicated or revoked)* | Never revoked; unlocked via vanilla ownership |
 
 All 59 ownable `Vehicle.cb2079_*` records (27 base + 32 beater `_slammed` / `_lifted` ride-height stance variants for Slots 1..4 across `t0..t3`) inherit player-vehicle `$base` fields and are appended via `!append-once` to `Vehicle.vehicle_list.list`.
 
@@ -65,36 +66,37 @@ All drop coordinates are grounded via tight `+2.0m..-3.0m` `QueryFilter` raycast
 - `cb2079_loaner_cd_day` — Overflow-safe `GameTime.Days` timestamp for Loaner audit
 - `cb2079_loaner_cd_sec` — Overflow-safe `SecondsOfDay` timestamp for Loaner audit
 
-### Per-Slot Facts (`N` in `0..14`, `cb2079_s<N>_*`)
-Each slot `N` (`0..14`) uses clean named facts (zero bit-packing):
-- `cb2079_s0_tier` .. `cb2079_s14_tier` — Current tier (`0..3`)
-- `cb2079_s0_lost` .. `cb2079_s14_lost` — 1 if totaled/submerged permanently
-- `cb2079_s0_impounded` .. `cb2079_s14_impounded` — 1 if impounded by NCPD BUSTED
-- `cb2079_s0_camber` .. `cb2079_s14_camber` — Stance camber preset (`0..3`: `0`, `3.0`, `6.5`, `10.0` deg opposite-sign symmetric negative camber + paired `CamberOffset`)
-- `cb2079_s0_stance` .. `cb2079_s14_stance` — Ride-height stance preset for Slots 1..4 (`0 = STOCK`, `1 = SLAMMED` `-55mm` auto-paired with camber `>= 2`, `2 = LIFTED` `+110mm` auto-paired with camber `1`)
-- `cb2079_s0_bodykit` .. `cb2079_s14_bodykit` — Bodykit appearance index (`0..5`)
-- `cb2079_s0_paint` .. `cb2079_s14_paint` — CrystalCoat / TwinTone paint preset (`0..5`)
-- `cb2079_s0_light_preset` .. `cb2079_s14_light_preset` — Legacy unified neon/light RGB preset (`0..6`)
-- `cb2079_s0_light_head` .. `cb2079_s14_light_head` — Independent Head light RGB preset (`0 = Stock`, `1..6`)
-- `cb2079_s0_light_brake` .. `cb2079_s14_light_brake` — Independent Brake light RGB preset (`0 = Stock`, `1..6`)
-- `cb2079_s0_light_interior` .. `cb2079_s14_light_interior` — Independent Interior light RGB preset (`0 = Stock`, `1..6`)
-- `cb2079_s0_light_utility` .. `cb2079_s14_light_utility` — Independent Underglow/Utility light RGB preset (`0 = Stock`, `1..6`)
-- `cb2079_s0_engine` .. `cb2079_s14_engine` — Modular Engine/Turbo level (`0..3`: Stock/Street/Pro/SuperPro)
-- `cb2079_s0_trans` .. `cb2079_s14_trans` — Modular Transmission/Diff level (`0..3`)
-- `cb2079_s0_nitrous` .. `cb2079_s14_nitrous` — Modular Nitrous level (`0..3`: max charge `100..200`)
-- `cb2079_s0_susp` .. `cb2079_s14_susp` — Modular Suspension/Tires level (`0..3`)
-- `cb2079_s0_brakes` .. `cb2079_s14_brakes` — Modular Brakes/Weight level (`0..3`)
-- `cb2079_s0_armor` .. `cb2079_s14_armor` — Modular Pursuit Armor level (`0..3`: `1.0x..2.3x` HP & `5.0s..8.5s` BUSTED threshold)
-- `cb2079_s0_tune_drift` .. `cb2079_s14_tune_drift` — ECU Drift Balance slider (`-5..+5`, `0 = Stock neutral`; Tight/Grip <-> Loose/Angle)
-- `cb2079_s0_tune_nos` .. `cb2079_s14_tune_nos` — ECU Nitrous Balance slider (`-5..+5`, `0 = Stock neutral`; Duration <-> Power)
-- `cb2079_s0_tune_aero` .. `cb2079_s14_tune_aero` — ECU Aero Downforce slider (`-5..+5`, `0 = Stock neutral`; Low-Drag Top Speed <-> High Downforce)
+### Per-Slot Facts (`N` in `0..15`, `cb2079_s<N>_*`)
+Each slot `N` (`0..15`) uses clean named facts (zero bit-packing):
+- `cb2079_s0_tier` .. `cb2079_s15_tier` — Current tier (`0..3`)
+- `cb2079_s0_lost` .. `cb2079_s15_lost` — 1 if totaled/submerged permanently
+- `cb2079_s0_impounded` .. `cb2079_s15_impounded` — 1 if impounded by NCPD BUSTED
+- `cb2079_s0_camber` .. `cb2079_s15_camber` — Stance camber preset (`0..3`: `0`, `3.0`, `6.5`, `10.0` deg opposite-sign symmetric negative camber + paired `CamberOffset`)
+- `cb2079_s0_stance` .. `cb2079_s15_stance` — Ride-height stance preset for Slots 1..4 (`0 = STOCK`, `1 = SLAMMED` `-55mm` auto-paired with camber `>= 2`, `2 = LIFTED` `+110mm` auto-paired with camber `1`)
+- `cb2079_s0_bodykit` .. `cb2079_s15_bodykit` — Bodykit appearance index (`0..5`)
+- `cb2079_s0_paint` .. `cb2079_s15_paint` — CrystalCoat / TwinTone paint preset (`0..8`)
+- `cb2079_s0_light_preset` .. `cb2079_s15_light_preset` — Legacy unified neon/light RGB preset (`0..6`)
+- `cb2079_s0_light_head` .. `cb2079_s15_light_head` — Independent Head light RGB preset (`0 = Stock`, `1..6`)
+- `cb2079_s0_light_brake` .. `cb2079_s15_light_brake` — Independent Brake light RGB preset (`0 = Stock`, `1..6`)
+- `cb2079_s0_light_interior` .. `cb2079_s15_light_interior` — Independent Interior light RGB preset (`0 = Stock`, `1..6`)
+- `cb2079_s0_light_utility` .. `cb2079_s15_light_utility` — Independent Underglow RGB preset (`0 = Stock`, `1..6`, drives `cb2079_underglow_*` only)
+- `cb2079_s0_engine` .. `cb2079_s15_engine` — Modular Engine/Turbo level (`0..3`: Stock/Street/Pro/SuperPro)
+- `cb2079_s0_trans` .. `cb2079_s15_trans` — Modular Transmission/Diff level (`0..3`)
+- `cb2079_s0_nitrous` .. `cb2079_s15_nitrous` — Modular Nitrous level (`0..3`: max charge `100..200`, fixed `10.0s` full-tank hold-to-use burn)
+- `cb2079_s0_susp` .. `cb2079_s15_susp` — Modular Suspension/Tires level (`0..3`)
+- `cb2079_s0_brakes` .. `cb2079_s15_brakes` — Modular Brakes/Weight level (`0..3`)
+- `cb2079_s0_armor` .. `cb2079_s15_armor` — Modular Pursuit Armor level (`0..3`: `1.0x..2.3x` HP & `5.0s..8.5s` BUSTED threshold)
+- `cb2079_s0_tune_drift` .. `cb2079_s15_tune_drift` — ECU Drift Balance slider (`-5..+5`, `0 = Stock neutral`; Tight/Grip <-> Loose/Angle)
+- `cb2079_s0_tune_nos` .. `cb2079_s15_tune_nos` — Deprecated no-op (`sliderId == 1` returns `0` to preserve save schema compatibility; zeroed on reset)
+- `cb2079_s0_tune_aero` .. `cb2079_s15_tune_aero` — ECU Aero Downforce slider (`-5..+5`, `0 = Stock neutral`; Low-Drag Top Speed <-> High Downforce)
 
 ### Non-Fact Component & TweakXL Identifiers
 - `cb2079_ecu_laptop` — Reserved `VehicleComponent` child mesh CName toggled on `OnOpenHood` / `OnCloseHood` / mount (`Edgerunners2079HoodEcu.reds`) for the Blender/ArchiveXL 3D engine-bay laptop prop.
 - `cb2079_spinner_fl`, `cb2079_spinner_fr`, `cb2079_spinner_bl`, `cb2079_spinner_br` — Free-spinning two-piece wheel spinner child mesh CNames on `brake_{front,back}_{left,right}` driven at 60 Hz (`0.016s`) by the flywheel controller in `Edgerunners2079GarageTuningSystem.reds` (stays spinning at `>= 4.5 rad/s` while V is within `20m`; coasts to `0` and pauses when V is `> 20m` away, auto-waking on re-entry).
 - `cb2079_hp_clamp` — `GodModeSystem` (`gameGodModeType.Immortal`) source CName applied by `Edgerunners2079LossAndPursuitSystem.ApplyVehicleHpClamp` to player-owned and player-occupied vehicles (clamps HP at `20%` Stage 2 smoke/fire above `VehicleHealthDecay` without exploding; removed on unmount for non-owned cars).
-- `cb2079_underglow_l`, `cb2079_underglow_r`, `cb2079_underglow_f`, `cb2079_underglow_b` — Real-pool (`emissiveOnly = 0`) underbody `vehicleLightComponent` CNames driven by Channel 3 (`cb2079_s<N>_light_utility`) via `VehicleComponent.Cb2079ApplyUnderglow`.
-- `cb2079_nos_light`, `cb2079_nos_purge_light` — Real-pool flickering electric-blue rear exhaust glow (moving NOS boost, `speed >= 1.5 m/s`, `Left Shift` / `Left Ctrl` on KBM or `X` on gamepad; latches zero-net-force drag wheelie `< 40 mph` -> releases at `80 mph` on select muscle cars) and icy cyan-white engine-bay purge glow (standstill NFS U2 NOS purge, `speed < 1.5 m/s`, `-10.0` charge, `1.4s` vented smoke via `cooler_destro_fx` + `damage_engine_stage1`) in `Edgerunners2079DriftPhysicsSystem.reds`.
+- `cb2079_underglow_l`, `cb2079_underglow_r`, `cb2079_underglow_f`, `cb2079_underglow_b` — Real-pool (`emissiveOnly = 0`, `Type = "Default"`) underbody `vehicleLightComponent` CNames driven exclusively by Channel 3 (`cb2079_s<N>_light_utility`) via `VehicleComponent.Cb2079ApplyUnderglow` (never touching vanilla `Utility` / license-plate lights).
+- `cb2079_nos_light`, `cb2079_nos_purge_light` — Real-pool flickering electric-blue rear exhaust glow (hold-to-use moving NOS boost, `speed >= 1.5 m/s`, `Left Shift` / `Left Ctrl` on KBM or `X` on gamepad, fixed `10.0s` full-tank burn, dynamic TweakDB `VehicleWheelDrivingSetup_4_Record` non-FWD drag wheelie `< 40 mph` -> releases at `80 mph` or on key release; paired with visible HUD NOS charge bar `ui2079_nos_bar_*`) and icy cyan-white engine-bay purge glow (standstill NFS U2 NOS purge, `speed < 1.5 m/s`, `-10.0` charge, `1.4s` vented smoke via `cooler_destro_fx` + `damage_engine_stage1`) in `Edgerunners2079DriftPhysicsSystem.reds`.
+- `ui2079_ecu_hint_root` — Standalone on-foot HUD pill (`[R] OPEN ECU TERMINAL`, `Edgerunners2079HudSystem.reds`) driven by `m_trackedPlayerVehicles` + `FindNearestOpenHoodPlayerVehicle(player, 8.0)` and paired with `@wrapMethod(PlayerPuppet) OnAction` (`n"Reload"`) in `Edgerunners2079HoodEcu.reds`.
 - `cb2079_ai_rival` — Unsavable attitude group CName assigned to Approach C AI drift rival drivers (`Edgerunners2079AiDriftSystem.reds`) to isolate them from NCPD combat/hostility.
 - `Interactions.Cb2079OpenEcuHood` (`Choice2`) & `Interactions.Cb2079OpenEcuTrunk` (`Choice3`) — Zero-overlap TweakXL interaction choices (`cb2079_ecu_interactions.yaml`) for the Engine-Bay ECU Tuning Laptop (`Edgerunners2079EcuLaptopUI.reds`).
 
