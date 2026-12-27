@@ -31,7 +31,22 @@ public func Cb2079ShowEcuLaptop(veh: ref<VehicleObject>, slot: Int32) -> Bool {
     if !IsDefined(veh) || !veh.IsAttached() {
         return false;
     }
-    if !this.CanShowExclusivePopUp() || IsDefined(this.m_cb2079EcuToken) {
+    // Self-healing token guard: if an orphaned/stale token exists with no live controller, clear it instead of wedging [R]
+    if IsDefined(this.m_cb2079EcuToken) {
+        let playerChk: ref<GameObject> = this.GetPlayerControlledObject();
+        let hasLiveCtrl: Bool = false;
+        if IsDefined(playerChk) {
+            let uiChk: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(playerChk.GetGame());
+            if IsDefined(uiChk) {
+                hasLiveCtrl = uiChk.HasActiveEcuController();
+            }
+        }
+        if hasLiveCtrl {
+            return false;
+        }
+        this.Cb2079CloseEcuLaptop();
+    }
+    if !this.CanShowExclusivePopUp() {
         return false;
     }
     let data: ref<ShardReadPopupData> = new ShardReadPopupData();
@@ -175,6 +190,7 @@ private func Cb2079AddText(parent: ref<inkCompoundWidget>, label: String, x: Flo
     t.SetText(label);
     t.SetMargin(this.Cb2079MakeMargin(x, y, 0.0, 0.0));
     t.SetAnchor(inkEAnchor.TopLeft);
+    t.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     t.SetInteractive(false);
     t.Reparent(parent);
     return t;
@@ -198,6 +214,7 @@ private func Cb2079AddButton(
     btn.SetSize(this.Cb2079MakeVec2(w, h));
     btn.SetMargin(this.Cb2079MakeMargin(x, y, 0.0, 0.0));
     btn.SetAnchor(inkEAnchor.TopLeft);
+    btn.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     btn.SetTintColor(bgColor);
     btn.SetInteractive(true);
 
@@ -220,6 +237,7 @@ private func Cb2079AddStatBar(parent: ref<inkCompoundWidget>, label: String, val
     bg.SetSize(this.Cb2079MakeVec2(maxW, 10.0));
     bg.SetMargin(this.Cb2079MakeMargin(x, y + 20.0, 0.0, 0.0));
     bg.SetAnchor(inkEAnchor.TopLeft);
+    bg.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     bg.SetTintColor(this.Cb2079MakeColor(0.12, 0.14, 0.18, 1.0));
     bg.SetInteractive(false);
     bg.Reparent(parent);
@@ -229,6 +247,7 @@ private func Cb2079AddStatBar(parent: ref<inkCompoundWidget>, label: String, val
     fg.SetSize(this.Cb2079MakeVec2(fillW, 10.0));
     fg.SetMargin(this.Cb2079MakeMargin(x, y + 20.0, 0.0, 0.0));
     fg.SetAnchor(inkEAnchor.TopLeft);
+    fg.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     fg.SetTintColor(fillColor);
     fg.SetInteractive(false);
     fg.Reparent(parent);
@@ -266,6 +285,7 @@ private func Cb2079AddSliderRow(
     track.SetSize(this.Cb2079MakeVec2(trackW, 16.0));
     track.SetMargin(this.Cb2079MakeMargin(trackX, trackY, 0.0, 0.0));
     track.SetAnchor(inkEAnchor.TopLeft);
+    track.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     track.SetTintColor(this.Cb2079MakeColor(0.11, 0.14, 0.19, 1.0));
     track.SetInteractive(false);
     track.Reparent(parent);
@@ -276,6 +296,7 @@ private func Cb2079AddSliderRow(
     tick.SetSize(this.Cb2079MakeVec2(4.0, 24.0));
     tick.SetMargin(this.Cb2079MakeMargin(centerX - 2.0, trackY - 4.0, 0.0, 0.0));
     tick.SetAnchor(inkEAnchor.TopLeft);
+    tick.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     tick.SetTintColor(white);
     tick.SetInteractive(false);
     tick.Reparent(parent);
@@ -291,6 +312,7 @@ private func Cb2079AddSliderRow(
         fill.SetSize(this.Cb2079MakeVec2(magW, 16.0));
         fill.SetMargin(this.Cb2079MakeMargin(fillX, trackY, 0.0, 0.0));
         fill.SetAnchor(inkEAnchor.TopLeft);
+        fill.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
         fill.SetTintColor(fillColor);
         fill.SetInteractive(false);
         fill.Reparent(parent);
@@ -347,21 +369,107 @@ private func Cb2079SetDirectLight(ch: Int32, preset: Int32) -> Void {
 }
 
 @addMethod(ShardNotificationController)
+public func Cb2079IsEcuActive() -> Bool {
+    return this.m_cb2079EcuActive;
+}
+
+@addMethod(ShardNotificationController)
+public func Cb2079IsRootVisible() -> Bool {
+    let rootW: wref<inkWidget> = this.GetRootWidget();
+    let canvas: wref<inkCanvas> = this.m_cb2079EcuRoot;
+    return this.m_cb2079EcuActive && IsDefined(rootW) && rootW.IsVisible() && IsDefined(canvas) && canvas.IsVisible();
+}
+
+@addMethod(ShardNotificationController)
+public func Cb2079GetRootOpacity() -> Float {
+    let rootW: wref<inkWidget> = this.GetRootWidget();
+    let canvas: wref<inkCanvas> = this.m_cb2079EcuRoot;
+    if !IsDefined(rootW) || !IsDefined(canvas) {
+        return 0.0;
+    }
+    return MinF(rootW.GetOpacity(), canvas.GetOpacity());
+}
+
+@addMethod(ShardNotificationController)
+public func Cb2079GetChildCount() -> Int32 {
+    let canvas: wref<inkCanvas> = this.m_cb2079EcuRoot;
+    return IsDefined(canvas) ? canvas.GetNumChildren() : 0;
+}
+
+@addMethod(ShardNotificationController)
+public func Cb2079GetActiveTab() -> Int32 {
+    return this.m_cb2079EcuTab;
+}
+
+@addMethod(ShardNotificationController)
+public func Cb2079GetLastToast() -> String {
+    return this.m_cb2079EcuToast;
+}
+
+@addMethod(ShardNotificationController)
+private func Cb2079HideVanillaChildren(rootCompound: ref<inkCompoundWidget>) -> Void {
+    if !IsDefined(rootCompound) {
+        return;
+    }
+    let count: Int32 = rootCompound.GetNumChildren();
+    let i: Int32 = 0;
+    while i < count {
+        let child: wref<inkWidget> = rootCompound.GetWidgetByIndex(i);
+        if IsDefined(child) && NotEquals(child.GetName(), n"ui2079_ecu_laptop") {
+            child.SetVisible(false);
+        }
+        i += 1;
+    }
+}
+
+@addMethod(ShardNotificationController)
 private func Cb2079CleanupEcuSession() -> Void {
     let player: ref<PlayerPuppet> = this.m_player;
+    if !IsDefined(player) {
+        player = this.GetPlayerControlledObject() as PlayerPuppet;
+    }
     if IsDefined(player) {
         let gi: GameInstance = player.GetGame();
-        if this.m_cb2079EcuContextPushed {
-            let uiSystem: ref<UISystem> = GameInstance.GetUISystem(gi);
-            if IsDefined(uiSystem) {
-                uiSystem.PopGameContext(UIGameContext.ModalPopup);
-            }
+        let uiSystem: ref<UISystem> = GameInstance.GetUISystem(gi);
+        if IsDefined(uiSystem) && this.m_cb2079EcuContextPushed {
+            uiSystem.PopGameContext(UIGameContext.ModalPopup);
             this.m_cb2079EcuContextPushed = false;
         }
         let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
         if IsDefined(uiSys) {
+            uiSys.UnregisterEcuController(this);
             uiSys.NotifyEcuLaptopClosed();
         }
+    }
+}
+
+@addMethod(ShardNotificationController)
+private func Cb2079AttachEcuSession(player: ref<PlayerPuppet>) -> Void {
+    if !this.m_cb2079EcuActive || !IsDefined(player) {
+        return;
+    }
+    this.m_player = player;
+    let gi: GameInstance = player.GetGame();
+    let uiSystem: ref<UISystem> = GameInstance.GetUISystem(gi);
+    if IsDefined(uiSystem) && !this.m_cb2079EcuContextPushed {
+        uiSystem.PushGameContext(UIGameContext.ModalPopup);
+        this.m_cb2079EcuContextPushed = true;
+    }
+    let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+    if IsDefined(uiSys) {
+        uiSys.RegisterEcuController(this);
+    }
+    let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+    if IsDefined(garageSys) && IsDefined(this.m_data) {
+        let veh: ref<VehicleObject> = this.m_data.m_cb2079Vehicle;
+        if IsDefined(veh) {
+            garageSys.SetEcuTargetVehicle(veh);
+        }
+    }
+    let firstRender: Bool = !IsDefined(this.m_cb2079EcuRoot);
+    this.Cb2079RenderEcuConsole();
+    if firstRender {
+        this.PlaySound(n"ShardPanel", n"OnOpen");
     }
 }
 
@@ -387,33 +495,62 @@ private func Cb2079RenderEcuConsole() -> Void {
         return;
     }
 
+    let rootWidget: wref<inkWidget> = this.GetRootWidget();
     let rootCompound: ref<inkCompoundWidget> = this.GetRootCompoundWidget();
     if !IsDefined(rootCompound) {
         return;
     }
+    if IsDefined(rootWidget) {
+        rootWidget.SetVisible(true);
+        rootWidget.SetOpacity(1.0);
+        rootWidget.SetScale(this.Cb2079MakeVec2(1.0, 1.0));
+        rootWidget.SetAnchor(inkEAnchor.Fill);
+        rootWidget.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
+        rootWidget.SetMargin(this.Cb2079MakeMargin(0.0, 0.0, 0.0, 0.0));
+        rootWidget.SetTranslation(this.Cb2079MakeVec2(0.0, 0.0));
+    }
+    rootCompound.SetVisible(true);
+    rootCompound.SetOpacity(1.0);
+    rootCompound.SetScale(this.Cb2079MakeVec2(1.0, 1.0));
+    rootCompound.SetAnchor(inkEAnchor.Fill);
+    rootCompound.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
+    rootCompound.SetMargin(this.Cb2079MakeMargin(0.0, 0.0, 0.0, 0.0));
+    rootCompound.SetTranslation(this.Cb2079MakeVec2(0.0, 0.0));
+    this.Cb2079HideVanillaChildren(rootCompound);
+
     if IsDefined(this.m_cb2079EcuRoot) {
         rootCompound.RemoveChild(this.m_cb2079EcuRoot);
         this.m_cb2079EcuRoot = null;
     }
 
-    let canvas: ref<inkCanvas> = new inkCanvas();
-    canvas.SetName(n"ui2079_ecu_laptop");
-    canvas.SetAnchor(inkEAnchor.TopLeft);
-    canvas.SetMargin(this.Cb2079MakeMargin(48.0, 120.0, 0.0, 0.0));
-    canvas.Reparent(rootCompound);
-    this.m_cb2079EcuRoot = canvas;
-
     let panelW: Float = 1040.0;
     let panelH: Float = 740.0;
 
+    let canvas: ref<inkCanvas> = new inkCanvas();
+    canvas.SetName(n"ui2079_ecu_laptop");
+    canvas.SetAnchor(inkEAnchor.TopLeft);
+    canvas.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
+    canvas.SetRenderTransformPivot(this.Cb2079MakeVec2(0.0, 0.0));
+    canvas.SetSize(this.Cb2079MakeVec2(panelW, panelH));
+    canvas.SetMargin(this.Cb2079MakeMargin(120.0, 220.0, 0.0, 0.0));
+    canvas.SetVisible(true);
+    canvas.SetOpacity(1.0);
+    canvas.SetScale(this.Cb2079MakeVec2(1.45, 1.45));
+    canvas.Reparent(rootCompound);
+    this.m_cb2079EcuRoot = canvas;
+
     // Translucent terminal shell (world stays live & unblurred behind right half!)
     let bg: ref<inkRectangle> = new inkRectangle();
+    bg.SetAnchor(inkEAnchor.TopLeft);
+    bg.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     bg.SetSize(this.Cb2079MakeVec2(panelW, panelH));
     bg.SetTintColor(this.Cb2079MakeColor(0.04, 0.06, 0.10, 0.90));
     bg.SetInteractive(false);
     bg.Reparent(canvas);
 
     let topAccent: ref<inkRectangle> = new inkRectangle();
+    topAccent.SetAnchor(inkEAnchor.TopLeft);
+    topAccent.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     topAccent.SetSize(this.Cb2079MakeVec2(panelW, 5.0));
     topAccent.SetTintColor(this.Cb2079MakeColor(0.05, 0.90, 1.0, 1.0));
     topAccent.SetInteractive(false);
@@ -557,22 +694,14 @@ private func Cb2079RenderEcuConsole() -> Void {
 }
 
 @addMethod(ShardNotificationController)
-protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
-    if !this.m_cb2079EcuActive || !IsDefined(evt) || evt.IsHandled() {
-        return false;
-    }
-    if !(evt.IsAction(n"click") || evt.IsAction(n"click_devices") || evt.IsAction(n"tap")) {
-        return false;
-    }
-    let target: wref<inkWidget> = evt.GetTarget();
-    if !IsDefined(target) {
-        return false;
-    }
-    let data: ref<Cb2079EcuActionData> = target.GetUserData(n"Edgerunners2079.Cb2079EcuActionData") as Cb2079EcuActionData;
-    if !IsDefined(data) {
+public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int32) -> Bool {
+    if !this.m_cb2079EcuActive {
         return false;
     }
     let player: ref<PlayerPuppet> = this.m_player;
+    if !IsDefined(player) {
+        player = this.GetPlayerControlledObject() as PlayerPuppet;
+    }
     if !IsDefined(player) || !IsDefined(this.m_data) {
         return false;
     }
@@ -584,12 +713,11 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
     let slot: Int32 = this.m_data.m_cb2079Slot;
     let isRegistered: Bool = slot >= 0 && slot <= 14;
 
-    switch data.actionType {
+    switch actionType {
         case 1:
-            this.m_cb2079EcuTab = Clamp(data.paramA, 0, 2);
+            this.m_cb2079EcuTab = Clamp(paramA, 0, 2);
             break;
         case 2:
-            evt.Handle();
             this.Cb2079CloseEcuModal();
             return true;
         case 3:
@@ -600,7 +728,7 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 4:
             if isRegistered && IsDefined(stateSys) {
-                let newVal: Int32 = stateSys.AdjustSlotHandlingSlider(slot, data.paramA, data.paramB);
+                let newVal: Int32 = stateSys.AdjustSlotHandlingSlider(slot, paramA, paramB);
                 this.m_cb2079EcuToast = "ECU SLIDER UPDATED TO " + (newVal > 0 ? ("+" + IntToString(newVal)) : IntToString(newVal));
             }
             break;
@@ -611,18 +739,18 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             break;
         case 6:
-            if isRegistered && IsDefined(garageSys) && garageSys.UpgradeSlotModularPart(slot, data.paramB) {
-                this.m_cb2079EcuToast = "INSTALLED " + this.Cb2079CategoryName(data.paramB) + " ON SLOT #" + IntToString(slot);
+            if isRegistered && IsDefined(garageSys) && garageSys.UpgradeSlotModularPart(slot, paramB) {
+                this.m_cb2079EcuToast = "INSTALLED " + this.Cb2079CategoryName(paramB) + " ON SLOT #" + IntToString(slot);
             } else {
                 this.m_cb2079EcuToast = "UPGRADE BLOCKED (INSUFFICIENT EDDIES, MAXED, OR SLOT LOST)";
             }
             break;
         case 7:
             if isRegistered && IsDefined(garageSys) {
-                garageSys.SetSlotPaintPreset(slot, data.paramB);
-                this.m_cb2079EcuToast = "APPLIED CRYSTALCOAT PAINT #" + IntToString(data.paramB);
+                garageSys.SetSlotPaintPreset(slot, paramB);
+                this.m_cb2079EcuToast = "APPLIED CRYSTALCOAT PAINT #" + IntToString(paramB);
             } else if IsDefined(garageSys) && IsDefined(veh) {
-                this.m_cb2079DirectPaint = Clamp(data.paramB, 0, 8);
+                this.m_cb2079DirectPaint = Clamp(paramB, 0, 8);
                 garageSys.ApplyPaintPresetToVehicle(veh, this.m_cb2079DirectPaint);
                 this.m_cb2079EcuToast = "LIVE PAINT #" + IntToString(this.m_cb2079DirectPaint) + " APPLIED (UNREGISTERED)";
             }
@@ -648,14 +776,14 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 10:
             if isRegistered && IsDefined(stateSys) && IsDefined(garageSys) {
-                let nextL: Int32 = (stateSys.GetSlotLightChannel(slot, data.paramB) + 1) % 7;
-                garageSys.SetSlotLightChannelPreset(slot, data.paramB, nextL);
-                this.m_cb2079EcuToast = "LIGHT CHANNEL #" + IntToString(data.paramB) + " SET TO PRESET " + IntToString(nextL);
+                let nextL: Int32 = (stateSys.GetSlotLightChannel(slot, paramB) + 1) % 7;
+                garageSys.SetSlotLightChannelPreset(slot, paramB, nextL);
+                this.m_cb2079EcuToast = "LIGHT CHANNEL #" + IntToString(paramB) + " SET TO PRESET " + IntToString(nextL);
             } else if IsDefined(garageSys) && IsDefined(veh) {
-                let nextDirectL: Int32 = (this.Cb2079GetDirectLight(data.paramB) + 1) % 7;
-                this.Cb2079SetDirectLight(data.paramB, nextDirectL);
-                garageSys.ApplyLightChannelToVehicle(veh, data.paramB, nextDirectL);
-                this.m_cb2079EcuToast = "LIVE LIGHT CH #" + IntToString(data.paramB) + " PRESET " + IntToString(nextDirectL);
+                let nextDirectL: Int32 = (this.Cb2079GetDirectLight(paramB) + 1) % 7;
+                this.Cb2079SetDirectLight(paramB, nextDirectL);
+                garageSys.ApplyLightChannelToVehicle(veh, paramB, nextDirectL);
+                this.m_cb2079EcuToast = "LIVE LIGHT CH #" + IntToString(paramB) + " PRESET " + IntToString(nextDirectL);
             }
             break;
         case 11:
@@ -693,12 +821,34 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             break;
         default:
-            break;
+            return false;
     }
 
-    evt.Handle();
     this.Cb2079RenderEcuConsole();
     return true;
+}
+
+@addMethod(ShardNotificationController)
+protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
+    if !this.m_cb2079EcuActive || !IsDefined(evt) || evt.IsHandled() {
+        return false;
+    }
+    if !(evt.IsAction(n"click") || evt.IsAction(n"click_devices") || evt.IsAction(n"tap")) {
+        return false;
+    }
+    let target: wref<inkWidget> = evt.GetTarget();
+    if !IsDefined(target) {
+        return false;
+    }
+    let data: ref<Cb2079EcuActionData> = target.GetUserData(n"Edgerunners2079.Cb2079EcuActionData") as Cb2079EcuActionData;
+    if !IsDefined(data) {
+        return false;
+    }
+    if this.Cb2079ExecuteEcuAction(data.actionType, data.paramA, data.paramB) {
+        evt.Handle();
+        return true;
+    }
+    return false;
 }
 
 @wrapMethod(ShardNotificationController)
@@ -711,17 +861,22 @@ protected cb func OnInitialize() -> Bool {
         this.m_cb2079EcuTab = 0;
         this.m_cb2079EcuToast = "";
         this.RegisterToGlobalInputCallback(n"OnPostOnRelease", this, n"OnRelease");
+        let rootW: wref<inkWidget> = this.GetRootWidget();
+        if IsDefined(rootW) {
+            rootW.SetVisible(true);
+            rootW.SetOpacity(1.0);
+            rootW.SetScale(this.Cb2079MakeVec2(1.0, 1.0));
+        }
         let rootCompound: ref<inkCompoundWidget> = this.GetRootCompoundWidget();
         if IsDefined(rootCompound) {
-            let count: Int32 = rootCompound.GetNumChildren();
-            let i: Int32 = 0;
-            while i < count {
-                let child: wref<inkWidget> = rootCompound.GetWidgetByIndex(i);
-                if IsDefined(child) {
-                    child.SetVisible(false);
-                }
-                i += 1;
-            }
+            rootCompound.SetVisible(true);
+            rootCompound.SetOpacity(1.0);
+            rootCompound.SetScale(this.Cb2079MakeVec2(1.0, 1.0));
+            this.Cb2079HideVanillaChildren(rootCompound);
+        }
+        let attachedPlayer: ref<PlayerPuppet> = this.GetPlayerControlledObject() as PlayerPuppet;
+        if IsDefined(attachedPlayer) {
+            this.Cb2079AttachEcuSession(attachedPlayer);
         }
         return true;
     }
@@ -731,23 +886,9 @@ protected cb func OnInitialize() -> Bool {
 @wrapMethod(ShardNotificationController)
 protected cb func OnPlayerAttach(playerPuppet: ref<GameObject>) -> Bool {
     if this.m_cb2079EcuActive {
-        this.m_player = playerPuppet as PlayerPuppet;
-        if IsDefined(playerPuppet) {
-            let gi: GameInstance = playerPuppet.GetGame();
-            let uiSystem: ref<UISystem> = GameInstance.GetUISystem(gi);
-            if IsDefined(uiSystem) && !this.m_cb2079EcuContextPushed {
-                uiSystem.PushGameContext(UIGameContext.ModalPopup);
-                this.m_cb2079EcuContextPushed = true;
-            }
-            let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
-            if IsDefined(garageSys) && IsDefined(this.m_data) {
-                let veh: ref<VehicleObject> = this.m_data.m_cb2079Vehicle;
-                if IsDefined(veh) {
-                    garageSys.SetEcuTargetVehicle(veh);
-                }
-            }
-            this.PlaySound(n"ShardPanel", n"OnOpen");
-            this.Cb2079RenderEcuConsole();
+        let player: ref<PlayerPuppet> = playerPuppet as PlayerPuppet;
+        if IsDefined(player) {
+            this.Cb2079AttachEcuSession(player);
         }
         return true;
     }

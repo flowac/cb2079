@@ -248,6 +248,31 @@ local function buildLiveSnapshot()
             snap.aiRespawns = aiSys:GetRespawnCount()
         end)
     end
+    local garageSys = getSystem("Edgerunners2079GarageTuningSystem")
+    if uiSys then
+        pcall(function()
+            snap.ecuOpen = uiSys:IsEcuLaptopOpen()
+            snap.ecuControllerActive = uiSys:HasActiveEcuController()
+            snap.ecuRootVisible = uiSys:IsEcuRootVisible()
+            snap.ecuRootOpacity = uiSys:GetEcuRootOpacity()
+            snap.ecuTab = uiSys:GetEcuActiveTab()
+            snap.hasPopupsManager = uiSys:HasPopupsManager()
+            snap.hubOpen = uiSys:IsHubOpen()
+            snap.activeHubId = uiSys:GetActiveHubId()
+        end)
+    end
+    if garageSys then
+        pcall(function()
+            snap.ecuHasTargetVeh = garageSys:HasEcuTargetVehicle()
+            local veh = garageSys:GetEcuTargetVehicle() or garageSys:GetActivePlayerVehicle() or garageSys:GetLastAttachedVehicle()
+            if veh and veh:IsAttached() then
+                local vc = veh:GetVehicleComponent()
+                if vc then
+                    snap.activeVehHoodOpen = (vc:Cb2079GetHoodDoorStateInt() == 1)
+                end
+            end
+        end)
+    end
     return snap
 end
 
@@ -380,11 +405,12 @@ local function makeHelpers()
         isPreGameNow = isPreGameNow,
         isInMenuNow = isInMenuNow,
         getSimTimeSec = getSimTimeSec,
-        requestScreenshotStep = function(scenarioName, phase)
+        requestScreenshotStep = function(scenarioName, phase, opts)
+            local requireCapture = (opts == true) or (type(opts) == "table" and opts.requireCapture == true)
             return {
                 name = "screenshot_" .. tostring(phase),
-                timeoutSec = 8.0,
-                abortOnTimeout = false,
+                timeoutSec = 10.0,
+                abortOnTimeout = requireCapture,
                 fn = function(ctx, _)
                     if not ctx.data._ssReqSent then
                         ctx.data._ssReqSent = true
@@ -400,10 +426,16 @@ local function makeHelpers()
                     local ack = readAndConsumeJsonFile(FILE_SS_ACK)
                     if ack and tostring(ack.id) == ctx.data._ssReqId then
                         ctx.data._ssReqSent = nil
+                        if requireCapture and ack.ok ~= true then
+                            return "abort", "Required screenshot failed: " .. tostring(phase)
+                        end
                         return "done", "screenshot ack ok=" .. tostring(ack.ok)
                     end
-                    if ctx.stepElapsed >= 7.0 then
+                    if ctx.stepElapsed >= 8.0 then
                         ctx.data._ssReqSent = nil
+                        if requireCapture then
+                            return "abort", "Required screenshot timed out (no ack): " .. tostring(phase)
+                        end
                         return "done", "screenshot ack fallback"
                     end
                     return "wait"

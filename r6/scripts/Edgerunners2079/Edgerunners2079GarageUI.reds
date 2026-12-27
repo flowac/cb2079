@@ -24,53 +24,73 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     private let m_hubOpen: Bool;
     private let m_pendingBrowserUrl: String;
     private let m_popupsManager: wref<PopupsManager>;
+    private let m_ecuController: wref<ShardNotificationController>;
     private let m_ecuLaptopOpen: Bool;
     private let m_ecuVehicle: wref<VehicleObject>;
     private let m_ecuSlot: Int32;
-    private let m_ecuAutoOpenDelayId: DelayID;
-    private let m_ecuAutoOpenGen: Int32;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageUI> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageUI") as Edgerunners2079GarageUI;
     }
 
     public func OnDetach() -> Void {
-        this.CancelPendingAutoOpenEcu();
         this.m_hubOpen = false;
         this.m_activeHubId = 0;
         this.m_selectedIdx = 0;
         this.m_pendingBrowserUrl = "";
         this.m_popupsManager = null;
+        this.m_ecuController = null;
         this.m_ecuLaptopOpen = false;
         this.m_ecuVehicle = null;
         this.m_ecuSlot = -1;
     }
 
-    public func GetAutoOpenEcuGen() -> Int32 {
-        return this.m_ecuAutoOpenGen;
+    public func RegisterEcuController(ctrl: ref<ShardNotificationController>) -> Void {
+        this.m_ecuController = ctrl;
     }
 
-    public func CancelPendingAutoOpenEcu() -> Void {
-        this.m_ecuAutoOpenGen += 1;
-        let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(this.GetGameInstance());
-        if IsDefined(ds) {
-            ds.CancelDelay(this.m_ecuAutoOpenDelayId);
+    public func UnregisterEcuController(ctrl: ref<ShardNotificationController>) -> Void {
+        if Equals(this.m_ecuController, ctrl) {
+            this.m_ecuController = null;
         }
     }
 
-    public func ScheduleAutoOpenEcu(veh: ref<VehicleObject>) -> Void {
-        this.CancelPendingAutoOpenEcu();
-        if !IsDefined(veh) || !veh.IsAttached() {
-            return;
+    public func HasActiveEcuController() -> Bool {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) && ctrl.Cb2079IsEcuActive();
+    }
+
+    public func IsEcuRootVisible() -> Bool {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) && ctrl.Cb2079IsRootVisible();
+    }
+
+    public func GetEcuRootOpacity() -> Float {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) ? ctrl.Cb2079GetRootOpacity() : 0.0;
+    }
+
+    public func GetEcuChildCount() -> Int32 {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) ? ctrl.Cb2079GetChildCount() : 0;
+    }
+
+    public func GetEcuActiveTab() -> Int32 {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) ? ctrl.Cb2079GetActiveTab() : -1;
+    }
+
+    public func GetEcuLastToast() -> String {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) ? ctrl.Cb2079GetLastToast() : "";
+    }
+
+    public func InvokeEcuAction(actionType: Int32, paramA: Int32, paramB: Int32) -> Bool {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        if !IsDefined(ctrl) {
+            return false;
         }
-        let cb: ref<Cb2079AutoOpenEcuCallback> = new Cb2079AutoOpenEcuCallback();
-        cb.uiSys = this;
-        cb.vehicle = veh;
-        cb.generation = this.m_ecuAutoOpenGen;
-        let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(this.GetGameInstance());
-        if IsDefined(ds) {
-            this.m_ecuAutoOpenDelayId = ds.DelayCallback(cb, 0.65, false);
-        }
+        return ctrl.Cb2079ExecuteEcuAction(actionType, paramA, paramB);
     }
 
     public func RegisterPopupsManager(mgr: ref<PopupsManager>) -> Void {
@@ -80,6 +100,7 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     public func UnregisterPopupsManager(mgr: ref<PopupsManager>) -> Void {
         if Equals(this.m_popupsManager, mgr) {
             this.m_popupsManager = null;
+            this.m_ecuController = null;
             this.m_ecuLaptopOpen = false;
             this.m_ecuVehicle = null;
             this.m_ecuSlot = -1;
@@ -118,6 +139,7 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     }
 
     public func NotifyEcuLaptopClosed() -> Void {
+        this.m_ecuController = null;
         this.m_ecuLaptopOpen = false;
         this.m_ecuVehicle = null;
         this.m_ecuSlot = -1;
@@ -132,8 +154,12 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
             return false;
         }
         let gi: GameInstance = this.GetGameInstance();
+        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
         let mgr: ref<PopupsManager> = this.m_popupsManager;
         if !IsDefined(mgr) {
+            if IsDefined(hudSys) {
+                hudSys.ShowBanner("ECU LAPTOP UNAVAILABLE - POPUPS HOST NOT READY");
+            }
             return false;
         }
         if this.m_hubOpen {
@@ -148,8 +174,13 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         let opened: Bool = mgr.Cb2079ShowEcuLaptop(veh, slot);
         if opened {
             this.NotifyEcuLaptopOpened(veh, slot);
-        } else if IsDefined(garageSys) {
-            garageSys.ClearEcuTargetVehicle();
+        } else {
+            if IsDefined(garageSys) {
+                garageSys.ClearEcuTargetVehicle();
+            }
+            if IsDefined(hudSys) {
+                hudSys.ShowBanner("ECU LAPTOP BLOCKED - CLOSE ACTIVE POPUP AND RETRY [R]");
+            }
         }
         return opened;
     }

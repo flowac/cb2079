@@ -36,21 +36,25 @@ resource:
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh
     cb2079_beater_appearances:
+      - base\vehicles\cb2079\maimai\cb2079_maimai_stock.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_touge_te37.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_street_ducktail.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_tuner_gt.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_cyber_turbo.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_dub_spinner.app
+      - base\vehicles\cb2079\galena\cb2079_galena_stock.app
       - base\vehicles\cb2079\galena\cb2079_galena_rally_groupb.app
       - base\vehicles\cb2079\galena\cb2079_galena_tarmac_gt.app
       - base\vehicles\cb2079\galena\cb2079_galena_street_mesh.app
       - base\vehicles\cb2079\galena\cb2079_galena_cyber_turbo.app
       - base\vehicles\cb2079\galena\cb2079_galena_cyber_spinner.app
+      - base\vehicles\cb2079\hella\cb2079_hella_stock.app
       - base\vehicles\cb2079\hella\cb2079_hella_interceptor.app
       - base\vehicles\cb2079\hella\cb2079_hella_muscle_wide.app
       - base\vehicles\cb2079\hella\cb2079_hella_pursuit_gt.app
       - base\vehicles\cb2079\hella\cb2079_hella_cyber_turbo.app
       - base\vehicles\cb2079\hella\cb2079_hella_dub_spinner.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_stock.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_rocket_ducktail.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_touge_te37.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_drift_tuner.app

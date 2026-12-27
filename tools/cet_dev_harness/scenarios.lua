@@ -66,7 +66,7 @@ function Scenarios.build(name, helpers, params)
         return {
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
-                name = "check_all_8_systems",
+                name = "check_all_9_systems",
                 fn = function(ctx, _)
                     local names = {
                         "Edgerunners2079StateSystem",
@@ -86,11 +86,17 @@ function Scenarios.build(name, helpers, params)
                         end
                     end
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
-                    stateSys:EnsureInitialized()
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
-                    driftSys:EnsureTickLoopStarted()
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    stateSys:EnsureInitialized()
+                    if not driftSys:IsTickLoopRunning() then
+                        return "abort", "Unified driving tick loop did NOT auto-start on load"
+                    end
+                    if not uiSys:HasPopupsManager() then
+                        return "abort", "PopupsManager hook did not register with Edgerunners2079GarageUI on load"
+                    end
                     ctx.data.tickStart = driftSys:GetTickCount()
-                    return "done", "all 8 systems present; tickStart=" .. tostring(ctx.data.tickStart)
+                    return "done", "all 9 systems present; tickAutoStarted=true popupsMgr=true tickStart=" .. tostring(ctx.data.tickStart)
                 end
             },
             helpers.waitDelayStep("wait_tick_advance", 0.5),
@@ -196,35 +202,110 @@ function Scenarios.build(name, helpers, params)
         return {
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
-                name = "open_pitstop_and_execute_commands",
-                fn = function(_, _)
-                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                name = "prepare_pitstop_stage_and_spawn_maimai",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.pitstopSpawned then
+                        ctx.data.pitstopSpawned = true
+                        garageSys:PrepareShowcaseStage()
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:AwardMoney(5000)
+                        if not garageSys:SpawnBeaterForShowcase(1) then
+                            return "abort", "SpawnBeaterForShowcase(1) failed for Pit-Stop UI test"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                        ctx.data.pitstopVeh = v
+                        garageSys:StageShowcaseVehicle(v, 1, 0, 4.5, 140.0)
+                        garageSys:SetEcuTargetVehicle(v)
+                        return "done", "MaiMai spawned, staged, and bound as live tuning target"
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_pitstop_stage", 0.6),
+            {
+                name = "open_pitstop_verify_bb_and_execute_commands",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local bb = Game.GetBlackboardSystem():Get(GetAllBlackboardDefs().UIInteractions)
+                    if not uiSys or not garageSys or not stateSys or not bb then
+                        return "abort", "Missing GarageUI, GarageTuningSystem, StateSystem, or UIInteractions blackboard"
+                    end
                     uiSys:OpenPitStopHub(207901)
                     if not uiSys:IsHubOpen() or uiSys:GetActiveHubId() ~= 207901 then
                         return "abort", "Pit-Stop hub 207901 failed to open"
                     end
-                    -- Command 1 = ToggleDriftMode (works on foot or mounted)
+                    local activeBbId = bb:GetInt(GetAllBlackboardDefs().UIInteractions.ActiveChoiceHubID)
+                    if activeBbId ~= 207901 then
+                        return "abort", "UIInteractions.ActiveChoiceHubID mismatch: expected 207901, got " .. tostring(activeBbId)
+                    end
+                    local hubsVar = bb:GetVariant(GetAllBlackboardDefs().UIInteractions.DialogChoiceHubs)
+                    if hubsVar == nil then
+                        return "abort", "UIInteractions.DialogChoiceHubs blackboard variant is nil"
+                    end
+                    -- Command 1 = ToggleDriftMode
                     local beforeMode = stateSys:IsDriftMode()
                     uiSys:ExecuteCommandById(1)
                     if stateSys:IsDriftMode() == beforeMode then
                         return "abort", "ExecuteCommandById(1) did not toggle drift mode"
                     end
-                    -- Restore drift mode
                     uiSys:ExecuteCommandById(1)
-                    return "done", "hub=207901 open and ExecuteCommandById verified"
+                    -- Mutate camber on live bound MaiMai -> assert persisted fact delta
+                    local camberBefore = stateSys:GetSlotCamber(1)
+                    garageSys:SetSlotCamberLevel(1, 2)
+                    local camberAfter = stateSys:GetSlotCamber(1)
+                    if camberAfter ~= 2 or camberAfter == camberBefore then
+                        return "abort", string.format("SetSlotCamberLevel(1, 2) did not mutate slot 1 camber fact (%d -> %d)", camberBefore, camberAfter)
+                    end
+                    -- Repair bodywork on live bound MaiMai (-750 E$)
+                    local moneyBefore = stateSys:GetPlayerMoney()
+                    if not garageSys:RepairSlotBodywork(1) then
+                        return "abort", "RepairSlotBodywork(1) returned false on live MaiMai"
+                    end
+                    local moneyAfter = stateSys:GetPlayerMoney()
+                    if moneyAfter >= moneyBefore then
+                        return "abort", string.format("RepairSlotBodywork(1) did not deduct repair fee (%d -> %d)", moneyBefore, moneyAfter)
+                    end
+                    return "done", string.format("hub=207901 bb=OK camber=%d->%d repair=%d->%d", camberBefore, camberAfter, moneyBefore, moneyAfter)
                 end
             },
             helpers.requestScreenshotStep(name, "pre_cleanup"),
             {
-                name = "close_pitstop_hub",
-                fn = function(_, _)
+                name = "close_pitstop_hub_and_cleanup",
+                fn = function(ctx, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local bb = Game.GetBlackboardSystem():Get(GetAllBlackboardDefs().UIInteractions)
                     uiSys:ClosePitStopHub()
                     if uiSys:IsHubOpen() then
                         return "abort", "Pit-Stop hub failed to close"
                     end
-                    return "done", "hub closed"
+                    if bb then
+                        local closedBbId = bb:GetInt(GetAllBlackboardDefs().UIInteractions.ActiveChoiceHubID)
+                        if closedBbId ~= -1 then
+                            return "abort", "UIInteractions.ActiveChoiceHubID did not clear to -1 on close (got " .. tostring(closedBbId) .. ")"
+                        end
+                    end
+                    if garageSys then
+                        garageSys:ClearEcuTargetVehicle()
+                        garageSys:DespawnShowcaseVehicle(1)
+                    end
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(1)
+                    end
+                    ctx.data.pitstopVeh = nil
+                    return "done", "hub closed (ActiveChoiceHubID=-1) and MaiMai despawned cleanly"
                 end
             }
         }
@@ -516,6 +597,120 @@ function Scenarios.build(name, helpers, params)
                     return "done", "all 10 Blacklist bosses (#10 Rozar -> #1 Yorinobu) and trophy slots verified"
                 end
             },
+            {
+                name = "spawn_and_mount_beater_for_race",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.raceBeaterSpawned then
+                        ctx.data.raceBeaterSpawned = true
+                        garageSys:PrepareShowcaseStage()
+                        stateSys:AwardMoney(10000)
+                        if not garageSys:SpawnBeaterForShowcase(2) then
+                            return "abort", "SpawnBeaterForShowcase(2) failed for Blacklist race test"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 2 then
+                        ctx.data.raceVeh = v
+                        garageSys:StageShowcaseVehicle(v, 2, -1, 4.5, 140.0)
+                        ctx.data.raceMountRet = garageSys:MountPlayerInVehicle(v)
+                        return "done", "Galena (Slot 2) spawned, staged at 4.5m (kit=-1, no swap), and mount dispatched"
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "mount_beater_for_race",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.raceVeh
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not pl then
+                        return "abort", "Missing GarageTuningSystem or player for race mount"
+                    end
+                    if (not v) or (not v:IsAttached()) then
+                        local latest = garageSys:GetLastAttachedVehicle()
+                        if latest and latest:IsAttached() and stateSys and stateSys:GetSlotForRecord(latest:GetRecordID()) == 2 then
+                            v = latest
+                            ctx.data.raceVeh = v
+                            ctx.data.raceMountRet = garageSys:MountPlayerInVehicle(v)
+                        end
+                    end
+                    local mounted = pl:GetMountedVehicle()
+                    if mounted and mounted:IsPlayerDriver() and ctx.stepElapsed >= 0.35 then
+                        return "done", "player mounted and settled as driver in registered beater"
+                    end
+                    if ctx.stepElapsed > 1.5 and (ctx.data.raceMountAttempts or 1) < 2 and v and v:IsAttached() then
+                        ctx.data.raceMountAttempts = 2
+                        ctx.data.raceMountRet = garageSys:MountPlayerInVehicle(v)
+                    end
+                    if ctx.stepElapsed > 5.0 then
+                        local vAtt = v and v:IsAttached() or false
+                        local hasM = mounted ~= nil
+                        local isDrv = hasM and mounted:IsPlayerDriver() or false
+                        local inWs = Game.GetWorkspotSystem():IsActorInWorkspot(pl)
+                        return "abort", string.format("mount_beater_for_race failed after 5s: ret=%s vAtt=%s mounted=%s isDrv=%s inWs=%s",
+                            tostring(ctx.data.raceMountRet), tostring(vAtt), tostring(hasM), tostring(isDrv), tostring(inWs))
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "launch_verify_and_abort_blacklist_10",
+                fn = function(ctx, _)
+                    local blSys = helpers.getSystem("Edgerunners2079BlacklistSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    if not blSys then
+                        return "abort", "Missing Edgerunners2079BlacklistSystem"
+                    end
+                    if not blSys:LaunchRaceByRank(10) then
+                        local pl = Game.GetPlayer()
+                        local mv = pl and pl:GetMountedVehicle() or nil
+                        local isDrv = mv and mv:IsPlayerDriver() or false
+                        local slot = (mv and stateSys) and stateSys:GetSlotForRecord(mv:GetRecordID()) or -1
+                        local money = stateSys and stateSys:GetPlayerMoney() or -1
+                        local blRank = stateSys and stateSys:GetBlacklistRank() or -1
+                        local banner = hudSys and hudSys:GetLastBannerText() or ""
+                        return "abort", string.format("LaunchRaceByRank(10) returned false (mounted=%s isDrv=%s slot=%d money=%d blRank=%d banner='%s')",
+                            tostring(mv ~= nil), tostring(isDrv), slot, money, blRank, tostring(banner))
+                    end
+                    if not blSys:IsRaceActive() then
+                        return "abort", "IsRaceActive() false after LaunchRaceByRank(10)"
+                    end
+                    if blSys:GetActiveBossRank() ~= 10 then
+                        return "abort", "Expected activeBossRank=10, got " .. tostring(blSys:GetActiveBossRank())
+                    end
+                    local cpCnt = blSys:GetCheckpointCount()
+                    local cpPos = blSys:GetCurrentCheckpointPos()
+                    local awaitingGate = blSys:IsAwaitingStartGate()
+                    if cpCnt < 6 or (cpPos.x == 0 and cpPos.y == 0) or not awaitingGate then
+                        blSys:AbortActiveRace()
+                        return "abort", string.format("Invalid live race telemetry: cpCnt=%d awaitingGate=%s", cpCnt, tostring(awaitingGate))
+                    end
+                    blSys:AbortActiveRace()
+                    if blSys:IsRaceActive() then
+                        return "abort", "AbortActiveRace() did not clear IsRaceActive()"
+                    end
+                    if garageSys then
+                        if ctx.data.raceVeh then
+                            garageSys:UnmountPlayerFromVehicle(ctx.data.raceVeh)
+                        end
+                        garageSys:DespawnShowcaseVehicle(2)
+                    end
+                    ctx.data.raceVeh = nil
+                    return "done", string.format("Blacklist #10 live launch -> active(cp=%d, startGate=true) -> AbortActiveRace OK", cpCnt)
+                end
+            },
             helpers.requestScreenshotStep(name, "end")
         }
     end
@@ -614,6 +809,72 @@ function Scenarios.build(name, helpers, params)
                     return "done", "all 5 V apartment cylinders accepted and street/radius/Z boundaries rejected"
                 end
             },
+            {
+                name = "teleport_into_h10_apartment",
+                fn = function(ctx, _)
+                    local player = Game.GetPlayer()
+                    if not player then
+                        return "abort", "Missing player for live apartment transition"
+                    end
+                    local origPos = player:GetWorldPosition()
+                    ctx.data.aptSavedPos = Vector4.new(origPos.x, origPos.y, origPos.z, 1.0)
+                    ctx.data.aptSavedYaw = player:GetWorldYaw()
+                    local h10Pos = Vector4.new(-1382.20, 1270.59, 123.06, 1.0)
+                    Game.GetTeleportationFacility():Teleport(player, h10Pos, EulerAngles.new(0.0, 0.0, 0.0))
+                    return "done", "teleported into H10 apartment"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_h10_transition", 1.5),
+            {
+                name = "verify_inside_h10_and_browser_request",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not uiSys or not uiSys:IsCurrentPlayerInApartment() then
+                        return "abort", "Expected IsCurrentPlayerInApartment() == true inside H10"
+                    end
+                    uiSys:RequestOpenBrowserShop()
+                    local url = uiSys:ConsumePendingBrowserUrl()
+                    if url ~= "NETdir://2079garage.nc" then
+                        return "abort", "Unexpected RequestOpenBrowserShop URL: " .. tostring(url)
+                    end
+                    return "done", "live H10 apartment detected and RequestOpenBrowserShop -> NETdir://2079garage.nc verified"
+                end
+            },
+            {
+                name = "restore_street_pos_from_h10",
+                fn = function(ctx, _)
+                    local player = Game.GetPlayer()
+                    if player and ctx.data.aptSavedPos then
+                        Game.GetTeleportationFacility():Teleport(player, ctx.data.aptSavedPos, EulerAngles.new(0.0, 0.0, ctx.data.aptSavedYaw or 0.0))
+                    end
+                    return "done", "restored street position"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_street_restore", 1.5),
+            {
+                name = "verify_outside_apartment_restored",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local player = Game.GetPlayer()
+                    if not uiSys or not player then
+                        return "abort", "Missing GarageUI or player after street restore"
+                    end
+                    if not uiSys:IsCurrentPlayerInApartment() then
+                        return "done", "restored street position verified outside apartment"
+                    end
+                    if ctx.stepElapsed > 1.5 and not ctx.data.aptRestoreRetried and ctx.data.aptSavedPos then
+                        ctx.data.aptRestoreRetried = true
+                        Game.GetTeleportationFacility():Teleport(player, ctx.data.aptSavedPos, EulerAngles.new(0.0, 0.0, ctx.data.aptSavedYaw or 0.0))
+                    end
+                    if ctx.stepElapsed > 6.0 then
+                        local pos = player:GetWorldPosition()
+                        return "abort", string.format("Expected IsCurrentPlayerInApartment() == false after restoring street pos (cur=%.1f,%.1f,%.1f saved=%.1f,%.1f,%.1f)",
+                            pos.x, pos.y, pos.z, ctx.data.aptSavedPos.x, ctx.data.aptSavedPos.y, ctx.data.aptSavedPos.z)
+                    end
+                    return "wait"
+                end
+            },
             helpers.requestScreenshotStep(name, "end")
         }
     end
@@ -664,9 +925,6 @@ function Scenarios.build(name, helpers, params)
                     if m3Mass <= 0 or m3Mass >= m0Mass or h3Mass >= h0Mass or m0Mass >= h0Mass then
                         return "abort", string.format("Beater mass differentiation invalid: maimai=%.0f->%.0f hella=%.0f->%.0f", m0Mass, m3Mass, h0Mass, h3Mass)
                     end
-                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
-                    local spd = driftSys:GetCurrentVehicleSpeed()
-                    local imp = driftSys:GetLastImpulseMagnitude()
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local blSys = helpers.getSystem("Edgerunners2079BlacklistSystem")
                     -- Ensure sequential gating blocks #1 while at #10, and on-foot check blocks unmounted launch of #10
@@ -799,10 +1057,266 @@ function Scenarios.build(name, helpers, params)
                     end
                     stateSys:ResetSlotCustomFacts(1)
 
-                    return "done", "TweakXL Choice2/Choice3 OK; sliders clamp/adjust/wipe OK; MaiMai custom kits 1..4 OK; Slammed/Lifted stance + auto-camber OK; GarageTuning & PopupsManager OK"
+                    return "done", "TweakXL Choice2/Choice3 OK; sliders clamp/adjust/wipe OK; MaiMai custom kits 1..5 OK; Slammed/Lifted stance + auto-camber OK; GarageTuning & PopupsManager OK"
                 end
             },
-            helpers.requestScreenshotStep(name, "end")
+            {
+                name = "prepare_daylight_stage_for_ecu",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not garageSys or not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage() failed for hood_ecu_laptop_tuning"
+                    end
+                    return "done", "daylight stage prepared"
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_stage_settle", 0.8),
+            {
+                name = "spawn_stock_maimai_for_ecu",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.ecuMaiMaiSpawned then
+                        ctx.data.ecuMaiMaiSpawned = true
+                        stateSys:ResetSlotCustomFacts(1)
+                        if not garageSys:SpawnBeaterForShowcase(1) then
+                            return "abort", "SpawnBeaterForShowcase(1) failed for ECU flow"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                        ctx.data.ecuVeh = v
+                        -- Stage rear-facing (yawOffsetDeg = 0.0, dist = 3.2) facing rear engine bay (hood_a)
+                        if not garageSys:StageShowcaseVehicle(v, 1, 0, 3.2, 0.0) then
+                            return "abort", "StageShowcaseVehicle(kit=0, rear-facing) failed"
+                        end
+                        v:ForceBrakesUntilStoppedOrFor(10.0)
+                        return "done", "stock MaiMai (kit=0) staged rear-facing at 3.2m"
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_stock_maimai_stream", 1.2),
+            {
+                name = "dispatch_real_open_hood_on_stock_maimai",
+                fn = function(ctx, _)
+                    local v = ctx.data.ecuVeh
+                    if not v or not v:IsAttached() then
+                        return "abort", "Stock MaiMai missing/detached before hood open"
+                    end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then
+                        return "abort", "Missing VehicleComponent on stock MaiMai"
+                    end
+                    if not vc:Cb2079HasEcuLaptopComponent() then
+                        return "abort", "Stock MaiMai (cb2079_maimai_stock.app) missing cb2079_ecu_laptop component!"
+                    end
+                    if vc:Cb2079IsEcuLaptopEnabled() then
+                        return "abort", "cb2079_ecu_laptop must start disabled before opening hood!"
+                    end
+                    if not vc:Cb2079DispatchRealHoodEvent(true) then
+                        return "abort", "Cb2079DispatchRealHoodEvent(true) failed"
+                    end
+                    return "done", "dispatched real VehicleOpenHood event on stock MaiMai"
+                end
+            },
+            helpers.waitDelayStep("wait_real_hood_open_no_auto_takeover", 0.85),
+            {
+                name = "verify_hood_open_3d_laptop_and_zero_auto_open",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local v = ctx.data.ecuVeh
+                    if not v or not uiSys then
+                        return "abort", "Missing vehicle or GarageUI"
+                    end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then
+                        return "abort", "Missing VehicleComponent"
+                    end
+                    local doorState = vc:Cb2079GetHoodDoorStateInt()
+                    local laptopOn = vc:Cb2079IsEcuLaptopEnabled()
+                    local modalOpen = uiSys:IsEcuLaptopOpen()
+                    if doorState ~= 1 then
+                        return "abort", "Expected hood doorState == 1 (Open), got " .. tostring(doorState)
+                    end
+                    if not laptopOn then
+                        return "abort", "Real VehicleOpenHood did not toggle cb2079_ecu_laptop visible on stock MaiMai!"
+                    end
+                    if modalOpen then
+                        return "abort", "Unexpected auto-open takeover! Modal must wait for explicit [R] Open ECU Laptop"
+                    end
+                    return "done", "hood=Open, 3D cb2079_ecu_laptop=visible, autoOpen=false (zero race)"
+                end
+            },
+            helpers.requestScreenshotStep(name, "hood_ecu_stock_maimai_open", { requireCapture = true }),
+            {
+                name = "query_real_hood_actions_and_trigger_process_rpg_action",
+                fn = function(ctx, _)
+                    local v = ctx.data.ecuVeh
+                    if not v then
+                        return "abort", "Missing stock MaiMai"
+                    end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then
+                        return "abort", "Missing VehicleComponent"
+                    end
+                    local ecuAct = vc:Cb2079FindRealHoodEcuAction()
+                    if not ecuAct then
+                        return "abort", "VehicleComponentPS.GetHoodActions did not return Cb2079OpenEcuLaptopAction!"
+                    end
+                    local caption = ecuAct:Cb2079GetChoiceCaption()
+                    local twkName = ecuAct:Cb2079GetChoiceTweakName()
+                    if caption ~= "Open ECU Laptop" then
+                        return "abort", "Unexpected hood action caption: expected 'Open ECU Laptop', got '" .. tostring(caption) .. "'"
+                    end
+                    if twkName ~= "Cb2079OpenEcuHood" and twkName ~= "Interactions.Cb2079OpenEcuHood" then
+                        return "abort", "Unexpected hood action tweakDBName: " .. tostring(twkName)
+                    end
+                    if not ecuAct:Cb2079TriggerProcessRPGAction(v) then
+                        return "abort", "Cb2079TriggerProcessRPGAction returned false"
+                    end
+                    return "done", "real GetHoodActions -> caption='Open ECU Laptop' (Choice2) -> ProcessRPGAction triggered"
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_modal_mount", 0.6),
+            {
+                name = "verify_rendered_ecu_modal_state",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not uiSys or not garageSys then
+                        return "abort", "Missing GarageUI or GarageTuningSystem"
+                    end
+                    local isOpen = uiSys:IsEcuLaptopOpen()
+                    local hasCtrl = uiSys:HasActiveEcuController()
+                    local rootVis = uiSys:IsEcuRootVisible()
+                    local rootOp = uiSys:GetEcuRootOpacity()
+                    local children = uiSys:GetEcuChildCount()
+                    local hasTarget = garageSys:HasEcuTargetVehicle()
+                    if not isOpen or not hasCtrl or not rootVis or rootOp < 0.95 or children <= 0 or not hasTarget then
+                        return "abort", string.format(
+                            "ECU modal render check failed: open=%s ctrl=%s vis=%s opacity=%.2f children=%d targetVeh=%s",
+                            tostring(isOpen), tostring(hasCtrl), tostring(rootVis), rootOp, children, tostring(hasTarget)
+                        )
+                    end
+                    return "done", string.format("ECU modal live: vis=true opacity=%.2f children=%d targetVeh=true", rootOp, children)
+                end
+            },
+            helpers.requestScreenshotStep(name, "hood_ecu_modal_open", { requireCapture = true }),
+            {
+                name = "exercise_ecu_ui_controls_and_kit_swap",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not uiSys or not stateSys then
+                        return "abort", "Missing GarageUI or StateSystem"
+                    end
+                    -- 1. Slider adjust (+2 on Drift Balance slider 0)
+                    if not uiSys:InvokeEcuAction(4, 0, 2) or stateSys:GetSlotHandlingSlider(1, 0) ~= 2 then
+                        return "abort", "ECU slider action failed to update Drift Balance to +2"
+                    end
+                    -- 2. Switch to Tab 2 (Live Visuals)
+                    if not uiSys:InvokeEcuAction(1, 2, 0) or uiSys:GetEcuActiveTab() ~= 2 then
+                        return "abort", "ECU tab switch to Tab 2 (Live Visuals) failed"
+                    end
+                    -- 3. Apply CrystalCoat Paint #3
+                    if not uiSys:InvokeEcuAction(7, 1, 3) or stateSys:GetSlotPaint(1) ~= 3 then
+                        return "abort", "ECU Paint #3 apply failed"
+                    end
+                    -- 4. Cycle Bodykit (0 -> 1 STREET DUCKTAIL) while hood is open
+                    if not uiSys:InvokeEcuAction(9, 1, 0) or stateSys:GetSlotBodykit(1) ~= 1 then
+                        return "abort", "ECU Cycle Bodykit failed"
+                    end
+                    local toast = uiSys:GetEcuLastToast()
+                    if not toast or toast == "" then
+                        return "abort", "Expected non-empty ECU toast after UI mutations"
+                    end
+                    return "done", "ECU slider=+2 tab=2 paint=3 kit=1 toast='" .. tostring(toast) .. "'"
+                end
+            },
+            helpers.waitDelayStep("wait_post_kit_swap_ecu_resync", 0.6),
+            {
+                name = "verify_3d_laptop_persists_after_kit_swap_and_close_hood",
+                fn = function(ctx, _)
+                    local v = ctx.data.ecuVeh
+                    if not v or not v:IsAttached() then
+                        return "abort", "Vehicle detached after kit swap"
+                    end
+                    local vc = v:GetVehicleComponent()
+                    if not vc or not vc:Cb2079IsEcuLaptopEnabled() then
+                        return "abort", "3D cb2079_ecu_laptop vanished after bodykit swap while hood was open!"
+                    end
+                    if not vc:Cb2079DispatchRealHoodEvent(false) then
+                        return "abort", "Cb2079DispatchRealHoodEvent(false) failed"
+                    end
+                    return "done", "3D laptop survived kit swap; dispatched real VehicleCloseHood"
+                end
+            },
+            helpers.waitDelayStep("wait_real_hood_close", 0.5),
+            {
+                name = "verify_close_and_reopen_zero_stuck_token",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local v = ctx.data.ecuVeh
+                    if not v or not uiSys then
+                        return "abort", "Missing vehicle or GarageUI"
+                    end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then
+                        return "abort", "Missing VehicleComponent"
+                    end
+                    if uiSys:IsEcuLaptopOpen() or uiSys:HasActiveEcuController() or vc:Cb2079IsEcuLaptopEnabled() then
+                        return "abort", string.format("Hood close did not clean up modal/3D laptop: open=%s ctrl=%s prop=%s",
+                            tostring(uiSys:IsEcuLaptopOpen()), tostring(uiSys:HasActiveEcuController()), tostring(vc:Cb2079IsEcuLaptopEnabled()))
+                    end
+                    -- Re-open hood to prove zero stuck-token latch regression
+                    vc:Cb2079DispatchRealHoodEvent(true)
+                    return "done", "hood closed cleanly (modal+3D laptop hidden); re-opening hood for re-trigger check"
+                end
+            },
+            helpers.waitDelayStep("wait_reopen_hood", 0.5),
+            {
+                name = "retrigger_ecu_action_after_reopen",
+                fn = function(ctx, _)
+                    local v = ctx.data.ecuVeh
+                    local vc = v and v:GetVehicleComponent() or nil
+                    if not vc then
+                        return "abort", "Missing VehicleComponent on reopen"
+                    end
+                    local ecuAct = vc:Cb2079FindRealHoodEcuAction()
+                    if not ecuAct or not ecuAct:Cb2079TriggerProcessRPGAction(v) then
+                        return "abort", "Re-triggering Cb2079OpenEcuLaptopAction after reopen failed!"
+                    end
+                    return "done", "re-triggered ProcessRPGAction on second open"
+                end
+            },
+            helpers.waitDelayStep("wait_reopen_modal", 0.5),
+            {
+                name = "verify_reopen_and_cleanup_ecu",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.ecuVeh
+                    if not uiSys or not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        return "abort", "Re-open ECU modal failed (stuck token latch regression!)"
+                    end
+                    uiSys:CloseEcuLaptop()
+                    if v and v:IsAttached() then
+                        local vc = v:GetVehicleComponent()
+                        if vc then vc:Cb2079DispatchRealHoodEvent(false) end
+                    end
+                    if stateSys then stateSys:ResetSlotCustomFacts(1) end
+                    if garageSys then garageSys:DespawnShowcaseVehicle(1) end
+                    ctx.data.ecuVeh = nil
+                    return "done", "re-open verified (zero stuck-token latch), closed & despawned cleanly"
+                end
+            }
         }
     end
 
@@ -854,38 +1368,110 @@ function Scenarios.build(name, helpers, params)
                         end
                     end
 
-                    -- Check live cb2079_ecu_laptop prop toggle if a custom beater is active/mounted
-                    local ecuChecked = "skipped_no_live_beater"
-                    local liveVeh = garageSys:GetActivePlayerVehicle()
-                    if not liveVeh then
-                        for s = 1, 4 do
-                            local cand = garageSys:ResolveLiveVehicleForSlot(s)
-                            if cand then
-                                liveVeh = cand
-                                break
-                            end
-                        end
-                    end
-                    if liveVeh then
-                        local slot = stateSys:GetSlotForRecord(liveVeh:GetRecordID())
-                        if slot >= 0 and slot <= 4 then
-                            garageSys:ApplyBodykitToVehicle(liveVeh, slot, 2)
-                            local vc = liveVeh:GetVehicleComponent()
-                            if vc then
-                                local okOn = vc:Cb2079SetEcuLaptopVisible(true)
-                                local okOff = vc:Cb2079SetEcuLaptopVisible(false)
-                                if not okOn or not okOff then
-                                    return "abort", string.format("cb2079_ecu_laptop toggle failed on live slot %d (on=%s off=%s)", slot, tostring(okOn), tostring(okOff))
-                                end
-                                ecuChecked = "live_slot_" .. tostring(slot) .. "_ok"
-                            end
-                        end
-                    end
-                    ctx.data.ecuChecked = ecuChecked
-                    return "done", "16 custom beater appearances (slots 0..4) + persistence verified; ecu=" .. ecuChecked
+                    return "done", "20 custom beater appearances (slots 0..4) + persistence verified"
                 end
             },
-            helpers.requestScreenshotStep(name, "end")
+            {
+                name = "spawn_live_maimai_for_stock_and_custom_ecu_prop",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.propTestSpawned then
+                        ctx.data.propTestSpawned = true
+                        garageSys:PrepareShowcaseStage()
+                        stateSys:ResetSlotCustomFacts(1)
+                        if not garageSys:SpawnBeaterForShowcase(1) then
+                            return "abort", "SpawnBeaterForShowcase(1) failed for live ECU prop test"
+                        end
+                        return "wait"
+                    end
+                    local v = garageSys:GetLastAttachedVehicle()
+                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                        ctx.data.propVeh = v
+                        garageSys:StageShowcaseVehicle(v, 1, 0, 3.2, 0.0)
+                        v:ForceBrakesUntilStoppedOrFor(10.0)
+                        return "done", "live MaiMai (stock kit=0) staged rear-facing"
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitDelayStep("wait_prop_stock_stream", 1.2),
+            {
+                name = "open_hood_stock_kit0",
+                fn = function(ctx, _)
+                    local v = ctx.data.propVeh
+                    local vc = v and v:GetVehicleComponent() or nil
+                    if not vc or not vc:Cb2079HasEcuLaptopComponent() then
+                        return "abort", "Stock MaiMai missing cb2079_ecu_laptop component"
+                    end
+                    vc:Cb2079DispatchRealHoodEvent(true)
+                    return "done", "dispatched real VehicleOpenHood on stock kit=0"
+                end
+            },
+            helpers.waitDelayStep("wait_prop_stock_open", 0.6),
+            {
+                name = "verify_stock_open_and_close_then_swap_kit2",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.propVeh
+                    local vc = v and v:GetVehicleComponent() or nil
+                    if not vc or not vc:Cb2079IsEcuLaptopEnabled() then
+                        return "abort", "Real VehicleOpenHood did not enable cb2079_ecu_laptop on stock kit=0"
+                    end
+                    vc:Cb2079DispatchRealHoodEvent(false)
+                    garageSys:ApplyBodykitToVehicle(v, 1, 2)
+                    return "done", "stock kit=0 ECU prop verified; closed hood & swapping to custom kit=2"
+                end
+            },
+            helpers.waitDelayStep("wait_prop_kit2_stream", 1.2),
+            {
+                name = "open_hood_custom_kit2",
+                fn = function(ctx, _)
+                    local v = ctx.data.propVeh
+                    local vc = v and v:GetVehicleComponent() or nil
+                    if not vc or not vc:Cb2079HasEcuLaptopComponent() then
+                        return "abort", "Custom kit=2 MaiMai missing cb2079_ecu_laptop component"
+                    end
+                    if vc:Cb2079IsEcuLaptopEnabled() then
+                        return "abort", "cb2079_ecu_laptop should be disabled while hood is closed on kit=2"
+                    end
+                    vc:Cb2079DispatchRealHoodEvent(true)
+                    return "done", "dispatched real VehicleOpenHood on custom kit=2"
+                end
+            },
+            helpers.waitDelayStep("wait_prop_kit2_open", 0.6),
+            {
+                name = "verify_kit2_open",
+                fn = function(ctx, _)
+                    local v = ctx.data.propVeh
+                    local vc = v and v:GetVehicleComponent() or nil
+                    if not vc or not vc:Cb2079IsEcuLaptopEnabled() then
+                        return "abort", "Real VehicleOpenHood did not enable cb2079_ecu_laptop on custom kit=2"
+                    end
+                    return "done", "custom kit=2 ECU prop toggle verified"
+                end
+            },
+            helpers.requestScreenshotStep(name, "end", { requireCapture = true }),
+            {
+                name = "cleanup_ecu_prop_test",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.propVeh
+                    if v and v:IsAttached() then
+                        local vc = v:GetVehicleComponent()
+                        if vc then vc:Cb2079DispatchRealHoodEvent(false) end
+                    end
+                    if stateSys then stateSys:ResetSlotCustomFacts(1) end
+                    if garageSys then garageSys:DespawnShowcaseVehicle(1) end
+                    ctx.data.propVeh = nil
+                    return "done", "closed hood and despawned MaiMai cleanly"
+                end
+            }
         }
     end
 
@@ -975,6 +1561,12 @@ function Scenarios.build(name, helpers, params)
                     local stabs = aiSys:GetStabilizerImpulseCount()
                     local wpIdx = aiSys:GetRivalWaypointIndex()
                     local wpCnt = aiSys:GetRivalWaypointCount()
+                    if wpCnt <= 0 then
+                        return "abort", "AI rival has 0 waypoints after spawn"
+                    end
+                    if spd < 0.0 or maxSlip < 0.0 then
+                        return "abort", string.format("Invalid negative AI rival telemetry: spd=%.1f maxSlip=%.1f", spd, maxSlip)
+                    end
                     return "done", string.format("active=true spd=%.1f slip=%.1f maxSlip=%.1f skid=%s kicks=%d stabs=%d wp=%d/%d", spd, slip, maxSlip, tostring(skid), kicks, stabs, wpIdx, wpCnt)
                 end
             },
@@ -1169,25 +1761,25 @@ function Scenarios.build(name, helpers, params)
                 slot = 1, label = "maimai", dist = 5.2,
                 frontKit = 2, frontShot = "maimai_touge_te37_front34",
                 rearKit  = 4, rearShot  = "maimai_cyber_turbo_rear34",
-                hoodShot = "maimai_hood_ecu"
+                hoodShot = "maimai_hood_ecu", hoodYaw = 0.0, hoodDist = 3.2
             },
             {
                 slot = 2, label = "galena", dist = 5.8,
                 frontKit = 1, frontShot = "galena_rally_groupb_front34",
                 rearKit  = 2, rearShot  = "galena_tarmac_gt_rear34",
-                hoodShot = nil
+                hoodShot = nil, hoodYaw = 175.0, hoodDist = 3.6
             },
             {
                 slot = 3, label = "hella", dist = 5.8,
                 frontKit = 1, frontShot = "hella_interceptor_front34",
                 rearKit  = 3, rearShot  = "hella_pursuit_gt_rear34",
-                hoodShot = "hella_hood_ecu"
+                hoodShot = "hella_hood_ecu", hoodYaw = 175.0, hoodDist = 3.6
             },
             {
                 slot = 4, label = "hozuki", dist = 5.8,
                 frontKit = 1, frontShot = "hozuki_rocket_ducktail_front34",
                 rearKit  = 2, rearShot  = "hozuki_touge_te37_rear34",
-                hoodShot = nil
+                hoodShot = nil, hoodYaw = 175.0, hoodDist = 3.6
             }
         }
 
@@ -1251,18 +1843,37 @@ function Scenarios.build(name, helpers, params)
                     fn = function(ctx, _)
                         local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                         local v = ctx.data.activeShowcaseVeh
-                        if not v or not garageSys:StageShowcaseVehicle(v, b.slot, b.frontKit, 3.6, 175.0) then
-                            return "abort", "StageShowcaseVehicle nose-on failed for " .. b.label
+                        if not v or not garageSys:StageShowcaseVehicle(v, b.slot, b.frontKit, b.hoodDist or 3.6, b.hoodYaw or 175.0) then
+                            return "abort", "StageShowcaseVehicle hood-view failed for " .. b.label
                         end
-                        local ecuOk = garageSys:SetShowcaseHoodAndEcu(v, true)
-                        if not ecuOk then
-                            return "abort", "SetShowcaseHoodAndEcu(true) returned false (cb2079_ecu_laptop missing?) on " .. b.label
+                        return "done", b.label .. " staged for real hood-open (yaw=" .. tostring(b.hoodYaw) .. ")"
+                    end
+                })
+                table.insert(steps, helpers.waitDelayStep("wait_hood_stream_" .. b.label, 1.0))
+                table.insert(steps, {
+                    name = "open_hood_real_" .. b.label,
+                    fn = function(ctx, _)
+                        local v = ctx.data.activeShowcaseVeh
+                        local vc = v and v:GetVehicleComponent() or nil
+                        if not vc or not vc:Cb2079DispatchRealHoodEvent(true) then
+                            return "abort", "Cb2079DispatchRealHoodEvent(true) failed on " .. b.label
                         end
-                        return "done", b.label .. " hood open + cb2079_ecu_laptop=true"
+                        return "done", b.label .. " dispatched real VehicleOpenHood"
                     end
                 })
                 table.insert(steps, helpers.waitDelayStep("wait_hood_anim_" .. b.label, 1.0))
-                table.insert(steps, helpers.requestScreenshotStep(name, b.hoodShot))
+                table.insert(steps, {
+                    name = "assert_hood_ecu_visible_" .. b.label,
+                    fn = function(ctx, _)
+                        local v = ctx.data.activeShowcaseVeh
+                        local vc = v and v:GetVehicleComponent() or nil
+                        if not vc or not vc:Cb2079IsEcuLaptopEnabled() then
+                            return "abort", "Real VehicleOpenHood did not reveal cb2079_ecu_laptop on " .. b.label
+                        end
+                        return "done", b.label .. " real hood-open revealed cb2079_ecu_laptop=true"
+                    end
+                })
+                table.insert(steps, helpers.requestScreenshotStep(name, b.hoodShot, { requireCapture = true }))
             end
 
             table.insert(steps, {

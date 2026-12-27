@@ -1,7 +1,8 @@
 param(
     [string]$GameDir = "C:\Program Files (x86)\Steam\steamapps\common\Cyberpunk 2077",
     [string]$WkitCli = "",
-    [string]$WorkDir = ""
+    [string]$WorkDir = "",
+    [switch]$ReusePackedMeshes
 )
 
 Set-StrictMode -Version Latest
@@ -413,7 +414,8 @@ function Build-BeaterCustomAppJson {
         [object[]]$CustomParts,
         [hashtable]$LightLayout = $null,
         $StaticPartTemplateComp = $null,
-        $StaticPartTemplateChunk = $null
+        $StaticPartTemplateChunk = $null,
+        [bool]$KeepStockWheels = $false
     )
     $appObj = Deep-Clone $FullAppObj
     $srcPlayer = @($appObj.Data.RootChunk.appearances) | Where-Object { [string]$_.Data.name.'$value' -eq $SourcePlayerAppName } | Select-Object -First 1
@@ -461,7 +463,7 @@ function Build-BeaterCustomAppJson {
             foreach ($o in @($c, $ch)) { $o.isEnabled = 0 }
         }
 
-        if ($cname -in $WheelCompNames) {
+        if (-not $KeepStockWheels -and $cname -in $WheelCompNames) {
             foreach ($o in @($c, $ch)) {
                 $o.mesh.DepotPath.'$value' = $WheelMeshDepot
                 $o.mesh.DepotPath.'$storage' = "string"
@@ -474,7 +476,7 @@ function Build-BeaterCustomAppJson {
             Set-MeshVisProps -Comp $c -Chunk $ch -AutoHideDistance 120 -LODMode "AlwaysVisible" -ForceLODLevel 0
         }
 
-        if ($cname -in $TireCompNames) {
+        if (-not $KeepStockWheels -and $cname -in $TireCompNames) {
             foreach ($o in @($c, $ch)) {
                 if (-not [string]::IsNullOrWhiteSpace($TireMeshDepot)) {
                     $o.mesh.DepotPath.'$value' = $TireMeshDepot
@@ -600,6 +602,7 @@ function Patch-VehicleEntJson {
         [string]$SrcEntJsonPath,
         [string]$TemplateAppearanceName,
         [string]$AppDepotDir,
+        [string]$StockAppName,
         [object[]]$AppSpecs,
         [string]$OutEntJsonPath
     )
@@ -607,11 +610,19 @@ function Patch-VehicleEntJson {
     $origApps = @($entObj.Data.RootChunk.appearances)
     $tpl = @($origApps) | Where-Object { [string]$_.name.'$value' -eq $TemplateAppearanceName } | Select-Object -First 1
     if ($null -eq $tpl) { throw "Could not find '$TemplateAppearanceName' in '$SrcEntJsonPath'." }
+    $baseCloneTpl = Deep-Clone $tpl
 
     $newApps = New-Object System.Collections.ArrayList
-    foreach ($ea in $origApps) { [void]$newApps.Add($ea) }
+    foreach ($ea in $origApps) {
+        if (-not [string]::IsNullOrWhiteSpace($StockAppName) -and [string]$ea.name.'$value' -eq $TemplateAppearanceName) {
+            $ea.appearanceName.'$value' = $StockAppName
+            $ea.appearanceResource.DepotPath.'$value' = "$AppDepotDir\$StockAppName.app"
+            $ea.appearanceResource.DepotPath.'$storage' = "string"
+        }
+        [void]$newApps.Add($ea)
+    }
     foreach ($as in $AppSpecs) {
-        $cloneEa = Deep-Clone $tpl
+        $cloneEa = Deep-Clone $baseCloneTpl
         $cloneEa.name.'$value' = $as.Name
         $cloneEa.appearanceName.'$value' = $as.Name
         $cloneEa.appearanceResource.DepotPath.'$value' = "$AppDepotDir\$($as.Name).app"
@@ -620,7 +631,7 @@ function Patch-VehicleEntJson {
     }
     $entObj.Data.RootChunk.appearances = @($newApps)
     [System.IO.File]::WriteAllText($OutEntJsonPath, ($entObj | ConvertTo-Json -Depth 100), (New-Object System.Text.UTF8Encoding($false)))
-    return @{ Vanilla = $origApps.Count; Total = $newApps.Count }
+    return @{ Vanilla = $origApps.Count; Total = $newApps.Count; PlayerApp = $TemplateAppearanceName; StockApp = $StockAppName; StockAppDepot = "$AppDepotDir\$StockAppName.app" }
 }
 
 try {
@@ -700,15 +711,53 @@ try {
         @{ Name = "cb2079_hozuki_spoiler_01_ducktail";       Tpl = $TplStaticPart; OutDir = $StageHozuki },
         @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";     Tpl = $TplStaticPart; OutDir = $StageHozuki }
     )
-    foreach ($j in $glbJobs) {
-        $srcGlb = Join-Path $GlbDir ($j.Name + ".glb")
-        if (-not (Test-Path -LiteralPath $srcGlb)) { throw "Missing exported GLB '$srcGlb'." }
-        $sub = Join-Path $ImportDir $j.Name
-        New-Item -ItemType Directory -Path $sub -Force | Out-Null
-        Copy-Item -LiteralPath $j.Tpl -Destination (Join-Path $sub ($j.Name + ".mesh")) -Force
-        Copy-Item -LiteralPath $srcGlb -Destination (Join-Path $sub ($j.Name + ".glb")) -Force
-        Invoke-Wkit -Arguments @("import", (Join-Path $sub ($j.Name + ".glb")), "-o", $sub, "-k") | Out-Null
-        Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $sub ($j.Name + ".mesh")), "-o", $JsonDir) | Out-Null
+    $usePackedMeshes = [bool]$ReusePackedMeshes
+    if (-not $usePackedMeshes) {
+        $missingGlb = $false
+        if (-not (Test-Path -LiteralPath $GlbDir)) {
+            $missingGlb = $true
+        } else {
+            foreach ($j in $glbJobs) {
+                if (-not (Test-Path -LiteralPath (Join-Path $GlbDir ($j.Name + ".glb")))) {
+                    $missingGlb = $true
+                    break
+                }
+            }
+        }
+        if ($missingGlb -and (Test-Path -LiteralPath $OutArchivePath)) {
+            Write-Host "  (GLB dir absent/incomplete -> reusing 22 verified .mesh files from existing Edgerunners2079_CarMods.archive)"
+            $usePackedMeshes = $true
+        }
+    }
+
+    if ($usePackedMeshes) {
+        if (-not (Test-Path -LiteralPath $OutArchivePath)) {
+            throw "-ReusePackedMeshes requested but '$OutArchivePath' does not exist."
+        }
+        $ReuseExtract = Join-Path $BuildWork "reuse_meshes"
+        New-Item -ItemType Directory -Path $ReuseExtract -Force | Out-Null
+        Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $ReuseExtract, "-r", '\.mesh$') | Out-Null
+        foreach ($j in $glbJobs) {
+            $rel = $j.OutDir.Substring($StageRoot.Length + 1) + "\" + $j.Name + ".mesh"
+            $srcMesh = Join-Path $ReuseExtract $rel
+            if (-not (Test-Path -LiteralPath $srcMesh)) {
+                throw "ReusePackedMeshes failed: missing '$rel' in '$OutArchivePath'."
+            }
+            Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $j.OutDir ($j.Name + ".mesh")) -Force
+        }
+        Write-Host "[2/6] Reused all 22 verified .mesh files from existing archive."
+    } else {
+        Write-Host "[2/6] Importing 22 Blender custom GLBs (ECU laptop + 4 rims + 4 spinner pieces + 13 beater parts) via WolvenKit.CLI import -k..."
+        foreach ($j in $glbJobs) {
+            $srcGlb = Join-Path $GlbDir ($j.Name + ".glb")
+            if (-not (Test-Path -LiteralPath $srcGlb)) { throw "Missing exported GLB '$srcGlb'." }
+            $sub = Join-Path $ImportDir $j.Name
+            New-Item -ItemType Directory -Path $sub -Force | Out-Null
+            Copy-Item -LiteralPath $j.Tpl -Destination (Join-Path $sub ($j.Name + ".mesh")) -Force
+            Copy-Item -LiteralPath $srcGlb -Destination (Join-Path $sub ($j.Name + ".glb")) -Force
+            Invoke-Wkit -Arguments @("import", (Join-Path $sub ($j.Name + ".glb")), "-o", $sub, "-k") | Out-Null
+            Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $sub ($j.Name + ".mesh")), "-o", $JsonDir) | Out-Null
+        }
     }
 
     Write-Host "[3/6] Serializing vanilla .ent, .app, and donor CrystalCoat paint meshes for all 4 beaters..."
@@ -716,21 +765,22 @@ try {
         Invoke-Wkit -Arguments @("convert", "serialize", $f, "-o", $JsonDir) | Out-Null
     }
 
-    $matMaiMaiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_makigai_maimai__ext01_body_01.mesh.json") -SlotName "urban_04" -EnsureCoatLayerMin $true
-    $matGalenaPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_thorton_galena__ext01_body_01.mesh.json") -SlotName "urban_01" -EnsureCoatLayerMin $true
-    $matHellaPaint  = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_archer_hella__ext01_body_01.mesh.json")   -SlotName "player_ext_01" -EnsureCoatLayerMin $true
-    $matHozukiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_mizutani_hozuki__ext01_hood_player_01.mesh.json") -SlotName "ext_player_01" -EnsureCoatLayerMin $false
+    if (-not $usePackedMeshes) {
+        $matMaiMaiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_makigai_maimai__ext01_body_01.mesh.json") -SlotName "urban_04" -EnsureCoatLayerMin $true
+        $matGalenaPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_thorton_galena__ext01_body_01.mesh.json") -SlotName "urban_01" -EnsureCoatLayerMin $true
+        $matHellaPaint  = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_archer_hella__ext01_body_01.mesh.json")   -SlotName "player_ext_01" -EnsureCoatLayerMin $true
+        $matHozukiPaint = Get-CrystalCoatMatFromMeshJson -MeshJsonPath (Join-Path $JsonDir "v_standard2_mizutani_hozuki__ext01_hood_player_01.mesh.json") -SlotName "ext_player_01" -EnsureCoatLayerMin $false
 
-    Write-Host "[4/6] Patching CR2W materials (engine\materials\metal_base.remt + preload=@()) & building 20 beater .app presets + 4 .ent files..."
-    $matCarbon  = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.036 -Metallic 0.15 -Roughness 0.40
-    $matBillet  = New-MetalBaseMat -R 0.160 -G 0.170 -B 0.200 -Metallic 0.88 -Roughness 0.26
-    $matTi      = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.92 -Roughness 0.22
-    $matChrome  = New-MetalBaseMat -R 0.880 -G 0.900 -B 0.940 -Metallic 0.98 -Roughness 0.07
-    $matLamp    = New-MetalBaseMat -R 1.000 -G 0.940 -B 0.720 -Metallic 0.02 -Roughness 0.10 -EmissiveColor @(255, 238, 165) -EmissiveEV 3.6
-    $matCyan    = New-MetalBaseMat -R 0.020 -G 0.880 -B 0.980 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(10, 235, 255) -EmissiveEV 3.2
-    $matMagenta = New-MetalBaseMat -R 0.980 -G 0.080 -B 0.720 -Metallic 0.08 -Roughness 0.14 -EmissiveColor @(255, 25, 195) -EmissiveEV 3.4
-    $matRed     = New-MetalBaseMat -R 0.960 -G 0.040 -B 0.060 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(255, 20, 30) -EmissiveEV 3.4
-    $matAmber   = New-MetalBaseMat -R 0.980 -G 0.580 -B 0.050 -Metallic 0.05 -Roughness 0.18 -EmissiveColor @(255, 160, 15) -EmissiveEV 3.0
+        Write-Host "[4/6] Patching CR2W materials (engine\materials\metal_base.remt + preload=@()) & building 24 beater .app presets + 4 .ent files..."
+        $matCarbon  = New-MetalBaseMat -R 0.028 -G 0.030 -B 0.036 -Metallic 0.15 -Roughness 0.40
+        $matBillet  = New-MetalBaseMat -R 0.160 -G 0.170 -B 0.200 -Metallic 0.88 -Roughness 0.26
+        $matTi      = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.92 -Roughness 0.22
+        $matChrome  = New-MetalBaseMat -R 0.880 -G 0.900 -B 0.940 -Metallic 0.98 -Roughness 0.07
+        $matLamp    = New-MetalBaseMat -R 1.000 -G 0.940 -B 0.720 -Metallic 0.02 -Roughness 0.10 -EmissiveColor @(255, 238, 165) -EmissiveEV 3.6
+        $matCyan    = New-MetalBaseMat -R 0.020 -G 0.880 -B 0.980 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(10, 235, 255) -EmissiveEV 3.2
+        $matMagenta = New-MetalBaseMat -R 0.980 -G 0.080 -B 0.720 -Metallic 0.08 -Roughness 0.14 -EmissiveColor @(255, 25, 195) -EmissiveEV 3.4
+        $matRed     = New-MetalBaseMat -R 0.960 -G 0.040 -B 0.060 -Metallic 0.08 -Roughness 0.16 -EmissiveColor @(255, 20, 30) -EmissiveEV 3.4
+        $matAmber   = New-MetalBaseMat -R 0.980 -G 0.580 -B 0.050 -Metallic 0.05 -Roughness 0.18 -EmissiveColor @(255, 160, 15) -EmissiveEV 3.0
 
     # Shared Engine-Bay ECU Laptop
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_ecu_laptop.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_ecu_laptop.patched.mesh.json") `
@@ -820,10 +870,13 @@ try {
         -AppearanceName "ext_player_01" -SlotNames @("ext_player_01", "hozuki_carbon") -Materials @((Deep-Clone $matHozukiPaint), $matCarbon)
     Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_spoiler_03_chassis_gt.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "cb2079_hozuki_spoiler_03_chassis_gt.patched.mesh.json") `
         -AppearanceName "default" -SlotNames @("hozuki_carbon", "hozuki_metal") -Materials @($matCarbon, $matTi)
+    } else {
+        Write-Host "[4/6] Building 24 beater .app presets (4 stock-player + 20 custom) + 4 .ent files (reusing packed meshes)..."
+    }
 
     $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
 
-    # --- Build 20 Custom .app Presets (5 per beater: 4 existing + 1 spinner preset, ALL with cb2079_ecu_laptop isEnabled=0!) ---
+    # --- Build 24 .app Presets (6 per beater: 1 stock-player + 5 custom, ALL with cb2079_ecu_laptop isEnabled=0 + 6 lights!) ---
     # Calibrated brake_* slot offsets (exact SE(3) concentricity < 0.002mm with widebody wheel_*):
     #   break_front_left sits -0.080m outboard of wheel_front_left; swingarm_back_left sits +0.001m inboard of wheel_back_left.
     #   brake_*_right slots are UNROTATED (vehicle +X right), so FR/BR require Yaw=180 deg and negated X Bits!
@@ -836,6 +889,8 @@ try {
             EntStageDir = $StageEntBase
             EntDepotPath = "base\vehicles\standard\v_standard2_makigai_maimai_01_basic_01.ent"
             EntPlayerApp = "makigai_maimai__basic_player_01"
+            StockAppName = "cb2079_maimai_stock"
+            StockEcuCruid = "920790000000001080"
             AppDepotDir = "base\vehicles\cb2079\maimai"
             AppStageDir = $StageMaiMai
             WheelComps = @("wheel_fl_02", "wheel_fr_02", "wheel_bl_02", "wheel_br_02")
@@ -889,6 +944,8 @@ try {
             EntStageDir = $StageEntBase
             EntDepotPath = "base\vehicles\standard\v_standard2_thorton_galena_01__basic_01.ent"
             EntPlayerApp = "thorton_galena__basic_player_01"
+            StockAppName = "cb2079_galena_stock"
+            StockEcuCruid = "920790000000002080"
             AppDepotDir = "base\vehicles\cb2079\galena"
             AppStageDir = $StageGalena
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_02_bl_a", "wheel_02_br")
@@ -941,6 +998,8 @@ try {
             EntStageDir = $StageEntBase
             EntDepotPath = "base\vehicles\standard\v_standard2_archer_hella__basic_01.ent"
             EntPlayerApp = "archer_hella__basic_player_01"
+            StockAppName = "cb2079_hella_stock"
+            StockEcuCruid = "920790000000003080"
             AppDepotDir = "base\vehicles\cb2079\hella"
             AppStageDir = $StageHella
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a")
@@ -995,6 +1054,8 @@ try {
             EntStageDir = $StageEntEp1
             EntDepotPath = "ep1\vehicles\standard\v_standard2_mizutani_hozuki__basic_01.ent"
             EntPlayerApp = "mizutani_hozuki__basic_player_01"
+            StockAppName = "cb2079_hozuki_stock"
+            StockEcuCruid = "920790000000004080"
             AppDepotDir = "base\vehicles\cb2079\hozuki"
             AppStageDir = $StageHozuki
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a")
@@ -1066,6 +1127,17 @@ try {
 
     foreach ($bc in $beaterConfigs) {
         $fullAppObj = Get-Content -LiteralPath (Join-Path $JsonDir $bc.AppJson) -Raw -Encoding UTF8 | ConvertFrom-Json
+        # Build stock-player .app (vanilla stock wheels/tires, zero aero added/disabled, + cb2079_ecu_laptop + 6 lights)
+        Build-BeaterCustomAppJson -FullAppObj $fullAppObj -SourcePlayerAppName "player_01" `
+            -TargetAppName $bc.StockAppName -OutAppJsonPath (Join-Path $JsonDir ($bc.StockAppName + ".app.json")) `
+            -WheelMeshDepot "" -TireMeshDepot "" `
+            -WheelCompNames $bc.WheelComps -TireCompNames $bc.TireComps `
+            -WheelScale $bc.WheelScale -WheelPosBits $bc.StockPosBits `
+            -DisableCompNames @() -EcuPlacement $bc.EcuPlacement -EcuCruid $bc.StockEcuCruid `
+            -CustomParts @() -LightLayout $bc.LightLayout -StaticPartTemplateComp $sharedPartComp -StaticPartTemplateChunk $sharedPartChunk `
+            -KeepStockWheels $true
+        [void]$expectedDepot.Add("$($bc.AppDepotDir)\$($bc.StockAppName).app")
+
         foreach ($as in $bc.Specs) {
             $posBits = if ($as.Wide) { $bc.WidePosBits } else { $bc.StockPosBits }
             Build-BeaterCustomAppJson -FullAppObj $fullAppObj -SourcePlayerAppName "player_01" `
@@ -1080,22 +1152,26 @@ try {
         $patchedEntJson = Join-Path $JsonDir ($bc.Key + ".patched.ent.json")
         $counts = Patch-VehicleEntJson -SrcEntJsonPath (Join-Path $JsonDir $bc.EntJson) `
             -TemplateAppearanceName $bc.EntPlayerApp -AppDepotDir $bc.AppDepotDir `
+            -StockAppName $bc.StockAppName `
             -AppSpecs $bc.Specs -OutEntJsonPath $patchedEntJson
         $entExpectedCounts[$bc.EntOutName] = $counts
         [void]$expectedDepot.Add($bc.EntDepotPath)
-        Write-Host ("  - Patched {0,-10} .ent: preserved {1} vanilla -> {2} total appearances." -f $bc.Key, $counts.Vanilla, $counts.Total)
+        Write-Host ("  - Patched {0,-10} .ent: preserved {1} vanilla (player_01 -> {3}) -> {2} total appearances." -f $bc.Key, $counts.Vanilla, $counts.Total, $bc.StockAppName)
     }
 
-    Write-Host "[5/6] Deserializing all $($expectedDepot.Count) CR2W files & packing Edgerunners2079_CarMods.archive + .xl..."
-    foreach ($j in $glbJobs) {
-        $pj = Join-Path $JsonDir ($j.Name + ".patched.mesh.json")
-        Invoke-Wkit -Arguments @("convert", "deserialize", $pj, "-o", $j.OutDir) | Out-Null
-        $deser = Join-Path $j.OutDir ($j.Name + ".patched.mesh")
-        $final = Join-Path $j.OutDir ($j.Name + ".mesh")
-        if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
-        Move-Item -LiteralPath $deser -Destination $final -Force
+    Write-Host "[5/6] Deserializing CR2W files & packing Edgerunners2079_CarMods.archive + .xl ($($expectedDepot.Count) total files)..."
+    if (-not $usePackedMeshes) {
+        foreach ($j in $glbJobs) {
+            $pj = Join-Path $JsonDir ($j.Name + ".patched.mesh.json")
+            Invoke-Wkit -Arguments @("convert", "deserialize", $pj, "-o", $j.OutDir) | Out-Null
+            $deser = Join-Path $j.OutDir ($j.Name + ".patched.mesh")
+            $final = Join-Path $j.OutDir ($j.Name + ".mesh")
+            if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
+            Move-Item -LiteralPath $deser -Destination $final -Force
+        }
     }
     foreach ($bc in $beaterConfigs) {
+        Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($bc.StockAppName + ".app.json")), "-o", $bc.AppStageDir) | Out-Null
         foreach ($as in $bc.Specs) {
             Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($as.Name + ".app.json")), "-o", $bc.AppStageDir) | Out-Null
         }
@@ -1151,21 +1227,25 @@ resource:
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh
     cb2079_beater_appearances:
+      - base\vehicles\cb2079\maimai\cb2079_maimai_stock.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_touge_te37.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_street_ducktail.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_tuner_gt.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_cyber_turbo.app
       - base\vehicles\cb2079\maimai\cb2079_maimai_dub_spinner.app
+      - base\vehicles\cb2079\galena\cb2079_galena_stock.app
       - base\vehicles\cb2079\galena\cb2079_galena_rally_groupb.app
       - base\vehicles\cb2079\galena\cb2079_galena_tarmac_gt.app
       - base\vehicles\cb2079\galena\cb2079_galena_street_mesh.app
       - base\vehicles\cb2079\galena\cb2079_galena_cyber_turbo.app
       - base\vehicles\cb2079\galena\cb2079_galena_cyber_spinner.app
+      - base\vehicles\cb2079\hella\cb2079_hella_stock.app
       - base\vehicles\cb2079\hella\cb2079_hella_interceptor.app
       - base\vehicles\cb2079\hella\cb2079_hella_muscle_wide.app
       - base\vehicles\cb2079\hella\cb2079_hella_pursuit_gt.app
       - base\vehicles\cb2079\hella\cb2079_hella_cyber_turbo.app
       - base\vehicles\cb2079\hella\cb2079_hella_dub_spinner.app
+      - base\vehicles\cb2079\hozuki\cb2079_hozuki_stock.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_rocket_ducktail.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_touge_te37.app
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_drift_tuner.app
@@ -1235,7 +1315,9 @@ resource:
                     }
                     [void]$foundLights.Add($cn)
                 }
-                if ($chkType -notmatch 'LightComponent' -and $cn -match "^(cb2079_|wheel_(fl|fr|bl|br)_02$|wheel_0[12]_(fl|fr|bl|br))") {
+                $isStockApp = ($rf.Name -match '_stock\.app$')
+                $lodPattern = if ($isStockApp) { "^cb2079_" } else { "^(cb2079_|wheel_(fl|fr|bl|br)_02$|wheel_0[12]_(fl|fr|bl|br))" }
+                if ($chkType -notmatch 'LightComponent' -and $cn -match $lodPattern) {
                     if ([string]$chk.LODMode -ne "AlwaysVisible" -or [int]$chk.forceLODLevel -ne 0 -or [int]$chk.autoHideDistance -lt 80) {
                         throw "LOD guard fail on $($rf.Name)::$cn"
                     }
@@ -1251,12 +1333,20 @@ resource:
             $spInfo = if ($rf.Name -match '_spinner\.app$') { " spinners=4/4" } else { "" }
             Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
         } elseif ($rf.Extension -eq ".ent") {
-            $eaCount = @($ro.Data.RootChunk.appearances).Count
+            $entApps = @($ro.Data.RootChunk.appearances)
+            $eaCount = $entApps.Count
             $expC = $entExpectedCounts[$rf.Name]
             if ($eaCount -ne $expC.Total) {
                 throw "Ent appearance count mismatch in $($rf.Name): expected $($expC.Total), got $eaCount."
             }
-            Write-Host ("  [PASS .ent ] {0,-44} appearances={1} ({2} vanilla + {3} cb2079)" -f $rf.Name, $eaCount, $expC.Vanilla, ($expC.Total - $expC.Vanilla))
+            $plEntry = @($entApps) | Where-Object { [string]$_.name.'$value' -eq $expC.PlayerApp } | Select-Object -First 1
+            if ($null -eq $plEntry) {
+                throw "Ent $($rf.Name) missing redirected player appearance '$($expC.PlayerApp)'."
+            }
+            if ([string]$plEntry.appearanceName.'$value' -ne $expC.StockApp -or [string]$plEntry.appearanceResource.DepotPath.'$value' -ne $expC.StockAppDepot) {
+                throw "Ent $($rf.Name) player_01 redirect mismatch: got app='$($plEntry.appearanceName.'$value')' res='$($plEntry.appearanceResource.DepotPath.'$value')', expected '$($expC.StockApp)' / '$($expC.StockAppDepot)'."
+            }
+            Write-Host ("  [PASS .ent ] {0,-44} appearances={1} ({2} vanilla [player_01->{4}] + {3} cb2079)" -f $rf.Name, $eaCount, $expC.Vanilla, ($expC.Total - $expC.Vanilla), $expC.StockApp)
         }
     }
 

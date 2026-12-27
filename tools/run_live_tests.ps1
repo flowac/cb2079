@@ -55,7 +55,13 @@ $ScenariosList = @($ParsedScenarios)
 $DestructiveScenarios = @(
     'beater_tuning_garage_ui',
     'loss_submersion_busted_loaner',
-    'blacklist_progression_pinkslip'
+    'blacklist_progression_pinkslip',
+    'apartment_browser_modular_shop',
+    'perf_scaling_and_routes',
+    'hood_ecu_laptop_tuning',
+    'car_mods_16_appearances_ecu_prop',
+    'car_mods_visual_showcase',
+    'neon_underglow_and_nos_purge'
 )
 
 $BenignLogErrorPatterns = @(

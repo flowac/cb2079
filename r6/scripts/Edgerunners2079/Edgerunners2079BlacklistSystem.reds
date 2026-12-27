@@ -367,6 +367,13 @@ public class Edgerunners2079BlacklistSystem extends ScriptableSystem {
         }
     }
 
+    public func AbortActiveRace() -> Void {
+        if !this.m_raceActive {
+            return;
+        }
+        this.ClearRaceState();
+    }
+
     public func AbortRaceForVehicleLoss(isImpound: Bool) -> Void {
         if !this.m_raceActive {
             return;

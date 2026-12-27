@@ -11,11 +11,37 @@ public class Cb2079OpenEcuLaptopAction extends ActionBool {
 
     public func Cb2079SetPromptCaption(label: String) -> Void {
         InteractionChoiceCaption.Clear(this.interactionChoice.captionParts);
-        InteractionChoiceCaption.AddTextPart(this.interactionChoice.captionParts, label);
+        this.interactionChoice.caption = label;
+    }
+
+    public func Cb2079GetChoiceCaption() -> String {
+        return this.interactionChoice.caption;
+    }
+
+    public func Cb2079GetChoiceTweakName() -> String {
+        return this.interactionChoice.choiceMetaData.tweakDBName;
+    }
+
+    public func Cb2079TriggerProcessRPGAction(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) {
+            return false;
+        }
+        this.ProcessRPGAction(veh.GetGame(), null);
+        return true;
+    }
+
+    public func ProcessRPGAction(gameInstance: GameInstance, opt gameplayRoleComponent: ref<GameplayRoleComponent>) -> Void {
+        this.CompleteAction(gameInstance);
     }
 
     public func CompleteAction(gameInstance: GameInstance) -> Void {
         let veh: ref<VehicleObject> = GameInstance.FindEntityByID(gameInstance, this.GetRequesterID()) as VehicleObject;
+        if !IsDefined(veh) {
+            let pidEntityId: EntityID = PersistentID.ExtractEntityID(this.GetPersistentID());
+            if EntityID.IsDefined(pidEntityId) {
+                veh = GameInstance.FindEntityByID(gameInstance, pidEntityId) as VehicleObject;
+            }
+        }
         if IsDefined(veh) {
             let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gameInstance);
             if IsDefined(uiSys) {
@@ -25,38 +51,14 @@ public class Cb2079OpenEcuLaptopAction extends ActionBool {
     }
 }
 
-public class Cb2079AutoOpenEcuCallback extends DelayCallback {
-    public let uiSys: wref<Edgerunners2079GarageUI>;
-    public let vehicle: wref<VehicleObject>;
-    public let generation: Int32;
-
-    public func Call() -> Void {
-        let ui: ref<Edgerunners2079GarageUI> = this.uiSys;
-        if !IsDefined(ui) || this.generation != ui.GetAutoOpenEcuGen() {
-            return;
-        }
-        let veh: ref<VehicleObject> = this.vehicle;
-        if !IsDefined(veh) || !veh.IsAttached() {
-            return;
-        }
-        let gi: GameInstance = veh.GetGame();
-        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
-        if !IsDefined(ps) || NotEquals(ps.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Open) {
-            return;
-        }
-        let player: ref<PlayerPuppet> = GetPlayer(gi);
-        if !IsDefined(player) || player.IsInCombat() || IsDefined(player.GetMountedVehicle()) {
-            return;
-        }
-        if Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
-            return;
-        }
-        let dist: Float = Vector4.Distance(player.GetWorldPosition(), veh.GetWorldPosition());
-        if dist > 6.5 {
-            return;
-        }
-        if !ui.IsEcuLaptopOpen() {
-            ui.OpenEcuLaptopForVehicle(veh);
+@wrapMethod(interactionItemLogicController)
+private func SetLabel(data: script_ref<InteractionChoiceData>, isItemBroken: Bool) -> Void {
+    wrappedMethod(data, isItemBroken);
+    if !isItemBroken && ArraySize(Deref(data).data) > 0 {
+        let act: ref<DeviceAction> = FromVariant<ref<DeviceAction>>(Deref(data).data[0]);
+        if IsDefined(act as Cb2079OpenEcuLaptopAction) {
+            inkTextRef.SetText(this.m_label, "Open ECU Laptop");
+            inkTextRef.SetText(this.m_labelFail, "Open ECU Laptop");
         }
     }
 }
@@ -167,6 +169,71 @@ public func Cb2079SetEcuLaptopVisible(visible: Bool) -> Bool {
     return false;
 }
 
+@addMethod(VehicleComponent)
+public func Cb2079HasEcuLaptopComponent() -> Bool {
+    return IsDefined(this.FindComponentByName(n"cb2079_ecu_laptop"));
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079IsEcuLaptopEnabled() -> Bool {
+    let comp: ref<IComponent> = this.FindComponentByName(n"cb2079_ecu_laptop");
+    return IsDefined(comp) && comp.IsEnabled();
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079GetHoodDoorStateInt() -> Int32 {
+    let ps: ref<VehicleComponentPS> = this.GetPS();
+    if !IsDefined(ps) {
+        return -1;
+    }
+    return EnumInt(ps.GetDoorState(EVehicleDoor.hood));
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079DispatchRealHoodEvent(openHood: Bool) -> Bool {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    let ps: ref<VehicleComponentPS> = this.GetPS();
+    if !IsDefined(veh) || !IsDefined(ps) {
+        return false;
+    }
+    let pers: ref<GamePersistencySystem> = GameInstance.GetPersistencySystem(veh.GetGame());
+    if !IsDefined(pers) {
+        return false;
+    }
+    if openHood {
+        let evtOpen: ref<VehicleOpenHood> = new VehicleOpenHood();
+        pers.QueuePSEvent(ps.GetID(), ps.GetClassName(), evtOpen);
+    } else {
+        let evtClose: ref<VehicleCloseHood> = new VehicleCloseHood();
+        pers.QueuePSEvent(ps.GetID(), ps.GetClassName(), evtClose);
+    }
+    return true;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079FindRealHoodEcuAction() -> ref<Cb2079OpenEcuLaptopAction> {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    let ps: ref<VehicleComponentPS> = this.GetPS();
+    if !IsDefined(veh) || !IsDefined(ps) {
+        return null;
+    }
+    let player: ref<PlayerPuppet> = GetPlayer(veh.GetGame());
+    let actions: array<ref<DeviceAction>>;
+    let ctx: VehicleActionsContext;
+    ctx.processInitiatorObject = player;
+    ctx.requestorID = veh.GetEntityID();
+    ps.GetHoodActions(actions, ctx);
+    let i: Int32 = 0;
+    while i < ArraySize(actions) {
+        let ecuAct: ref<Cb2079OpenEcuLaptopAction> = actions[i] as Cb2079OpenEcuLaptopAction;
+        if IsDefined(ecuAct) {
+            return ecuAct;
+        }
+        i += 1;
+    }
+    return null;
+}
+
 @wrapMethod(VehicleComponent)
 protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
@@ -176,10 +243,6 @@ protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
         let isPlayerCar: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
         if isPlayerCar && !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
             this.Cb2079SetEcuLaptopVisible(true);
-            let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(veh.GetGame());
-            if IsDefined(uiSys) {
-                uiSys.ScheduleAutoOpenEcu(veh);
-            }
         }
     }
     return ret;
@@ -192,11 +255,8 @@ protected cb func OnCloseHood(evt: ref<VehicleCloseHood>) -> Bool {
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) {
         let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(veh.GetGame());
-        if IsDefined(uiSys) {
-            uiSys.CancelPendingAutoOpenEcu();
-            if uiSys.IsEcuLaptopOpen() && Equals(uiSys.GetEcuLaptopVehicle(), veh) {
-                uiSys.CloseEcuLaptop();
-            }
+        if IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() && Equals(uiSys.GetEcuLaptopVehicle(), veh) {
+            uiSys.CloseEcuLaptop();
         }
     }
     return ret;
@@ -209,8 +269,8 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
     if IsDefined(veh) && veh.IsPlayerDriver() {
         this.Cb2079SetEcuLaptopVisible(false);
         let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(veh.GetGame());
-        if IsDefined(uiSys) {
-            uiSys.CancelPendingAutoOpenEcu();
+        if IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() {
+            uiSys.CloseEcuLaptop();
         }
     }
     return ret;
