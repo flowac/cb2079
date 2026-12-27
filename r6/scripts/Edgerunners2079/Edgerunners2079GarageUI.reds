@@ -263,6 +263,9 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
             }
             return false;
         }
+        if this.m_ecuLaptopOpen || mgr.Cb2079IsEcuOpenOrPending() {
+            return true;
+        }
         if this.m_hubOpen {
             this.ClosePitStopHub();
         }

@@ -9,6 +9,8 @@ local FILE_RESULT = "gitl_result.json"
 local FILE_READY = "gitl_ready.json"
 local FILE_SS_REQ = "gitl_screenshot_req.json"
 local FILE_SS_ACK = "gitl_screenshot_ack.json"
+local FILE_INPUT_REQ = "gitl_input_req.json"
+local FILE_INPUT_ACK = "gitl_input_ack.json"
 
 local Scenarios = nil
 local showOverlay = false
@@ -499,6 +501,52 @@ local function makeHelpers()
                             return "abort", "Required screenshot timed out (no ack): " .. tostring(phase)
                         end
                         return "done", "screenshot ack fallback"
+                    end
+                    return "wait"
+                end
+            }
+        end,
+        requestKeyPulseStep = function(label, keySpec, opts)
+            local requireAck = true
+            if type(opts) == "table" and opts.requireAck == false then
+                requireAck = false
+            end
+            local keyName = type(keySpec) == "string" and keySpec or (type(keySpec) == "table" and tostring(keySpec.key or "") or "")
+            local vkNum = type(keySpec) == "table" and tonumber(keySpec.vk) or 0
+            local scanNum = type(keySpec) == "table" and tonumber(keySpec.scan) or 0
+            local isExt = type(keySpec) == "table" and (keySpec.isExtended == true) or false
+            return {
+                name = label or ("key_pulse_" .. tostring(keyName)),
+                timeoutSec = 10.0,
+                abortOnTimeout = requireAck,
+                fn = function(ctx, _)
+                    if not ctx.data._inReqSent then
+                        ctx.data._inReqSent = true
+                        ctx.data._inReqId = tostring(ctx.id) .. "_" .. tostring(label or keyName)
+                        os.remove(FILE_INPUT_ACK)
+                        writeJsonAtomic(FILE_INPUT_REQ, {
+                            id = ctx.data._inReqId,
+                            key = keyName,
+                            vk = vkNum,
+                            scan = scanNum,
+                            isExtended = isExt
+                        })
+                        return "wait"
+                    end
+                    local ack = readAndConsumeJsonFile(FILE_INPUT_ACK)
+                    if ack and tostring(ack.id) == ctx.data._inReqId then
+                        ctx.data._inReqSent = nil
+                        if requireAck and ack.ok ~= true then
+                            return "abort", "Physical key pulse failed: " .. tostring(label or keyName)
+                        end
+                        return "done", "key pulse ack key=" .. tostring(keyName) .. " ok=" .. tostring(ack.ok)
+                    end
+                    if ctx.stepElapsed >= 8.0 then
+                        ctx.data._inReqSent = nil
+                        if requireAck then
+                            return "abort", "Physical key pulse timed out (no ack): " .. tostring(label or keyName)
+                        end
+                        return "done", "key pulse ack fallback"
                     end
                     return "wait"
                 end

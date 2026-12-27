@@ -55,7 +55,7 @@ public class Cb2079OpenEcuLaptopAction extends ActionBool {
         }
         if IsDefined(veh) {
             let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gameInstance);
-            if IsDefined(uiSys) {
+            if IsDefined(uiSys) && !uiSys.IsEcuLaptopOpen() {
                 uiSys.OpenEcuLaptopForVehicle(veh);
             }
         }

@@ -455,6 +455,8 @@ function Invoke-CetRpc {
     $readyPath  = Join-Path $CetModDir 'gitl_ready.json'
     $ssReqPath  = Join-Path $CetModDir 'gitl_screenshot_req.json'
     $ssAckPath  = Join-Path $CetModDir 'gitl_screenshot_ack.json'
+    $inReqPath  = Join-Path $CetModDir 'gitl_input_req.json'
+    $inAckPath  = Join-Path $CetModDir 'gitl_input_ack.json'
 
     $reqId = "rpc_" + ([Guid]::NewGuid().ToString('N').Substring(0, 10))
     $Payload['id'] = $reqId
@@ -536,6 +538,39 @@ function Invoke-CetRpc {
                     id    = (Get-JsonProp $ssReq 'id' '')
                     phase = (Get-JsonProp $ssReq 'phase' '')
                     ok    = $ssOk
+                })
+            } catch {}
+        }
+        # Handle Lua physical key-pulse handshake if requested
+        if ([System.IO.File]::Exists($inReqPath)) {
+            try {
+                $inReq = Get-Content -Path $inReqPath -Raw | ConvertFrom-Json
+                [System.IO.File]::Delete($inReqPath)
+                $inOk = $false
+                $keyName = [string](Get-JsonProp $inReq 'key' '')
+                $vkVal = [int](Get-JsonProp $inReq 'vk' 0)
+                $scanVal = [int](Get-JsonProp $inReq 'scan' 0)
+                $isExt = [bool](Get-JsonProp $inReq 'isExtended' $false)
+                if ($vkVal -le 0 -and -not [string]::IsNullOrWhiteSpace($keyName)) {
+                    switch ($keyName.ToUpperInvariant()) {
+                        'R'      { $vkVal = 0x52; $scanVal = 0x13; $isExt = $false }
+                        'ESC'    { $vkVal = 0x1B; $scanVal = 0x01; $isExt = $false }
+                        'ESCAPE' { $vkVal = 0x1B; $scanVal = 0x01; $isExt = $false }
+                        'SPACE'  { $vkVal = 0x20; $scanVal = 0x39; $isExt = $false }
+                    }
+                }
+                if ($vkVal -gt 0 -and $null -ne $GameProc -and -not $GameProc.HasExited) {
+                    $GameProc.Refresh()
+                    $inHwnd = $GameProc.MainWindowHandle
+                    $inOk = Send-CpKeyPulse -Hwnd $inHwnd -Vk ([uint16]$vkVal) -Scan ([uint16]$scanVal) -IsExtended $isExt -TryActivate $true
+                    if (-not $inOk) {
+                        Write-Host ("[GITL-KEY-FAIL] key={0} vk={1} scan={2} hwnd={3} hasExited={4}" -f $keyName, $vkVal, $scanVal, $inHwnd, $GameProc.HasExited)
+                    }
+                }
+                Write-JsonAtomicHost -DstPath $inAckPath -Obj ([ordered]@{
+                    id  = (Get-JsonProp $inReq 'id' '')
+                    key = $keyName
+                    ok  = $inOk
                 })
             } catch {}
         }
@@ -784,11 +819,18 @@ if ($SelfTest) {
             [void]$stFailures.Add('ST10.1 Human-Save Guard did not fail closed or mutated saves/journal')
         }
 
+        # Check 11: Send-CpKeyPulse export & zero-hwnd guard
+        if ($null -eq (Get-Command 'Send-CpKeyPulse' -ErrorAction SilentlyContinue)) {
+            [void]$stFailures.Add('ST11.1 Send-CpKeyPulse not exported by CpGitlCommon.psm1')
+        } elseif ((Send-CpKeyPulse -Hwnd ([IntPtr]::Zero) -Vk ([uint16]0x52) -Scan ([uint16]0x13) -TryActivate $false) -ne $false) {
+            [void]$stFailures.Add('ST11.2 Send-CpKeyPulse(Zero) must return false')
+        }
+
         if ($stFailures.Count -gt 0) {
             foreach ($f in $stFailures) { [Console]::Error.WriteLine("SELFTEST_FAIL: $f") }
             exit 1
         }
-        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10 failures=0'
+        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11 failures=0'
         exit 0
     } finally {
         if ([System.IO.Directory]::Exists($stRoot)) {

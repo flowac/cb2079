@@ -1276,7 +1276,7 @@ function Scenarios.build(name, helpers, params)
             },
             helpers.waitDelayStep("wait_stock_maimai_stream", 1.2),
             {
-                name = "verify_default_closed_hood_ecu_available",
+                name = "verify_same_frame_double_open_race_closed_hood",
                 fn = function(ctx, _)
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
@@ -1304,25 +1304,64 @@ function Scenarios.build(name, helpers, params)
                     if closedAct:Cb2079GetChoiceCaption() ~= "Open ECU Laptop" then
                         return "abort", "Closed-hood action caption mismatch: " .. tostring(closedAct:Cb2079GetChoiceCaption())
                     end
-                    if not closedAct:Cb2079TriggerProcessRPGAction(v) then
-                        return "abort", "Closed-hood Cb2079TriggerProcessRPGAction failed!"
+                    -- Same-frame double-call race: call OpenEcuLaptopForVehicle twice back-to-back before OnInitialize runs
+                    local ok1 = uiSys:OpenEcuLaptopForVehicle(v)
+                    local ok2 = uiSys:OpenEcuLaptopForVehicle(v)
+                    if not ok1 or not ok2 then
+                        return "abort", string.format("Same-frame double-call race failed: ok1=%s ok2=%s", tostring(ok1), tostring(ok2))
                     end
-                    return "done", "default requireHood=OFF verified on closed hood (hint + GetHoodActions + ProcessRPGAction)"
+                    return "done", "same-frame double-call OpenEcuLaptopForVehicle(v) x2 returned true/true (zero token cancel)"
                 end
             },
-            helpers.waitDelayStep("wait_closed_hood_ecu_modal", 0.5),
+            helpers.waitDelayStep("wait_double_call_ecu_modal", 0.5),
             {
-                name = "close_closed_hood_ecu_and_dispatch_real_open_hood",
+                name = "verify_double_call_modal_mounted",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not uiSys or not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() or not uiSys:IsEcuRootVisible() then
+                        return "abort", "ECU modal failed to mount cleanly after same-frame double-call race!"
+                    end
+                    return "done", "ECU modal mounted cleanly after same-frame double-call race"
+                end
+            },
+            helpers.requestKeyPulseStep("phys_esc_after_double_call", "ESC"),
+            helpers.waitDelayStep("wait_esc_after_double_call", 0.45),
+            {
+                name = "verify_closed_after_double_call_esc",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not uiSys or uiSys:IsEcuLaptopOpen() or uiSys:HasActiveEcuController() then
+                        return "abort", "Physical ESC did not close ECU modal after double-call race!"
+                    end
+                    return "done", "physical ESC closed ECU modal cleanly"
+                end
+            },
+            -- Physical [R] key press with hood CLOSED (fires BOTH OnAction(Reload) AND Choice2 on same keypress!)
+            helpers.requestKeyPulseStep("phys_r_closed_hood", "R"),
+            helpers.waitDelayStep("wait_phys_r_closed_hood_modal", 0.6),
+            {
+                name = "verify_phys_r_closed_hood_modal_mounted",
+                fn = function(_, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not uiSys or not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() or not uiSys:IsEcuRootVisible() then
+                        return "abort", "Physical [R] press with closed hood did not mount ECU modal cleanly!"
+                    end
+                    return "done", "physical [R] press (closed hood) mounted ECU modal cleanly with 0 crash"
+                end
+            },
+            helpers.requestKeyPulseStep("phys_esc_closed_hood", "ESC"),
+            helpers.waitDelayStep("wait_phys_esc_closed_hood", 0.45),
+            {
+                name = "verify_phys_esc_closed_hood_and_dispatch_real_open_hood",
                 fn = function(ctx, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
                     local v = ctx.data.ecuVeh
                     if not uiSys or not v or not v:IsAttached() then
-                        return "abort", "Stock MaiMai or GarageUI missing after closed-hood ECU check"
+                        return "abort", "Stock MaiMai or GarageUI missing after physical R/ESC closed-hood check"
                     end
-                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
-                        return "abort", "Closed-hood ECU modal did not open!"
+                    if uiSys:IsEcuLaptopOpen() or uiSys:HasActiveEcuController() then
+                        return "abort", "Physical [ESC] did not close closed-hood ECU modal!"
                     end
-                    uiSys:CloseEcuLaptop()
                     local vc = v:GetVehicleComponent()
                     if not vc then
                         return "abort", "Missing VehicleComponent on stock MaiMai"
@@ -1336,7 +1375,7 @@ function Scenarios.build(name, helpers, params)
                     if not vc:Cb2079DispatchRealHoodEvent(true) then
                         return "abort", "Cb2079DispatchRealHoodEvent(true) failed"
                     end
-                    return "done", "closed-hood ECU modal verified & closed; dispatched real VehicleOpenHood event"
+                    return "done", "physical [ESC] closed modal cleanly; dispatched real VehicleOpenHood event"
                 end
             },
             helpers.waitDelayStep("wait_real_hood_open_no_auto_takeover", 0.85),
@@ -1389,7 +1428,7 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             {
-                name = "query_real_hood_actions_and_trigger_process_rpg_action",
+                name = "query_real_hood_actions_before_phys_r",
                 fn = function(ctx, _)
                     local v = ctx.data.ecuVeh
                     if not v then
@@ -1411,12 +1450,10 @@ function Scenarios.build(name, helpers, params)
                     if twkName ~= "Cb2079OpenEcuHood" and twkName ~= "Interactions.Cb2079OpenEcuHood" then
                         return "abort", "Unexpected hood action tweakDBName: " .. tostring(twkName)
                     end
-                    if not ecuAct:Cb2079TriggerProcessRPGAction(v) then
-                        return "abort", "Cb2079TriggerProcessRPGAction returned false"
-                    end
-                    return "done", "real GetHoodActions -> caption='Open ECU Laptop' (Choice2) -> ProcessRPGAction triggered"
+                    return "done", "real GetHoodActions -> caption='Open ECU Laptop' (Choice2); ready for physical [R]"
                 end
             },
+            helpers.requestKeyPulseStep("phys_r_open_hood", "R"),
             helpers.waitDelayStep("wait_ecu_modal_mount", 0.6),
             {
                 name = "verify_rendered_ecu_modal_state",
@@ -1569,32 +1606,16 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             helpers.waitDelayStep("wait_reopen_hood", 0.5),
+            helpers.requestKeyPulseStep("phys_r_reopen_hood", "R"),
+            helpers.waitDelayStep("wait_reopen_modal", 0.6),
             {
-                name = "retrigger_ecu_action_after_reopen",
-                fn = function(ctx, _)
-                    local v = ctx.data.ecuVeh
-                    local vc = v and v:GetVehicleComponent() or nil
-                    if not vc then
-                        return "abort", "Missing VehicleComponent on reopen"
-                    end
-                    local ecuAct = vc:Cb2079FindRealHoodEcuAction()
-                    if not ecuAct or not ecuAct:Cb2079TriggerProcessRPGAction(v) then
-                        return "abort", "Re-triggering Cb2079OpenEcuLaptopAction after reopen failed!"
-                    end
-                    return "done", "re-triggered ProcessRPGAction on second open"
-                end
-            },
-            helpers.waitDelayStep("wait_reopen_modal", 0.5),
-            {
-                name = "verify_reopen_and_cleanup_ecu",
-                fn = function(ctx, _)
+                name = "verify_reopen_and_restore_require_hood",
+                fn = function(_, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
-                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
-                    local v = ctx.data.ecuVeh
                     if not uiSys or not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
                         if stateSys then stateSys:SetHoodRequiredForEcu(false) end
-                        return "abort", "Re-open ECU modal failed (stuck token latch regression!)"
+                        return "abort", "Physical [R] reopen ECU modal failed (stuck token latch regression!)"
                     end
                     -- Restore cb2079_ecu_require_hood = OFF (0) via Tab 0 actionType=32
                     uiSys:InvokeEcuAction(32, 0, 0)
@@ -1602,13 +1623,27 @@ function Scenarios.build(name, helpers, params)
                         stateSys:SetHoodRequiredForEcu(false)
                         return "abort", "ECU actionType=32 failed to restore cb2079_ecu_require_hood = OFF!"
                     end
-                    uiSys:CloseEcuLaptop()
+                    return "done", "physical [R] reopen verified (zero stuck-token latch); restored requireHood=OFF"
+                end
+            },
+            helpers.requestKeyPulseStep("phys_esc_final_close", "ESC"),
+            helpers.waitDelayStep("wait_phys_esc_final_close", 0.45),
+            {
+                name = "verify_final_esc_close_and_cleanup_ecu",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.ecuVeh
+                    if not uiSys or uiSys:IsEcuLaptopOpen() or uiSys:HasActiveEcuController() then
+                        if uiSys then uiSys:CloseEcuLaptop() end
+                        return "abort", "Final physical [ESC] did not close reopened ECU modal!"
+                    end
                     if v and v:IsAttached() then
                         local vc = v:GetVehicleComponent()
                         if vc then vc:Cb2079DispatchRealHoodEvent(false) end
                     end
                     if stateSys then stateSys:ResetSlotCustomFacts(1) end
-                    return "done", "re-open verified (zero stuck-token latch), closed modal & dispatched VehicleCloseHood"
+                    return "done", "final physical [ESC] closed ECU cleanly & dispatched VehicleCloseHood"
                 end
             },
             helpers.waitDelayStep("wait_ecu_close_before_despawn", 0.4),

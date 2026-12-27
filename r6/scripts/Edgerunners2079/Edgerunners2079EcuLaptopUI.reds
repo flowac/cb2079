@@ -32,23 +32,49 @@ public let m_cb2079Slot: Int32;
 @addField(PopupsManager)
 private let m_cb2079EcuToken: ref<inkGameNotificationToken>;
 
+@addField(PopupsManager)
+private let m_cb2079EcuSpawnSimTime: Float;
+
+@addMethod(PopupsManager)
+private func Cb2079GetSimTimeNow() -> Float {
+    let player: ref<GameObject> = this.GetPlayerControlledObject();
+    if !IsDefined(player) {
+        return 0.0;
+    }
+    return EngineTime.ToFloat(GameInstance.GetSimTime(player.GetGame()));
+}
+
+@addMethod(PopupsManager)
+public func Cb2079IsEcuOpenOrPending() -> Bool {
+    if !IsDefined(this.m_cb2079EcuToken) {
+        return false;
+    }
+    let playerChk: ref<GameObject> = this.GetPlayerControlledObject();
+    if IsDefined(playerChk) {
+        let gi: GameInstance = playerChk.GetGame();
+        let uiChk: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+        if IsDefined(uiChk) && uiChk.HasActiveEcuController() {
+            return true;
+        }
+        let nowSim: Float = EngineTime.ToFloat(GameInstance.GetSimTime(gi));
+        let elapsed: Float = nowSim - this.m_cb2079EcuSpawnSimTime;
+        if elapsed >= 0.0 && elapsed < 2.0 {
+            return true;
+        }
+    }
+    return false;
+}
+
 @addMethod(PopupsManager)
 public func Cb2079ShowEcuLaptop(veh: ref<VehicleObject>, slot: Int32) -> Bool {
     if !IsDefined(veh) || !veh.IsAttached() {
         return false;
     }
-    // Self-healing token guard: if an orphaned/stale token exists with no live controller, clear it instead of wedging [R]
+    // Idempotent open/pending guard: never cancel a token mid-spawn (<2.0s grace window);
+    // only self-heal once >=2.0s elapsed with no live controller mounted.
     if IsDefined(this.m_cb2079EcuToken) {
-        let playerChk: ref<GameObject> = this.GetPlayerControlledObject();
-        let hasLiveCtrl: Bool = false;
-        if IsDefined(playerChk) {
-            let uiChk: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(playerChk.GetGame());
-            if IsDefined(uiChk) {
-                hasLiveCtrl = uiChk.HasActiveEcuController();
-            }
-        }
-        if hasLiveCtrl {
-            return false;
+        if this.Cb2079IsEcuOpenOrPending() {
+            return true;
         }
         this.Cb2079CloseEcuLaptop();
     }
@@ -61,6 +87,9 @@ public func Cb2079ShowEcuLaptop(veh: ref<VehicleObject>, slot: Int32) -> Bool {
     data.requiredGameState = n"inkGameState";
     data.isBlocking = true;
     data.useCursor = true;
+    data.title = "";
+    data.text = "";
+    data.isCrypted = false;
     data.m_cb2079IsEcuLaptop = true;
     data.m_cb2079Vehicle = veh;
     data.m_cb2079Slot = slot;
@@ -69,6 +98,7 @@ public func Cb2079ShowEcuLaptop(veh: ref<VehicleObject>, slot: Int32) -> Bool {
         return false;
     }
     this.m_cb2079EcuToken = tok;
+    this.m_cb2079EcuSpawnSimTime = this.Cb2079GetSimTimeNow();
     this.m_cb2079EcuToken.RegisterListener(this, n"OnCb2079EcuLaptopClosed");
     if IsDefined(this.m_cb2079EcuToken) {
         this.m_isBlockingPopupOpened = true;
@@ -81,6 +111,7 @@ public func Cb2079CloseEcuLaptop() -> Void {
     if IsDefined(this.m_cb2079EcuToken) {
         let tok: ref<inkGameNotificationToken> = this.m_cb2079EcuToken;
         this.m_cb2079EcuToken = null;
+        this.m_cb2079EcuSpawnSimTime = 0.0;
         this.m_isBlockingPopupOpened = false;
         tok.TriggerCallback(null);
     }
@@ -89,6 +120,7 @@ public func Cb2079CloseEcuLaptop() -> Void {
 @addMethod(PopupsManager)
 protected cb func OnCb2079EcuLaptopClosed(data: ref<inkGameNotificationData>) -> Bool {
     this.m_cb2079EcuToken = null;
+    this.m_cb2079EcuSpawnSimTime = 0.0;
     this.m_isBlockingPopupOpened = false;
     let player: ref<GameObject> = this.GetPlayerControlledObject();
     if IsDefined(player) {
@@ -136,6 +168,9 @@ private func HideExclusivePopUps() -> Void {
 
 @addField(ShardNotificationController)
 private let m_cb2079EcuActive: Bool;
+
+@addField(ShardNotificationController)
+private let m_cb2079AbortedNullData: Bool;
 
 @addField(ShardNotificationController)
 private let m_cb2079EcuContextPushed: Bool;
@@ -1592,7 +1627,24 @@ protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
 protected cb func OnInitialize() -> Bool {
     let initRootW: wref<inkWidget> = this.GetRootWidget();
     let data: ref<ShardReadPopupData> = IsDefined(initRootW) ? (initRootW.GetUserData(n"ShardReadPopupData") as ShardReadPopupData) : null;
-    if IsDefined(data) && data.m_cb2079IsEcuLaptop {
+    if !IsDefined(data) {
+        // Token was cancelled mid-spawn (null UserData): NEVER call wrappedMethod() (prevents 0xAA6312 NULL+0x14 in GetLocalizedText)
+        this.m_cb2079EcuActive = false;
+        this.m_cb2079AbortedNullData = true;
+        if IsDefined(initRootW) {
+            initRootW.SetVisible(false);
+        }
+        let pAbort: ref<GameObject> = this.GetPlayerControlledObject();
+        if IsDefined(pAbort) {
+            let uiAbort: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(pAbort.GetGame());
+            if IsDefined(uiAbort) && !uiAbort.HasActiveEcuController() {
+                uiAbort.NotifyEcuLaptopClosed();
+            }
+        }
+        return false;
+    }
+    this.m_cb2079AbortedNullData = false;
+    if data.m_cb2079IsEcuLaptop {
         this.m_data = data;
         this.m_cb2079EcuActive = true;
         this.m_cb2079EcuContextPushed = false;
@@ -1624,6 +1676,9 @@ protected cb func OnInitialize() -> Bool {
 
 @wrapMethod(ShardNotificationController)
 protected cb func OnPlayerAttach(playerPuppet: ref<GameObject>) -> Bool {
+    if this.m_cb2079AbortedNullData {
+        return true;
+    }
     if this.m_cb2079EcuActive {
         let player: ref<PlayerPuppet> = playerPuppet as PlayerPuppet;
         if IsDefined(player) {
@@ -1636,6 +1691,10 @@ protected cb func OnPlayerAttach(playerPuppet: ref<GameObject>) -> Bool {
 
 @wrapMethod(ShardNotificationController)
 protected cb func OnUninitialize() -> Bool {
+    if this.m_cb2079AbortedNullData {
+        this.m_cb2079AbortedNullData = false;
+        return true;
+    }
     if this.m_cb2079EcuActive {
         this.UnregisterFromGlobalInputCallback(n"OnPostOnRelease", this, n"OnRelease");
         this.Cb2079CleanupEcuSession();
@@ -1647,6 +1706,9 @@ protected cb func OnUninitialize() -> Bool {
 
 @wrapMethod(ShardNotificationController)
 protected cb func OnRelease(evt: ref<inkPointerEvent>) -> Bool {
+    if this.m_cb2079AbortedNullData {
+        return false;
+    }
     if this.m_cb2079EcuActive {
         if evt.IsAction(n"OpenPauseMenu") || evt.IsAction(n"cancel") {
             evt.Handle();
