@@ -18,9 +18,7 @@ public class Cb2079ReapplyCamberCallback extends DelayCallback {
                     garageSys.ApplyDecalsForSlotToVehicle(veh, this.slot);
                     garageSys.ApplyAeroForVehicle(veh, this.slot);
                 } else {
-                    if this.camberLevel != 0 || this.wheelOffset != 0 {
-                        garageSys.ApplyWheelStanceToVehicle(veh, this.camberLevel, this.wheelOffset);
-                    }
+                    garageSys.ApplyDualStanceForVehicle(veh, -1);
                     if this.underglowPreset > 0 {
                         garageSys.ApplyLightChannelToVehicle(veh, 3, this.underglowPreset);
                     }
@@ -90,6 +88,14 @@ public func Cb2079ApplySpinnerAngle(angleRad: Float) -> Int32 {
     if IsDefined(fr) { fr.SetLocalOrientation(qR); applied += 1; }
     let br: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_br") as IPlacedComponent;
     if IsDefined(br) { br.SetLocalOrientation(qR); applied += 1; }
+    let flb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_flb") as IPlacedComponent;
+    if IsDefined(flb) { flb.SetLocalOrientation(qL); applied += 1; }
+    let blb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_blb") as IPlacedComponent;
+    if IsDefined(blb) { blb.SetLocalOrientation(qL); applied += 1; }
+    let frb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_frb") as IPlacedComponent;
+    if IsDefined(frb) { frb.SetLocalOrientation(qR); applied += 1; }
+    let brb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_brb") as IPlacedComponent;
+    if IsDefined(brb) { brb.SetLocalOrientation(qR); applied += 1; }
     return applied;
 }
 
@@ -461,6 +467,13 @@ public func Cb2079HasCustomWheelHardware() -> Bool {
     return IsDefined(this.FindComponentByName(n"cb2079_rim_1_std_fl") as IPlacedComponent);
 }
 
+@addMethod(VehicleComponent)
+public func Cb2079HasWheelSizeHardware() -> Bool {
+    if IsDefined(this.FindComponentByName(n"cb2079_wheel_sm_fl") as IPlacedComponent) { return true; }
+    if IsDefined(this.FindComponentByName(n"cb2079_wheel_lg_fl") as IPlacedComponent) { return true; }
+    return false;
+}
+
 @addField(VehicleComponent)
 public let m_cb2079StackBaseCached: Bool;
 
@@ -715,15 +728,23 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
         count += this.Cb2079SetStockWheelsVisible(kitStockWheelOn, stockTireOn);
     }
 
-    // 2. Toggle scaled kit wheels (Style 0) & scaled normal tires (Sidewall 0)
+    // 2. Toggle scaled kit wheels (Style 0) & scaled normal tires (Sidewall 0) across 4w & 6w (_b) axles
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_fl", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_fr", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_bl", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_br", kitSmWheelOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_flb", kitSmWheelOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_frb", kitSmWheelOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_blb", kitSmWheelOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_brb", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_fl", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_fr", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_bl", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_br", smStockTireOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_flb", smStockTireOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_frb", smStockTireOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_blb", smStockTireOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_brb", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_fl", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_fr", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_bl", smStockTireOn);
@@ -733,10 +754,18 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_fr", kitLgWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_bl", kitLgWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_br", kitLgWheelOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_flb", kitLgWheelOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_frb", kitLgWheelOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_blb", kitLgWheelOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_brb", kitLgWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_fl", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_fr", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_bl", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_br", lgStockTireOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_flb", lgStockTireOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_frb", lgStockTireOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_blb", lgStockTireOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_brb", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_fl", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_fr", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_bl", lgStockTireOn);
@@ -809,6 +838,7 @@ public class Cb2079StreetTuneEntry {
     public let light1: Int32;
     public let light2: Int32;
     public let light3: Int32;
+    public let wheelSize: Int32;
     public let rimStyle: Int32;
     public let tireSidewall: Int32;
     public let spinnerStyle: Int32;
@@ -913,6 +943,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if IsDefined(this.m_spinnerFR) { c += 1; }
         if IsDefined(this.m_spinnerBL) { c += 1; }
         if IsDefined(this.m_spinnerBR) { c += 1; }
+        if IsDefined(this.m_spinnerFLB) { c += 1; }
+        if IsDefined(this.m_spinnerFRB) { c += 1; }
+        if IsDefined(this.m_spinnerBLB) { c += 1; }
+        if IsDefined(this.m_spinnerBRB) { c += 1; }
         return c;
     }
 
@@ -965,6 +999,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_spinnerFR = null;
         this.m_spinnerBL = null;
         this.m_spinnerBR = null;
+        this.m_spinnerFLB = null;
+        this.m_spinnerFRB = null;
+        this.m_spinnerBLB = null;
+        this.m_spinnerBRB = null;
         this.m_spinnerCompsBound = false;
         this.m_spinnerBasePosCached = false;
     }
@@ -1820,7 +1858,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let ugActive: Bool = false;
         let headPreset: Int32 = 0;
-        if IsDefined(stateSys) && slot >= 0 && slot <= 16 {
+        if IsDefined(stateSys) && slot >= 0 && slot <= 63 {
             let ugP: Int32 = stateSys.GetSlotLightChannel(slot, 3);
             if ugP <= 0 { ugP = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot)); }
             ugActive = ugP > 0;
@@ -1956,7 +1994,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
         if IsDefined(stateSys) {
             let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
-            if slot >= 0 && slot <= 16 {
+            if slot >= 0 && slot <= 63 {
                 wheelOffset = stateSys.GetSlotWheelOffset(slot);
             }
         }
@@ -1981,6 +2019,21 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     }
 
     public func ApplyWheelStanceToVehicleDual(veh: ref<VehicleObject>, fCamDeg: Int32, rCamDeg: Int32, fOffStep: Int32, rOffStep: Int32, fRideStep10mm: Int32, rRideStep10mm: Int32) -> Void {
+        this.ApplyWheelStanceToVehicleDualWithWheelieDelta(veh, fCamDeg, rCamDeg, fOffStep, rOffStep, fRideStep10mm, rRideStep10mm, 0.0, 0.0);
+    }
+
+    public func ApplyDualStanceForVehicleWithWheelieDelta(veh: ref<VehicleObject>, slot: Int32, wheelieFrontZ: Float, wheelieRearZ: Float) -> Void {
+        if !IsDefined(veh) { return; }
+        let fCam: Int32 = this.GetTuneFrontCamber(veh, slot);
+        let rCam: Int32 = this.GetTuneRearCamber(veh, slot);
+        let fOff: Int32 = this.GetTuneFrontOffset(veh, slot);
+        let rOff: Int32 = this.GetTuneRearOffset(veh, slot);
+        let fRide: Int32 = this.GetTuneFrontRideHeight(veh, slot);
+        let rRide: Int32 = this.GetTuneRearRideHeight(veh, slot);
+        this.ApplyWheelStanceToVehicleDualWithWheelieDelta(veh, fCam, rCam, fOff, rOff, fRide, rRide, wheelieFrontZ, wheelieRearZ);
+    }
+
+    private func ApplyWheelStanceToVehicleDualWithWheelieDelta(veh: ref<VehicleObject>, fCamDeg: Int32, rCamDeg: Int32, fOffStep: Int32, rOffStep: Int32, fRideStep10mm: Int32, rRideStep10mm: Int32, wheelieFrontZ: Float, wheelieRearZ: Float) -> Void {
         if !IsDefined(veh) {
             return;
         }
@@ -1997,42 +2050,46 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let lbOff: Vector4;
         let vRec: wref<Vehicle_Record> = TweakDBInterface.GetVehicleRecord(veh.GetRecordID());
 
-        // Front axle camber (preserve factory vRec when 0 deg)
+        // Preserve factory vRec camber base offsets across 0 deg and +-1 deg (eliminates lateral jump at 0 -> +-1)
+        if IsDefined(vRec) {
+            let rfBase: Vector3 = vRec.RightFrontCamberOffset();
+            let lfBase: Vector3 = vRec.LeftFrontCamberOffset();
+            let rbBase: Vector3 = vRec.RightBackCamberOffset();
+            let lbBase: Vector3 = vRec.LeftBackCamberOffset();
+            rfOff.X = rfBase.X; rfOff.Y = rfBase.Y; rfOff.Z = rfBase.Z;
+            lfOff.X = lfBase.X; lfOff.Y = lfBase.Y; lfOff.Z = lfBase.Z;
+            rbOff.X = rbBase.X; rbOff.Y = rbBase.Y; rbOff.Z = rbBase.Z;
+            lbOff.X = lbBase.X; lbOff.Y = lbBase.Y; lbOff.Z = lbBase.Z;
+        }
+
+        // Front axle camber (preserve factory vRec camber when 0 deg)
         if cFCam == 0 {
             if IsDefined(vRec) {
                 feat.rightFrontCamber = vRec.RightFrontCamber();
                 feat.leftFrontCamber = vRec.LeftFrontCamber();
-                let rfBase: Vector3 = vRec.RightFrontCamberOffset();
-                let lfBase: Vector3 = vRec.LeftFrontCamberOffset();
-                rfOff.X = rfBase.X; rfOff.Y = rfBase.Y; rfOff.Z = rfBase.Z;
-                lfOff.X = lfBase.X; lfOff.Y = lfBase.Y; lfOff.Z = lfBase.Z;
             }
         } else {
             let fDegF: Float = Cast<Float>(cFCam);
             feat.leftFrontCamber = -fDegF;
             feat.rightFrontCamber = fDegF;
             let fTuck: Float = ClampF(-fDegF * 0.0020, -0.05, 0.06);
-            rfOff.X = -fTuck;
-            lfOff.X = fTuck;
+            rfOff.X -= fTuck;
+            lfOff.X += fTuck;
         }
 
-        // Rear axle camber (preserve factory vRec when 0 deg)
+        // Rear axle camber (preserve factory vRec camber when 0 deg)
         if cRCam == 0 {
             if IsDefined(vRec) {
                 feat.rightBackCamber = vRec.RightBackCamber();
                 feat.leftBackCamber = vRec.LeftBackCamber();
-                let rbBase: Vector3 = vRec.RightBackCamberOffset();
-                let lbBase: Vector3 = vRec.LeftBackCamberOffset();
-                rbOff.X = rbBase.X; rbOff.Y = rbBase.Y; rbOff.Z = rbBase.Z;
-                lbOff.X = lbBase.X; lbOff.Y = lbBase.Y; lbOff.Z = lbBase.Z;
             }
         } else {
             let rDegF: Float = Cast<Float>(cRCam);
             feat.leftBackCamber = -rDegF;
             feat.rightBackCamber = rDegF;
             let rTuck: Float = ClampF(-rDegF * 0.0020, -0.05, 0.06);
-            rbOff.X = -rTuck;
-            lbOff.X = rTuck;
+            rbOff.X -= rTuck;
+            lbOff.X += rTuck;
         }
 
         // Lateral wheel spacer polarity (-1.0 -> left -X outboard, right +X outboard; 5mm/step -> -50..+100mm)
@@ -2044,36 +2101,53 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         lbOff.X += rLatDelta;
         rbOff.X -= rLatDelta;
 
-        // Live Ride Height (-250..+500mm, 10mm/step): negative lowers body (+Z wheel offset), positive lifts body (-Z wheel offset)
-        let fRideZ: Float = -Cast<Float>(cFRide) * 0.010;
-        let rRideZ: Float = -Cast<Float>(cRRide) * 0.010;
+        // True Asymmetric Front vs Rear Ride Height (Carolina Squat & Drag Rake):
+        // Pitch & lift deformation_rig as one cohesive body unit, while wheel_data cancels wheel bone shift so tires stay grounded!
+        let fLift: Float = Cast<Float>(cFRide) * 0.010;
+        let rLift: Float = Cast<Float>(cRRide) * 0.010;
+        let rig: wref<IPlacedComponent> = veh.FindComponentByName(n"deformation_rig") as IPlacedComponent;
+        if IsDefined(rig) {
+            let rigPos: Vector4;
+            let rigRot: Quaternion;
+            if cFRide == 0 && cRRide == 0 {
+                rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = 0.0; rigPos.W = 1.0;
+                rigRot.i = 0.0; rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = 1.0;
+            } else {
+                let avgLift: Float = (fLift + rLift) * 0.5;
+                let pitchRad: Float = ClampF(AtanF(fLift - rLift, 2.65), -0.28, 0.28);
+                let halfP: Float = pitchRad * 0.5;
+                rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = avgLift; rigPos.W = 1.0;
+                rigRot.i = SinF(halfP); rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = CosF(halfP);
+            }
+            rig.SetLocalTransform(rigPos, rigRot);
+        }
+
+        // Compensate wheel bones in wheel_data so tires remain planted on asphalt while body lifts/pitches
+        let fRideZ: Float = -fLift + wheelieFrontZ;
+        let rRideZ: Float = -rLift + wheelieRearZ;
         rfOff.Z += fRideZ;
         lfOff.Z += fRideZ;
         rbOff.Z += rRideZ;
         lbOff.Z += rRideZ;
 
-        // Live-preview vertical Z parity from combined rimScale * sidewallOuterMul while preserving stance
+        // Live-preview vertical Z parity from combined rimScale * sidewallOuterMul across ALL cars (beaters, slots 0..63 & street)
         let zPreview: Float = 0.0;
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-        if IsDefined(stateSys) {
-            let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
-            if slot >= 1 && slot <= 4 {
-                let targetWs: Int32 = stateSys.GetSlotWheelSize(slot);
-                let targetSw: Int32 = stateSys.GetSlotTireSidewall(slot);
-                let rimMul: Float = targetWs == 1 ? 0.85 : (targetWs == 2 ? 1.12 : 1.0);
-                let swMul: Float = targetSw == 1 ? 0.88 : (targetSw == 2 ? 1.10 : (targetSw == 3 ? 1.36 : 1.0));
-                let targetMul: Float = rimMul * swMul;
-                let spawnedClass: Int32 = stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID());
-                let spawnedMul: Float = spawnedClass == 1 ? 0.85 : (spawnedClass == 2 ? 1.12 : (spawnedClass == 3 ? 1.32 : 1.0));
-                if AbsF(targetMul - spawnedMul) > 0.01 {
-                    let rPhys: Float = 0.35;
-                    if slot == 1 { rPhys = 0.23; }
-                    else if slot == 2 { rPhys = 0.32; }
-                    else if slot == 3 { rPhys = 0.35; }
-                    else { rPhys = 0.364; }
-                    zPreview = (targetMul - spawnedMul) * rPhys;
-                }
-            }
+        let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
+        let targetWs: Int32 = this.GetTuneWheelSize(veh, slot);
+        let targetSw: Int32 = this.GetTuneTireSidewall(veh, slot);
+        let rimMul: Float = targetWs == 1 ? 0.85 : (targetWs == 2 ? 1.12 : 1.0);
+        let swMul: Float = targetSw == 1 ? 0.88 : (targetSw == 2 ? 1.10 : (targetSw == 3 ? 1.36 : 1.0));
+        let targetMul: Float = rimMul * swMul;
+        let spawnedClass: Int32 = (slot >= 1 && slot <= 4 && IsDefined(stateSys)) ? stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) : 0;
+        let spawnedMul: Float = spawnedClass == 1 ? 0.85 : (spawnedClass == 2 ? 1.12 : (spawnedClass == 3 ? 1.32 : 1.0));
+        if AbsF(targetMul - spawnedMul) > 0.01 {
+            let rPhys: Float = 0.35;
+            if slot == 1 { rPhys = 0.23; }
+            else if slot == 2 { rPhys = 0.32; }
+            else if slot == 3 { rPhys = 0.35; }
+            else if slot == 4 { rPhys = 0.364; }
+            zPreview = (targetMul - spawnedMul) * rPhys;
         }
         rfOff.Z += zPreview;
         lfOff.Z += zPreview;
@@ -2270,10 +2344,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 let stateSys0: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi0);
                 let ps0: ref<VehicleComponentPS> = veh.GetVehiclePS();
                 let hoodOpen0: Bool = IsDefined(ps0) && Equals(ps0.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Open);
-                let camberLvl0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= 16) ? stateSys0.GetSlotCamber(slot) : 0;
-                let wheelOff0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= 16) ? stateSys0.GetSlotWheelOffset(slot) : 0;
+                let camberLvl0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= 63) ? stateSys0.GetSlotCamber(slot) : 0;
+                let wheelOff0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= 63) ? stateSys0.GetSlotWheelOffset(slot) : 0;
                 let ugPreset0: Int32 = 0;
-                if IsDefined(stateSys0) && slot >= 0 && slot <= 16 {
+                if IsDefined(stateSys0) && slot >= 0 && slot <= 63 {
                     ugPreset0 = stateSys0.GetSlotLightChannel(slot, 3);
                     if ugPreset0 <= 0 {
                         ugPreset0 = stateSys0.GetFact(Cb2079Facts.SlotLightPreset(slot));
@@ -2340,7 +2414,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             let camberLvl: Int32 = 0;
             let wheelOff: Int32 = 0;
             let ugPreset: Int32 = 0;
-            if IsDefined(stateSys) && slot >= 0 && slot <= 16 {
+            if IsDefined(stateSys) && slot >= 0 && slot <= 63 {
                 camberLvl = stateSys.GetSlotCamber(slot);
                 wheelOff = stateSys.GetSlotWheelOffset(slot);
                 ugPreset = stateSys.GetSlotLightChannel(slot, 3);
@@ -2422,16 +2496,18 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         // Sync live ride height slider with preset: STOCK=0mm (0), SLAMMED=-60mm (-6), LIFTED=+110mm (+11)
         let syncedRh: Int32 = clamped == 1 ? -6 : (clamped == 2 ? 11 : 0);
         stateSys.SetSlotRideHeightMm5(slot, syncedRh);
+        if !stateSys.GetSlotAxlesUnlinked(slot) {
+            stateSys.SetSlotRearRideHeightMm5(slot, syncedRh);
+        }
 
-        // Stance and Camber are independent: preserve player's exact camber angle!
-        let curCamber: Int32 = stateSys.GetSlotCamber(slot);
+        // Stance and Camber are independent: preserve player's exact camber angle and unlinked rear!
         let curTier: Int32 = stateSys.GetSlotTier(slot);
         let curWs: Int32 = stateSys.GetSlotWheelSize(slot);
         let curSw: Int32 = stateSys.GetSlotTireSidewall(slot);
         let nextRec: String = stateSys.GetRecordStringForSlotConfig(slot, curTier, clamped, curWs, curSw);
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
         if IsDefined(liveVeh) {
-            this.ApplyWheelStanceToVehicleEx(liveVeh, curCamber, stateSys.GetSlotWheelOffset(slot), syncedRh);
+            this.ApplyDualStanceForVehicle(liveVeh, slot);
         }
         this.SwapSlotVehicleRecord(slot, nextRec, "STANCE: " + this.GetStanceDisplayName(clamped) + " - RE-SUMMON FOR RIDE HEIGHT");
         return true;
@@ -2534,11 +2610,11 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(stateSys) || !IsDefined(vc) {
             return;
         }
-        let ws: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotWheelSize(slot) : 0;
+        let ws: Int32 = stateSys.GetSlotWheelSize(slot);
         let sw: Int32 = stateSys.GetSlotTireSidewall(slot);
         let rs: Int32 = stateSys.GetSlotRimStyle(slot);
         let sp: Int32 = stateSys.GetSlotSpinnerStyle(slot);
-        if slot >= 1 && slot <= 4 || vc.Cb2079HasCustomWheelHardware() {
+        if (slot >= 1 && slot <= 4) || vc.Cb2079HasCustomWheelHardware() || vc.Cb2079HasWheelSizeHardware() {
             vc.Cb2079ApplyWheelAndSidewallEx(slot, ws, sw, rs, sp);
         }
         if sp > 0 && vc.Cb2079HasSpinnerComponents() {
@@ -2693,7 +2769,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func SetSlotWheelSizePreset(slot: Int32, wheelSize: Int32) -> Bool {
         let gi: GameInstance = this.GetGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 1 || slot > 4 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(wheelSize, 0, 2);
@@ -2710,12 +2786,14 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             if Equals(this.m_spinnerVehicle, liveVeh) {
                 this.InvalidateSpinnerComponentCache();
             }
-            this.ApplyWheelStanceToVehicle(liveVeh, stateSys.GetSlotCamber(slot), stateSys.GetSlotWheelOffset(slot));
+            this.ApplyDualStanceForVehicle(liveVeh, slot);
         }
-        let curTier: Int32 = stateSys.GetSlotTier(slot);
-        let curStance: Int32 = stateSys.GetSlotStance(slot);
-        let nextRec: String = stateSys.GetRecordStringForSlotConfig(slot, curTier, curStance, clamped, curSw);
-        this.SwapSlotVehicleRecord(slot, nextRec, "RIM SIZE: " + this.GetWheelSizeDisplayName(clamped) + " (RE-SUMMON FOR PHYSICS)");
+        if slot >= 1 && slot <= 4 {
+            let curTier: Int32 = stateSys.GetSlotTier(slot);
+            let curStance: Int32 = stateSys.GetSlotStance(slot);
+            let nextRec: String = stateSys.GetRecordStringForSlotConfig(slot, curTier, curStance, clamped, curSw);
+            this.SwapSlotVehicleRecord(slot, nextRec, "RIM SIZE: " + this.GetWheelSizeDisplayName(clamped) + " (RE-SUMMON FOR PHYSICS)");
+        }
         return true;
     }
 
@@ -2727,7 +2805,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let clamped: Int32 = Clamp(sidewall, 0, 3);
         stateSys.SetSlotTireSidewall(slot, clamped);
-        let curWs: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotWheelSize(slot) : 0;
+        let curWs: Int32 = stateSys.GetSlotWheelSize(slot);
         let curRs: Int32 = stateSys.GetSlotRimStyle(slot);
 
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
@@ -2759,7 +2837,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let clamped: Int32 = Clamp(rimStyle, 0, 8);
         stateSys.SetSlotRimStyle(slot, clamped);
         let curSw: Int32 = stateSys.GetSlotTireSidewall(slot);
-        let curWs: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotWheelSize(slot) : 0;
+        let curWs: Int32 = stateSys.GetSlotWheelSize(slot);
         let curSp: Int32 = stateSys.GetSlotSpinnerStyle(slot);
         if curSp == 0 && (clamped == 5 || clamped == 6) {
             curSp = clamped == 5 ? 1 : 2;
@@ -3053,9 +3131,12 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let clamped: Int32 = Clamp(deg, -30, 30);
         stateSys.SetSlotCamberDeg(slot, clamped);
+        if !stateSys.GetSlotAxlesUnlinked(slot) {
+            stateSys.SetSlotRearCamberDeg(slot, clamped);
+        }
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
         if IsDefined(liveVeh) {
-            this.ApplyCamberToVehicle(liveVeh, clamped);
+            this.ApplyDualStanceForVehicle(liveVeh, slot);
         }
         return true;
     }
@@ -3246,7 +3327,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             }
             i -= 1;
         }
-        while ArraySize(this.m_streetTunes) >= 24 {
+        while ArraySize(this.m_streetTunes) >= 48 {
             ArrayErase(this.m_streetTunes, 0);
         }
         let entry: ref<Cb2079StreetTuneEntry> = new Cb2079StreetTuneEntry();
@@ -3745,6 +3826,35 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return IsDefined(st) ? st.rimStyle : 0;
     }
 
+    public func GetTuneWheelSize(veh: ref<VehicleObject>, slot: Int32) -> Int32 {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotWheelSize(slot) : 0;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = this.FindStreetTune(veh);
+        return IsDefined(st) ? st.wheelSize : 0;
+    }
+
+    public func SetTuneWheelSize(veh: ref<VehicleObject>, slot: Int32, wheelSize: Int32) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            return this.SetSlotWheelSizePreset(slot, wheelSize);
+        }
+        if !IsDefined(veh) { return false; }
+        let clamped: Int32 = Clamp(wheelSize, 0, 2);
+        let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
+        st.wheelSize = clamped;
+        this.m_streetTuneRev += 1;
+        let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+        if IsDefined(vc) {
+            vc.Cb2079ApplyWheelAndSidewallEx(-1, st.wheelSize, st.tireSidewall, st.rimStyle, st.spinnerStyle);
+            if Equals(this.m_spinnerVehicle, veh) {
+                this.InvalidateSpinnerComponentCache();
+            }
+        }
+        this.ApplyDualStanceForVehicle(veh, -1);
+        return true;
+    }
+
     public func SetTuneRimStyle(veh: ref<VehicleObject>, slot: Int32, rimStyle: Int32) -> Bool {
         if slot >= 0 && slot <= 63 {
             return this.SetSlotRimStyle(slot, rimStyle);
@@ -3759,7 +3869,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_streetTuneRev += 1;
         let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
         if IsDefined(vc) {
-            vc.Cb2079ApplyWheelAndSidewallEx(-1, 0, st.tireSidewall, st.rimStyle, st.spinnerStyle);
+            vc.Cb2079ApplyWheelAndSidewallEx(-1, st.wheelSize, st.tireSidewall, st.rimStyle, st.spinnerStyle);
             if st.spinnerStyle > 0 && vc.Cb2079HasSpinnerComponents() {
                 this.InvalidateSpinnerComponentCache();
                 this.EnsureSpinnerLoopForVehicle(veh);
@@ -3767,6 +3877,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 this.StopSpinnerTickLoop();
             }
         }
+        this.ApplyDualStanceForVehicle(veh, -1);
         return true;
     }
 
@@ -3790,8 +3901,15 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_streetTuneRev += 1;
         let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
         if IsDefined(vc) {
-            vc.Cb2079ApplyWheelAndSidewallEx(-1, 0, st.tireSidewall, st.rimStyle, st.spinnerStyle);
+            vc.Cb2079ApplyWheelAndSidewallEx(-1, st.wheelSize, st.tireSidewall, st.rimStyle, st.spinnerStyle);
+            if st.spinnerStyle > 0 && vc.Cb2079HasSpinnerComponents() {
+                this.InvalidateSpinnerComponentCache();
+                this.EnsureSpinnerLoopForVehicle(veh);
+            } else if Equals(this.m_spinnerVehicle, veh) {
+                this.StopSpinnerTickLoop();
+            }
         }
+        this.ApplyDualStanceForVehicle(veh, -1);
         return true;
     }
 
@@ -3815,7 +3933,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_streetTuneRev += 1;
         let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
         if IsDefined(vc) {
-            vc.Cb2079ApplyWheelAndSidewallEx(-1, 0, st.tireSidewall, st.rimStyle, st.spinnerStyle);
+            vc.Cb2079ApplyWheelAndSidewallEx(-1, st.wheelSize, st.tireSidewall, st.rimStyle, st.spinnerStyle);
             if st.spinnerStyle > 0 && vc.Cb2079HasSpinnerComponents() {
                 this.InvalidateSpinnerComponentCache();
                 this.EnsureSpinnerLoopForVehicle(veh);
@@ -3823,6 +3941,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 this.StopSpinnerTickLoop();
             }
         }
+        this.ApplyDualStanceForVehicle(veh, -1);
         return true;
     }
 

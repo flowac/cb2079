@@ -1062,6 +1062,23 @@ try {
                 Write-Host ("  [TIER-1b WHEELS DROP] {0}: maxApp={1}, keeping all 40 aero/styling + 7 ecu/lights (total={2} <= 230)" -f $stem, $maxAppForStem, ($maxAppForStem + $comps.Count))
                 [void]$slotlessBrakePatches.Add(($stem + "_patch.ent"))
             }
+
+            # TIER-1w: Scaled Wheel Size (0.85x SMALL / 1.12x BIG) for all traffic & non-beater cars (4w +16, 6w +24, <= 230 hard gate)
+            $wsAddCount = 4 * $wheelCorners.Count
+            if (($maxAppForStem + $comps.Count + $wsAddCount) -le 230) {
+                $wsSmScale = @([Math]::Round([double]$wheelScale[0] * 0.85, 3), [Math]::Round([double]$wheelScale[1] * 0.85, 3), [Math]::Round([double]$wheelScale[2] * 0.85, 3))
+                $wsLgScale = @([Math]::Round([double]$wheelScale[0] * 1.12, 3), [Math]::Round([double]$wheelScale[1] * 1.12, 3), [Math]::Round([double]$wheelScale[2] * 1.12, 3))
+                $wsRimMesh  = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh"
+                $wsTireMesh = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
+                foreach ($wc in $wheelCorners) {
+                    . $addMesh ("cb2079_wheel_sm_" + $wc.Tag) $wsRimMesh  $wc.Slot @(0.0, 0.0, 0.0) 0.0 $wsSmScale
+                    . $addMesh ("cb2079_tire_sm_"  + $wc.Tag) $wsTireMesh $wc.Slot @(0.0, 0.0, 0.0) 0.0 $wsSmScale
+                    . $addMesh ("cb2079_wheel_lg_" + $wc.Tag) $wsRimMesh  $wc.Slot @(0.0, 0.0, 0.0) 0.0 $wsLgScale
+                    . $addMesh ("cb2079_tire_lg_"  + $wc.Tag) $wsTireMesh $wc.Slot @(0.0, 0.0, 0.0) 0.0 $wsLgScale
+                }
+            } else {
+                Write-Host ("  [TIER-1w WHEEL-SIZE DROP] {0}: maxApp={1}, patch={2}, total={3} <= 230" -f $stem, $maxAppForStem, $comps.Count, ($maxAppForStem + $comps.Count))
+            }
         }
 
         # Hard build-time budget gate: maxAppComps + patchComps <= 230 on EVERY chassis!

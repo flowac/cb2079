@@ -1048,7 +1048,8 @@ try {
         $scRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'run_scenario'; scenario = $sc; timeoutSec = $TimeoutSec } -RpcTimeoutSec ($TimeoutSec + 15) -GameProc $gameProc -RequireProcessAlive -ScreenshotOutDir $ssOutDir
         $scOk = [bool](Get-JsonProp $scRes 'ok' $false)
         $scMsg = [string](Get-JsonProp $scRes 'message' '')
-        [void]$scenarioReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg })
+        $scLogs = @(Get-JsonProp $scRes 'logs' @())
+        [void]$scenarioReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg; logs = $scLogs })
         if (-not $scOk) {
             throw ("Scenario '$sc' failed: " + $scMsg)
         }

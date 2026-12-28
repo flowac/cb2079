@@ -387,8 +387,8 @@ private func Cb2079RenderShopPage() -> Void {
         let curWheelOff: Int32 = stateSys.GetSlotWheelOffset(sel);
         let curStance: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotStance(sel) : 0;
         let curKit: Int32 = stateSys.GetSlotBodykit(sel);
-        let curWs: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotWheelSize(sel) : 0;
-        let curSw: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotTireSidewall(sel) : 0;
+        let curWs: Int32 = stateSys.GetSlotWheelSize(sel);
+        let curSw: Int32 = stateSys.GetSlotTireSidewall(sel);
         let curStockDecals: Bool = stateSys.GetSlotStockDecalsEnabled(sel);
         let curDecalStyle: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotDecalStyle(sel) : 0;
         let curDecalSize: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotDecalSize(sel) : 0;
@@ -447,15 +447,11 @@ private func Cb2079RenderShopPage() -> Void {
             this.Cb2079AddText(root, sdSum, 540.0, 305.0, 15, white);
             this.Cb2079AddButton(root, "SELECT >", 1094.0, 301.0, 144.0, 27.0, btnBg, cyan, 15, 9, 0);
 
-            // Wheel Size row
+            // Wheel Size row (ALL slots 0..63)
             this.Cb2079AddRect(root, 380.0, 334.0, 870.0, 31.0, panelBg);
             this.Cb2079AddText(root, "WHEEL SIZE", 394.0, 340.0, 15, yellow);
-            if sel >= 1 && sel <= 4 {
-                this.Cb2079AddText(root, garageSys.GetWheelSizeDisplayName(curWs), 540.0, 340.0, 15, white);
-                this.Cb2079AddButton(root, "SELECT >", 1094.0, 336.0, 144.0, 27.0, btnBg, yellow, 15, 10, 0);
-            } else {
-                this.Cb2079AddText(root, "BEATERS 1-4 ONLY", 540.0, 340.0, 14, muted);
-            }
+            this.Cb2079AddText(root, garageSys.GetWheelSizeDisplayName(curWs), 540.0, 340.0, 15, white);
+            this.Cb2079AddButton(root, "SELECT >", 1094.0, 336.0, 144.0, 27.0, btnBg, yellow, 15, 10, 0);
 
             // Tire Sidewall row
             this.Cb2079AddRect(root, 380.0, 369.0, 870.0, 31.0, panelBg);
@@ -500,7 +496,7 @@ private func Cb2079RenderShopPage() -> Void {
             else if this.m_cb2079ShopPopup == 7 { pTitle = "INTERIOR LIGHTS RGB SWATCHES"; }
             else if this.m_cb2079ShopPopup == 8 { pTitle = "UNDERGLOW NEON RGB SWATCHES"; }
             else if this.m_cb2079ShopPopup == 9 { pTitle = "DECALS & CUSTOM POSITIONING"; }
-            else if this.m_cb2079ShopPopup == 10 { pTitle = "WHEEL SIZE & TIRE PHYSICS (BEATERS 1-4)"; }
+            else if this.m_cb2079ShopPopup == 10 { pTitle = "WHEEL SIZE (SMALL / STOCK / BIG)"; }
             else if this.m_cb2079ShopPopup == 11 { pTitle = "TIRE SIDEWALL & OFF-ROAD KNOBBIES (BEATERS 1-4)"; }
 
             this.Cb2079AddText(root, pTitle, 380.0, 112.0, 19, yellow);
@@ -1008,7 +1004,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 16:
             if IsDefined(garageSys) {
-                let cVal: Int32 = Clamp(data.paramB, -20, 30);
+                let cVal: Int32 = Clamp(data.paramB, -30, 30);
                 garageSys.SetSlotCamberLevel(data.paramA, cVal);
                 this.m_cb2079ToastMsg = "CAMBER: " + garageSys.GetCamberDisplayName(cVal);
             }
@@ -1085,7 +1081,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             break;
         case 27:
-            if data.paramA >= 1 && data.paramA <= 4 && IsDefined(garageSys) {
+            if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
                 let wsVal: Int32 = Clamp(data.paramB, 0, 2);
                 garageSys.SetSlotWheelSizePreset(data.paramA, wsVal);
                 this.m_cb2079ToastMsg = "WHEEL SIZE: " + garageSys.GetWheelSizeDisplayName(wsVal);
@@ -1111,10 +1107,10 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             break;
         case 32:
-            if data.paramA >= 1 && data.paramA <= 4 && IsDefined(garageSys) {
-                let rsVal: Int32 = Clamp(data.paramB, 0, 1);
+            if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
+                let rsVal: Int32 = Clamp(data.paramB, 0, 8);
                 garageSys.SetSlotRimStyle(data.paramA, rsVal);
-                this.m_cb2079ToastMsg = "SMALL RIM STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
+                this.m_cb2079ToastMsg = "WHEEL STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
             }
             break;
         case 33:

@@ -1706,14 +1706,14 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotTuneAero(slot), 0);
     }
 
-    // Per-slot Wheel Size (0=STOCK 1.00x, 1=SMALL 0.85x, 2=LARGE 1.12x)
+    // Per-slot Wheel Size (0=STOCK 1.00x, 1=SMALL 0.85x, 2=LARGE 1.12x; ALL player slots 0..63)
     public func GetSlotWheelSize(slot: Int32) -> Int32 {
-        if slot < 1 || slot > 4 { return 0; }
+        if slot < 0 || slot > 63 { return 0; }
         return Clamp(this.GetFact(Cb2079Facts.SlotWheelSize(slot)), 0, 2);
     }
 
     public func SetSlotWheelSize(slot: Int32, wheelSize: Int32) -> Void {
-        if slot < 1 || slot > 4 { return; }
+        if slot < 0 || slot > 63 { return; }
         this.SetFact(Cb2079Facts.SlotWheelSize(slot), Clamp(wheelSize, 0, 2));
     }
 

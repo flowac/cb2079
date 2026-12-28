@@ -199,22 +199,10 @@ private let m_cb2079EcuPopup: Int32; // 0=none, 1=Paint, 2=Camber, 3=Stance, 4=B
 private let m_cb2079EditAxle: Int32; // 0=FRONT AXLE, 1=REAR AXLE (used when axles unlinked)
 
 @addField(ShardNotificationController)
-private let m_cb2079DirectStockDecalsOff: Bool;
-
-@addField(ShardNotificationController)
 private let m_cb2079EcuToast: String;
 
 @addField(ShardNotificationController)
 private let m_cb2079DirectPaint: Int32;
-
-@addField(ShardNotificationController)
-private let m_cb2079DirectCamber: Int32;
-
-@addField(ShardNotificationController)
-private let m_cb2079DirectWheelOffset: Int32;
-
-@addField(ShardNotificationController)
-private let m_cb2079DirectRideHeight: Int32;
 
 @addField(ShardNotificationController)
 private let m_cb2079DirectLight0: Int32;
@@ -827,12 +815,13 @@ private func Cb2079RenderEcuConsole() -> Void {
     let curWheelOff: Int32 = editAxle == 1 ? rWheelOff : fWheelOff;
     let curRideHeight: Int32 = editAxle == 1 ? rRideHeight : fRideHeight;
     let curStance: Int32 = isBeater ? stateSys.GetSlotStance(slot) : 0;
-    let curWs: Int32 = isBeater ? stateSys.GetSlotWheelSize(slot) : 0;
+    let curWs: Int32 = garageSys.GetTuneWheelSize(veh, slot);
     let curSw: Int32 = garageSys.GetTuneTireSidewall(veh, slot);
     let curRs: Int32 = garageSys.GetTuneRimStyle(veh, slot);
     let curSp: Int32 = garageSys.GetTuneSpinnerStyle(veh, slot);
     let curSpSpd: Int32 = garageSys.GetTuneSpinnerSpeedPct(veh, slot);
     let hasWheelHw: Bool = isBeater || (IsDefined(vcVeh) && vcVeh.Cb2079HasCustomWheelHardware());
+    let hasWheelSizeHw: Bool = isBeater || (IsDefined(vcVeh) && vcVeh.Cb2079HasWheelSizeHardware());
     let hasSpinnerHw: Bool = IsDefined(vcVeh) && vcVeh.Cb2079HasSpinnerComponents();
 
     if this.m_cb2079EcuTab == 0 {
@@ -951,6 +940,20 @@ private func Cb2079RenderEcuConsole() -> Void {
                 this.Cb2079AddButton(canvas, garageSys.GetWheelSizeDisplayName(wv), wx, curY + 15.0, 100.0, 26.0, wSel ? activeBg : btnBg, wSel ? cyan : white, 25, slot, wv);
                 if wSel { this.Cb2079AddOutline(canvas, wx, curY + 15.0, 100.0, 26.0, 2.0, cyan); }
                 wi += 1;
+            }
+            curY = 368.0;
+        } else if hasWheelSizeHw {
+            this.Cb2079AddText(canvas, "RIM SIZE (SMALL / STOCK / BIG - ALL CARS)", 20.0, curY, 12, yellow);
+            let wsOrd2: array<Int32>;
+            ArrayPush(wsOrd2, 1); ArrayPush(wsOrd2, 0); ArrayPush(wsOrd2, 2);
+            let wi2: Int32 = 0;
+            while wi2 < 3 {
+                let wv2: Int32 = wsOrd2[wi2];
+                let wx2: Float = 20.0 + Cast<Float>(wi2) * 216.0;
+                let wSel2: Bool = curWs == wv2;
+                this.Cb2079AddButton(canvas, garageSys.GetWheelSizeDisplayName(wv2), wx2, curY + 15.0, 208.0, 26.0, wSel2 ? activeBg : btnBg, wSel2 ? cyan : white, 25, slot, wv2);
+                if wSel2 { this.Cb2079AddOutline(canvas, wx2, curY + 15.0, 208.0, 26.0, 2.0, cyan); }
+                wi2 += 1;
             }
             curY = 368.0;
         }
@@ -1600,15 +1603,11 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             }
             break;
         case 8:
-            if isRegistered && IsDefined(stateSys) && IsDefined(garageSys) {
-                let curC: Int32 = stateSys.GetSlotCamber(slot);
+            if IsDefined(garageSys) {
+                let curC: Int32 = editAxle == 1 ? garageSys.GetTuneRearCamber(veh, slot) : garageSys.GetTuneFrontCamber(veh, slot);
                 let nextC: Int32 = curC == 0 ? -5 : (curC == -5 ? -10 : (curC == -10 ? -20 : 0));
-                garageSys.SetSlotCamberLevel(slot, nextC);
+                garageSys.SetTuneCamber(veh, slot, editAxle, nextC);
                 this.m_cb2079EcuToast = "CAMBER: " + garageSys.GetCamberDisplayName(nextC);
-            } else if IsDefined(garageSys) && IsDefined(veh) {
-                this.m_cb2079DirectCamber = this.m_cb2079DirectCamber == 0 ? -5 : (this.m_cb2079DirectCamber == -5 ? -10 : 0);
-                garageSys.ApplyWheelStanceToVehicle(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset);
-                this.m_cb2079EcuToast = "LIVE CAMBER: " + garageSys.GetCamberDisplayName(this.m_cb2079DirectCamber);
             }
             break;
         case 9:
@@ -1738,9 +1737,9 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             }
             break;
         case 25:
-            if slot >= 1 && slot <= 4 && IsDefined(garageSys) {
+            if IsDefined(garageSys) {
                 let wsVal: Int32 = Clamp(paramB, 0, 2);
-                if garageSys.SetSlotWheelSizePreset(slot, wsVal) {
+                if garageSys.SetTuneWheelSize(veh, slot, wsVal) {
                     this.m_cb2079EcuToast = "WHEEL SIZE: " + garageSys.GetWheelSizeDisplayName(wsVal);
                 }
             }
@@ -2025,6 +2024,7 @@ protected cb func OnInitialize() -> Bool {
         this.m_cb2079EcuContextPushed = false;
         this.m_cb2079EcuTab = 0;
         this.m_cb2079EcuPopup = 0;
+        this.m_cb2079EditAxle = 0;
         this.m_cb2079EcuToast = "";
         this.RegisterToGlobalInputCallback(n"OnPostOnRelease", this, n"OnRelease");
         let rootW: wref<inkWidget> = this.GetRootWidget();
