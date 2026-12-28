@@ -235,19 +235,49 @@ function Get-RigBoneMap {
     return $map
 }
 
+function Unbundle-ByExactNames {
+    param(
+        [string[]]$ArchivePaths,
+        [string]$OutDir,
+        [string[]]$DepotPaths,
+        [int]$ChunkSize = 25
+    )
+    if ($null -eq $DepotPaths -or $DepotPaths.Count -eq 0) { return }
+    $uniqueNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($dp in $DepotPaths) {
+        if (-not [string]::IsNullOrWhiteSpace($dp)) {
+            [void]$uniqueNames.Add([System.IO.Path]::GetFileName($dp))
+        }
+    }
+    $nameList = @($uniqueNames | Sort-Object)
+    for ($i = 0; $i -lt $nameList.Count; $i += $ChunkSize) {
+        $end = [Math]::Min($i + $ChunkSize - 1, $nameList.Count - 1)
+        $slice = @()
+        for ($j = $i; $j -le $end; $j++) {
+            $slice += [regex]::Escape($nameList[$j])
+        }
+        $rx = '(' + ($slice -join '|') + ')$'
+        foreach ($arch in $ArchivePaths) {
+            [void](Invoke-Wkit @("unbundle", $arch, "-o", $OutDir, "-r", $rx))
+        }
+    }
+}
+
 $RunId = "{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString("N").Substring(0, 8))
 $BuildWork = Join-Path $env:TEMP ("cb2079_allcars_" + $RunId)
 $UnbundleDir = Join-Path $BuildWork "unbundle"
 $JsonEntDir = Join-Path $BuildWork "json_ent"
 $JsonRigDir = Join-Path $BuildWork "json_rig"
 $JsonAppDir = Join-Path $BuildWork "json_app"
+$JsonAppScanDir = Join-Path $BuildWork "json_appscan"
+$JsonMeshDir = Join-Path $BuildWork "json_mesh"
 $PatchJsonDir = Join-Path $BuildWork "patch_json"
 $StageDir = Join-Path $BuildWork "stage"
 $PatchOutDir = Join-Path $StageDir "base\vehicles\cb2079\allcars\patches"
 $RtExtract = Join-Path $BuildWork "rt_extract"
 $RtJson = Join-Path $BuildWork "rt_json"
 
-New-Item -ItemType Directory -Path $UnbundleDir, $JsonEntDir, $JsonRigDir, $JsonAppDir, $PatchJsonDir, $PatchOutDir, $RtExtract, $RtJson -Force | Out-Null
+New-Item -ItemType Directory -Path $UnbundleDir, $JsonEntDir, $JsonRigDir, $JsonAppDir, $JsonAppScanDir, $JsonMeshDir, $PatchJsonDir, $PatchOutDir, $RtExtract, $RtJson -Force | Out-Null
 
 try {
     Write-Host "=== [1/6] Discovering all 4-6 wheel car/truck .ent files across base + ep1 ==="
@@ -343,29 +373,33 @@ try {
         [void](Invoke-Wkit @("convert", "serialize", $rigFlatDir, "-o", $JsonRigDir))
     }
 
-    # Known calibrated overrides for the 4 beaters (exact match with CarMods)
+    # Known calibrated overrides for the 4 beaters (dual Lip vs Wing rear spoiler anchors)
     $beaterOverrides = @{
         "v_standard2_makigai_maimai_01_basic_01" = @{
             WheelScale = @(0.75, 0.66, 0.66); WidthScale = 0.78
-            SplitterPos = @(0.0, 1.38, -0.34); SpoilerPos = @(0.0, -1.24, 0.16)
+            SplitterPos = @(0.0, 1.38, -0.34)
+            LipSpoilerPos = @(0.0, -1.14, 0.17); WingSpoilerPos = @(0.0, -1.04, 0.17)
             EcuPos = @(0.24, -1.04, 0.14); EcuYaw = 180.0
             Lights = @{ L = @(-0.68,0.0,-0.34); R = @(0.68,0.0,-0.34); F = @(0.0,0.76,-0.36); B = @(0.0,-0.72,-0.36); Nos = @(0.0,-1.32,-0.24); Purge = @(0.0,0.78,0.42) }
         }
         "v_standard2_thorton_galena_01__basic_01" = @{
             WheelScale = @(0.88, 0.975, 0.975); WidthScale = 0.92
-            SplitterPos = @(0.0, 2.04, -0.36); SpoilerPos = @(0.0, -1.96, 0.34)
+            SplitterPos = @(0.0, 2.04, -0.36)
+            LipSpoilerPos = @(0.0, -1.96, 0.34); WingSpoilerPos = @(0.0, -1.84, 0.34)
             EcuPos = @(-0.34, 1.58, 0.02); EcuYaw = -15.0
             Lights = @{ L = @(-0.80,0.0,-0.50); R = @(0.80,0.0,-0.50); F = @(0.0,1.35,-0.52); B = @(0.0,-1.35,-0.52); Nos = @(0.0,-2.28,-0.32); Purge = @(0.0,1.35,0.32) }
         }
         "v_standard2_archer_hella__basic_01" = @{
             WheelScale = @(0.94, 1.04, 1.04); WidthScale = 1.04
-            SplitterPos = @(0.0, 2.52, -0.40); SpoilerPos = @(0.0, -2.55, 0.24)
+            SplitterPos = @(0.0, 2.52, -0.40)
+            LipSpoilerPos = @(0.0, -2.79, 0.23); WingSpoilerPos = @(0.0, -2.63, 0.22)
             EcuPos = @(-0.44, 1.96, 0.01); EcuYaw = -15.0
             Lights = @{ L = @(-0.92,0.0,-0.58); R = @(0.92,0.0,-0.58); F = @(0.0,1.80,-0.60); B = @(0.0,-1.85,-0.60); Nos = @(0.0,-3.12,-0.42); Purge = @(0.0,1.95,0.38) }
         }
         "v_standard2_mizutani_hozuki__basic_01" = @{
             WheelScale = @(0.90, 1.02, 1.02); WidthScale = 0.98
-            SplitterPos = @(0.0, 2.15, -0.38); SpoilerPos = @(0.0, -2.08, 0.32)
+            SplitterPos = @(0.0, 2.15, -0.38)
+            LipSpoilerPos = @(0.0, -2.17, 0.30); WingSpoilerPos = @(0.0, -2.04, 0.30)
             EcuPos = @(-0.36, 1.54, 0.02); EcuYaw = -15.0
             Lights = @{ L = @(-0.88,0.0,-0.54); R = @(0.88,0.0,-0.54); F = @(0.0,1.55,-0.56); B = @(0.0,-1.45,-0.56); Nos = @(0.0,-2.42,-0.36); Purge = @(0.0,1.55,0.34) }
         }
@@ -411,6 +445,168 @@ try {
         }
         [void]$byStem[$stem].Targets.Add($item.Rel)
     }
+
+    # Pre-scan verified 4-6 wheel .ent files to collect all referenced vanilla .app files
+    Write-Host "  Pre-scanning vanilla .app references across candidate car chassis..."
+    $neededAppSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $stemAppMap = @{}
+    $scannedRimNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $scannedTireNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
+    foreach ($stem in $byStem.Keys) {
+        $grp = $byStem[$stem]
+        if (-not (Test-Path -LiteralPath $grp.PrimaryJson)) { continue }
+        $entObjTmp = Get-Content -LiteralPath $grp.PrimaryJson -Raw -Encoding UTF8 | ConvertFrom-Json
+        $rcTmp = $entObjTmp.Data.RootChunk
+        $sNamesTmp = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($chk in @($rcTmp.compiledData.Data.Chunks)) {
+            $ct = [string]$chk.'$type'
+            if ($ct -eq "entSlotComponent" -and [string]$chk.name.'$value' -eq "vehicle_slots") {
+                foreach ($sl in @($chk.slots)) { [void]$sNamesTmp.Add([string]$sl.slotName.'$value') }
+            }
+            if ($ct -in @("entPhysicalMeshComponent", "entMeshComponent", "entSkinnedMeshComponent", "entMorphTargetSkinnedMeshComponent")) {
+                if ($null -ne $chk.PSObject.Properties["parentTransform"] -and $null -ne $chk.parentTransform -and $null -ne $chk.parentTransform.PSObject.Properties["Data"] -and $null -ne $chk.parentTransform.Data) {
+                    $slN = [string]$chk.parentTransform.Data.slotName.'$value'
+                    if ($slN -match '^wheel_(front|back)_(left|right)(_b)?$') {
+                        $cnW = [string]$chk.name.'$value'
+                        if (-not [string]::IsNullOrWhiteSpace($cnW) -and $cnW -notmatch '^cb2079_') {
+                            if ($cnW -match '(tire|sidewall|_shadow|rubber|tread)') { [void]$scannedTireNames.Add($cnW) }
+                            else { [void]$scannedRimNames.Add($cnW) }
+                        }
+                    }
+                }
+            }
+        }
+        if (-not ($sNamesTmp.Contains("wheel_front_left") -and $sNamesTmp.Contains("wheel_front_right") -and $sNamesTmp.Contains("wheel_back_left") -and $sNamesTmp.Contains("wheel_back_right"))) {
+            continue
+        }
+        $appsForStem = New-Object System.Collections.ArrayList
+        foreach ($ap in @($rcTmp.appearances)) {
+            if ($null -ne $ap.PSObject.Properties["appearanceResource"] -and $null -ne $ap.appearanceResource) {
+                $apDep = [string]$ap.appearanceResource.DepotPath.'$value'
+                if ($apDep -match '\.app$') {
+                    $apNorm = $apDep.ToLowerInvariant()
+                    [void]$neededAppSet.Add($apNorm)
+                    if (-not $appsForStem.Contains($apNorm)) { [void]$appsForStem.Add($apNorm) }
+                }
+            }
+        }
+        $stemAppMap[$stem] = @($appsForStem)
+    }
+
+    Write-Host "  Unbundling & serializing $($neededAppSet.Count) vanilla .app files for wheel catalog + trunk/body mesh bounds..."
+    Unbundle-ByExactNames -ArchivePaths @($BaseAppArchive, $Ep1DataArchive) -OutDir $UnbundleDir -DepotPaths @($neededAppSet) -ChunkSize 25
+    $appScanFlatDir = Join-Path $BuildWork "appscan_flat"
+    New-Item -ItemType Directory -Path $appScanFlatDir -Force | Out-Null
+    $appJsonLookup = @{}
+    $aIdx = 0
+    foreach ($apRel in ($neededAppSet | Sort-Object)) {
+        $apFull = Join-Path $UnbundleDir $apRel
+        if (Test-Path -LiteralPath $apFull) {
+            $aIdx++
+            $flatAp = ("a{0:D3}_" -f $aIdx) + [System.IO.Path]::GetFileName($apFull)
+            Copy-Item -LiteralPath $apFull -Destination (Join-Path $appScanFlatDir $flatAp) -Force
+            $appJsonLookup[$apRel] = Join-Path $JsonAppScanDir ($flatAp + ".json")
+        }
+    }
+    if ($aIdx -gt 0) {
+        [void](Invoke-Wkit @("convert", "serialize", $appScanFlatDir, "-o", $JsonAppScanDir))
+    }
+
+    # Scan all serialized .app.json files for:
+    #   (1) Ground-truth vanilla wheel/tire/hubcap/shadow component CNames on wheel_*[_b] slots
+    #   (2) Best trunk_01 / body_01 mesh path + localTransform per .app for trunk-edge auto-calibration
+    $appRearMeshInfo = @{}
+    $neededMeshSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($apRel in $appJsonLookup.Keys) {
+        $apJsonPath = $appJsonLookup[$apRel]
+        if (-not (Test-Path -LiteralPath $apJsonPath)) { continue }
+        try {
+            $aj = Get-Content -LiteralPath $apJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $bestTrunk = $null
+            $bestBody = $null
+            foreach ($appEntry in @($aj.Data.RootChunk.appearances)) {
+                $ad = $appEntry.Data
+                if ($null -eq $ad -or $null -eq $ad.PSObject.Properties["compiledData"] -or $null -eq $ad.compiledData) { continue }
+                foreach ($ch in @($ad.compiledData.Data.Chunks)) {
+                    $ct = [string]$ch.'$type'
+                    if ($ct -notin @("entPhysicalMeshComponent", "entMeshComponent", "entSkinnedMeshComponent", "entMorphTargetSkinnedMeshComponent")) { continue }
+                    $cn = [string]$ch.name.'$value'
+                    if ([string]::IsNullOrWhiteSpace($cn) -or $cn -match '^cb2079_') { continue }
+                    $slN = ""
+                    if ($null -ne $ch.PSObject.Properties["parentTransform"] -and $null -ne $ch.parentTransform -and $null -ne $ch.parentTransform.PSObject.Properties["Data"] -and $null -ne $ch.parentTransform.Data) {
+                        $slN = [string]$ch.parentTransform.Data.slotName.'$value'
+                    }
+                    if ($slN -match '^wheel_(front|back)_(left|right)(_b)?$') {
+                        if ($cn -match '(tire|sidewall|_shadow|rubber|tread)') { [void]$scannedTireNames.Add($cn) }
+                        else { [void]$scannedRimNames.Add($cn) }
+                    }
+                    if ($null -ne $ch.PSObject.Properties["mesh"] -and $null -ne $ch.mesh) {
+                        $mDep = [string]$ch.mesh.DepotPath.'$value'
+                        if ($mDep -match '\.mesh$') {
+                            $mNorm = $mDep.ToLowerInvariant()
+                            $lx = 0.0; $ly = 0.0; $lz = 0.0
+                            if ($null -ne $ch.PSObject.Properties["localTransform"] -and $null -ne $ch.localTransform) {
+                                $lx = [double]$ch.localTransform.Position.x.Bits / 131072.0
+                                $ly = [double]$ch.localTransform.Position.y.Bits / 131072.0
+                                $lz = [double]$ch.localTransform.Position.z.Bits / 131072.0
+                            }
+                            if ($null -eq $bestTrunk -and $cn -match '^trunk(_\d+|_[a-z])?$' -and $cn -notmatch '(shadow|glass|window|light|lamp|spoiler|wing|logo|badge|decal|interior)') {
+                                $bestTrunk = @{ Mesh = $mNorm; Slot = $slN; Pos = @($lx, $ly, $lz) }
+                                [void]$neededMeshSet.Add($mNorm)
+                            } elseif ($null -eq $bestBody -and $cn -match '^body(_\d+|_[a-z])?$' -and $cn -notmatch '(shadow|glass|window|interior|damage|wreck)') {
+                                $bestBody = @{ Mesh = $mNorm; Slot = $slN; Pos = @($lx, $ly, $lz) }
+                                [void]$neededMeshSet.Add($mNorm)
+                            }
+                        }
+                    }
+                }
+            }
+            $appRearMeshInfo[$apRel] = @{ Trunk = $bestTrunk; Body = $bestBody }
+        } catch {
+            Write-Warning "Failed scanning vanilla .app JSON '$apRel': $_"
+        }
+    }
+    Write-Host "  Scanned $($appJsonLookup.Count) vanilla .apps: discovered $($scannedRimNames.Count) wheel/rim/hubcap comps, $($scannedTireNames.Count) tire/shadow comps, $($neededMeshSet.Count) trunk/body meshes."
+
+    # Unbundle & serialize unique trunk_01 / body_01 meshes to extract real boundingBox rear trunk trailing edges
+    Unbundle-ByExactNames -ArchivePaths @($BaseAppArchive, $Ep1DataArchive) -OutDir $UnbundleDir -DepotPaths @($neededMeshSet) -ChunkSize 25
+    $meshFlatDir = Join-Path $BuildWork "mesh_flat"
+    New-Item -ItemType Directory -Path $meshFlatDir -Force | Out-Null
+    $meshJsonLookup = @{}
+    $mIdx = 0
+    foreach ($mRel in ($neededMeshSet | Sort-Object)) {
+        $mFull = Join-Path $UnbundleDir $mRel
+        if (Test-Path -LiteralPath $mFull) {
+            $mIdx++
+            $flatM = ("m{0:D3}_" -f $mIdx) + [System.IO.Path]::GetFileName($mFull)
+            Copy-Item -LiteralPath $mFull -Destination (Join-Path $meshFlatDir $flatM) -Force
+            $meshJsonLookup[$mRel] = Join-Path $JsonMeshDir ($flatM + ".json")
+        }
+    }
+    if ($mIdx -gt 0) {
+        [void](Invoke-Wkit @("convert", "serialize", $meshFlatDir, "-o", $JsonMeshDir))
+    }
+    $meshBboxLookup = @{}
+    foreach ($mRel in $meshJsonLookup.Keys) {
+        $mjPath = $meshJsonLookup[$mRel]
+        if (-not (Test-Path -LiteralPath $mjPath)) { continue }
+        try {
+            $mj = Get-Content -LiteralPath $mjPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $bb = $mj.Data.RootChunk.boundingBox
+            if ($null -ne $bb -and $null -ne $bb.Min -and $null -ne $bb.Max) {
+                $meshBboxLookup[$mRel] = @{
+                    MinY = [double]$bb.Min.Y
+                    MaxY = [double]$bb.Max.Y
+                    MinZ = [double]$bb.Min.Z
+                    MaxZ = [double]$bb.Max.Z
+                }
+            }
+        } catch {
+            Write-Warning "Failed reading boundingBox from '$mRel': $_"
+        }
+    }
+    Write-Host "  Extracted boundingBox bounds from $($meshBboxLookup.Count) trunk/body meshes."
 
     foreach ($stem in $byStem.Keys) {
         $grp = $byStem[$stem]
@@ -467,17 +663,63 @@ try {
             $by = [double]$bones["bumper_front_b"][1]
             if ($by -gt $fl[1] + 0.20) { $frontY = $by + 0.18 }
         }
-        $rearY = $bl[1] - 0.72
-        if ($bones.ContainsKey("bumper_back_b")) {
-            $by = [double]$bones["bumper_back_b"][1]
-            if ($by -lt $bl[1] - 0.20) { $rearY = $by - 0.10 }
-        }
         $chinZ = $fl[2] - 0.12
-        $deckZ = $bl[2] + 0.56
+
+        # Real rear trunk trailing-edge auto-calibrator from trunk_01 / body_01 mesh boundingBox + localTransform
+        # (replaces bumper_back_b.Y - 0.10 / trunk_a.Z + 0.06; rig-bone fallback clamped relative to bl.Y / bl.Z)
+        $rearEdgeY = $bl[1] - 0.68
+        $rearEdgeZ = $bl[2] + 0.54
         if ($bones.ContainsKey("trunk_a")) {
             $tz = [double]$bones["trunk_a"][2]
-            if ($tz -gt ($bl[2] + 0.25) -and $tz -lt ($bl[2] + 0.95)) { $deckZ = $tz + 0.06 }
+            if ($tz -gt ($bl[2] + 0.25) -and $tz -lt ($bl[2] + 0.88)) { $rearEdgeZ = $tz + 0.04 }
         }
+        $resolvedFromMesh = $false
+        $stemApps = if ($stemAppMap.ContainsKey($stem)) { @($stemAppMap[$stem]) } else { @() }
+        foreach ($apRel in $stemApps) {
+            if (-not $appRearMeshInfo.ContainsKey($apRel)) { continue }
+            $info = $appRearMeshInfo[$apRel]
+            $trunkRef = $info.Trunk
+            $bodyRef  = $info.Body
+            if ($null -ne $trunkRef -and $meshBboxLookup.ContainsKey($trunkRef.Mesh)) {
+                $tbb = $meshBboxLookup[$trunkRef.Mesh]
+                $slotOff = @(0.0, 0.0, 0.0)
+                if (-not [string]::IsNullOrWhiteSpace($trunkRef.Slot) -and $bones.ContainsKey($trunkRef.Slot)) {
+                    $slotOff = $bones[$trunkRef.Slot]
+                } elseif ([string]::IsNullOrWhiteSpace($trunkRef.Slot) -and $bones.ContainsKey("_BaseWorld")) {
+                    $bw = $bones["_BaseWorld"]
+                    $slotOff = @( -([double]$bw[0]), -([double]$bw[1]), -([double]$bw[2]) )
+                }
+                $candY = [double]$slotOff[1] + [double]$trunkRef.Pos[1] + [double]$tbb.MinY
+                $candZ = [double]$slotOff[2] + [double]$trunkRef.Pos[2] + [double]$tbb.MaxZ
+                if ($candY -lt ($bl[1] - 0.15) -and $candY -gt ($bl[1] - 1.55)) {
+                    $rearEdgeY = $candY
+                    $resolvedFromMesh = $true
+                }
+                if ($candZ -gt ($bl[2] + 0.28) -and $candZ -lt ($bl[2] + 0.90)) {
+                    $rearEdgeZ = $candZ
+                }
+                if ($resolvedFromMesh) { break }
+            }
+            if (-not $resolvedFromMesh -and $null -ne $bodyRef -and $meshBboxLookup.ContainsKey($bodyRef.Mesh)) {
+                $bbb = $meshBboxLookup[$bodyRef.Mesh]
+                $slotOff = @(0.0, 0.0, 0.0)
+                if (-not [string]::IsNullOrWhiteSpace($bodyRef.Slot) -and $bones.ContainsKey($bodyRef.Slot)) {
+                    $slotOff = $bones[$bodyRef.Slot]
+                } elseif ([string]::IsNullOrWhiteSpace($bodyRef.Slot) -and $bones.ContainsKey("_BaseWorld")) {
+                    $bw = $bones["_BaseWorld"]
+                    $slotOff = @( -([double]$bw[0]), -([double]$bw[1]), -([double]$bw[2]) )
+                }
+                $candY = [double]$slotOff[1] + [double]$bodyRef.Pos[1] + [double]$bbb.MinY + 0.06
+                if ($candY -lt ($bl[1] - 0.15) -and $candY -gt ($bl[1] - 1.55)) {
+                    $rearEdgeY = $candY
+                    $resolvedFromMesh = $true
+                    break
+                }
+            }
+        }
+        $rearEdgeY = Clamp-Val $rearEdgeY ($bl[1] - 1.55) ($bl[1] - 0.15)
+        $rearEdgeZ = Clamp-Val $rearEdgeZ ($bl[2] + 0.28) ($bl[2] + 0.90)
+        $rearY = $rearEdgeY
 
         # Estimate wheel radius from BaseWorld.Z + fl.Z (vehicle root Z of wheel hub ~= R_phys)
         $rEst = 0.355
@@ -491,10 +733,11 @@ try {
         $wScaleX  = Clamp-Val ($wScaleYZ * 0.92) 0.72 1.35
         $wheelScale = @($wScaleX, $wScaleYZ, $wScaleYZ)
 
-        $splitterPos = @(0.0, $frontY, $chinZ)
-        $spoilerPos  = @(0.0, $rearY, $deckZ)
-        $ecuPos      = @(-0.30, ($fl[1] + 0.22), ($fl[2] + 0.58))
-        $ecuYaw      = -15.0
+        $splitterPos    = @(0.0, $frontY, $chinZ)
+        $lipSpoilerPos  = @(0.0, [Math]::Round($rearEdgeY + 0.04, 3), [Math]::Round($rearEdgeZ, 3))
+        $wingSpoilerPos = @(0.0, [Math]::Round($rearEdgeY + 0.16, 3), [Math]::Round($rearEdgeZ - 0.01, 3))
+        $ecuPos         = @(-0.30, ($fl[1] + 0.22), ($fl[2] + 0.58))
+        $ecuYaw         = -15.0
         if ($bones.ContainsKey("hood_a") -and [double]$bones["hood_a"][1] -lt 0.0) {
             $ecuPos = @(0.22, ($bl[1] - 0.20), ($bl[2] + 0.45))
             $ecuYaw = 180.0
@@ -512,13 +755,14 @@ try {
 
         if ($beaterOverrides.ContainsKey($stem)) {
             $ov = $beaterOverrides[$stem]
-            $wheelScale = $ov.WheelScale
-            $widthScale = $ov.WidthScale
-            $splitterPos = $ov.SplitterPos
-            $spoilerPos = $ov.SpoilerPos
-            $ecuPos = $ov.EcuPos
-            $ecuYaw = $ov.EcuYaw
-            $lightsCfg = $ov.Lights
+            $wheelScale     = $ov.WheelScale
+            $widthScale     = $ov.WidthScale
+            $splitterPos    = $ov.SplitterPos
+            $lipSpoilerPos  = $ov.LipSpoilerPos
+            $wingSpoilerPos = $ov.WingSpoilerPos
+            $ecuPos         = $ov.EcuPos
+            $ecuYaw         = $ov.EcuYaw
+            $lightsCfg      = $ov.Lights
         }
 
         $isBeater = $beaterOverrides.ContainsKey($stem)
@@ -567,13 +811,14 @@ try {
             $cIdx++
         }
 
-        # 1. Always inject 4 Front Splitters + 7 Rear Spoilers (unit 1.80m scaled by widthScale)
+        # 1. Always inject 4 Front Splitters + 7 Rear Spoilers (Lip #1/#6 on trailing edge, Wing #2..5/#7 on flat deck)
         $aeroScale = @($widthScale, $widthScale, $widthScale)
         for ($s = 1; $s -le 4; $s++) {
             . $addMesh ("cb2079_splitter_" + $s) ("base\vehicles\cb2079\aero\cb2079_splitter_" + $s + ".mesh") "Base" $splitterPos 0.0 $aeroScale
         }
         for ($s = 1; $s -le 7; $s++) {
-            . $addMesh ("cb2079_spoiler_" + $s) ("base\vehicles\cb2079\aero\cb2079_spoiler_" + $s + ".mesh") "Base" $spoilerPos 0.0 $aeroScale
+            $targetSpoilerPos = if ($s -eq 1 -or $s -eq 6) { $lipSpoilerPos } else { $wingSpoilerPos }
+            . $addMesh ("cb2079_spoiler_" + $s) ("base\vehicles\cb2079\aero\cb2079_spoiler_" + $s + ".mesh") "Base" $targetSpoilerPos 0.0 $aeroScale
         }
 
         # 2. Inject ECU laptop + 6 lights + universal std wheels/sidewalls/spinners on all non-beater cars
@@ -699,9 +944,13 @@ try {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($OutXlPath, ($xlLines -join "`r`n") + "`r`n", $utf8NoBom)
 
-    Write-Host "=== [5/6] Generating Edgerunners2079StockWheelCatalog.reds (Complete Vanilla 4w/6w Rim & Tire Matrix) ==="
+    Write-Host "=== [5/6] Generating Edgerunners2079StockWheelCatalog.reds (Ground-Truth Scanned + Fallback 4w/6w Matrix) ==="
     $rimNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $tireNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    # Merge all ground-truth component names discovered from vanilla .app / .ent wheel_*[_b] slots
+    foreach ($sr in $scannedRimNames) { [void]$rimNames.Add($sr) }
+    foreach ($st in $scannedTireNames) { [void]$tireNames.Add($st) }
+    # Merge static fallback matrix for complete coverage
     $corners4 = @("fl", "fr", "bl", "br")
     foreach ($c in $corners4) {
         foreach ($n in @("01", "02", "03", "04")) {
@@ -791,7 +1040,10 @@ try {
             throw "RT structure fail in $($jf.Name): comps=$($compsArr.Count) chunks=$($chunksArr.Count) cruidDict=$cruidCount"
         }
         $entBaseName = $jf.Name -replace '\.json$', ''
+        $entStem = $entBaseName -replace '_patch\.ent$', ''
         $isSlotless = $slotlessBrakePatches.Contains($entBaseName)
+        $spoilerPosY = @{}
+        $spoilerPosZ = @{}
         for ($i = 0; $i -lt $compsArr.Count; $i++) {
             $ch = $chunksArr[$i + 1]
             $cn = [string]$ch.name.'$value'
@@ -811,12 +1063,38 @@ try {
                 if ([string]$ch.LODMode -ne "AlwaysVisible" -or [int]$ch.forceLODLevel -ne 0 -or [int]$ch.autoHideDistance -lt 80) {
                     throw "LOD guard fail in $($jf.Name)::$cn"
                 }
+                if ($cn -match '^cb2079_spoiler_([1-7])$') {
+                    $spoilerPosY[$cn] = [int]$ch.localTransform.Position.y.Bits
+                    $spoilerPosZ[$cn] = [int]$ch.localTransform.Position.z.Bits
+                }
                 if ($isSlotless -and $null -ne $ch.parentTransform -and $null -ne $ch.parentTransform.Data) {
                     $sn = [string]$ch.parentTransform.Data.slotName.'$value'
                     if ($sn -match '^brake_') {
                         throw "Brake slot guard fail: $sn bound on slotless chassis $($jf.Name)"
                     }
                 }
+            }
+        }
+        # Assert LipSpoilerPos.Y < WingSpoilerPos.Y on every patched chassis
+        if (-not ($spoilerPosY.ContainsKey("cb2079_spoiler_1") -and $spoilerPosY.ContainsKey("cb2079_spoiler_6") -and $spoilerPosY.ContainsKey("cb2079_spoiler_7"))) {
+            throw "Missing spoiler components in $($jf.Name)"
+        }
+        $lipYBits = $spoilerPosY["cb2079_spoiler_6"]
+        $wingYBits = $spoilerPosY["cb2079_spoiler_7"]
+        if ($spoilerPosY["cb2079_spoiler_1"] -ne $lipYBits) {
+            throw "Spoiler #1 and #6 LipSpoilerPos.Y mismatch in $($jf.Name)"
+        }
+        if ($lipYBits -ge $wingYBits) {
+            throw "Spoiler anchor guard fail in $($jf.Name): LipSpoilerPos.Y ($lipYBits) must be < WingSpoilerPos.Y ($wingYBits)"
+        }
+        if ($beaterOverrides.ContainsKey($entStem)) {
+            $expOv = $beaterOverrides[$entStem]
+            $expLipY  = Meters-ToBits $expOv.LipSpoilerPos[1]
+            $expLipZ  = Meters-ToBits $expOv.LipSpoilerPos[2]
+            $expWingY = Meters-ToBits $expOv.WingSpoilerPos[1]
+            $expWingZ = Meters-ToBits $expOv.WingSpoilerPos[2]
+            if ($lipYBits -ne $expLipY -or $spoilerPosZ["cb2079_spoiler_6"] -ne $expLipZ -or $wingYBits -ne $expWingY -or $spoilerPosZ["cb2079_spoiler_7"] -ne $expWingZ) {
+                throw "Beater spoiler coord mismatch in $($jf.Name): got lip=($lipYBits,$($spoilerPosZ['cb2079_spoiler_6'])) wing=($wingYBits,$($spoilerPosZ['cb2079_spoiler_7']))"
             }
         }
     }

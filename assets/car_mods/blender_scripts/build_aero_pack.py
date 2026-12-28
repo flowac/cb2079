@@ -254,6 +254,23 @@ def build_spoiler_1(mats):
     return finalize_mesh_object("cb2079_spoiler_1", bm, mats[:2], paint_mat_idx=-1)
 
 
+def add_spoiler_endplates(bm, ep_pts, x_center, thickness_x, mat_idx=0, label="spoiler"):
+    """Validate 4-vert rect/trapezoid endplate + zero X poke-through, then extrude both sides."""
+    assert len(ep_pts) == 4, f"{label}: endplate must have exactly 4 vertices (got {len(ep_pts)})"
+    ep_inner_x = x_center - 0.5 * thickness_x
+    ep_outer_x = x_center + 0.5 * thickness_x
+    max_inner = ep_inner_x + 0.002
+    max_outer = ep_outer_x - 0.008
+    for v in bm.verts:
+        ax = abs(v.co.x)
+        assert ax <= max_inner and ax <= max_outer, (
+            f"{label}: non-endplate vertex X={v.co.x:.4f} pokes past endplate "
+            f"(inner={ep_inner_x:.4f}, outer={ep_outer_x:.4f})"
+        )
+    for sx in (-1.0, 1.0):
+        add_extruded_plate_x(bm, sx * x_center, thickness_x, ep_pts, mat_idx=mat_idx)
+
+
 def build_spoiler_2(mats):
     """2 = Street Low Wing: low-slung curved street wing on twin carbon pedestals."""
     bm = bmesh.new()
@@ -264,9 +281,9 @@ def build_spoiler_2(mats):
         leg = [(-0.11, 0.0), (0.07, 0.0), (0.03, 0.14), (-0.09, 0.14)]
         add_extruded_plate_x(bm, sx * 0.56, 0.028, leg, mat_idx=0)
         add_box(bm, (sx * 0.56, -0.02, 0.008), (0.07, 0.20, 0.016), mat_idx=1, bevel=0.003, bevel_segs=1)
-        # Compact side endplate
-        ep = [(-0.20, 0.09), (0.08, 0.08), (0.06, 0.21), (-0.19, 0.23)]
-        add_extruded_plate_x(bm, sx * 0.885, 0.016, ep, mat_idx=0)
+    # Compact 4-vert trapezoid side endplates
+    ep = [(-0.20, 0.09), (0.08, 0.08), (0.06, 0.21), (-0.19, 0.23)]
+    add_spoiler_endplates(bm, ep, x_center=0.892, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_2")
     return finalize_mesh_object("cb2079_spoiler_2", bm, mats[:2], paint_mat_idx=-1)
 
 
@@ -281,9 +298,9 @@ def build_spoiler_3(mats):
         add_extruded_plate_x(bm, sx * 0.48, 0.020, up, mat_idx=1)
         # Deck mount plate
         add_box(bm, (sx * 0.48, 0.0, 0.009), (0.08, 0.22, 0.018), mat_idx=1, bevel=0.003, bevel_segs=1)
-        # Large motorsport carbon endplate
-        ep = [(-0.28, 0.24), (0.08, 0.22), (0.06, 0.44), (-0.27, 0.47)]
-        add_extruded_plate_x(bm, sx * 0.905, 0.016, ep, mat_idx=0)
+    # Motorsport 4-vert trapezoid carbon endplates
+    ep = [(-0.28, 0.24), (0.08, 0.22), (0.06, 0.44), (-0.27, 0.47)]
+    add_spoiler_endplates(bm, ep, x_center=0.912, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_3")
     return finalize_mesh_object("cb2079_spoiler_3", bm, mats[:2], paint_mat_idx=-1)
 
 
@@ -304,16 +321,16 @@ def build_spoiler_4(mats):
         ]
         add_extruded_plate_x(bm, sx * 0.44, 0.020, sn, mat_idx=1)
         add_box(bm, (sx * 0.44, 0.0, 0.010), (0.08, 0.20, 0.020), mat_idx=1, bevel=0.003, bevel_segs=1)
-        # Sculpted swan-neck endplate
-        ep = [(-0.32, 0.30), (0.10, 0.28), (0.07, 0.52), (-0.31, 0.56)]
-        add_extruded_plate_x(bm, sx * 0.925, 0.016, ep, mat_idx=0)
     # Cross tie bar
     add_box(bm, (0.0, 0.02, 0.22), (0.88, 0.018, 0.018), mat_idx=1, bevel=0.002, bevel_segs=1)
+    # Crisp 4-vert trapezoid swan-neck endplates
+    ep = [(-0.32, 0.30), (0.10, 0.28), (0.07, 0.52), (-0.31, 0.56)]
+    add_spoiler_endplates(bm, ep, x_center=0.932, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_4")
     return finalize_mesh_object("cb2079_spoiler_4", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_spoiler_5(mats):
-    """5 = Cyber Split Aero: twin-blade gullwing with center cutout, V-struts & faceted endplates."""
+    """5 = Cyber Split Aero: twin-blade gullwing with center cutout, V-struts & 4-vert raked endplates."""
     bm = bmesh.new()
     # Left & right split main wings with center aero channel
     add_lofted_wing(bm, span_half=0.90, chord=0.28, thickness=0.042, camber=0.022,
@@ -327,36 +344,36 @@ def build_spoiler_5(mats):
         add_rod(bm, (sx * 0.22, 0.02, 0.01), (sx * 0.34, -0.06, 0.27), 0.014, mat_idx=1, segments=12)
         add_rod(bm, (sx * 0.52, 0.00, 0.01), (sx * 0.42, -0.08, 0.27), 0.014, mat_idx=1, segments=12)
         add_box(bm, (sx * 0.37, 0.01, 0.009), (0.36, 0.14, 0.018), mat_idx=1, bevel=0.003, bevel_segs=1)
-        # Aggressive faceted cyber endplate
-        ep = [(-0.30, 0.18), (0.08, 0.15), (0.12, 0.28), (0.04, 0.42), (-0.28, 0.45), (-0.34, 0.30)]
-        add_extruded_plate_x(bm, sx * 0.905, 0.018, ep, mat_idx=0)
+    # Crisp 4-vert raked trapezoid cyber endplates
+    ep = [(-0.30, 0.16), (0.10, 0.14), (0.05, 0.42), (-0.32, 0.45)]
+    add_spoiler_endplates(bm, ep, x_center=0.912, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_5")
     return finalize_mesh_object("cb2079_spoiler_5", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_spoiler_6(mats):
-    """6 = NASCAR Wicker Bill: steep bolt-on carbon blade + raised smoked acrylic wicker tab + bolts & rods."""
+    """6 = NASCAR Wicker Bill: steep bolt-on carbon blade + smooth sweeping smoked acrylic wicker tab + bolts & rods."""
     bm = bmesh.new()
     # Deck base mounting lip
     add_box(bm, (0.0, 0.03, 0.014), (1.76, 0.14, 0.028), mat_idx=0, bevel=0.005, bevel_segs=2)
 
-    # Steep lower matte carbon spoiler blade (curved slightly across width, pitched back -52 deg)
-    n_seg = 24
+    # Steep lower matte carbon spoiler blade + smooth continuous C1-sweeping upper smoked acrylic wicker tab
+    n_seg = 48
     span_half = 0.89
-    blade_h = 0.155
+    blade_h = 0.150
     blade_t = 0.022
-    pitch_rad = math.radians(-52.0)  # tilted back toward -Y, high trailing edge!
-    # Build lower carbon blade + upper smoked acrylic wicker tab
-    def add_curved_blade(z_lo, z_hi, y_off, thick, mat_i, center_dip=0.0):
+    rake_tan = math.tan(math.radians(32.0))
+
+    def add_curved_blade(z_lo, z_hi, y_off, thick, mat_i, end_taper=0.0, crown_arch=0.0):
         rings = []
         for i in range(n_seg + 1):
             u = -1.0 + 2.0 * (i / n_seg)
             x = u * span_half
-            curve_y = 0.045 * (u * u)  # wraps slightly forward at edges
-            dip = center_dip * math.exp(-((u / 0.24) ** 2))
-            zh = z_hi - dip
-            # Local coords along blade height h from z_lo to zh, tilted rearward by pitch
-            dy_lo = -z_lo * math.tan(math.radians(32.0))
-            dy_hi = -zh * math.tan(math.radians(32.0))
+            u2 = u * u
+            curve_y = 0.045 * u2  # wraps smoothly forward at outer edges (C-inf across u=0)
+            # Smooth continuous sweeping NASCAR contour (C-inf across u=0, zero center dip/notch)
+            zh = z_hi + crown_arch * (1.0 - u2) - end_taper * (u2 * u2)
+            dy_lo = -z_lo * rake_tan
+            dy_hi = -zh * rake_tan
             v0 = bm.verts.new((x, y_off + curve_y + dy_lo + 0.5 * thick, z_lo))
             v1 = bm.verts.new((x, y_off + curve_y + dy_hi + 0.5 * thick, zh))
             v2 = bm.verts.new((x, y_off + curve_y + dy_hi - 0.5 * thick, zh))
@@ -372,9 +389,9 @@ def build_spoiler_6(mats):
         bm.faces.new(rings[-1]).material_index = mat_i
 
     # Lower carbon blade (mat 0)
-    add_curved_blade(0.010, blade_h, -0.020, blade_t, mat_i=0, center_dip=0.0)
-    # Upper smoked acrylic wicker bill extension bolted to rear face (mat 2), taller with NASCAR center cutout
-    add_curved_blade(0.075, 0.235, -0.036, 0.012, mat_i=2, center_dip=0.038)
+    add_curved_blade(0.010, blade_h, -0.020, blade_t, mat_i=0, end_taper=0.012, crown_arch=0.006)
+    # Upper smoked acrylic wicker bill extension bolted to rear face (mat 2), smooth sweeping contour
+    add_curved_blade(0.075, 0.212, -0.036, 0.012, mat_i=2, end_taper=0.014, crown_arch=0.022)
 
     # 7 brushed titanium hex bolt heads + washers along the wicker bill seam
     for k in range(-3, 4):
@@ -382,7 +399,7 @@ def build_spoiler_6(mats):
         bx = u * span_half
         curve_y = 0.045 * (u * u)
         bz = 0.125
-        by = -0.045 + curve_y - bz * math.tan(math.radians(32.0))
+        by = -0.045 + curve_y - bz * rake_tan
         add_cyl(bm, (bx, by, bz), 0.012, 0.012, 0.016, segments=6, mat_idx=1,
                 rot_euler=(math.radians(58.0), 0.0, 0.0))
 
@@ -395,26 +412,16 @@ def build_spoiler_6(mats):
 
 
 def build_spoiler_7(mats):
-    """7 = CLK GTR Massive Rear Wing: huge full-width Le Mans GT1 low-slung wing + wrap-down endplates."""
+    """7 = CLK GTR Massive Rear Wing: full-width Le Mans GT1 low-slung wing + crisp 4-vert trapezoid endplates."""
     bm = bmesh.new()
-    # Massive full-width GT1 mainplane (1.92m wide, 0.38m chord, low-slung Z=0.25m, -10 deg downforce pitch)
-    add_lofted_wing(bm, span_half=0.95, chord=0.38, thickness=0.056, camber=0.030,
+    # Massive full-width GT1 mainplane seated strictly inside endplate inner faces (span_half=0.945 <= 0.944+0.002)
+    add_lofted_wing(bm, span_half=0.945, chord=0.38, thickness=0.056, camber=0.030,
                     aoa_deg=-10.0, z_center=0.245, y_center=-0.16, sweep_y=0.015, arch_z=0.008, mat_idx=0)
-    # Full-width Gurney flap along trailing edge
+    # Full-width Gurney flap along trailing edge (half-width 0.940 strictly inside endplate inner faces)
     add_box(bm, (0.0, -0.345, 0.288), (1.88, 0.016, 0.026), mat_idx=1,
             rot_euler=(math.radians(-10.0), 0.0, 0.0), bevel=0.002, bevel_segs=1)
 
-    # HUGE contoured Le Mans GT1 side endplates wrapping DOWN toward the rear quarters (Z=-0.12 to +0.36)
     for sx in (-1.0, 1.0):
-        ep = [
-            (-0.42, -0.10), (-0.12, -0.13), (0.06, -0.04),
-            (0.12, 0.14), (0.08, 0.32), (-0.12, 0.36),
-            (-0.40, 0.36), (-0.45, 0.18),
-        ]
-        add_extruded_plate_x(bm, sx * 0.955, 0.024, ep, mat_idx=0)
-        # Titanium leading-edge aero trim strip on outer endplate
-        add_box(bm, (sx * 0.968, -0.15, 0.24), (0.008, 0.44, 0.022), mat_idx=1, bevel=0.002, bevel_segs=1)
-
         # Twin beefy inboard GT1 pylon stanchions
         pylon = [(-0.22, -0.02), (0.04, -0.02), (0.00, 0.24), (-0.24, 0.24)]
         add_extruded_plate_x(bm, sx * 0.46, 0.034, pylon, mat_idx=0)
@@ -423,6 +430,10 @@ def build_spoiler_7(mats):
     # Center Le Mans shark-fin stabilizer under mainplane
     cfin = [(-0.26, 0.0), (0.02, 0.0), (-0.02, 0.23), (-0.24, 0.23)]
     add_extruded_plate_x(bm, 0.0, 0.022, cfin, mat_idx=0)
+
+    # Crisp 4-vert motorsport trapezoid endplates (zero exterior strip, zero X poke-through, no lower skirt)
+    ep = [(-0.42, 0.12), (0.10, 0.10), (0.06, 0.36), (-0.40, 0.39)]
+    add_spoiler_endplates(bm, ep, x_center=0.956, thickness_x=0.024, mat_idx=0, label="cb2079_spoiler_7")
     return finalize_mesh_object("cb2079_spoiler_7", bm, mats[:2], paint_mat_idx=-1)
 
 
@@ -566,18 +577,19 @@ def main():
     sp_views = [(o, (1.65, 1.85, 0.85), (0.0, 0.08, 0.05), 42.0) for o in splitters]
     render_grid(sp_views, os.path.join(samples_dir, "aero_pack_splitters.png"), cols=2, rows=2, res_x=640, res_y=400, samples=20)
 
-    # Render Spoilers 4x2 QA grid (spoilers 1..7 + CLK GTR side/rear closeup in slot 8)
+    # Render Spoilers 3x3 QA grid (spoilers 1..7 + pure side-profile close-ups of #6 Wicker Bill and #7 CLK GTR)
     sl_views = [
         (spoilers[0], (1.75, -1.75, 0.95), (0.0, -0.05, 0.08), 42.0),
         (spoilers[1], (1.75, -1.75, 1.00), (0.0, -0.06, 0.14), 42.0),
         (spoilers[2], (1.85, -1.85, 1.10), (0.0, -0.08, 0.24), 42.0),
         (spoilers[3], (1.90, -1.90, 1.20), (0.0, -0.10, 0.28), 42.0),
         (spoilers[4], (1.85, -1.85, 1.10), (0.0, -0.08, 0.22), 42.0),
-        (spoilers[5], (1.70, -1.75, 0.95), (0.0, -0.06, 0.12), 42.0),  # NASCAR Wicker Bill
-        (spoilers[6], (2.10, -2.05, 1.05), (0.0, -0.14, 0.16), 40.0),  # CLK GTR Massive Wing
-        (spoilers[6], (2.30, -0.25, 0.35), (0.0, -0.14, 0.14), 45.0),  # CLK GTR Side Profile
+        (spoilers[5], (1.70, -1.75, 0.95), (0.0, -0.06, 0.12), 42.0),  # #6 NASCAR Wicker Bill 3/4
+        (spoilers[6], (2.10, -2.05, 1.05), (0.0, -0.14, 0.18), 40.0),  # #7 CLK GTR Massive Wing 3/4
+        (spoilers[5], (2.15, -0.05, 0.14), (0.0, -0.05, 0.13), 50.0),  # #6 Wicker Bill Pure Side Profile
+        (spoilers[6], (2.35, -0.15, 0.22), (0.0, -0.15, 0.21), 48.0),  # #7 CLK GTR Pure Side Profile
     ]
-    render_grid(sl_views, os.path.join(samples_dir, "aero_pack_spoilers.png"), cols=4, rows=2, res_x=400, res_y=360, samples=18)
+    render_grid(sl_views, os.path.join(samples_dir, "aero_pack_spoilers.png"), cols=3, rows=3, res_x=420, res_y=320, samples=18)
     print("[DONE] Built 11 aero GLBs + 2 QA render PNGs.")
 
 

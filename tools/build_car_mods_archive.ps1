@@ -1837,9 +1837,9 @@ try {
             SwapTireShadowDepot = $QuartzTireShadowDepot
             CleanRearBumper = @{ Comp = "bumper_b_01"; Mesh = "base\vehicles\standard\v_standard2_archer_hella\entities\meshes\v_standard2_archer_hella__ext01_bumper_b_01.mesh"; App = "police_02" }
             WheelScale = @(0.94, 1.04, 1.04)
-            StockPosBits = 5898
+            StockPosBits = 0
             WidePosBits = -1966
-            SpinnerPosBits = @{ fl = @(8520, 0, 0); fr = @(-8520, 0, 0); bl = @(-2097, 0, 0); br = @(2097, 0, 0) }
+            SpinnerPosBits = @{ fl = @(2622, 0, 0); fr = @(-2622, 0, 0); bl = @(-7995, 0, 0); br = @(7995, 0, 0) }
             DisableComps = @()
             EcuPlacement = @{ Pos = @(-0.44, 1.96, 0.01); Yaw = -15.0 }
             LightLayout = @{

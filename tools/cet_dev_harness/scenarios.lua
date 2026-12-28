@@ -6212,16 +6212,25 @@ function Scenarios.build(name, helpers, params)
                     if not cRimFl or not cRimFl:IsEnabled() or not cRimFlb or not cRimFlb:IsEnabled() or not cKnobFlb or not cKnobFlb:IsEnabled() then
                         return "abort", "Alvarado 6w custom rims/knobbies not enabled on both front axles!"
                     end
+                    -- Assert vanilla wheel/tire comps disabled across Alvarado's 6 wheels
+                    local alvCheck = { "wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_fl_b", "wheel_01_fr_b", "wheel_01_bl_a", "wheel_01_br_a", "tire_01_fl_a", "tire_01_fr_a", "tire_01_fl_b", "tire_01_fr_b", "tire_01_bl_a", "tire_01_br_a" }
+                    for _, cn in ipairs(alvCheck) do
+                        local vcComp = v:FindComponentByName(CName.new(cn))
+                        if vcComp and vcComp:IsEnabled() then
+                            return "abort", "Alvarado vanilla wheel/tire comp still enabled: " .. cn
+                        end
+                    end
 
+                    -- Tight side-3/4 close-up showing all 3 right-side wheels (fr, frb, br) + Splitter #4 + CLK GTR #7
                     local vp = v:GetWorldPosition()
                     local vf = v:GetWorldForward()
                     local vr = v:GetWorldRight()
-                    local cx = vp.x + vf.x * 5.2 + vr.x * 4.0
-                    local cy = vp.y + vf.y * 5.2 + vr.y * 4.0
+                    local cx = vp.x + vf.x * 2.4 + vr.x * 4.6
+                    local cy = vp.y + vf.y * 2.4 + vr.y * 4.6
                     local yawDeg = math.deg(math.atan2(-(vp.x - cx), vp.y - cy))
                     Game.GetTeleportationFacility():Teleport(
                         pl,
-                        Vector4.new(cx, cy, vp.z + 0.55, 1.0),
+                        Vector4.new(cx, cy, vp.z + 0.35, 1.0),
                         EulerAngles.new(0.0, 0.0, yawDeg)
                     )
                     return "done", string.format("Alvarado 6w dynamic slot #%d: DUB rims + knobbies + rev spinner + Splitter #4 + CLK GTR Wing #7 PASS", alvSlot)
@@ -6332,7 +6341,14 @@ function Scenarios.build(name, helpers, params)
                     if not cR1 or not cR1:IsEnabled() or not cSw2 or not cSw2:IsEnabled() then
                         return "abort", "Hella TE37 rim or Thick sidewall toggle failed"
                     end
-                    return "done", "Applied TE37/Thick + staggered dual-axle rake & camber to Hella"
+                    local hellaVan = { "wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a", "tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a", "tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_01_bl_a_shadow", "tire_01_br_a_shadow" }
+                    for _, cn in ipairs(hellaVan) do
+                        local hc = v:FindComponentByName(CName.new(cn))
+                        if hc and hc:IsEnabled() then
+                            return "abort", "Hella vanilla wheel/tire comp still enabled: " .. cn
+                        end
+                    end
+                    return "done", "Applied TE37/Thick + staggered dual-axle rake & camber to Hella (vanilla wheels hidden)"
                 end
             },
             {
@@ -6349,15 +6365,16 @@ function Scenarios.build(name, helpers, params)
                     if not cSp or not cSp:IsEnabled() or not cSl or not cSl:IsEnabled() then
                         return "abort", "Hella Splitter #2 or Spoiler #6 (NASCAR Wicker Bill) not enabled!"
                     end
+                    -- Rear-3/4 view of Wicker Bill #6 + TE37 + Thick tires
                     local vp = v:GetWorldPosition()
                     local vf = v:GetWorldForward()
                     local vr = v:GetWorldRight()
-                    local cx = vp.x - vf.x * 4.8 + vr.x * 3.2
-                    local cy = vp.y - vf.y * 4.8 + vr.y * 3.2
+                    local cx = vp.x - vf.x * 4.4 + vr.x * 2.9
+                    local cy = vp.y - vf.y * 4.4 + vr.y * 2.9
                     local yawDeg = math.deg(math.atan2(-(vp.x - cx), vp.y - cy))
                     Game.GetTeleportationFacility():Teleport(
                         pl,
-                        Vector4.new(cx, cy, vp.z + 0.50, 1.0),
+                        Vector4.new(cx, cy, vp.z + 0.45, 1.0),
                         EulerAngles.new(0.0, 0.0, yawDeg)
                     )
                     return "done", "Beater Hella Splitter #2 + NASCAR Wicker Bill #6 PASS"
@@ -6368,16 +6385,47 @@ function Scenarios.build(name, helpers, params)
                 timeoutSec = 5.0,
                 fn = function(ctx, _)
                     if ctx.stepElapsed < 0.6 then return "wait" end
-                    return "done", "Settled for Wicker Bill screenshot"
+                    return "done", "Settled for Wicker Bill rear-3/4 screenshot"
                 end
             },
             helpers.requestScreenshotStep(name, "allcars_beater_wicker_bill_rake", { requireCapture = true }),
             {
-                name = "switch_hella_clkgtr_and_ecu_ui",
-                timeoutSec = 6.0,
+                name = "position_hella_side_profile_wicker",
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.hellaVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    -- Pure side-profile close-up of Hella (Wicker Bill #6 + TE37 + Thick tires)
+                    local vp = v:GetWorldPosition()
+                    local vf = v:GetWorldForward()
+                    local vr = v:GetWorldRight()
+                    local tx = vp.x - vf.x * 0.5
+                    local ty = vp.y - vf.y * 0.5
+                    local cx = tx + vr.x * 4.4
+                    local cy = ty + vr.y * 4.4
+                    local yawDeg = math.deg(math.atan2(-(tx - cx), ty - cy))
+                    Game.GetTeleportationFacility():Teleport(
+                        pl,
+                        Vector4.new(cx, cy, vp.z + 0.35, 1.0),
+                        EulerAngles.new(0.0, 0.0, yawDeg)
+                    )
+                    return "done", "Positioned pure side-profile camera for Hella Wicker Bill + TE37/Thick"
+                end
+            },
+            {
+                name = "wait_hella_side_profile_settle",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.5 then return "wait" end
+                    return "done", "Settled for Hella pure side-profile screenshot"
+                end
+            },
+            helpers.requestScreenshotStep(name, "allcars_hella_side_wicker_te37_thick", { requireCapture = true }),
+            {
+                name = "switch_hella_clkgtr_side_closeup",
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local pl = Game.GetPlayer()
                     local v = ctx.data.hellaVeh
                     if not v or not v:IsAttached() then return "abort", "Missing Hella" end
                     garageSys:SetTuneRearSpoiler(v, 3, 7)
@@ -6386,10 +6434,43 @@ function Scenarios.build(name, helpers, params)
                     if not c7 or not c7:IsEnabled() or (c6 and c6:IsEnabled()) then
                         return "abort", "CLK GTR Wing #7 toggle failed"
                     end
+                    -- Rear-3/4 + side close-up on CLK GTR #7 endplate & trunk deck mount (no UI covering wing)
+                    local vp = v:GetWorldPosition()
+                    local vf = v:GetWorldForward()
+                    local vr = v:GetWorldRight()
+                    local tx = vp.x - vf.x * 2.1
+                    local ty = vp.y - vf.y * 2.1
+                    local cx = tx - vf.x * 1.4 + vr.x * 2.8
+                    local cy = ty - vf.y * 1.4 + vr.y * 2.8
+                    local yawDeg = math.deg(math.atan2(-(tx - cx), ty - cy))
+                    Game.GetTeleportationFacility():Teleport(
+                        pl,
+                        Vector4.new(cx, cy, vp.z + 0.55, 1.0),
+                        EulerAngles.new(0.0, 0.0, yawDeg)
+                    )
+                    return "done", "Switched Hella to CLK GTR Wing #7 and framed close-up"
+                end
+            },
+            {
+                name = "wait_hella_clkgtr_closeup_settle",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.5 then return "wait" end
+                    return "done", "Settled for CLK GTR close-up screenshot"
+                end
+            },
+            helpers.requestScreenshotStep(name, "allcars_hella_clkgtr_side_closeup", { requireCapture = true }),
+            {
+                name = "open_hella_clkgtr_ecu_ui",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local v = ctx.data.hellaVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
                     if uiSys then
                         uiSys:OpenEcuLaptopForVehicle(v)
                     end
-                    return "done", "Switched Hella to CLK GTR Wing #7 and opened ECU"
+                    return "done", "Opened ECU BODY tab on Hella CLK GTR #7"
                 end
             },
             {

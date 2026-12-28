@@ -405,6 +405,14 @@ private func Cb2079ToggleCompByName(compName: CName, enabled: Bool) -> Int32 {
         if !Equals(comp.IsEnabled(), enabled) {
             comp.Toggle(enabled);
         }
+        let vis: wref<IVisualComponent> = comp as IVisualComponent;
+        if IsDefined(vis) {
+            vis.TemporaryHide(!enabled);
+        }
+        let phys: wref<PhysicalMeshComponent> = comp as PhysicalMeshComponent;
+        if IsDefined(phys) {
+            phys.ToggleCollision(enabled);
+        }
         return 1;
     }
     return 0;
@@ -507,6 +515,10 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
         count += this.Cb2079ToggleCompByName(n"tire_01_fr_a", stockTireOn);
         count += this.Cb2079ToggleCompByName(n"tire_01_bl_a", stockTireOn);
         count += this.Cb2079ToggleCompByName(n"tire_01_br_a", stockTireOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a_shadow", stockTireOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a_shadow", stockTireOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_bl_a_shadow", stockTireOn);
+        count += this.Cb2079ToggleCompByName(n"tire_01_br_a_shadow", stockTireOn);
     } else if slot == 2 {
         count += this.Cb2079ToggleCompByName(n"wheel_01_fl_a", kitStockWheelOn);
         count += this.Cb2079ToggleCompByName(n"wheel_01_fr_a", kitStockWheelOn);
@@ -1345,6 +1357,13 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             this.ApplyAllLightChannelsForSlot(veh, slot);
             this.ApplyAeroForVehicle(veh, slot);
             this.ApplyDecalsForSlotToVehicle(veh, slot);
+            let cbApp: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
+            cbApp.vehicle = veh;
+            cbApp.slot = slot;
+            cbApp.camberLevel = stateSys.GetSlotCamber(slot);
+            cbApp.wheelOffset = stateSys.GetSlotWheelOffset(slot);
+            cbApp.underglowPreset = stateSys.GetSlotLightChannel(slot, 3);
+            GameInstance.GetDelaySystem(this.GetGameInstance()).DelayCallback(cbApp, 0.25, false);
         }
         let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
         let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
@@ -2088,7 +2107,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                         ugPreset0 = stateSys0.GetFact(Cb2079Facts.SlotLightPreset(slot));
                     }
                 }
-                if camberLvl0 != 0 || wheelOff0 != 0 || ugPreset0 > 0 || hoodOpen0 || (slot >= 0 && slot <= 4) {
+                if camberLvl0 != 0 || wheelOff0 != 0 || ugPreset0 > 0 || hoodOpen0 || (slot >= 0 && slot <= 63) {
                     let cb0: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
                     cb0.vehicle = veh;
                     cb0.slot = slot;
@@ -2157,7 +2176,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                     ugPreset = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot));
                 }
             }
-            if camberLvl != 0 || wheelOff != 0 || ugPreset > 0 || hoodOpen || (slot >= 0 && slot <= 4) {
+            if camberLvl != 0 || wheelOff != 0 || ugPreset > 0 || hoodOpen || (slot >= 0 && slot <= 63) {
                 let cb: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
                 cb.vehicle = veh;
                 cb.slot = slot;
