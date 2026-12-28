@@ -49,6 +49,29 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_knobbyAsphaltImpulseCount: Int32;
     private let m_ecuHintAccum: Float;
 
+    // Erratic dollar-store Xmas lights flicker + 3-segment kinematic whipping tail state
+    private let m_xmasRng: Int32;
+    private let m_xmasPhaseBOn: Bool;
+    private let m_xmasFlickerTimer: Float;
+    private let m_xmasBrownoutTimer: Float;
+    private let m_xmasSurgeTimer: Float;
+    private let m_xmasFlickerToggleCount: Int32;
+    private let m_xmasTailPitch1: Float;
+    private let m_xmasTailPitch2: Float;
+    private let m_xmasTailPitch3: Float;
+    private let m_xmasTailPitchVel1: Float;
+    private let m_xmasTailPitchVel2: Float;
+    private let m_xmasTailPitchVel3: Float;
+    private let m_xmasTailRoll1: Float;
+    private let m_xmasTailRoll2: Float;
+    private let m_xmasTailRoll3: Float;
+    private let m_xmasTailRollVel1: Float;
+    private let m_xmasTailRollVel2: Float;
+    private let m_xmasTailRollVel3: Float;
+    private let m_xmasTailTipPitchDeg: Float;
+    private let m_activeDoubleWingZ: Float;
+    private let m_xmasPrevSpeed: Float;
+
     // Smooth NFS Chase Follow Driving Camera assist state
     private let m_lastManualCamInputTime: Float;
     private let m_inverseCamHeld: Bool;
@@ -508,6 +531,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     public func GetActiveDriftScore() -> Int32 { return Cast<Int32>(this.m_activeDriftScore); }
+    public func GetXmasTailTipPitchDeg() -> Float { return this.m_xmasTailTipPitchDeg; }
+    public func GetXmasFlickerToggleCount() -> Int32 { return this.m_xmasFlickerToggleCount; }
+    public func GetActiveDoubleWingZ() -> Float { return this.m_activeDoubleWingZ; }
     public func GetDriftMultiplier() -> Float { return this.m_driftMultiplier; }
     public func GetDriftAngleDeg() -> Float { return this.m_driftAngleDeg; }
     public func GetNitrousCharge() -> Float { return this.m_nitrousCharge; }
@@ -898,6 +924,220 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         veh.QueueEvent(evt);
     }
 
+    private func NextXmasRand01() -> Float {
+        if this.m_xmasRng <= 0 {
+            this.m_xmasRng = 20791;
+        }
+        this.m_xmasRng = (this.m_xmasRng * 1103 + 7919) % 65537;
+        if this.m_xmasRng < 0 {
+            this.m_xmasRng = -this.m_xmasRng;
+        }
+        return Cast<Float>(this.m_xmasRng) / 65537.0;
+    }
+
+    private func StepAeroXmasAndWhippingTail(
+        player: ref<PlayerPuppet>,
+        mountedVeh: ref<VehicleObject>,
+        stateSys: ref<Edgerunners2079StateSystem>,
+        garageSys: ref<Edgerunners2079GarageTuningSystem>,
+        nowSim: Float,
+        dt: Float
+    ) -> Void {
+        let targetVeh: ref<VehicleObject> = mountedVeh;
+        if !IsDefined(targetVeh) {
+            let cand: ref<VehicleObject> = garageSys.GetEcuTargetVehicle();
+            if !IsDefined(cand) || !cand.IsAttached() {
+                cand = garageSys.GetLastAttachedVehicle();
+            }
+            if IsDefined(cand) && cand.IsAttached() && IsDefined(player) {
+                if Vector4.Distance(player.GetWorldPosition(), cand.GetWorldPosition()) <= 25.0 {
+                    targetVeh = cand;
+                }
+            }
+        }
+        if !IsDefined(targetVeh) || !targetVeh.IsAttached() {
+            return;
+        }
+        let vc: ref<VehicleComponent> = targetVeh.GetVehicleComponent();
+        if !IsDefined(vc) {
+            return;
+        }
+        this.m_activeDoubleWingZ = vc.m_cb2079ActiveDoubleWingZ;
+        let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(targetVeh.GetRecordID()) : -1;
+        let sp: Int32 = garageSys.GetTuneFrontSplitter(targetVeh, slot);
+        let sl: Int32 = garageSys.GetTuneRearSpoiler(targetVeh, slot);
+        let dw: Int32 = garageSys.GetTuneDoubleWingStyle(targetVeh, slot);
+        let fXmasOn: Bool = sp > 0 && garageSys.GetTuneFrontSplitterXmas(targetVeh, slot);
+        let rXmasOn: Bool = (sl > 0 || dw > 0) && garageSys.GetTuneRearSpoilerXmas(targetVeh, slot);
+        let heroFestiveOn: Bool = vc.Cb2079HasHeroFestiveWrap() && garageSys.GetTuneEvenMoreFestive(targetVeh, slot);
+
+        if !fXmasOn && !rXmasOn && !heroFestiveOn {
+            this.m_xmasTailTipPitchDeg = 0.0;
+            return;
+        }
+
+        // 1. Chaotic erratic dollar-store Xmas lights flicker + warm-multicolor local light pulse
+        this.m_xmasFlickerTimer -= dt;
+        if this.m_xmasBrownoutTimer > 0.0 {
+            this.m_xmasBrownoutTimer = MaxF(0.0, this.m_xmasBrownoutTimer - dt);
+        }
+        if this.m_xmasSurgeTimer > 0.0 {
+            this.m_xmasSurgeTimer = MaxF(0.0, this.m_xmasSurgeTimer - dt);
+        }
+        if this.m_xmasFlickerTimer <= 0.0 {
+            let r1: Float = this.NextXmasRand01();
+            let r2: Float = this.NextXmasRand01();
+            let prevPhase: Bool = this.m_xmasPhaseBOn;
+            if r1 < 0.16 {
+                // Brief brownout dropout (0.15..0.55s)
+                this.m_xmasBrownoutTimer = 0.15 + r2 * 0.40;
+                this.m_xmasPhaseBOn = false;
+                this.m_xmasFlickerTimer = this.m_xmasBrownoutTimer;
+            } else if r1 < 0.34 {
+                // Overdriven extra-bright surge (0.08..0.24s)
+                this.m_xmasSurgeTimer = 0.08 + r2 * 0.16;
+                this.m_xmasPhaseBOn = true;
+                this.m_xmasFlickerTimer = this.m_xmasSurgeTimer;
+            } else {
+                // Stuttering 2-12 Hz irregular burst
+                this.m_xmasPhaseBOn = !this.m_xmasPhaseBOn;
+                this.m_xmasFlickerTimer = 0.08 + r2 * 0.36;
+            }
+            if NotEquals(prevPhase, this.m_xmasPhaseBOn) {
+                this.m_xmasFlickerToggleCount += 1;
+            }
+
+            let isRearLip: Bool = (sl == 1 || sl == 6 || sl == 9);
+            let rXmasLipOn: Bool = rXmasOn && isRearLip;
+            let liftXmasToStack: Bool = (sl == 0 || isRearLip) && dw > 0;
+            let rXmasWingOn: Bool = rXmasOn && ((sl >= 2 && sl != 6 && sl != 9) || liftXmasToStack);
+            let fXmasStdOn: Bool = fXmasOn && sp >= 1 && sp <= 5;
+            let fXmasPlowOn: Bool = fXmasOn && (sp == 6 || sp == 7);
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_front_b", fXmasStdOn && this.m_xmasPhaseBOn);
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_plow_b", fXmasPlowOn && this.m_xmasPhaseBOn);
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_lip_b", rXmasLipOn && this.m_xmasPhaseBOn);
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", rXmasWingOn && this.m_xmasPhaseBOn);
+
+            let glowCol: Color;
+            glowCol.Alpha = Cast<Uint8>(255);
+            let glowInt: Float = 0.0;
+            if this.m_xmasBrownoutTimer > 0.0 {
+                glowInt = 0.0;
+            } else if this.m_xmasSurgeTimer > 0.0 {
+                glowCol.Red = Cast<Uint8>(255);
+                glowCol.Green = Cast<Uint8>(238);
+                glowCol.Blue = Cast<Uint8>(195);
+                glowInt = 520.0;
+            } else {
+                let cPick: Int32 = this.m_xmasRng % 4;
+                if cPick == 0 { glowCol.Red = Cast<Uint8>(255); glowCol.Green = Cast<Uint8>(65); glowCol.Blue = Cast<Uint8>(45); }
+                else if cPick == 1 { glowCol.Red = Cast<Uint8>(55); glowCol.Green = Cast<Uint8>(255); glowCol.Blue = Cast<Uint8>(95); }
+                else if cPick == 2 { glowCol.Red = Cast<Uint8>(75); glowCol.Green = Cast<Uint8>(155); glowCol.Blue = Cast<Uint8>(255); }
+                else { glowCol.Red = Cast<Uint8>(255); glowCol.Green = Cast<Uint8>(205); glowCol.Blue = Cast<Uint8>(65); }
+                glowInt = this.m_xmasPhaseBOn ? (240.0 + r2 * 140.0) : (140.0 + r2 * 60.0);
+            }
+            vc.Cb2079SetXmasGlowLight(glowInt > 1.0, glowCol, glowInt);
+        }
+
+        // 2. 3-Segment Kinematic Whipping Pendulum (cb2079_xmas_tail_1..3)
+        if !rXmasOn {
+            this.m_xmasTailTipPitchDeg = 0.0;
+            return;
+        }
+        vc.Cb2079CacheAeroBaseTransforms();
+        if !vc.m_cb2079TailBaseCached {
+            return;
+        }
+        let vel: Vector4 = targetVeh.GetLinearVelocity();
+        let fwd: Vector4 = targetVeh.GetWorldForward();
+        let right: Vector4 = targetVeh.GetWorldRight();
+        let vFwd: Float = Vector4.Dot(vel, fwd);
+        let vRight: Float = Vector4.Dot(vel, right);
+        let aFwd: Float = ClampF((vFwd - this.m_xmasPrevSpeed) / MaxF(dt, 0.01), -25.0, 40.0);
+        this.m_xmasPrevSpeed = vFwd;
+
+        let nosBoost: Float = (this.m_nosButtonHeld || this.m_nitrousActiveTimer > 0.0 || this.m_nosWheelieActive) ? 26.0 : 0.0;
+        let dragTarget: Float = ClampF((vFwd * AbsF(vFwd)) * 0.14 + MaxF(0.0, aFwd) * 2.4 + nosBoost, -12.0, 84.0);
+        let flutter: Float = SinF(nowSim * 19.0 + AbsF(vFwd) * 0.5) * ClampF(AbsF(vFwd) * 0.35, 0.5, 9.0);
+        let rollTarget: Float = ClampF(-vRight * 3.2 - this.m_driftAngleDeg * 0.55, -48.0, 48.0);
+
+        // Segment 1 (root)
+        let tP1: Float = ClampF(dragTarget * 0.85 + flutter * 0.5, -14.0, 82.0);
+        let tR1: Float = ClampF(rollTarget * 0.85, -45.0, 45.0);
+        this.m_xmasTailPitchVel1 += ((tP1 - this.m_xmasTailPitch1) * 34.0 - this.m_xmasTailPitchVel1 * 6.5) * dt;
+        this.m_xmasTailPitch1 = ClampF(this.m_xmasTailPitch1 + this.m_xmasTailPitchVel1 * dt, -15.0, 85.0);
+        this.m_xmasTailRollVel1 += ((tR1 - this.m_xmasTailRoll1) * 30.0 - this.m_xmasTailRollVel1 * 6.0) * dt;
+        this.m_xmasTailRoll1 = ClampF(this.m_xmasTailRoll1 + this.m_xmasTailRollVel1 * dt, -52.0, 52.0);
+
+        // Segment 2 (mid)
+        let tP2: Float = ClampF(dragTarget * 1.00 + flutter * 0.9, -15.0, 86.0);
+        let tR2: Float = ClampF(rollTarget * 1.05 + flutter * 0.4, -50.0, 50.0);
+        this.m_xmasTailPitchVel2 += ((tP2 - this.m_xmasTailPitch2) * 30.0 - this.m_xmasTailPitchVel2 * 5.8) * dt;
+        this.m_xmasTailPitch2 = ClampF(this.m_xmasTailPitch2 + this.m_xmasTailPitchVel2 * dt, -15.0, 87.0);
+        this.m_xmasTailRollVel2 += ((tR2 - this.m_xmasTailRoll2) * 26.0 - this.m_xmasTailRollVel2 * 5.4) * dt;
+        this.m_xmasTailRoll2 = ClampF(this.m_xmasTailRoll2 + this.m_xmasTailRollVel2 * dt, -55.0, 55.0);
+
+        // Segment 3 (whipping tip)
+        let tP3: Float = ClampF(dragTarget * 1.12 - flutter * 1.25, -15.0, 88.0);
+        let tR3: Float = ClampF(rollTarget * 1.20 - flutter * 0.7, -55.0, 55.0);
+        this.m_xmasTailPitchVel3 += ((tP3 - this.m_xmasTailPitch3) * 26.0 - this.m_xmasTailPitchVel3 * 5.2) * dt;
+        this.m_xmasTailPitch3 = ClampF(this.m_xmasTailPitch3 + this.m_xmasTailPitchVel3 * dt, -15.0, 88.0);
+        this.m_xmasTailRollVel3 += ((tR3 - this.m_xmasTailRoll3) * 22.0 - this.m_xmasTailRollVel3 * 4.8) * dt;
+        this.m_xmasTailRoll3 = ClampF(this.m_xmasTailRoll3 + this.m_xmasTailRollVel3 * dt, -58.0, 58.0);
+        this.m_xmasTailTipPitchDeg = this.m_xmasTailPitch3;
+
+        // Forward kinematics chain (L = 0.32 m per segment) with ground-clearance Z clamp
+        let segLen: Float = 0.32;
+        let deg2rad: Float = 0.01745329;
+        let baseP: Vector4 = vc.m_cb2079TailBasePos;
+        let minZ: Float = baseP.Z - 0.92;
+
+        let p1r: Float = this.m_xmasTailPitch1 * deg2rad;
+        let r1r: Float = this.m_xmasTailRoll1 * deg2rad;
+        let p2r: Float = this.m_xmasTailPitch2 * deg2rad;
+        let r2r: Float = this.m_xmasTailRoll2 * deg2rad;
+
+        let pos2: Vector4;
+        pos2.X = baseP.X + segLen * SinF(r1r);
+        pos2.Y = baseP.Y - segLen * SinF(p1r) * CosF(r1r);
+        pos2.Z = MaxF(minZ, baseP.Z - segLen * CosF(p1r) * CosF(r1r));
+        pos2.W = 1.0;
+
+        let pos3: Vector4;
+        pos3.X = pos2.X + segLen * SinF(r2r);
+        pos3.Y = pos2.Y - segLen * SinF(p2r) * CosF(r2r);
+        pos3.Z = MaxF(minZ, pos2.Z - segLen * CosF(p2r) * CosF(r2r));
+        pos3.W = 1.0;
+
+        let t1: wref<IPlacedComponent> = targetVeh.FindComponentByName(n"cb2079_xmas_tail_1") as IPlacedComponent;
+        if IsDefined(t1) {
+            let e1: EulerAngles;
+            e1.Pitch = -this.m_xmasTailPitch1;
+            e1.Roll = this.m_xmasTailRoll1;
+            e1.Yaw = 0.0;
+            t1.SetLocalPosition(baseP);
+            t1.SetLocalOrientation(EulerAngles.ToQuat(e1));
+        }
+        let t2: wref<IPlacedComponent> = targetVeh.FindComponentByName(n"cb2079_xmas_tail_2") as IPlacedComponent;
+        if IsDefined(t2) {
+            let e2: EulerAngles;
+            e2.Pitch = -this.m_xmasTailPitch2;
+            e2.Roll = this.m_xmasTailRoll2;
+            e2.Yaw = 0.0;
+            t2.SetLocalPosition(pos2);
+            t2.SetLocalOrientation(EulerAngles.ToQuat(e2));
+        }
+        let t3: wref<IPlacedComponent> = targetVeh.FindComponentByName(n"cb2079_xmas_tail_3") as IPlacedComponent;
+        if IsDefined(t3) {
+            let e3: EulerAngles;
+            e3.Pitch = -this.m_xmasTailPitch3;
+            e3.Roll = this.m_xmasTailRoll3;
+            e3.Yaw = 0.0;
+            t3.SetLocalPosition(pos3);
+            t3.SetLocalOrientation(EulerAngles.ToQuat(e3));
+        }
+    }
+
     public func OnUnifiedTick(gen: Int32) -> Void {
         if !this.m_tickRunning || gen != this.m_tickGen {
             return;
@@ -1036,6 +1276,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         }
         if IsDefined(garageSys) {
             garageSys.TryWakeSpinnerIfWithinRange(player);
+            this.StepAeroXmasAndWhippingTail(player, veh, stateSys, garageSys, nowSim, dt);
         }
         let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(gi);
         if IsDefined(pursuitSys) {

@@ -174,6 +174,25 @@ public func Cb2079SetNosPurgeLight(active: Bool) -> Int32 {
 }
 
 @addMethod(VehicleComponent)
+public func Cb2079SetXmasGlowLight(active: Bool, color: Color, intensity: Float) -> Int32 {
+    let l: wref<gameLightComponent> = this.FindComponentByName(n"cb2079_xmas_light") as gameLightComponent;
+    if !IsDefined(l) {
+        return 0;
+    }
+    if active && intensity > 0.5 {
+        l.Toggle(true);
+        l.SetColor(color, 0.04);
+        l.SetIntensity(intensity, 0.04);
+        l.ToggleLight(true);
+    } else {
+        l.SetIntensity(0.0, 0.04);
+        l.ToggleLight(false);
+        l.Toggle(false);
+    }
+    return 1;
+}
+
+@addMethod(VehicleComponent)
 public func Cb2079EnforceIdleCustomLightsOff(ugActive: Bool, nosActive: Bool, purgeActive: Bool) -> Void {
     if !ugActive {
         let blackCol: Color;
@@ -399,7 +418,7 @@ public func Cb2079ApplyDecals(slot: Int32, style: Int32, sizeIdx: Int32, zone: I
 }
 
 @addMethod(VehicleComponent)
-private func Cb2079ToggleCompByName(compName: CName, enabled: Bool) -> Int32 {
+public func Cb2079ToggleCompByName(compName: CName, enabled: Bool) -> Int32 {
     let comp: wref<IComponent> = this.FindComponentByName(compName);
     if IsDefined(comp) {
         if !Equals(comp.IsEnabled(), enabled) {
@@ -442,6 +461,21 @@ public func Cb2079HasCustomWheelHardware() -> Bool {
     return IsDefined(this.FindComponentByName(n"cb2079_rim_1_std_fl") as IPlacedComponent);
 }
 
+@addField(VehicleComponent)
+public let m_cb2079StackBaseCached: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079StackBasePos: Vector4;
+
+@addField(VehicleComponent)
+public let m_cb2079TailBaseCached: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079TailBasePos: Vector4;
+
+@addField(VehicleComponent)
+public let m_cb2079ActiveDoubleWingZ: Float;
+
 @addMethod(VehicleComponent)
 public func Cb2079HasAeroHardware() -> Bool {
     return IsDefined(this.FindComponentByName(n"cb2079_splitter_1") as IPlacedComponent)
@@ -449,19 +483,150 @@ public func Cb2079HasAeroHardware() -> Bool {
 }
 
 @addMethod(VehicleComponent)
+public func Cb2079CacheAeroBaseTransforms() -> Void {
+    if !this.m_cb2079StackBaseCached {
+        let sleeve: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_stack_sleeve") as IPlacedComponent;
+        if IsDefined(sleeve) {
+            this.m_cb2079StackBasePos = sleeve.GetLocalPosition();
+            this.m_cb2079StackBaseCached = true;
+        }
+    }
+    if !this.m_cb2079TailBaseCached {
+        let tail1: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_xmas_tail_1") as IPlacedComponent;
+        if IsDefined(tail1) {
+            this.m_cb2079TailBasePos = tail1.GetLocalPosition();
+            this.m_cb2079TailBaseCached = true;
+        }
+    }
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079HasHeroFestiveWrap() -> Bool {
+    return IsDefined(this.FindComponentByName(n"cb2079_xmas_hero_wrap") as IPlacedComponent);
+}
+
+@addMethod(VehicleComponent)
 public func Cb2079ApplyAeroParts(splitterIdx: Int32, spoilerIdx: Int32) -> Int32 {
-    let sp: Int32 = Clamp(splitterIdx, 0, 4);
-    let sl: Int32 = Clamp(spoilerIdx, 0, 7);
+    return this.Cb2079ApplyAeroPartsEx(splitterIdx, spoilerIdx, false, false, false, false, 0, 45, true, false);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079ApplyAeroPartsEx(
+    splitterIdx: Int32,
+    spoilerIdx: Int32,
+    frontWelded: Bool,
+    frontXmas: Bool,
+    rearWelded: Bool,
+    rearXmas: Bool,
+    doubleWingStyle: Int32,
+    doubleWingHeightCm: Int32,
+    xmasPhaseBOn: Bool,
+    evenMoreFestive: Bool
+) -> Int32 {
+    this.Cb2079CacheAeroBaseTransforms();
+    let sp: Int32 = Clamp(splitterIdx, 0, 7);
+    let sl: Int32 = Clamp(spoilerIdx, 0, 9);
+    let dw: Int32 = Clamp(doubleWingStyle, 0, 5);
+    let hCm: Int32 = Clamp(doubleWingHeightCm, 20, 100);
     let count: Int32 = 0;
+
     let i: Int32 = 1;
-    while i <= 4 {
+    while i <= 7 {
         count += this.Cb2079ToggleCompByName(StringToName("cb2079_splitter_" + IntToString(i)), sp == i);
         i += 1;
     }
     let j: Int32 = 1;
-    while j <= 7 {
+    while j <= 9 {
         count += this.Cb2079ToggleCompByName(StringToName("cb2079_spoiler_" + IntToString(j)), sl == j);
         j += 1;
+    }
+
+    // Telescoping Double Rear Wing Stack (+20..+100 cm, styles 1..5 incl. #5 Guardrail Wing)
+    let hMeters: Float = Cast<Float>(hCm) * 0.01;
+    let sleeveOff: Float = ClampF(0.48 * hMeters, 0.10, 0.46);
+    let basePos: Vector4 = this.m_cb2079StackBasePos;
+    let sleeveComp: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_stack_sleeve") as IPlacedComponent;
+    if IsDefined(sleeveComp) {
+        if this.m_cb2079StackBaseCached {
+            let sPos: Vector4;
+            sPos.X = basePos.X;
+            sPos.Y = basePos.Y;
+            sPos.Z = basePos.Z + sleeveOff;
+            sPos.W = 1.0;
+            sleeveComp.SetLocalPosition(sPos);
+        }
+        sleeveComp.Toggle(dw > 0);
+        count += 1;
+    }
+    let wIdx: Int32 = 1;
+    while wIdx <= 5 {
+        let wComp: wref<IPlacedComponent> = this.FindComponentByName(StringToName("cb2079_stack_wing_" + IntToString(wIdx))) as IPlacedComponent;
+        if IsDefined(wComp) {
+            if this.m_cb2079StackBaseCached {
+                let wPos: Vector4;
+                wPos.X = basePos.X;
+                wPos.Y = basePos.Y;
+                wPos.Z = basePos.Z + hMeters;
+                wPos.W = 1.0;
+                wComp.SetLocalPosition(wPos);
+            }
+            wComp.Toggle(dw == wIdx);
+            count += 1;
+        }
+        wIdx += 1;
+    }
+    this.m_cb2079ActiveDoubleWingZ = dw > 0 ? (basePos.Z + hMeters) : 0.0;
+
+    // Independent [WELDED] amateur stick-weld overlays (dedicated V-plow welds for splitters 6..7)
+    let hasFrontStd: Bool = (sp >= 1 && sp <= 5);
+    let hasFrontPlow: Bool = (sp == 6 || sp == 7);
+    let isRearLip: Bool = (sl == 1 || sl == 6 || sl == 9);
+    let isRearClk: Bool = (sl == 7);
+    let isRearWing: Bool = (sl >= 2 && sl <= 5) || sl == 8;
+    let hasRearAny: Bool = (sl > 0 || dw > 0);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_front", frontWelded && hasFrontStd);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_plow", frontWelded && hasFrontPlow);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_lip", rearWelded && isRearLip);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_wing", rearWelded && (isRearWing || (sl == 0 && dw > 0 && dw != 4)));
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_clk", rearWelded && (isRearClk || dw == 4));
+
+    // Independent [XMAS LIGHTS] overlays + Panel 04 Festive Guardrail Combo (lifted xmas_wing on stacked wing!)
+    let fXmasStdOn: Bool = frontXmas && hasFrontStd;
+    let fXmasPlowOn: Bool = frontXmas && hasFrontPlow;
+    let rXmasLipOn: Bool = rearXmas && isRearLip;
+    let liftXmasToStack: Bool = (sl == 0 || isRearLip) && dw > 0;
+    let rXmasWingOn: Bool = rearXmas && (isRearWing || isRearClk || liftXmasToStack);
+    let rXmasAnyOn: Bool = rearXmas && hasRearAny;
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_front_a", fXmasStdOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_front_b", fXmasStdOn && xmasPhaseBOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_plow_a", fXmasPlowOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_plow_b", fXmasPlowOn && xmasPhaseBOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_lip_a", rXmasLipOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_lip_b", rXmasLipOn && xmasPhaseBOn);
+
+    // Position xmas_wing_{a,b} at baseZ (primary wing) or baseZ + hMeters (stacked upper wing for Panel 04 combo!)
+    if this.m_cb2079StackBaseCached {
+        let xwPos: Vector4;
+        xwPos.X = basePos.X;
+        xwPos.Y = basePos.Y;
+        xwPos.Z = liftXmasToStack ? (basePos.Z + hMeters - 0.08) : basePos.Z;
+        xwPos.W = 1.0;
+        let xwa: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_xmas_wing_a") as IPlacedComponent;
+        if IsDefined(xwa) { xwa.SetLocalPosition(xwPos); }
+        let xwb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_xmas_wing_b") as IPlacedComponent;
+        if IsDefined(xwb) { xwb.SetLocalPosition(xwPos); }
+    }
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_a", rXmasWingOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", rXmasWingOn && xmasPhaseBOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_cord", rXmasAnyOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_1", rXmasAnyOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_2", rXmasAnyOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_3", rXmasAnyOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_hero_wrap", evenMoreFestive);
+
+    if !fXmasStdOn && !fXmasPlowOn && !rXmasAnyOn && !evenMoreFestive {
+        let blackCol: Color;
+        this.Cb2079SetXmasGlowLight(false, blackCol, 0.0);
     }
     return count;
 }
@@ -650,6 +815,13 @@ public class Cb2079StreetTuneEntry {
     public let spinnerSpeedPct: Int32;
     public let frontSplitter: Int32;
     public let rearSpoiler: Int32;
+    public let frontSplitterWelded: Bool;
+    public let frontSplitterXmas: Bool;
+    public let rearSpoilerWelded: Bool;
+    public let rearSpoilerXmas: Bool;
+    public let doubleWingStyle: Int32;
+    public let doubleWingHeightCm: Int32;
+    public let evenMoreFestive: Bool;
     public let tuneDrift: Int32;
     public let tuneAero: Int32;
     public let part0: Int32;
@@ -3081,23 +3253,27 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         entry.entityId = veh.GetEntityID();
         entry.stockDecalsEnabled = true;
         entry.spinnerSpeedPct = 100;
+        entry.doubleWingHeightCm = 45;
         ArrayPush(this.m_streetTunes, entry);
         this.m_streetTuneRev += 1;
         return entry;
     }
 
     public func GetFrontSplitterDisplayName(idx: Int32) -> String {
-        switch Clamp(idx, 0, 4) {
+        switch Clamp(idx, 0, 7) {
             case 1: return "STREET CARBON LIP";
             case 2: return "TIME-ATTACK + STRUTS";
             case 3: return "CYBER CANARD CHIN";
             case 4: return "PRO DIFFUSER AERO";
+            case 5: return "GUARDRAIL SPLITTER";
+            case 6: return "PRO CARBON PLOW";
+            case 7: return "GUARDRAIL FRONT PLOW";
             default: return "NONE";
         }
     }
 
     public func GetRearSpoilerDisplayName(idx: Int32) -> String {
-        switch Clamp(idx, 0, 7) {
+        switch Clamp(idx, 0, 9) {
             case 1: return "CLEAN DUCKTAIL";
             case 2: return "STREET LOW WING";
             case 3: return "GT CARBON HIGH WING";
@@ -3105,6 +3281,19 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             case 5: return "CYBER SPLIT AERO";
             case 6: return "NASCAR WICKER BILL";
             case 7: return "CLK GTR MASSIVE WING";
+            case 8: return "GUARDRAIL SPOILER";
+            case 9: return "GUARDRAIL WICKER";
+            default: return "NONE";
+        }
+    }
+
+    public func GetDoubleWingDisplayName(idx: Int32) -> String {
+        switch Clamp(idx, 0, 5) {
+            case 1: return "GT HIGH";
+            case 2: return "SWAN";
+            case 3: return "SPLIT";
+            case 4: return "CLK GTR";
+            case 5: return "RAIL";
             default: return "NONE";
         }
     }
@@ -3315,15 +3504,206 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return IsDefined(st) ? st.rearSpoiler : 0;
     }
 
+    public func GetTuneFrontSplitterWelded(veh: ref<VehicleObject>, slot: Int32) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotFrontSplitterWelded(slot) : false;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = this.FindStreetTune(veh);
+        return IsDefined(st) ? st.frontSplitterWelded : false;
+    }
+
+    public func GetTuneFrontSplitterXmas(veh: ref<VehicleObject>, slot: Int32) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotFrontSplitterXmas(slot) : false;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = this.FindStreetTune(veh);
+        return IsDefined(st) ? st.frontSplitterXmas : false;
+    }
+
+    public func GetTuneRearSpoilerWelded(veh: ref<VehicleObject>, slot: Int32) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotRearSpoilerWelded(slot) : false;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = this.FindStreetTune(veh);
+        return IsDefined(st) ? st.rearSpoilerWelded : false;
+    }
+
+    public func GetTuneRearSpoilerXmas(veh: ref<VehicleObject>, slot: Int32) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotRearSpoilerXmas(slot) : false;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = this.FindStreetTune(veh);
+        return IsDefined(st) ? st.rearSpoilerXmas : false;
+    }
+
+    public func GetTuneDoubleWingStyle(veh: ref<VehicleObject>, slot: Int32) -> Int32 {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotDoubleWingStyle(slot) : 0;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = this.FindStreetTune(veh);
+        return IsDefined(st) ? st.doubleWingStyle : 0;
+    }
+
+    public func GetTuneDoubleWingHeightCm(veh: ref<VehicleObject>, slot: Int32) -> Int32 {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotDoubleWingHeightCm(slot) : 45;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = this.FindStreetTune(veh);
+        if IsDefined(st) && st.doubleWingHeightCm >= 20 {
+            return Clamp(st.doubleWingHeightCm, 20, 100);
+        }
+        return 45;
+    }
+
+    public func GetTuneEvenMoreFestive(veh: ref<VehicleObject>, slot: Int32) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotEvenMoreFestive(slot) : false;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = this.FindStreetTune(veh);
+        return IsDefined(st) ? st.evenMoreFestive : false;
+    }
+
+    public func SetTuneEvenMoreFestive(veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            if !IsDefined(stateSys) { return false; }
+            stateSys.SetSlotEvenMoreFestive(slot, enabled);
+            if IsDefined(veh) { this.ApplyAeroForVehicle(veh, slot); }
+            return true;
+        }
+        if !IsDefined(veh) { return false; }
+        let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
+        st.evenMoreFestive = enabled;
+        this.m_streetTuneRev += 1;
+        this.ApplyAeroForVehicle(veh, -1);
+        return true;
+    }
+
     public func ApplyAeroForVehicle(veh: ref<VehicleObject>, slot: Int32) -> Int32 {
         if !IsDefined(veh) { return 0; }
         let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
         if !IsDefined(vc) { return 0; }
-        return vc.Cb2079ApplyAeroParts(this.GetTuneFrontSplitter(veh, slot), this.GetTuneRearSpoiler(veh, slot));
+        return vc.Cb2079ApplyAeroPartsEx(
+            this.GetTuneFrontSplitter(veh, slot),
+            this.GetTuneRearSpoiler(veh, slot),
+            this.GetTuneFrontSplitterWelded(veh, slot),
+            this.GetTuneFrontSplitterXmas(veh, slot),
+            this.GetTuneRearSpoilerWelded(veh, slot),
+            this.GetTuneRearSpoilerXmas(veh, slot),
+            this.GetTuneDoubleWingStyle(veh, slot),
+            this.GetTuneDoubleWingHeightCm(veh, slot),
+            true,
+            this.GetTuneEvenMoreFestive(veh, slot)
+        );
+    }
+
+    public func SetTuneFrontSplitterWelded(veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            if !IsDefined(stateSys) { return false; }
+            stateSys.SetSlotFrontSplitterWelded(slot, enabled);
+            if IsDefined(veh) { this.ApplyAeroForVehicle(veh, slot); }
+            return true;
+        }
+        if !IsDefined(veh) { return false; }
+        let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
+        st.frontSplitterWelded = enabled;
+        this.m_streetTuneRev += 1;
+        this.ApplyAeroForVehicle(veh, -1);
+        return true;
+    }
+
+    public func SetTuneFrontSplitterXmas(veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            if !IsDefined(stateSys) { return false; }
+            stateSys.SetSlotFrontSplitterXmas(slot, enabled);
+            if IsDefined(veh) { this.ApplyAeroForVehicle(veh, slot); }
+            return true;
+        }
+        if !IsDefined(veh) { return false; }
+        let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
+        st.frontSplitterXmas = enabled;
+        this.m_streetTuneRev += 1;
+        this.ApplyAeroForVehicle(veh, -1);
+        return true;
+    }
+
+    public func SetTuneRearSpoilerWelded(veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            if !IsDefined(stateSys) { return false; }
+            stateSys.SetSlotRearSpoilerWelded(slot, enabled);
+            if IsDefined(veh) { this.ApplyAeroForVehicle(veh, slot); }
+            return true;
+        }
+        if !IsDefined(veh) { return false; }
+        let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
+        st.rearSpoilerWelded = enabled;
+        this.m_streetTuneRev += 1;
+        this.ApplyAeroForVehicle(veh, -1);
+        return true;
+    }
+
+    public func SetTuneRearSpoilerXmas(veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            if !IsDefined(stateSys) { return false; }
+            stateSys.SetSlotRearSpoilerXmas(slot, enabled);
+            if IsDefined(veh) { this.ApplyAeroForVehicle(veh, slot); }
+            return true;
+        }
+        if !IsDefined(veh) { return false; }
+        let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
+        st.rearSpoilerXmas = enabled;
+        this.m_streetTuneRev += 1;
+        this.ApplyAeroForVehicle(veh, -1);
+        return true;
+    }
+
+    public func SetTuneDoubleWingStyle(veh: ref<VehicleObject>, slot: Int32, style: Int32) -> Bool {
+        let clamped: Int32 = Clamp(style, 0, 5);
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            if !IsDefined(stateSys) { return false; }
+            stateSys.SetSlotDoubleWingStyle(slot, clamped);
+            if IsDefined(veh) { this.ApplyAeroForVehicle(veh, slot); }
+            return true;
+        }
+        if !IsDefined(veh) { return false; }
+        let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
+        st.doubleWingStyle = clamped;
+        this.m_streetTuneRev += 1;
+        this.ApplyAeroForVehicle(veh, -1);
+        return true;
+    }
+
+    public func SetTuneDoubleWingHeightCm(veh: ref<VehicleObject>, slot: Int32, heightCm: Int32) -> Bool {
+        let clamped: Int32 = Clamp(heightCm, 20, 100);
+        if slot >= 0 && slot <= 63 {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            if !IsDefined(stateSys) { return false; }
+            stateSys.SetSlotDoubleWingHeightCm(slot, clamped);
+            if IsDefined(veh) { this.ApplyAeroForVehicle(veh, slot); }
+            return true;
+        }
+        if !IsDefined(veh) { return false; }
+        let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
+        st.doubleWingHeightCm = clamped;
+        this.m_streetTuneRev += 1;
+        this.ApplyAeroForVehicle(veh, -1);
+        return true;
     }
 
     public func SetTuneFrontSplitter(veh: ref<VehicleObject>, slot: Int32, idx: Int32) -> Bool {
-        let clamped: Int32 = Clamp(idx, 0, 4);
+        let clamped: Int32 = Clamp(idx, 0, 7);
         if slot >= 0 && slot <= 63 {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
             if !IsDefined(stateSys) { return false; }
@@ -3340,7 +3720,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     }
 
     public func SetTuneRearSpoiler(veh: ref<VehicleObject>, slot: Int32, idx: Int32) -> Bool {
-        let clamped: Int32 = Clamp(idx, 0, 7);
+        let clamped: Int32 = Clamp(idx, 0, 9);
         if slot >= 0 && slot <= 63 {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
             if !IsDefined(stateSys) { return false; }

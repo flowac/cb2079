@@ -22,6 +22,54 @@ resource:
       - base\vehicles\cb2079\aero\cb2079_spoiler_5.mesh
       - base\vehicles\cb2079\aero\cb2079_spoiler_6.mesh
       - base\vehicles\cb2079\aero\cb2079_spoiler_7.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_sleeve.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_1.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_2.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_3.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_4.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_front.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_rear_lip.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_rear_wing.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_rear_clk.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_front_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_front_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_lip_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_lip_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_wing_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_wing_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_tail_1.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_tail_2.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_tail_3.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_panam.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_judy.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_hella.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_maimai.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_galena.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_hozuki.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_javelina.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_rowley.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_generic.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_5.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_6.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_7.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_8.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_9.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_5.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_plow.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_plow_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_plow_b.mesh
+      - base\vehicles\cb2079\textures\cb2079_bad_weld_d.xbm
+      - base\vehicles\cb2079\textures\cb2079_bad_weld_n.xbm
+      - base\vehicles\cb2079\textures\cb2079_bad_weld_r.xbm
+      - base\vehicles\cb2079\textures\cb2079_bad_weld_m.xbm
     cb2079_decals:
       - base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh
       - base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh

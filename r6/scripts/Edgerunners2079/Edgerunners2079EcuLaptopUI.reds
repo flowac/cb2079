@@ -1046,18 +1046,35 @@ private func Cb2079RenderEcuConsole() -> Void {
             this.Cb2079AddText(canvas, garageSys.GetPaintPresetName(curPaint), 230.0, 149.0, 14, white);
             this.Cb2079AddButton(canvas, "OPEN >", 538.0, 145.0, 114.0, 28.0, btnBg, cyan, 14, 1, 0);
 
-            // Front Splitter row (0..4)
+            // Front Splitter row (0..4 + [WELD] / [XMAS] badges)
             this.Cb2079AddRect(canvas, 20.0, 184.0, 640.0, 38.0, panelBg);
             this.Cb2079AddText(canvas, "FRONT SPLITTER", 30.0, 193.0, 14, yellow);
-            this.Cb2079AddText(canvas, hasAeroHw ? garageSys.GetFrontSplitterDisplayName(curSplitter) : "NO AERO HW", 184.0, 193.0, 14, hasAeroHw ? white : muted);
+            let fSpLabel: String = hasAeroHw ? garageSys.GetFrontSplitterDisplayName(curSplitter) : "NO AERO HW";
+            if hasAeroHw && curSplitter > 0 {
+                if garageSys.GetTuneFrontSplitterWelded(veh, slot) { fSpLabel = fSpLabel + " [WELD]"; }
+                if garageSys.GetTuneFrontSplitterXmas(veh, slot) { fSpLabel = fSpLabel + " [XMAS]"; }
+            }
+            this.Cb2079AddText(canvas, fSpLabel, 184.0, 193.0, 13, hasAeroHw ? white : muted);
             if hasAeroHw {
                 this.Cb2079AddButton(canvas, "OPEN >", 538.0, 189.0, 114.0, 28.0, btnBg, cyan, 14, 12, 0);
             }
 
-            // Rear Spoiler row (0..7 incl. #6 NASCAR Wicker Bill & #7 CLK GTR Wing)
+            // Rear Spoiler row (0..7 + [WELD] / [XMAS] / +STACK badges)
             this.Cb2079AddRect(canvas, 20.0, 228.0, 640.0, 38.0, panelBg);
             this.Cb2079AddText(canvas, "REAR SPOILER", 30.0, 237.0, 14, yellow);
-            this.Cb2079AddText(canvas, hasAeroHw ? garageSys.GetRearSpoilerDisplayName(curSpoiler) : "NO AERO HW", 184.0, 237.0, 14, hasAeroHw ? white : muted);
+            let rSlLabel: String = hasAeroHw ? garageSys.GetRearSpoilerDisplayName(curSpoiler) : "NO AERO HW";
+            if hasAeroHw {
+                let curDw0: Int32 = garageSys.GetTuneDoubleWingStyle(veh, slot);
+                if curDw0 > 0 {
+                    rSlLabel = rSlLabel + " +STK(+" + IntToString(garageSys.GetTuneDoubleWingHeightCm(veh, slot)) + "cm)";
+                }
+                if (curSpoiler > 0 || curDw0 > 0) && garageSys.GetTuneRearSpoilerWelded(veh, slot) { rSlLabel = rSlLabel + " [WELD]"; }
+                if (curSpoiler > 0 || curDw0 > 0) && garageSys.GetTuneRearSpoilerXmas(veh, slot) { rSlLabel = rSlLabel + " [XMAS]"; }
+                if IsDefined(veh) && IsDefined(veh.FindComponentByName(n"cb2079_xmas_hero_wrap")) && garageSys.GetTuneEvenMoreFestive(veh, slot) {
+                    rSlLabel = rSlLabel + " [+FESTIVE]";
+                }
+            }
+            this.Cb2079AddText(canvas, rSlLabel, 184.0, 237.0, 13, hasAeroHw ? white : muted);
             if hasAeroHw {
                 this.Cb2079AddButton(canvas, "OPEN >", 538.0, 233.0, 114.0, 28.0, btnBg, cyan, 14, 13, 0);
             }
@@ -1126,23 +1143,9 @@ private func Cb2079RenderEcuConsole() -> Void {
                     pIdx += 1;
                 }
             } else if this.m_cb2079EcuPopup == 12 {
-                let spK: Int32 = 0;
-                while spK <= 4 {
-                    let ky: Float = 166.0 + Cast<Float>(spK) * 58.0;
-                    let isSel: Bool = curSplitter == spK;
-                    this.Cb2079AddButton(canvas, "[" + IntToString(spK) + "] " + garageSys.GetFrontSplitterDisplayName(spK), 20.0, ky, 640.0, 48.0, isSel ? activeBg : btnBg, isSel ? cyan : white, 46, slot, spK);
-                    if isSel { this.Cb2079AddOutline(canvas, 20.0, ky, 640.0, 48.0, 3.0, cyan); }
-                    spK += 1;
-                }
+                this.Cb2079RenderPopupFrontSplitter(canvas, garageSys, veh, slot, curSplitter, btnBg, activeBg, cyan, yellow, white);
             } else if this.m_cb2079EcuPopup == 13 {
-                let slK: Int32 = 0;
-                while slK <= 7 {
-                    let ky2: Float = 164.0 + Cast<Float>(slK) * 52.0;
-                    let isSel2: Bool = curSpoiler == slK;
-                    this.Cb2079AddButton(canvas, "[" + IntToString(slK) + "] " + garageSys.GetRearSpoilerDisplayName(slK), 20.0, ky2, 640.0, 44.0, isSel2 ? activeBg : btnBg, isSel2 ? cyan : white, 47, slot, slK);
-                    if isSel2 { this.Cb2079AddOutline(canvas, 20.0, ky2, 640.0, 44.0, 3.0, cyan); }
-                    slK += 1;
-                }
+                this.Cb2079RenderPopupRearSpoiler(canvas, garageSys, veh, slot, curSpoiler, btnBg, activeBg, panelBg, cyan, yellow, white);
             } else if this.m_cb2079EcuPopup >= 5 && this.m_cb2079EcuPopup <= 8 {
                 let chId: Int32 = this.m_cb2079EcuPopup - 5;
                 let curChVal: Int32 = garageSys.GetTuneLightChannel(veh, slot, chId);
@@ -1411,6 +1414,111 @@ private func Cb2079RenderEcuConsole() -> Void {
         ? this.m_cb2079EcuToast
         : "CONNECTED TO ECU. CHANGES APPLY LIVE. ESC TO DISCONNECT.";
     this.Cb2079AddText(canvas, toast, 20.0, 836.0, 14, yellow);
+}
+
+@addMethod(ShardNotificationController)
+private func Cb2079RenderPopupFrontSplitter(
+    canvas: ref<inkCanvas>,
+    garageSys: ref<Edgerunners2079GarageTuningSystem>,
+    veh: ref<VehicleObject>,
+    slot: Int32,
+    curSplitter: Int32,
+    btnBg: HDRColor,
+    activeBg: HDRColor,
+    cyan: HDRColor,
+    yellow: HDRColor,
+    white: HDRColor
+) -> Void {
+    let spK: Int32 = 0;
+    while spK <= 7 {
+        let sCol: Int32 = spK % 2;
+        let sRow: Int32 = spK / 2;
+        let kx: Float = 20.0 + Cast<Float>(sCol) * 326.0;
+        let ky: Float = 164.0 + Cast<Float>(sRow) * 52.0;
+        let isSel: Bool = curSplitter == spK;
+        this.Cb2079AddButton(canvas, "[" + IntToString(spK) + "] " + garageSys.GetFrontSplitterDisplayName(spK), kx, ky, 314.0, 44.0, isSel ? activeBg : btnBg, isSel ? cyan : white, 46, slot, spK);
+        if isSel { this.Cb2079AddOutline(canvas, kx, ky, 314.0, 44.0, 2.0, cyan); }
+        spK += 1;
+    }
+    this.Cb2079AddText(canvas, "AERO STYLING (INDEPENDENT - STACKABLE)", 20.0, 392.0, 14, yellow);
+    let fWeldOn: Bool = garageSys.GetTuneFrontSplitterWelded(veh, slot);
+    let fXmasOn: Bool = garageSys.GetTuneFrontSplitterXmas(veh, slot);
+    this.Cb2079AddButton(canvas, fWeldOn ? "[X] WELDED SEAMS (ON)" : "[ ] WELDED SEAMS (OFF)", 20.0, 422.0, 312.0, 44.0, fWeldOn ? activeBg : btnBg, fWeldOn ? yellow : white, 48, slot, fWeldOn ? 0 : 1);
+    if fWeldOn { this.Cb2079AddOutline(canvas, 20.0, 422.0, 312.0, 44.0, 2.0, yellow); }
+    this.Cb2079AddButton(canvas, fXmasOn ? "[X] XMAS LIGHTS (ON)" : "[ ] XMAS LIGHTS (OFF)", 348.0, 422.0, 312.0, 44.0, fXmasOn ? activeBg : btnBg, fXmasOn ? cyan : white, 49, slot, fXmasOn ? 0 : 1);
+    if fXmasOn { this.Cb2079AddOutline(canvas, 348.0, 422.0, 312.0, 44.0, 2.0, cyan); }
+}
+
+@addMethod(ShardNotificationController)
+private func Cb2079RenderPopupRearSpoiler(
+    canvas: ref<inkCanvas>,
+    garageSys: ref<Edgerunners2079GarageTuningSystem>,
+    veh: ref<VehicleObject>,
+    slot: Int32,
+    curSpoiler: Int32,
+    btnBg: HDRColor,
+    activeBg: HDRColor,
+    panelBg: HDRColor,
+    cyan: HDRColor,
+    yellow: HDRColor,
+    white: HDRColor
+) -> Void {
+    let slK: Int32 = 0;
+    while slK <= 9 {
+        let rCol: Int32 = slK % 2;
+        let rRow: Int32 = slK / 2;
+        let kx2: Float = 20.0 + Cast<Float>(rCol) * 326.0;
+        let ky2: Float = 160.0 + Cast<Float>(rRow) * 46.0;
+        let isSel2: Bool = curSpoiler == slK;
+        this.Cb2079AddButton(canvas, "[" + IntToString(slK) + "] " + garageSys.GetRearSpoilerDisplayName(slK), kx2, ky2, 314.0, 40.0, isSel2 ? activeBg : btnBg, isSel2 ? cyan : white, 47, slot, slK);
+        if isSel2 { this.Cb2079AddOutline(canvas, kx2, ky2, 314.0, 40.0, 2.0, cyan); }
+        slK += 1;
+    }
+    this.Cb2079AddText(canvas, "REAR AERO STYLING (INDEPENDENT)", 20.0, 408.0, 13, yellow);
+    let rWeldOn: Bool = garageSys.GetTuneRearSpoilerWelded(veh, slot);
+    let rXmasOn: Bool = garageSys.GetTuneRearSpoilerXmas(veh, slot);
+    let hasHeroWrap: Bool = IsDefined(veh) && IsDefined(veh.FindComponentByName(n"cb2079_xmas_hero_wrap"));
+    if hasHeroWrap {
+        let festiveOn: Bool = garageSys.GetTuneEvenMoreFestive(veh, slot);
+        this.Cb2079AddButton(canvas, rWeldOn ? "[X] WELDED" : "[ ] WELDED", 20.0, 434.0, 198.0, 42.0, rWeldOn ? activeBg : btnBg, rWeldOn ? yellow : white, 50, slot, rWeldOn ? 0 : 1);
+        if rWeldOn { this.Cb2079AddOutline(canvas, 20.0, 434.0, 198.0, 42.0, 2.0, yellow); }
+        this.Cb2079AddButton(canvas, rXmasOn ? "[X] XMAS LIGHTS" : "[ ] XMAS LIGHTS", 226.0, 434.0, 206.0, 42.0, rXmasOn ? activeBg : btnBg, rXmasOn ? cyan : white, 51, slot, rXmasOn ? 0 : 1);
+        if rXmasOn { this.Cb2079AddOutline(canvas, 226.0, 434.0, 206.0, 42.0, 2.0, cyan); }
+        this.Cb2079AddButton(canvas, festiveOn ? "[X] EVEN MORE FESTIVE" : "[ ] EVEN MORE FESTIVE", 440.0, 434.0, 220.0, 42.0, festiveOn ? activeBg : btnBg, festiveOn ? yellow : white, 55, slot, festiveOn ? 0 : 1);
+        if festiveOn { this.Cb2079AddOutline(canvas, 440.0, 434.0, 220.0, 42.0, 2.0, yellow); }
+    } else {
+        this.Cb2079AddButton(canvas, rWeldOn ? "[X] WELDED (ON)" : "[ ] WELDED (OFF)", 20.0, 434.0, 312.0, 42.0, rWeldOn ? activeBg : btnBg, rWeldOn ? yellow : white, 50, slot, rWeldOn ? 0 : 1);
+        if rWeldOn { this.Cb2079AddOutline(canvas, 20.0, 434.0, 312.0, 42.0, 2.0, yellow); }
+        this.Cb2079AddButton(canvas, rXmasOn ? "[X] XMAS LIGHTS (ON)" : "[ ] XMAS LIGHTS (OFF)", 348.0, 434.0, 312.0, 42.0, rXmasOn ? activeBg : btnBg, rXmasOn ? cyan : white, 51, slot, rXmasOn ? 0 : 1);
+        if rXmasOn { this.Cb2079AddOutline(canvas, 348.0, 434.0, 312.0, 42.0, 2.0, cyan); }
+    }
+
+    let curDw: Int32 = garageSys.GetTuneDoubleWingStyle(veh, slot);
+    let curDwH: Int32 = garageSys.GetTuneDoubleWingHeightCm(veh, slot);
+    this.Cb2079AddText(canvas, "STACKED UPPER WING (DOUBLE REAR WING)", 20.0, 492.0, 13, yellow);
+    let dwK: Int32 = 0;
+    while dwK <= 5 {
+        let dwX: Float = 20.0 + Cast<Float>(dwK) * 107.0;
+        let dwSel: Bool = curDw == dwK;
+        this.Cb2079AddButton(canvas, garageSys.GetDoubleWingDisplayName(dwK), dwX, 518.0, 102.0, 38.0, dwSel ? activeBg : btnBg, dwSel ? cyan : white, 52, slot, dwK);
+        if dwSel { this.Cb2079AddOutline(canvas, dwX, 518.0, 102.0, 38.0, 2.0, cyan); }
+        dwK += 1;
+    }
+
+    this.Cb2079AddText(canvas, "STACK HEIGHT: +" + IntToString(curDwH) + " CM  (+20..+100 CM)", 20.0, 574.0, 13, yellow);
+    this.Cb2079AddButton(canvas, "-10", 20.0, 598.0, 56.0, 38.0, btnBg, white, 53, slot, -10);
+    this.Cb2079AddButton(canvas, "-5", 80.0, 598.0, 48.0, 38.0, btnBg, white, 53, slot, -5);
+    let hStep: Int32 = 0;
+    while hStep < 9 {
+        let hVal: Int32 = 20 + hStep * 10;
+        let hx: Float = 136.0 + Cast<Float>(hStep) * 45.0;
+        let hSel: Bool = curDwH >= hVal && curDwH < (hVal + 10);
+        this.Cb2079AddButton(canvas, IntToString(hVal), hx, 598.0, 41.0, 38.0, hSel ? activeBg : panelBg, hSel ? cyan : white, 54, slot, hVal);
+        if hSel { this.Cb2079AddOutline(canvas, hx, 598.0, 41.0, 38.0, 2.0, cyan); }
+        hStep += 1;
+    }
+    this.Cb2079AddButton(canvas, "+5", 548.0, 598.0, 48.0, 38.0, btnBg, white, 53, slot, 5);
+    this.Cb2079AddButton(canvas, "+10", 600.0, 598.0, 60.0, 38.0, btnBg, white, 53, slot, 10);
 }
 
 @addMethod(ShardNotificationController)
@@ -1790,16 +1898,73 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             break;
         case 46:
             if IsDefined(garageSys) {
-                let spIdx2: Int32 = Clamp(paramB, 0, 4);
+                let spIdx2: Int32 = Clamp(paramB, 0, 7);
                 garageSys.SetTuneFrontSplitter(veh, slot, spIdx2);
                 this.m_cb2079EcuToast = "FRONT SPLITTER: " + garageSys.GetFrontSplitterDisplayName(spIdx2);
             }
             break;
         case 47:
             if IsDefined(garageSys) {
-                let slIdx2: Int32 = Clamp(paramB, 0, 7);
+                let slIdx2: Int32 = Clamp(paramB, 0, 9);
                 garageSys.SetTuneRearSpoiler(veh, slot, slIdx2);
                 this.m_cb2079EcuToast = "REAR SPOILER: " + garageSys.GetRearSpoilerDisplayName(slIdx2);
+            }
+            break;
+        case 48:
+            if IsDefined(garageSys) {
+                let en48: Bool = paramB != 0;
+                garageSys.SetTuneFrontSplitterWelded(veh, slot, en48);
+                this.m_cb2079EcuToast = en48 ? "FRONT SPLITTER: [WELDED] ON" : "FRONT SPLITTER: [WELDED] OFF";
+            }
+            break;
+        case 49:
+            if IsDefined(garageSys) {
+                let en49: Bool = paramB != 0;
+                garageSys.SetTuneFrontSplitterXmas(veh, slot, en49);
+                this.m_cb2079EcuToast = en49 ? "FRONT SPLITTER: [XMAS LIGHTS] ON" : "FRONT SPLITTER: [XMAS LIGHTS] OFF";
+            }
+            break;
+        case 50:
+            if IsDefined(garageSys) {
+                let en50: Bool = paramB != 0;
+                garageSys.SetTuneRearSpoilerWelded(veh, slot, en50);
+                this.m_cb2079EcuToast = en50 ? "REAR SPOILER: [WELDED] ON" : "REAR SPOILER: [WELDED] OFF";
+            }
+            break;
+        case 51:
+            if IsDefined(garageSys) {
+                let en51: Bool = paramB != 0;
+                garageSys.SetTuneRearSpoilerXmas(veh, slot, en51);
+                this.m_cb2079EcuToast = en51 ? "REAR SPOILER: [XMAS LIGHTS] ON" : "REAR SPOILER: [XMAS LIGHTS] OFF";
+            }
+            break;
+        case 52:
+            if IsDefined(garageSys) {
+                let dwStyle: Int32 = Clamp(paramB, 0, 5);
+                garageSys.SetTuneDoubleWingStyle(veh, slot, dwStyle);
+                this.m_cb2079EcuToast = "STACKED UPPER WING: " + garageSys.GetDoubleWingDisplayName(dwStyle);
+            }
+            break;
+        case 53:
+            if IsDefined(garageSys) {
+                let curH: Int32 = garageSys.GetTuneDoubleWingHeightCm(veh, slot);
+                let nextH: Int32 = Clamp(curH + paramB, 20, 100);
+                garageSys.SetTuneDoubleWingHeightCm(veh, slot, nextH);
+                this.m_cb2079EcuToast = "STACK HEIGHT: +" + IntToString(nextH) + " CM";
+            }
+            break;
+        case 54:
+            if IsDefined(garageSys) {
+                let directH: Int32 = Clamp(paramB, 20, 100);
+                garageSys.SetTuneDoubleWingHeightCm(veh, slot, directH);
+                this.m_cb2079EcuToast = "STACK HEIGHT: +" + IntToString(directH) + " CM";
+            }
+            break;
+        case 55:
+            if IsDefined(garageSys) {
+                let en55: Bool = paramB != 0;
+                garageSys.SetTuneEvenMoreFestive(veh, slot, en55);
+                this.m_cb2079EcuToast = en55 ? "HERO WRAP: [EVEN MORE FESTIVE] ON" : "HERO WRAP: [EVEN MORE FESTIVE] OFF";
             }
             break;
         default:

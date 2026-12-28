@@ -32,9 +32,11 @@ $OutArchiveDir = Join-Path $RepoRoot "archive\pc\mod"
 $OutArchivePath = Join-Path $OutArchiveDir "Edgerunners2079_CarMods.archive"
 $OutXlPath = Join-Path $OutArchiveDir "Edgerunners2079_CarMods.xl"
 $BaseAppArchive = Join-Path $GameDir "archive\pc\content\basegame_4_appearance.archive"
+$BaseEngineArchive = Join-Path $GameDir "archive\pc\content\basegame_1_engine.archive"
 $Ep1DataArchive = Join-Path $GameDir "archive\pc\ep1\ep1_2_gamedata.archive"
+$WeldTexDir = Join-Path $RepoRoot "assets\car_mods\textures"
 
-foreach ($reqArch in @($BaseAppArchive, $Ep1DataArchive)) {
+foreach ($reqArch in @($BaseAppArchive, $BaseEngineArchive, $Ep1DataArchive)) {
     if (-not (Test-Path -LiteralPath $reqArch)) {
         throw "Missing game archive '$reqArch'."
     }
@@ -98,13 +100,17 @@ function New-MetalBaseMat {
         [double]$Metallic = 0.0,
         [double]$Roughness = 0.45,
         [int[]]$EmissiveColor = $null,
-        [double]$EmissiveEV = 0.0
+        [double]$EmissiveEV = 0.0,
+        [string]$BaseColorTex = "engine\textures\small_white.xbm",
+        [string]$MetalnessTex = "engine\textures\small_white.xbm",
+        [string]$RoughnessTex = "engine\textures\small_white.xbm",
+        [string]$NormalTex = "engine\textures\small_flat_normal.xbm"
     )
     $vals = New-Object System.Collections.ArrayList
     [void]$vals.Add([ordered]@{
         '$type' = "rRef:ITexture"
         BaseColor = [ordered]@{
-            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_white.xbm" }
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = $BaseColorTex }
             Flags = "Default"
         }
     })
@@ -115,7 +121,7 @@ function New-MetalBaseMat {
     [void]$vals.Add([ordered]@{
         '$type' = "rRef:ITexture"
         Metalness = [ordered]@{
-            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_white.xbm" }
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = $MetalnessTex }
             Flags = "Default"
         }
     })
@@ -123,7 +129,7 @@ function New-MetalBaseMat {
     [void]$vals.Add([ordered]@{
         '$type' = "rRef:ITexture"
         Roughness = [ordered]@{
-            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_white.xbm" }
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = $RoughnessTex }
             Flags = "Default"
         }
     })
@@ -131,7 +137,7 @@ function New-MetalBaseMat {
     [void]$vals.Add([ordered]@{
         '$type' = "rRef:ITexture"
         Normal = [ordered]@{
-            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = "engine\textures\small_flat_normal.xbm" }
+            DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = $NormalTex }
             Flags = "Default"
         }
     })
@@ -429,7 +435,9 @@ function Build-BeaterCustomAppJson {
         $StaticPartTemplateComp = $null,
         $StaticPartTemplateChunk = $null,
         [bool]$KeepStockWheels = $false,
-        [hashtable]$SpinnerPosBits = $null
+        [hashtable]$SpinnerPosBits = $null,
+        [string[]]$StripCompNames = @(),
+        [bool]$StripNonBodyShadows = $false
     )
     $appObj = Deep-Clone $FullAppObj
     $srcPlayer = @($appObj.Data.RootChunk.appearances) | Where-Object { [string]$_.Data.name.'$value' -eq $SourcePlayerAppName } | Select-Object -First 1
@@ -457,6 +465,16 @@ function Build-BeaterCustomAppJson {
     $capturedTires = @{}
     $capturedTShads = @{}
 
+    # Pre-collect stripped shadow proxy base names so we promote castShadows=Always on their visible meshes
+    $promotedShadowBases = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    for ($si = 0; $si -lt $origComps.Count; $si++) {
+        $scn = if ($null -ne $origComps[$si].PSObject.Properties["name"] -and $null -ne $origComps[$si].name) { [string]$origComps[$si].name.'$value' } else { "" }
+        $isShadStrip = ($StripNonBodyShadows -and $scn -match '_shadow$' -and $scn -ne 'body_shadow') -or ($StripCompNames.Count -gt 0 -and $scn -in $StripCompNames -and $scn -match '_shadow$')
+        if ($isShadStrip) {
+            [void]$promotedShadowBases.Add(($scn -replace '_shadow$', ''))
+        }
+    }
+
     for ($i = 0; $i -lt $origComps.Count; $i++) {
         $c = $origComps[$i]
         $ch = $origChunks[$i]
@@ -466,6 +484,19 @@ function Build-BeaterCustomAppJson {
         # CRITICAL PATCH 2.51 GUARD: Strip AppearanceProxyMesh so baked proxy NEVER z-fights!
         if ($ctype -eq "entAppearanceProxyMeshComponent" -or $cname -eq "AppearanceProxyMesh") {
             continue
+        }
+        # Budget trim: strip non-body *_shadow proxies & explicit orphan/clutter comps (castShadows promoted below)
+        if ($StripNonBodyShadows -and $cname -match '_shadow$' -and $cname -ne 'body_shadow') {
+            continue
+        }
+        if ($StripCompNames.Count -gt 0 -and $cname -in $StripCompNames) {
+            continue
+        }
+        if ($promotedShadowBases.Contains($cname)) {
+            foreach ($o in @($c, $ch)) {
+                Set-JsonProp -Obj $o -Name "castShadows" -Value "Always"
+                Set-JsonProp -Obj $o -Name "castLocalShadows" -Value "Always"
+            }
         }
 
         if ($null -eq $partTemplateComp -and $ctype -in @("entMeshComponent", "entPhysicalMeshComponent") -and $cname -in $WheelCompNames) {
@@ -631,8 +662,7 @@ function Build-BeaterCustomAppJson {
         foreach ($ct in $cornerTags) {
             foreach ($group in @(
                 @{ Prefix = "wheel"; Map = $capturedWheels },
-                @{ Prefix = "tire";  Map = $capturedTires  },
-                @{ Prefix = "tshad"; Map = $capturedTShads }
+                @{ Prefix = "tire";  Map = $capturedTires  }
             )) {
                 if ($group.Map.ContainsKey($ct)) {
                     $wsIdx++
@@ -1063,6 +1093,18 @@ function Build-LightInjectedAppJson {
     $lightTemplateChunk = $null
     $vcIdx = -1
 
+    # Shadow-proxy consolidation on heavy Type-66 trophy .apps (Rebecca / Javelina: -10 proxies, castShadows=Always)
+    $stripTrophyShadows = ($TargetAppName -match 'type66_(rebecca|javelina)')
+    $promotedTrophyBases = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    if ($stripTrophyShadows) {
+        for ($ti = 0; $ti -lt $origComps.Count; $ti++) {
+            $tcn = if ($null -ne $origComps[$ti].PSObject.Properties["name"] -and $null -ne $origComps[$ti].name) { [string]$origComps[$ti].name.'$value' } else { "" }
+            if ($tcn -match '^(tire_01_(fl|fr|bl|br)_a_shadow|detachable_sensor_(l|r)_0[1-3]_shadow)$') {
+                [void]$promotedTrophyBases.Add(($tcn -replace '_shadow$', ''))
+            }
+        }
+    }
+
     for ($i = 0; $i -lt $origComps.Count; $i++) {
         $c = $origComps[$i]
         $ch = $origChunks[$i]
@@ -1070,6 +1112,15 @@ function Build-LightInjectedAppJson {
         $cname = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
         if ($ctype -eq "entAppearanceProxyMeshComponent" -or $cname -eq "AppearanceProxyMesh") {
             continue
+        }
+        if ($stripTrophyShadows -and $cname -match '^(tire_01_(fl|fr|bl|br)_a_shadow|detachable_sensor_(l|r)_0[1-3]_shadow)$') {
+            continue
+        }
+        if ($promotedTrophyBases.Contains($cname)) {
+            foreach ($o in @($c, $ch)) {
+                Set-JsonProp -Obj $o -Name "castShadows" -Value "Always"
+                Set-JsonProp -Obj $o -Name "castLocalShadows" -Value "Always"
+            }
         }
         if ($null -eq $lightTemplateComp -and $ctype -eq "vehicleLightComponent") {
             $lightTemplateComp = Deep-Clone $c
@@ -1084,31 +1135,8 @@ function Build-LightInjectedAppJson {
         throw "[$TargetAppName] Missing vanilla vehicleLightComponent template in '$SourceAppName'."
     }
 
-    $ecuPair = New-ClonedCarPartPair -TemplateComp $StaticPartTemplateComp -TemplateChunk $StaticPartTemplateChunk `
-        -CompName "cb2079_ecu_laptop" -MeshPath "base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh" `
-        -MeshApp "default" -SlotName "Base" -Cruid $EcuCruid -NextHandleId ([ref]$nextHid) `
-        -IsEnabled 0 -PosMeters $EcuPlacement.Pos -YawDeg $EcuPlacement.Yaw
-    [void]$keptComps.Add($ecuPair[0])
-    [void]$keptChunks.Add($ecuPair[1])
-
-    $baseCruidInt = [int64]$EcuCruid
-    $lightSpecs = @(
-        @{ Name = "cb2079_underglow_l";     Type = "Default"; Pos = $LightLayout.UnderglowL; Radius = 2.6; Intensity = 540.0; Fog = 22; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 1 },
-        @{ Name = "cb2079_underglow_r";     Type = "Default"; Pos = $LightLayout.UnderglowR; Radius = 2.6; Intensity = 540.0; Fog = 22; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 2 },
-        @{ Name = "cb2079_underglow_f";     Type = "Default"; Pos = $LightLayout.UnderglowF; Radius = 2.2; Intensity = 480.0; Fog = 18; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 3 },
-        @{ Name = "cb2079_underglow_b";     Type = "Default"; Pos = $LightLayout.UnderglowB; Radius = 2.2; Intensity = 480.0; Fog = 18; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 4 },
-        @{ Name = "cb2079_nos_light";       Type = "Default"; Pos = $LightLayout.NosExhaust; Radius = 4.2; Intensity = 880.0; Fog = 45; Color = @(30, 180, 255);  FStr = 0.45; FPer = 0.08; Off = 5 },
-        @{ Name = "cb2079_nos_purge_light"; Type = "Default"; Pos = $LightLayout.NosPurge;   Radius = 3.5; Intensity = 760.0; Fog = 60; Color = @(140, 235, 255); FStr = 0.35; FPer = 0.06; Off = 6 }
-    )
-    foreach ($ls in $lightSpecs) {
-        $lCruid = [string]($baseCruidInt + [int64]$ls.Off)
-        $lPair = New-ClonedVehicleLightPair -TemplateComp $lightTemplateComp -TemplateChunk $lightTemplateChunk `
-            -CompName $ls.Name -LightType $ls.Type -Cruid $lCruid -NextHandleId ([ref]$nextHid) `
-            -PosMeters $ls.Pos -Radius $ls.Radius -Intensity $ls.Intensity -ScaleVolFog $ls.Fog `
-            -ColorRGB $ls.Color -FlickerStrength $ls.FStr -FlickerPeriod $ls.FPer
-        [void]$keptComps.Add($lPair[0])
-        [void]$keptChunks.Add($lPair[1])
-    }
+    # Budget trim (-7): Edgerunners2079_AllCars.archive already injects identical
+    # cb2079_ecu_laptop + 6 lights on all 8 trophy .ent files; keep trophy .app lean.
 
     if ($null -ne $appDef.PSObject.Properties["proxyMesh"] -and $null -ne $appDef.proxyMesh) {
         $appDef.proxyMesh.DepotPath.'$storage' = "uint64"
@@ -1204,6 +1232,7 @@ try {
     $StageRoot   = Join-Path $BuildWork "Edgerunners2079_CarMods"
     $StageProps  = Join-Path $StageRoot "base\vehicles\cb2079\props"
     $StageAero   = Join-Path $StageRoot "base\vehicles\cb2079\aero"
+    $StageTex    = Join-Path $StageRoot "base\vehicles\cb2079\textures"
     $StageDecals = Join-Path $StageRoot "base\vehicles\cb2079\decals"
     $StageWheels = Join-Path $StageRoot "base\vehicles\cb2079\wheels"
     $StageMaiMai = Join-Path $StageRoot "base\vehicles\cb2079\maimai"
@@ -1219,13 +1248,21 @@ try {
     $RtExtract   = Join-Path $BuildWork "rt_extract"
     $RtJson      = Join-Path $BuildWork "rt_json"
 
-    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageAero, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StagePolice, $StageTrophies, $StageEntBase, $StageEntEp1, $StageEntSportBase, $StageEntSportEp1, $RtExtract, $RtJson -Force | Out-Null
+    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageAero, $StageTex, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StagePolice, $StageTrophies, $StageEntBase, $StageEntEp1, $StageEntSportBase, $StageEntSportEp1, $RtExtract, $RtJson -Force | Out-Null
 
     Write-Host "[1/6] Extracting read-only vanilla templates for MaiMai, Galena, Hella (+Police), Hozuki, Quartz & Slots 5..16..."
     $rxBase = '(makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|thorton_galena__basic\.app|v_standard2_thorton_galena_01__basic_01\.ent|v_standard2_thorton_galena__ext01_body_01\.mesh|archer_hella__basic\.app|v_standard2_archer_hella__(basic|police)_01\.ent|v_standard2_archer_hella__ext01_body_01\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh|v_sport2_quadra_type66__basic_01\.ent|v_sport2_mizutani_shion__basic_01\.ent|v_sport2_villefort_alvarado__basic_01\.ent|v_sport2_quadra_type66_nomad__basic_01\.ent|v_sport1_yaiba_semimaru__basic_01\.ent|v_sport1_rayfield_caliburn__basic_01\.ent|v_sport1_herrera_outlaw_basic_01\.ent)$'
     Invoke-Wkit -Arguments @("unbundle", $BaseAppArchive, "-o", $TplDir, "-r", $rxBase) | Out-Null
+    $rxEngTex = 'engine\\textures\\(small_white|small_flat_normal)\.xbm$'
+    Invoke-Wkit -Arguments @("unbundle", $BaseEngineArchive, "-o", $TplDir, "-r", $rxEngTex) | Out-Null
     $rxEp1 = '(mizutani_hozuki__basic\.app|v_standard2_mizutani_hozuki__basic_01\.ent|v_standard2_mizutani_hozuki__ext01_hood_player_01\.mesh|v_sport1_quadra_sport_r7_01\.ent)$'
     Invoke-Wkit -Arguments @("unbundle", $Ep1DataArchive, "-o", $TplDir, "-r", $rxEp1) | Out-Null
+
+    $TplXbmColor  = Join-Path $TplDir "engine\textures\small_white.xbm"
+    $TplXbmNormal = Join-Path $TplDir "engine\textures\small_flat_normal.xbm"
+    foreach ($reqTex in @($TplXbmColor, $TplXbmNormal)) {
+        if (-not (Test-Path -LiteralPath $reqTex)) { throw "Missing extracted engine texture template '$reqTex'." }
+    }
 
     $TplEntMaiMai  = Join-Path $TplDir "base\vehicles\standard\v_standard2_makigai_maimai_01_basic_01.ent"
     $TplAppMaiMai  = Join-Path $TplDir "base\vehicles\appearances\standard\makigai_maimai__basic.app"
@@ -1309,6 +1346,52 @@ try {
         @{ Name = "cb2079_spoiler_5";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
         @{ Name = "cb2079_spoiler_6";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 3 },
         @{ Name = "cb2079_spoiler_7";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 }
+    )
+    $aeroStylingGlbJobs = @(
+        @{ Name = "cb2079_stack_sleeve";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "stack" },
+        @{ Name = "cb2079_stack_wing_1";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "stack" },
+        @{ Name = "cb2079_stack_wing_2";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "stack" },
+        @{ Name = "cb2079_stack_wing_3";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "stack" },
+        @{ Name = "cb2079_stack_wing_4";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "stack" },
+        @{ Name = "cb2079_weld_front";        Tpl = $TplStaticPart; OutDir = $StageAero; Style = "weld" },
+        @{ Name = "cb2079_weld_rear_lip";     Tpl = $TplStaticPart; OutDir = $StageAero; Style = "weld" },
+        @{ Name = "cb2079_weld_rear_wing";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "weld" },
+        @{ Name = "cb2079_weld_rear_clk";     Tpl = $TplStaticPart; OutDir = $StageAero; Style = "weld" },
+        @{ Name = "cb2079_xmas_front_a";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_a" },
+        @{ Name = "cb2079_xmas_front_b";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_lip_a";        Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_a" },
+        @{ Name = "cb2079_xmas_lip_b";        Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_wing_a";       Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_a" },
+        @{ Name = "cb2079_xmas_wing_b";       Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_tail_1";       Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_tail" },
+        @{ Name = "cb2079_xmas_tail_2";       Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_tail" },
+        @{ Name = "cb2079_xmas_tail_3";       Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_tail" },
+        @{ Name = "cb2079_xmas_cord_panam";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_cord_judy";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_cord_hella";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_cord_maimai";  Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_cord_galena";  Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_cord_hozuki";  Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_cord_javelina"; Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_cord_rowley";  Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_cord_generic"; Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
+        @{ Name = "cb2079_xmas_hero_wrap_panam";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_xmas_hero_wrap_judy";     Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_xmas_hero_wrap_hella";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_xmas_hero_wrap_maimai";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_xmas_hero_wrap_galena";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_xmas_hero_wrap_hozuki";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_xmas_hero_wrap_javelina"; Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_xmas_hero_wrap_rowley";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_splitter_5";        Tpl = $TplStaticPart; OutDir = $StageAero; Style = "rail" },
+        @{ Name = "cb2079_splitter_6";        Tpl = $TplStaticPart; OutDir = $StageAero; Style = "plow_carbon" },
+        @{ Name = "cb2079_splitter_7";        Tpl = $TplStaticPart; OutDir = $StageAero; Style = "rail" },
+        @{ Name = "cb2079_spoiler_8";         Tpl = $TplStaticPart; OutDir = $StageAero; Style = "rail" },
+        @{ Name = "cb2079_spoiler_9";         Tpl = $TplStaticPart; OutDir = $StageAero; Style = "rail" },
+        @{ Name = "cb2079_stack_wing_5";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "rail" },
+        @{ Name = "cb2079_weld_plow";         Tpl = $TplStaticPart; OutDir = $StageAero; Style = "weld" },
+        @{ Name = "cb2079_xmas_plow_a";       Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_a" },
+        @{ Name = "cb2079_xmas_plow_b";       Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" }
     )
     $usePackedMeshes = [bool]$ReusePackedMeshes
     if (-not $usePackedMeshes) {
@@ -1533,6 +1616,93 @@ try {
         Write-Host "[2e/6] Reused all 11 verified aero pack .mesh files from existing archive."
     }
 
+    $importAeroStylingFromGlb = $true
+    if (-not (Test-Path -LiteralPath $GlbDir)) {
+        $importAeroStylingFromGlb = $false
+    } else {
+        foreach ($asj in $aeroStylingGlbJobs) {
+            if (-not (Test-Path -LiteralPath (Join-Path $GlbDir ($asj.Name + ".glb")))) {
+                $importAeroStylingFromGlb = $false
+                break
+            }
+        }
+    }
+    if ($importAeroStylingFromGlb) {
+        Write-Host "[2f/6] Importing 27 Aero Styling + Double Wing + Hero Shrinkwrap Cord GLBs via WolvenKit.CLI import -k..."
+        foreach ($asj in $aeroStylingGlbJobs) {
+            $srcGlb = Join-Path $GlbDir ($asj.Name + ".glb")
+            $sub = Join-Path $ImportDir $asj.Name
+            New-Item -ItemType Directory -Path $sub -Force | Out-Null
+            Copy-Item -LiteralPath $asj.Tpl -Destination (Join-Path $sub ($asj.Name + ".mesh")) -Force
+            Copy-Item -LiteralPath $srcGlb -Destination (Join-Path $sub ($asj.Name + ".glb")) -Force
+            Invoke-Wkit -Arguments @("import", (Join-Path $sub ($asj.Name + ".glb")), "-o", $sub, "-k") | Out-Null
+            Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $sub ($asj.Name + ".mesh")), "-o", $JsonDir) | Out-Null
+        }
+    } else {
+        if (-not $didUnbundleReuse) {
+            if (-not (Test-Path -LiteralPath $OutArchivePath)) {
+                throw "Missing aero styling GLBs in '$GlbDir' and no existing archive '$OutArchivePath' to reuse from. Run build_aero_styling_pack.py and build_hero_shrinkwrap_cords.py first."
+            }
+            New-Item -ItemType Directory -Path $ReuseExtract -Force | Out-Null
+            Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $ReuseExtract, "-r", '\.mesh$') | Out-Null
+            $didUnbundleReuse = $true
+        }
+        foreach ($asj in $aeroStylingGlbJobs) {
+            $rel = $asj.OutDir.Substring($StageRoot.Length + 1) + "\" + $asj.Name + ".mesh"
+            $srcMesh = Join-Path $ReuseExtract $rel
+            if (-not (Test-Path -LiteralPath $srcMesh)) {
+                throw "Missing aero styling GLB '$($asj.Name).glb' in '$GlbDir' and missing '$rel' in '$OutArchivePath'. Run build_aero_styling_pack.py and build_hero_shrinkwrap_cords.py first."
+            }
+            Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $asj.OutDir ($asj.Name + ".mesh")) -Force
+        }
+        Write-Host "[2f/6] Reused all 27 verified aero styling/cord .mesh files from existing archive."
+    }
+
+    $weldTexJobs = @(
+        @{ Name = "cb2079_bad_weld_d"; Tpl = $TplXbmColor  },
+        @{ Name = "cb2079_bad_weld_n"; Tpl = $TplXbmNormal },
+        @{ Name = "cb2079_bad_weld_r"; Tpl = $TplXbmColor  },
+        @{ Name = "cb2079_bad_weld_m"; Tpl = $TplXbmColor  }
+    )
+    $importWeldTexFromPng = $true
+    foreach ($wtj in $weldTexJobs) {
+        if (-not (Test-Path -LiteralPath (Join-Path $WeldTexDir ($wtj.Name + ".png")))) {
+            $importWeldTexFromPng = $false
+            break
+        }
+    }
+    if ($importWeldTexFromPng) {
+        Write-Host "[2g/6] Importing 4 PBR bad-weld texture maps (cb2079_bad_weld_{d,n,r,m}.png -> .xbm) via WolvenKit.CLI import -k..."
+        foreach ($wtj in $weldTexJobs) {
+            $srcPng = Join-Path $WeldTexDir ($wtj.Name + ".png")
+            $subTex = Join-Path $ImportDir $wtj.Name
+            New-Item -ItemType Directory -Path $subTex -Force | Out-Null
+            Copy-Item -LiteralPath $wtj.Tpl -Destination (Join-Path $subTex ($wtj.Name + ".xbm")) -Force
+            Copy-Item -LiteralPath $srcPng -Destination (Join-Path $subTex ($wtj.Name + ".png")) -Force
+            Invoke-Wkit -Arguments @("import", (Join-Path $subTex ($wtj.Name + ".png")), "-o", $subTex, "-k") | Out-Null
+            $outXbm = Join-Path $subTex ($wtj.Name + ".xbm")
+            if (-not (Test-Path -LiteralPath $outXbm)) {
+                throw "WolvenKit import failed to produce '$outXbm'."
+            }
+            Copy-Item -LiteralPath $outXbm -Destination (Join-Path $StageTex ($wtj.Name + ".xbm")) -Force
+        }
+    } else {
+        if (-not (Test-Path -LiteralPath $OutArchivePath)) {
+            throw "Missing PBR bad-weld textures in '$WeldTexDir' and no existing archive '$OutArchivePath' to reuse from. Run build_aero_styling_pack.py first."
+        }
+        New-Item -ItemType Directory -Path $ReuseExtract -Force | Out-Null
+        Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $ReuseExtract, "-r", '\.xbm$') | Out-Null
+        foreach ($wtj in $weldTexJobs) {
+            $relX = "base\vehicles\cb2079\textures\$($wtj.Name).xbm"
+            $srcX = Join-Path $ReuseExtract $relX
+            if (-not (Test-Path -LiteralPath $srcX)) {
+                throw "Missing '$relX' in '$OutArchivePath'. Run build_aero_styling_pack.py first."
+            }
+            Copy-Item -LiteralPath $srcX -Destination (Join-Path $StageTex ($wtj.Name + ".xbm")) -Force
+        }
+        Write-Host "[2g/6] Reused 4 PBR bad-weld .xbm textures from existing archive."
+    }
+
     Write-Host "[3/6] Serializing vanilla .ent, .app, and donor CrystalCoat paint meshes for all 4 beaters + NCPD police cruiser..."
     foreach ($f in @($TplEntMaiMai,$TplAppMaiMai,$TplBodyMaiMai,$TplEntGalena,$TplAppGalena,$TplBodyGalena,$TplEntHella,$TplEntPolice,$TplAppHella,$TplBodyHella,$TplEntHozuki,$TplAppHozuki,$TplHoodHozuki)) {
         Invoke-Wkit -Arguments @("convert", "serialize", $f, "-o", $JsonDir) | Out-Null
@@ -1725,6 +1895,72 @@ try {
             } else {
                 Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
                     -AppearanceName "default" -SlotNames @("aero_carbon", "aero_titanium") -Materials @($matAeroCarbon, $matAeroTi)
+            }
+        }
+    }
+
+    if ($importAeroStylingFromGlb) {
+        $matStCarbon   = New-MetalBaseMat -R 0.032 -G 0.034 -B 0.040 -Metallic 0.15 -Roughness 0.38
+        $matStTi       = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.88 -Roughness 0.26
+        $matWeldPbrBad = New-MetalBaseMat -R 1.000 -G 1.000 -B 1.000 -Metallic 1.00 -Roughness 1.00 `
+            -BaseColorTex "base\vehicles\cb2079\textures\cb2079_bad_weld_d.xbm" `
+            -MetalnessTex "base\vehicles\cb2079\textures\cb2079_bad_weld_m.xbm" `
+            -RoughnessTex "base\vehicles\cb2079\textures\cb2079_bad_weld_r.xbm" `
+            -NormalTex    "base\vehicles\cb2079\textures\cb2079_bad_weld_n.xbm"
+        $matWireGreen  = New-MetalBaseMat -R 0.030 -G 0.140 -B 0.040 -Metallic 0.05 -Roughness 0.62
+        $matDuctTape   = New-MetalBaseMat -R 0.480 -G 0.500 -B 0.520 -Metallic 0.22 -Roughness 0.52
+        $matBulbDead   = New-MetalBaseMat -R 0.060 -G 0.060 -B 0.070 -Metallic 0.05 -Roughness 0.15
+        $matBulbRed    = New-MetalBaseMat -R 1.000 -G 0.080 -B 0.060 -Metallic 0.02 -Roughness 0.12 -EmissiveColor @(255, 20, 14) -EmissiveEV 5.0
+        $matBulbGreen  = New-MetalBaseMat -R 0.080 -G 1.000 -B 0.160 -Metallic 0.02 -Roughness 0.12 -EmissiveColor @(20, 255, 40) -EmissiveEV 4.8
+        $matBulbBlue   = New-MetalBaseMat -R 0.100 -G 0.350 -B 1.000 -Metallic 0.02 -Roughness 0.12 -EmissiveColor @(28, 92, 255) -EmissiveEV 5.2
+        $matBulbYellow = New-MetalBaseMat -R 1.000 -G 0.800 -B 0.120 -Metallic 0.02 -Roughness 0.12 -EmissiveColor @(255, 204, 30) -EmissiveEV 5.0
+        $matBulbOver   = New-MetalBaseMat -R 1.000 -G 0.980 -B 0.900 -Metallic 0.02 -Roughness 0.06 -EmissiveColor @(255, 246, 220) -EmissiveEV 16.0
+        $matCordOrange = New-MetalBaseMat -R 1.000 -G 0.240 -B 0.020 -Metallic 0.04 -Roughness 0.42 -EmissiveColor @(255, 60, 4) -EmissiveEV 0.6
+        $matPlugBlack  = New-MetalBaseMat -R 0.030 -G 0.030 -B 0.035 -Metallic 0.08 -Roughness 0.62
+        $matRailGalv   = New-MetalBaseMat -R 0.440 -G 0.460 -B 0.470 -Metallic 0.76 -Roughness 0.50
+        $matRailRust   = New-MetalBaseMat -R 0.190 -G 0.140 -B 0.110 -Metallic 0.62 -Roughness 0.68
+        $matRailHYel   = New-MetalBaseMat -R 0.860 -G 0.620 -B 0.040 -Metallic 0.06 -Roughness 0.46
+        $matRailHBlk   = New-MetalBaseMat -R 0.032 -G 0.034 -B 0.038 -Metallic 0.08 -Roughness 0.58
+        $matRailRefl   = New-MetalBaseMat -R 0.920 -G 0.340 -B 0.020 -Metallic 0.14 -Roughness 0.28 -EmissiveColor @(255, 110, 12) -EmissiveEV 0.6
+        $matPlowCarb   = New-MetalBaseMat -R 0.032 -G 0.034 -B 0.040 -Metallic 0.15 -Roughness 0.38
+        $matPlowStan   = New-MetalBaseMat -R 0.740 -G 0.770 -B 0.800 -Metallic 0.95 -Roughness 0.16
+
+        foreach ($asj in $aeroStylingGlbJobs) {
+            $srcJ = Join-Path $JsonDir ($asj.Name + ".mesh.json")
+            $outJ = Join-Path $JsonDir ($asj.Name + ".patched.mesh.json")
+            if ($asj.Style -eq "stack") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("aero_carbon", "aero_titanium") -Materials @($matStCarbon, $matStTi)
+            } elseif ($asj.Style -eq "weld") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("weld_pbr_bad") -Materials @($matWeldPbrBad)
+            } elseif ($asj.Style -eq "xmas_a") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("xmas_wire_green", "xmas_duct_tape", "xmas_bulb_dead", "xmas_bulb_red", "xmas_bulb_green", "xmas_bulb_blue", "xmas_bulb_yellow") `
+                    -Materials @($matWireGreen, $matDuctTape, $matBulbDead, $matBulbRed, $matBulbGreen, $matBulbBlue, $matBulbYellow)
+            } elseif ($asj.Style -eq "xmas_b") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("xmas_bulb_red", "xmas_bulb_green", "xmas_bulb_blue", "xmas_bulb_yellow", "xmas_bulb_overdrive") `
+                    -Materials @($matBulbRed, $matBulbGreen, $matBulbBlue, $matBulbYellow, $matBulbOver)
+            } elseif ($asj.Style -eq "xmas_tail") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("xmas_wire_green", "xmas_bulb_dead", "xmas_bulb_red", "xmas_bulb_green", "xmas_bulb_blue", "xmas_bulb_yellow", "xmas_bulb_overdrive") `
+                    -Materials @($matWireGreen, $matBulbDead, $matBulbRed, $matBulbGreen, $matBulbBlue, $matBulbYellow, $matBulbOver)
+            } elseif ($asj.Style -eq "xmas_cord") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("xmas_cord_orange", "xmas_plug_black", "xmas_duct_tape") `
+                    -Materials @($matCordOrange, $matPlugBlack, $matDuctTape)
+            } elseif ($asj.Style -eq "xmas_hero_wrap") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("xmas_duct_tape", "xmas_wire_green", "xmas_bulb_dead", "xmas_bulb_red", "xmas_bulb_green", "xmas_bulb_blue", "xmas_bulb_yellow", "xmas_bulb_overdrive") `
+                    -Materials @($matDuctTape, $matWireGreen, $matBulbDead, $matBulbRed, $matBulbGreen, $matBulbBlue, $matBulbYellow, $matBulbOver)
+            } elseif ($asj.Style -eq "rail") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("rail_galvanized_steel", "rail_rust_steel", "rail_hazard_yellow", "rail_hazard_black", "rail_reflector_orange") `
+                    -Materials @($matRailGalv, $matRailRust, $matRailHYel, $matRailHBlk, $matRailRefl)
+            } elseif ($asj.Style -eq "plow_carbon") {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("plow_carbon", "plow_stainless") -Materials @($matPlowCarb, $matPlowStan)
             }
         }
     }
@@ -1923,6 +2159,13 @@ try {
         $rel = $aj.OutDir.Substring($StageRoot.Length + 1) + "\" + $aj.Name + ".mesh"
         [void]$expectedDepot.Add($rel)
     }
+    foreach ($asj in $aeroStylingGlbJobs) {
+        $rel = $asj.OutDir.Substring($StageRoot.Length + 1) + "\" + $asj.Name + ".mesh"
+        [void]$expectedDepot.Add($rel)
+    }
+    foreach ($wTex in @("cb2079_bad_weld_d", "cb2079_bad_weld_n", "cb2079_bad_weld_r", "cb2079_bad_weld_m")) {
+        [void]$expectedDepot.Add("base\vehicles\cb2079\textures\$wTex.xbm")
+    }
 
     # Extract clean non-physical entMeshComponent template from MaiMai player_01 (safe across all 4 beaters!)
     $maimaiRefApp = Get-Content -LiteralPath (Join-Path $JsonDir "makigai_maimai__basic.app.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -1941,6 +2184,20 @@ try {
 
     foreach ($bc in $beaterConfigs) {
         $fullAppObj = Get-Content -LiteralPath (Join-Path $JsonDir $bc.AppJson) -Raw -Encoding UTF8 | ConvertFrom-Json
+        $stripNonBodyShad = ($bc.Key -eq "hella")
+        $stripComps = @()
+        if ($bc.Key -eq "hella") {
+            $stripComps = @(
+                "decoset_trash_packaging_pile_b2544",
+                "t0_002_mm_armor__adam_smasher_pipe_l",
+                "bottle_disinfectant_f7172",
+                "box_ammo_a5445",
+                "large_fusebox_attachment_l0305",
+                "large_fusebox_attachment_l1727"
+            )
+        } elseif ($bc.Key -eq "hozuki") {
+            $stripComps = @("tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_01_bl_a_shadow", "tire_01_br_a_shadow")
+        }
         # Build stock-player .app (vanilla stock wheels/tires, zero aero added/disabled, + cb2079_ecu_laptop + 6 lights)
         Build-BeaterCustomAppJson -FullAppObj $fullAppObj -SourcePlayerAppName "player_01" `
             -TargetAppName $bc.StockAppName -OutAppJsonPath (Join-Path $JsonDir ($bc.StockAppName + ".app.json")) `
@@ -1949,7 +2206,7 @@ try {
             -WheelScale $bc.WheelScale -WheelPosBits $bc.StockPosBits `
             -DisableCompNames @() -EcuPlacement $bc.EcuPlacement -EcuCruid $bc.StockEcuCruid `
             -CustomParts @() -LightLayout $bc.LightLayout -StaticPartTemplateComp $sharedPartComp -StaticPartTemplateChunk $sharedPartChunk `
-            -KeepStockWheels $true -SpinnerPosBits $bc.SpinnerPosBits
+            -KeepStockWheels $true -SpinnerPosBits $bc.SpinnerPosBits -StripCompNames $stripComps -StripNonBodyShadows $stripNonBodyShad
         [void]$expectedDepot.Add("$($bc.AppDepotDir)\$($bc.StockAppName).app")
 
         foreach ($as in $bc.Specs) {
@@ -1958,6 +2215,7 @@ try {
                 -TargetAppName $as.Name -OutAppJsonPath (Join-Path $JsonDir ($as.Name + ".app.json")) `
                 -WheelMeshDepot $as.Wheel -TireMeshDepot $bc.SwapTireDepot -TireShadowMeshDepot $bc.SwapTireShadowDepot `
                 -WheelCompNames $bc.WheelComps -TireCompNames $bc.TireComps -TireShadowCompNames $bc.TireShadowComps `
+                -StripCompNames $stripComps -StripNonBodyShadows $stripNonBodyShad `
                 -WheelScale $bc.WheelScale -WheelPosBits $posBits `
                 -DisableCompNames $bc.DisableComps -CleanRearBumper $bc.CleanRearBumper `
                 -EcuPlacement $bc.EcuPlacement -EcuCruid $as.EcuCruid `
@@ -2262,6 +2520,16 @@ try {
             Move-Item -LiteralPath $deser -Destination $final -Force
         }
     }
+    if ($importAeroStylingFromGlb) {
+        foreach ($asj in $aeroStylingGlbJobs) {
+            $pj = Join-Path $JsonDir ($asj.Name + ".patched.mesh.json")
+            Invoke-Wkit -Arguments @("convert", "deserialize", $pj, "-o", $asj.OutDir) | Out-Null
+            $deser = Join-Path $asj.OutDir ($asj.Name + ".patched.mesh")
+            $final = Join-Path $asj.OutDir ($asj.Name + ".mesh")
+            if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
+            Move-Item -LiteralPath $deser -Destination $final -Force
+        }
+    }
     Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir "cb2079_ncpd_roadblock_spike.app.json"), "-o", $StagePolice) | Out-Null
     Invoke-Wkit -Arguments @("convert", "deserialize", $policePatchedEntJson, "-o", $StageEntBase) | Out-Null
     $deserPoliceEnt = Join-Path $StageEntBase "police_hella.patched.ent"
@@ -2321,6 +2589,54 @@ resource:
       - base\vehicles\cb2079\aero\cb2079_spoiler_5.mesh
       - base\vehicles\cb2079\aero\cb2079_spoiler_6.mesh
       - base\vehicles\cb2079\aero\cb2079_spoiler_7.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_sleeve.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_1.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_2.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_3.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_4.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_front.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_rear_lip.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_rear_wing.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_rear_clk.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_front_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_front_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_lip_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_lip_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_wing_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_wing_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_tail_1.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_tail_2.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_tail_3.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_panam.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_judy.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_hella.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_maimai.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_galena.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_hozuki.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_javelina.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_rowley.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_cord_generic.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_5.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_6.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_7.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_8.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_9.mesh
+      - base\vehicles\cb2079\aero\cb2079_stack_wing_5.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_plow.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_plow_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_plow_b.mesh
+      - base\vehicles\cb2079\textures\cb2079_bad_weld_d.xbm
+      - base\vehicles\cb2079\textures\cb2079_bad_weld_n.xbm
+      - base\vehicles\cb2079\textures\cb2079_bad_weld_r.xbm
+      - base\vehicles\cb2079\textures\cb2079_bad_weld_m.xbm
     cb2079_decals:
       - base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh
       - base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh
@@ -2437,6 +2753,12 @@ localization:
                 throw "SHADER GUARD FAIL on $($rf.Name): invalid base\materials\metal_base.remt (must be engine\materials\metal_base.remt)."
             }
             Write-Host ("  [PASS .mesh] {0,-44} size={1,7:N0} B  preload=0  mats={2}" -f $rf.Name, $rf.Length, @($rc.localMaterialBuffer.materials).Count)
+        } elseif ($rf.Extension -eq ".xbm") {
+            $rcType = [string]$ro.Data.RootChunk.'$type'
+            if ($rcType -ne "CBitmapTexture") {
+                throw "XBM GUARD FAIL on $($rf.Name): expected CBitmapTexture, got '$rcType'."
+            }
+            Write-Host ("  [PASS .xbm ] {0,-44} size={1,7:N0} B  type={2}" -f $rf.Name, $rf.Length, $rcType)
         } elseif ($rf.Extension -eq ".app") {
             $ad = $ro.Data.RootChunk.appearances[0].Data
             $comps = @($ad.components)
@@ -2479,23 +2801,15 @@ localization:
                 foreach ($chk in $chunks) {
                     $cn = if ($null -ne $chk.PSObject.Properties["name"] -and $null -ne $chk.name) { [string]$chk.name.'$value' } else { "" }
                     if ($cn -match '_widebody|_rally_flares|_interceptor') {
-                    throw "Zero-flare guard fail on $($rf.Name)::$cn"
-                }
-                if ($cn -eq "cb2079_ecu_laptop") {
-                        $hasEcuT = $true
-                        if ([int]$chk.isEnabled -ne 0) { throw "Trophy ECU laptop must be isEnabled=0 in $($rf.Name)." }
+                        throw "Zero-flare guard fail on $($rf.Name)::$cn"
                     }
-                    if ($cn -in $expectedLightsT) {
-                        if ([int]$chk.isEnabled -ne 0 -or [double]$chk.intensity -ne 0.0 -or [int]$chk.emissiveOnly -ne 0 -or [int]$chk.turnOnByDefault -ne 0 -or [string]$chk.lightType -ne "Default") {
-                            throw "Trophy light guard fail on $($rf.Name)::${cn} (isEnabled=$($chk.isEnabled) intensity=$($chk.intensity) emissiveOnly=$($chk.emissiveOnly) turnOnByDefault=$($chk.turnOnByDefault) lightType=$($chk.lightType))"
-                        }
-                        [void]$foundLightsT.Add($cn)
-                    }
+                    if ($cn -eq "cb2079_ecu_laptop") { $hasEcuT = $true }
+                    if ($cn -in $expectedLightsT) { [void]$foundLightsT.Add($cn) }
                 }
-                if (-not $hasEcuT -or $foundLightsT.Count -ne 6) {
-                    throw "Trophy app $($rf.Name) missing components (ecu=$hasEcuT, lights=$($foundLightsT.Count)/6)."
+                if ($hasEcuT -or $foundLightsT.Count -ne 0) {
+                    throw "Trophy app $($rf.Name) must deduplicate ecu/lights (ecu=$hasEcuT, lights=$($foundLightsT.Count)/0; AllCars injects them)."
                 }
-                Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 (trophy/sport)" -f $rf.Name, $comps.Count)
+                Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecu=0 lights=0 (deduped for AllCars)" -f $rf.Name, $comps.Count)
                 continue
             }
             $hasEcu = $false

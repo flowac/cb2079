@@ -21,8 +21,9 @@ if ([string]::IsNullOrWhiteSpace($WkitCli) -or -not (Test-Path -LiteralPath $Wki
 }
 
 $BaseAppArchive = Join-Path $GameDir "archive\pc\content\basegame_4_appearance.archive"
+$BaseGamedataArchive = Join-Path $GameDir "archive\pc\content\basegame_4_gamedata.archive"
 $Ep1DataArchive = Join-Path $GameDir "archive\pc\ep1\ep1_2_gamedata.archive"
-foreach ($reqArch in @($BaseAppArchive, $Ep1DataArchive)) {
+foreach ($reqArch in @($BaseAppArchive, $BaseGamedataArchive, $Ep1DataArchive)) {
     if (-not (Test-Path -LiteralPath $reqArch)) {
         throw "Missing game archive '$reqArch'."
     }
@@ -295,12 +296,16 @@ try {
             [void]$entSet.Add($ln)
         }
     }
+    # Explicitly include hero lore quest vehicles (Panam's Warhorse & Judy's Van) from basegame_4_gamedata.archive
+    [void]$entSet.Add('base\quest\character_vehicles\panam_vehicle.ent')
+    [void]$entSet.Add('base\quest\character_vehicles\judy_van.ent')
     $discoveredEnts = @($entSet) | Sort-Object
-    Write-Host "  Discovered $($discoveredEnts.Count) candidate car/truck .ent paths."
+    Write-Host "  Discovered $($discoveredEnts.Count) candidate car/truck .ent paths (incl. panam_vehicle & judy_van)."
 
     Write-Host "=== [2/6] Unbundling candidate .ent files + templates + vehicle .rigs ==="
     $rxTopEnt = '^(base|ep1)\\vehicles\\(sport|standard|utility|special)\\[^\\]+\.ent$'
     [void](Invoke-Wkit @("unbundle", $BaseAppArchive, "-o", $UnbundleDir, "-r", $rxTopEnt))
+    [void](Invoke-Wkit @("unbundle", $BaseGamedataArchive, "-o", $UnbundleDir, "-r", '^base\\quest\\character_vehicles\\(panam_vehicle|judy_van)\.ent$'))
     [void](Invoke-Wkit @("unbundle", $Ep1DataArchive, "-o", $UnbundleDir, "-r", '^(ep1\\vehicles\\(sport|standard|utility|special)\\[^\\]+\.ent|ep1\\quest\\main_quests\\q304\\entities\\q304_charon\.ent)$'))
     [void](Invoke-Wkit @("unbundle", $BaseAppArchive, "-o", $UnbundleDir, "-r", 'makigai_maimai__basic\.app$'))
     [void](Invoke-Wkit @("unbundle", $BaseAppArchive, "-o", $UnbundleDir, "-r", '^base\\vehicles\\(sport|standard|utility|special)\\[^\\]+\\.*\.rig$'))
@@ -453,6 +458,36 @@ try {
     $scannedRimNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $scannedTireNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
+    $stemBodyWidth = @{}
+    $beaterCustomAppMax = @{
+        "v_standard2_archer_hella__basic_01"      = 185
+        "v_standard2_mizutani_hozuki__basic_01"   = 183
+        "v_standard2_makigai_maimai_01_basic_01"  = 172
+        "v_standard2_thorton_galena_01__basic_01" = 162
+    }
+    $heroCordMap = @{
+        "panam_vehicle"                           = "base\vehicles\cb2079\aero\cb2079_xmas_cord_panam.mesh"
+        "judy_van"                                = "base\vehicles\cb2079\aero\cb2079_xmas_cord_judy.mesh"
+        "v_standard2_archer_hella__basic_01"      = "base\vehicles\cb2079\aero\cb2079_xmas_cord_hella.mesh"
+        "v_standard2_makigai_maimai_01_basic_01"  = "base\vehicles\cb2079\aero\cb2079_xmas_cord_maimai.mesh"
+        "v_standard2_thorton_galena_01__basic_01" = "base\vehicles\cb2079\aero\cb2079_xmas_cord_galena.mesh"
+        "v_standard2_mizutani_hozuki__basic_01"   = "base\vehicles\cb2079\aero\cb2079_xmas_cord_hozuki.mesh"
+        "v_sport2_quadra_type66_nomad__basic_01"  = "base\vehicles\cb2079\aero\cb2079_xmas_cord_javelina.mesh"
+        "v_sport2_quadra_type66__basic_01"        = "base\vehicles\cb2079\aero\cb2079_xmas_cord_rowley.mesh"
+        "v_sport2_quadra_type66_02__basic_01"     = "base\vehicles\cb2079\aero\cb2079_xmas_cord_rowley.mesh"
+    }
+    $heroWrapMap = @{
+        "panam_vehicle"                           = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam.mesh"
+        "judy_van"                                = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy.mesh"
+        "v_standard2_archer_hella__basic_01"      = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella.mesh"
+        "v_standard2_makigai_maimai_01_basic_01"  = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai.mesh"
+        "v_standard2_thorton_galena_01__basic_01" = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena.mesh"
+        "v_standard2_mizutani_hozuki__basic_01"   = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki.mesh"
+        "v_sport2_quadra_type66_nomad__basic_01"  = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina.mesh"
+        "v_sport2_quadra_type66__basic_01"        = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley.mesh"
+        "v_sport2_quadra_type66_02__basic_01"     = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley.mesh"
+    }
+
     foreach ($stem in $byStem.Keys) {
         $grp = $byStem[$stem]
         if (-not (Test-Path -LiteralPath $grp.PrimaryJson)) { continue }
@@ -515,8 +550,10 @@ try {
 
     # Scan all serialized .app.json files for:
     #   (1) Ground-truth vanilla wheel/tire/hubcap/shadow component CNames on wheel_*[_b] slots
-    #   (2) Best trunk_01 / body_01 mesh path + localTransform per .app for trunk-edge auto-calibration
+    #   (2) Best trunk_01 / body_01 mesh path + localTransform per .app for trunk-edge & bodyWidth calibration
+    #   (3) Max appearance component count per .app for hard <= 230 budget gate
     $appRearMeshInfo = @{}
+    $appMaxComps = @{}
     $neededMeshSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($apRel in $appJsonLookup.Keys) {
         $apJsonPath = $appJsonLookup[$apRel]
@@ -525,10 +562,13 @@ try {
             $aj = Get-Content -LiteralPath $apJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
             $bestTrunk = $null
             $bestBody = $null
+            $maxC = 0
             foreach ($appEntry in @($aj.Data.RootChunk.appearances)) {
                 $ad = $appEntry.Data
                 if ($null -eq $ad -or $null -eq $ad.PSObject.Properties["compiledData"] -or $null -eq $ad.compiledData) { continue }
-                foreach ($ch in @($ad.compiledData.Data.Chunks)) {
+                $appChunks = @($ad.compiledData.Data.Chunks)
+                if ($appChunks.Count -gt $maxC) { $maxC = $appChunks.Count }
+                foreach ($ch in $appChunks) {
                     $ct = [string]$ch.'$type'
                     if ($ct -notin @("entPhysicalMeshComponent", "entMeshComponent", "entSkinnedMeshComponent", "entMorphTargetSkinnedMeshComponent")) { continue }
                     $cn = [string]$ch.name.'$value'
@@ -563,6 +603,7 @@ try {
                 }
             }
             $appRearMeshInfo[$apRel] = @{ Trunk = $bestTrunk; Body = $bestBody }
+            $appMaxComps[$apRel] = $maxC
         } catch {
             Write-Warning "Failed scanning vanilla .app JSON '$apRel': $_"
         }
@@ -596,6 +637,8 @@ try {
             $bb = $mj.Data.RootChunk.boundingBox
             if ($null -ne $bb -and $null -ne $bb.Min -and $null -ne $bb.Max) {
                 $meshBboxLookup[$mRel] = @{
+                    MinX = [double]$bb.Min.X
+                    MaxX = [double]$bb.Max.X
                     MinY = [double]$bb.Min.Y
                     MaxY = [double]$bb.Max.Y
                     MinZ = [double]$bb.Min.Z
@@ -607,6 +650,36 @@ try {
         }
     }
     Write-Host "  Extracted boundingBox bounds from $($meshBboxLookup.Count) trunk/body meshes."
+
+    $stemBodyWidth = @{}
+    $beaterCustomAppMax = @{
+        "v_standard2_archer_hella__basic_01"      = 185
+        "v_standard2_mizutani_hozuki__basic_01"   = 183
+        "v_standard2_makigai_maimai_01_basic_01"  = 172
+        "v_standard2_thorton_galena_01__basic_01" = 162
+    }
+    $heroCordMap = @{
+        "panam_vehicle"                           = "base\vehicles\cb2079\aero\cb2079_xmas_cord_panam.mesh"
+        "judy_van"                                = "base\vehicles\cb2079\aero\cb2079_xmas_cord_judy.mesh"
+        "v_standard2_archer_hella__basic_01"      = "base\vehicles\cb2079\aero\cb2079_xmas_cord_hella.mesh"
+        "v_standard2_makigai_maimai_01_basic_01"  = "base\vehicles\cb2079\aero\cb2079_xmas_cord_maimai.mesh"
+        "v_standard2_thorton_galena_01__basic_01" = "base\vehicles\cb2079\aero\cb2079_xmas_cord_galena.mesh"
+        "v_standard2_mizutani_hozuki__basic_01"   = "base\vehicles\cb2079\aero\cb2079_xmas_cord_hozuki.mesh"
+        "v_sport2_quadra_type66_nomad__basic_01"  = "base\vehicles\cb2079\aero\cb2079_xmas_cord_javelina.mesh"
+        "v_sport2_quadra_type66__basic_01"        = "base\vehicles\cb2079\aero\cb2079_xmas_cord_rowley.mesh"
+        "v_sport2_quadra_type66_02__basic_01"     = "base\vehicles\cb2079\aero\cb2079_xmas_cord_rowley.mesh"
+    }
+    $heroWrapMap = @{
+        "panam_vehicle"                           = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam.mesh"
+        "judy_van"                                = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy.mesh"
+        "v_standard2_archer_hella__basic_01"      = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella.mesh"
+        "v_standard2_makigai_maimai_01_basic_01"  = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai.mesh"
+        "v_standard2_thorton_galena_01__basic_01" = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena.mesh"
+        "v_standard2_mizutani_hozuki__basic_01"   = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki.mesh"
+        "v_sport2_quadra_type66_nomad__basic_01"  = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina.mesh"
+        "v_sport2_quadra_type66__basic_01"        = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley.mesh"
+        "v_sport2_quadra_type66_02__basic_01"     = "base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley.mesh"
+    }
 
     foreach ($stem in $byStem.Keys) {
         $grp = $byStem[$stem]
@@ -721,6 +794,29 @@ try {
         $rearEdgeZ = Clamp-Val $rearEdgeZ ($bl[2] + 0.28) ($bl[2] + 0.90)
         $rearY = $rearEdgeY
 
+        # Resolve real body width from body_01.mesh MinX/MaxX for CLK GTR >= +30 cm/side overhang
+        $bodyWidthActual = Clamp-Val ($halfTrack * 2.0 + 0.16) 1.20 3.20
+        $maxAppForStem = 0
+        foreach ($apRel in $stemApps) {
+            if ($appMaxComps.ContainsKey($apRel) -and $appMaxComps[$apRel] -gt $maxAppForStem) {
+                $maxAppForStem = $appMaxComps[$apRel]
+            }
+            if ($appRearMeshInfo.ContainsKey($apRel)) {
+                $bRef = $appRearMeshInfo[$apRel].Body
+                if ($null -ne $bRef -and $meshBboxLookup.ContainsKey($bRef.Mesh)) {
+                    $bbbX = $meshBboxLookup[$bRef.Mesh]
+                    $bwCand = [double]$bbbX.MaxX - [double]$bbbX.MinX
+                    if ($bwCand -ge 1.20 -and $bwCand -le 3.20) {
+                        $bodyWidthActual = $bwCand
+                    }
+                }
+            }
+        }
+        if ($beaterCustomAppMax.ContainsKey($stem)) {
+            $maxAppForStem = $beaterCustomAppMax[$stem]
+        }
+        $stemBodyWidth[$stem] = $bodyWidthActual
+
         # Estimate wheel radius from BaseWorld.Z + fl.Z (vehicle root Z of wheel hub ~= R_phys)
         $rEst = 0.355
         if ($bones.ContainsKey("_BaseWorld")) {
@@ -811,25 +907,87 @@ try {
             $cIdx++
         }
 
-        # 1. Always inject 4 Front Splitters + 7 Rear Spoilers (Lip #1/#6 on trailing edge, Wing #2..5/#7 on flat deck)
-        $aeroScale = @($widthScale, $widthScale, $widthScale)
+        # 1. Always inject Front Splitters 1..7 + Rear Spoilers 1..9 (CLK GTR +32cm/side, Guardrail +20cm/side, Plow +7cm/side)
+        $aeroScale  = @($widthScale, $widthScale, $widthScale)
+        $clkScaleX  = [Math]::Round(($bodyWidthActual + 0.64) / 1.936, 4)
+        $clkScale   = @($clkScaleX, $widthScale, $widthScale)
+        $railScaleX = [Math]::Round(($bodyWidthActual + 0.40) / 1.934, 4)
+        $railScale  = @($railScaleX, $widthScale, $widthScale)
+        $plowScaleX = [Math]::Round(($bodyWidthActual + 0.14) / 1.920, 4)
+        $plowScale  = @($plowScaleX, $widthScale, $widthScale)
+
         for ($s = 1; $s -le 4; $s++) {
             . $addMesh ("cb2079_splitter_" + $s) ("base\vehicles\cb2079\aero\cb2079_splitter_" + $s + ".mesh") "Base" $splitterPos 0.0 $aeroScale
         }
+        . $addMesh "cb2079_splitter_5" "base\vehicles\cb2079\aero\cb2079_splitter_5.mesh" "Base" $splitterPos 0.0 $railScale
+        . $addMesh "cb2079_splitter_6" "base\vehicles\cb2079\aero\cb2079_splitter_6.mesh" "Base" $splitterPos 0.0 $plowScale
+        . $addMesh "cb2079_splitter_7" "base\vehicles\cb2079\aero\cb2079_splitter_7.mesh" "Base" $splitterPos 0.0 $plowScale
+
         for ($s = 1; $s -le 7; $s++) {
             $targetSpoilerPos = if ($s -eq 1 -or $s -eq 6) { $lipSpoilerPos } else { $wingSpoilerPos }
-            . $addMesh ("cb2079_spoiler_" + $s) ("base\vehicles\cb2079\aero\cb2079_spoiler_" + $s + ".mesh") "Base" $targetSpoilerPos 0.0 $aeroScale
+            $targetScale = if ($s -eq 7) { $clkScale } else { $aeroScale }
+            . $addMesh ("cb2079_spoiler_" + $s) ("base\vehicles\cb2079\aero\cb2079_spoiler_" + $s + ".mesh") "Base" $targetSpoilerPos 0.0 $targetScale
         }
+        . $addMesh "cb2079_spoiler_8" "base\vehicles\cb2079\aero\cb2079_spoiler_8.mesh" "Base" $wingSpoilerPos 0.0 $railScale
+        . $addMesh "cb2079_spoiler_9" "base\vehicles\cb2079\aero\cb2079_spoiler_9.mesh" "Base" $lipSpoilerPos  0.0 $railScale
+
+        # 1b. Inject Stacked Double Rear Wings (1..5 + sleeve) + Welds (incl. weld_plow) + Xmas (incl. xmas_plow_{a,b}) + Cord + Tail + Light
+        . $addMesh "cb2079_stack_sleeve" "base\vehicles\cb2079\aero\cb2079_stack_sleeve.mesh" "Base" $wingSpoilerPos 0.0 $aeroScale
+        for ($sw = 1; $sw -le 5; $sw++) {
+            $swScale = if ($sw -eq 4) { $clkScale } elseif ($sw -eq 5) { $railScale } else { $aeroScale }
+            . $addMesh ("cb2079_stack_wing_" + $sw) ("base\vehicles\cb2079\aero\cb2079_stack_wing_" + $sw + ".mesh") "Base" $wingSpoilerPos 0.0 $swScale
+        }
+        . $addMesh "cb2079_weld_front"     "base\vehicles\cb2079\aero\cb2079_weld_front.mesh"     "Base" $splitterPos    0.0 $aeroScale
+        . $addMesh "cb2079_weld_plow"      "base\vehicles\cb2079\aero\cb2079_weld_plow.mesh"      "Base" $splitterPos    0.0 $plowScale
+        . $addMesh "cb2079_weld_rear_lip"  "base\vehicles\cb2079\aero\cb2079_weld_rear_lip.mesh"  "Base" $lipSpoilerPos  0.0 $aeroScale
+        . $addMesh "cb2079_weld_rear_wing" "base\vehicles\cb2079\aero\cb2079_weld_rear_wing.mesh" "Base" $wingSpoilerPos 0.0 $aeroScale
+        . $addMesh "cb2079_weld_rear_clk"  "base\vehicles\cb2079\aero\cb2079_weld_rear_clk.mesh"  "Base" $wingSpoilerPos 0.0 $clkScale
+
+        . $addMesh "cb2079_xmas_front_a" "base\vehicles\cb2079\aero\cb2079_xmas_front_a.mesh" "Base" $splitterPos    0.0 $aeroScale
+        . $addMesh "cb2079_xmas_front_b" "base\vehicles\cb2079\aero\cb2079_xmas_front_b.mesh" "Base" $splitterPos    0.0 $aeroScale
+        . $addMesh "cb2079_xmas_plow_a"  "base\vehicles\cb2079\aero\cb2079_xmas_plow_a.mesh"  "Base" $splitterPos    0.0 $plowScale
+        . $addMesh "cb2079_xmas_plow_b"  "base\vehicles\cb2079\aero\cb2079_xmas_plow_b.mesh"  "Base" $splitterPos    0.0 $plowScale
+        . $addMesh "cb2079_xmas_lip_a"   "base\vehicles\cb2079\aero\cb2079_xmas_lip_a.mesh"   "Base" $lipSpoilerPos  0.0 $aeroScale
+        . $addMesh "cb2079_xmas_lip_b"   "base\vehicles\cb2079\aero\cb2079_xmas_lip_b.mesh"   "Base" $lipSpoilerPos  0.0 $aeroScale
+        . $addMesh "cb2079_xmas_wing_a"  "base\vehicles\cb2079\aero\cb2079_xmas_wing_a.mesh"  "Base" $wingSpoilerPos 0.0 $aeroScale
+        . $addMesh "cb2079_xmas_wing_b"  "base\vehicles\cb2079\aero\cb2079_xmas_wing_b.mesh"  "Base" $wingSpoilerPos 0.0 $aeroScale
+
+        if ($heroCordMap.ContainsKey($stem)) {
+            . $addMesh "cb2079_xmas_cord" $heroCordMap[$stem] "Base" @(0.0, 0.0, 0.0) 0.0 @(1.0, 1.0, 1.0)
+        } else {
+            . $addMesh "cb2079_xmas_cord" "base\vehicles\cb2079\aero\cb2079_xmas_cord_generic.mesh" "Base" $lipSpoilerPos 0.0 $aeroScale
+        }
+        if ($heroWrapMap.ContainsKey($stem)) {
+            . $addMesh "cb2079_xmas_hero_wrap" $heroWrapMap[$stem] "Base" @(0.0, 0.0, 0.0) 0.0 @(1.0, 1.0, 1.0)
+        }
+
+        $tailX  = [Math]::Round(0.88 * $widthScale, 3)
+        $tailY  = [Math]::Round([double]$lipSpoilerPos[1] - 0.05, 3)
+        $tailZ1 = [Math]::Round([double]$lipSpoilerPos[2] + 0.14, 3)
+        . $addMesh "cb2079_xmas_tail_1" "base\vehicles\cb2079\aero\cb2079_xmas_tail_1.mesh" "Base" @($tailX, $tailY, $tailZ1) 0.0 @(1.0, 1.0, 1.0)
+        . $addMesh "cb2079_xmas_tail_2" "base\vehicles\cb2079\aero\cb2079_xmas_tail_2.mesh" "Base" @($tailX, $tailY, [Math]::Round($tailZ1 - 0.32, 3)) 0.0 @(1.0, 1.0, 1.0)
+        . $addMesh "cb2079_xmas_tail_3" "base\vehicles\cb2079\aero\cb2079_xmas_tail_3.mesh" "Base" @($tailX, $tailY, [Math]::Round($tailZ1 - 0.64, 3)) 0.0 @(1.0, 1.0, 1.0)
+
+        $xmasLightPos = @(0.0, [Math]::Round([double]$lipSpoilerPos[1] - 0.18, 3), [Math]::Round([double]$lipSpoilerPos[2] + 0.25, 3))
+        . $addLight "cb2079_xmas_light" $xmasLightPos 2.8 20 @(255, 210, 140)
 
         # 2. Inject ECU laptop + 6 lights + universal std wheels/sidewalls/spinners on all non-beater cars
         if (-not $isBeater) {
-            . $addMesh "cb2079_ecu_laptop" "base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh" "Base" $ecuPos $ecuYaw @(1.0, 1.0, 1.0)
-            . $addLight "cb2079_underglow_l"     $lightsCfg.L     2.5 22 @(0, 240, 255)
-            . $addLight "cb2079_underglow_r"     $lightsCfg.R     2.5 22 @(0, 240, 255)
-            . $addLight "cb2079_underglow_f"     $lightsCfg.F     2.2 18 @(0, 240, 255)
-            . $addLight "cb2079_underglow_b"     $lightsCfg.B     2.2 18 @(0, 240, 255)
-            . $addLight "cb2079_nos_light"       $lightsCfg.Nos   2.4 26 @(0, 210, 255)
-            . $addLight "cb2079_nos_purge_light" $lightsCfg.Purge 2.0 24 @(0, 230, 255)
+            if (($maxAppForStem + $comps.Count + 1) -le 230) {
+                . $addMesh "cb2079_ecu_laptop" "base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh" "Base" $ecuPos $ecuYaw @(1.0, 1.0, 1.0)
+            } else {
+                Write-Host ("  [TIER-1d ECU DROP] {0}: maxApp={1}, keeping aero/styling only (total={2} <= 230)" -f $stem, $maxAppForStem, ($maxAppForStem + $comps.Count))
+            }
+            if (($maxAppForStem + $comps.Count + 6) -le 230) {
+                . $addLight "cb2079_underglow_l"     $lightsCfg.L     2.5 22 @(0, 240, 255)
+                . $addLight "cb2079_underglow_r"     $lightsCfg.R     2.5 22 @(0, 240, 255)
+                . $addLight "cb2079_underglow_f"     $lightsCfg.F     2.2 18 @(0, 240, 255)
+                . $addLight "cb2079_underglow_b"     $lightsCfg.B     2.2 18 @(0, 240, 255)
+                . $addLight "cb2079_nos_light"       $lightsCfg.Nos   2.4 26 @(0, 210, 255)
+                . $addLight "cb2079_nos_purge_light" $lightsCfg.Purge 2.0 24 @(0, 230, 255)
+            } else {
+                Write-Host ("  [TIER-1c LIGHTS DROP] {0}: maxApp={1}, keeping aero/styling + ecu (total={2} <= 230)" -f $stem, $maxAppForStem, ($maxAppForStem + $comps.Count))
+            }
 
             $wheelCorners = @(
                 @{ Tag = "fl"; Slot = "wheel_front_left" },
@@ -850,44 +1008,66 @@ try {
                 )
             }
 
-            foreach ($rm in $rimMeshes) {
-                foreach ($wc in $wheelCorners) {
-                    . $addMesh ("cb2079_rim_" + $rm.Id + "_std_" + $wc.Tag) $rm.Mesh $wc.Slot @(0.0, 0.0, 0.0) 0.0 $wheelScale
-                }
-            }
-            foreach ($tm in $tswMeshes) {
-                foreach ($wc in $wheelCorners) {
-                    . $addMesh ("cb2079_tsw_" + $tm.Tag + "_std_" + $wc.Tag) $tm.Mesh $wc.Slot @(0.0, 0.0, 0.0) 0.0 $wheelScale
-                }
-            }
-
+            $wheelAddCount = ($rimMeshes.Count + $tswMeshes.Count) * $wheelCorners.Count
+            $brakeAddCount = 0
             if ($hasBrakes) {
-                $brakeCorners = @(
-                    @{ Tag = "fl"; Slot = "brake_front_left";  Pos = @( 0.080, 0.0, 0.0); Yaw = 0.0 },
-                    @{ Tag = "fr"; Slot = "brake_front_right"; Pos = @(-0.080, 0.0, 0.0); Yaw = 180.0 },
-                    @{ Tag = "bl"; Slot = "brake_back_left";   Pos = @(-0.001, 0.0, 0.0); Yaw = 0.0 },
-                    @{ Tag = "br"; Slot = "brake_back_right";  Pos = @( 0.001, 0.0, 0.0); Yaw = 180.0 }
-                )
-                if ($hasBrakesFrontB) {
-                    $brakeCorners += @(
-                        @{ Tag = "flb"; Slot = "brake_front_left_b";  Pos = @( 0.080, 0.0, 0.0); Yaw = 0.0 },
-                        @{ Tag = "frb"; Slot = "brake_front_right_b"; Pos = @(-0.080, 0.0, 0.0); Yaw = 180.0 }
-                    )
-                }
-                if ($hasBrakesRearB) {
-                    $brakeCorners += @(
-                        @{ Tag = "blb"; Slot = "brake_back_left_b";   Pos = @(-0.001, 0.0, 0.0); Yaw = 0.0 },
-                        @{ Tag = "brb"; Slot = "brake_back_right_b";  Pos = @( 0.001, 0.0, 0.0); Yaw = 180.0 }
-                    )
-                }
-                foreach ($sp in $spinnerMeshes) {
-                    foreach ($bc in $brakeCorners) {
-                        . $addMesh ("cb2079_spinner_" + $sp.Id + "_std_" + $bc.Tag) $sp.Mesh $bc.Slot $bc.Pos $bc.Yaw $wheelScale
+                $bcN = 4 + $(if ($hasBrakesFrontB) { 2 } else { 0 }) + $(if ($hasBrakesRearB) { 2 } else { 0 })
+                $brakeAddCount = $spinnerMeshes.Count * $bcN
+            }
+            $fitWheelsAndSpinners = (($maxAppForStem + $comps.Count + $wheelAddCount + $brakeAddCount) -le 230)
+            $fitWheelsNoSpinners  = (($maxAppForStem + $comps.Count + $wheelAddCount) -le 230)
+            if ($fitWheelsNoSpinners) {
+                foreach ($rm in $rimMeshes) {
+                    foreach ($wc in $wheelCorners) {
+                        . $addMesh ("cb2079_rim_" + $rm.Id + "_std_" + $wc.Tag) $rm.Mesh $wc.Slot @(0.0, 0.0, 0.0) 0.0 $wheelScale
                     }
                 }
+                foreach ($tm in $tswMeshes) {
+                    foreach ($wc in $wheelCorners) {
+                        . $addMesh ("cb2079_tsw_" + $tm.Tag + "_std_" + $wc.Tag) $tm.Mesh $wc.Slot @(0.0, 0.0, 0.0) 0.0 $wheelScale
+                    }
+                }
+
+                if ($hasBrakes -and $fitWheelsAndSpinners) {
+                    $brakeCorners = @(
+                        @{ Tag = "fl"; Slot = "brake_front_left";  Pos = @( 0.080, 0.0, 0.0); Yaw = 0.0 },
+                        @{ Tag = "fr"; Slot = "brake_front_right"; Pos = @(-0.080, 0.0, 0.0); Yaw = 180.0 },
+                        @{ Tag = "bl"; Slot = "brake_back_left";   Pos = @(-0.001, 0.0, 0.0); Yaw = 0.0 },
+                        @{ Tag = "br"; Slot = "brake_back_right";  Pos = @( 0.001, 0.0, 0.0); Yaw = 180.0 }
+                    )
+                    if ($hasBrakesFrontB) {
+                        $brakeCorners += @(
+                            @{ Tag = "flb"; Slot = "brake_front_left_b";  Pos = @( 0.080, 0.0, 0.0); Yaw = 0.0 },
+                            @{ Tag = "frb"; Slot = "brake_front_right_b"; Pos = @(-0.080, 0.0, 0.0); Yaw = 180.0 }
+                        )
+                    }
+                    if ($hasBrakesRearB) {
+                        $brakeCorners += @(
+                            @{ Tag = "blb"; Slot = "brake_back_left_b";   Pos = @(-0.001, 0.0, 0.0); Yaw = 0.0 },
+                            @{ Tag = "brb"; Slot = "brake_back_right_b";  Pos = @( 0.001, 0.0, 0.0); Yaw = 180.0 }
+                        )
+                    }
+                    foreach ($sp in $spinnerMeshes) {
+                        foreach ($bc in $brakeCorners) {
+                            . $addMesh ("cb2079_spinner_" + $sp.Id + "_std_" + $bc.Tag) $sp.Mesh $bc.Slot $bc.Pos $bc.Yaw $wheelScale
+                        }
+                    }
+                } else {
+                    if ($hasBrakes -and -not $fitWheelsAndSpinners) {
+                        Write-Host ("  [TIER-1a SPINNERS DROP] {0}: maxApp={1}, patch={2}, total={3} <= 230" -f $stem, $maxAppForStem, $comps.Count, ($maxAppForStem + $comps.Count))
+                    }
+                    [void]$slotlessBrakePatches.Add(($stem + "_patch.ent"))
+                }
             } else {
+                Write-Host ("  [TIER-1b WHEELS DROP] {0}: maxApp={1}, keeping all 40 aero/styling + 7 ecu/lights (total={2} <= 230)" -f $stem, $maxAppForStem, ($maxAppForStem + $comps.Count))
                 [void]$slotlessBrakePatches.Add(($stem + "_patch.ent"))
             }
+        }
+
+        # Hard build-time budget gate: maxAppComps + patchComps <= 230 on EVERY chassis!
+        $totalBudget = $maxAppForStem + $comps.Count
+        if ($totalBudget -gt 230) {
+            throw "HARD BUDGET GATE FAIL on ${stem}: maxApp($maxAppForStem) + patch($($comps.Count)) = $totalBudget > 230!"
         }
 
         $prc.components = @($comps)
@@ -1044,6 +1224,8 @@ try {
         $isSlotless = $slotlessBrakePatches.Contains($entBaseName)
         $spoilerPosY = @{}
         $spoilerPosZ = @{}
+        $clkScaleMap = @{}
+        $railScaleMap = @{}
         for ($i = 0; $i -lt $compsArr.Count; $i++) {
             $ch = $chunksArr[$i + 1]
             $cn = [string]$ch.name.'$value'
@@ -1063,15 +1245,39 @@ try {
                 if ([string]$ch.LODMode -ne "AlwaysVisible" -or [int]$ch.forceLODLevel -ne 0 -or [int]$ch.autoHideDistance -lt 80) {
                     throw "LOD guard fail in $($jf.Name)::$cn"
                 }
-                if ($cn -match '^cb2079_spoiler_([1-7])$') {
+                if ($cn -match '^cb2079_spoiler_([1-9])$') {
                     $spoilerPosY[$cn] = [int]$ch.localTransform.Position.y.Bits
                     $spoilerPosZ[$cn] = [int]$ch.localTransform.Position.z.Bits
+                }
+                if ($cn -in @("cb2079_spoiler_7", "cb2079_stack_wing_4", "cb2079_weld_rear_clk")) {
+                    $clkScaleMap[$cn] = [double]$ch.visualScale.X
+                }
+                if ($cn -in @("cb2079_splitter_5", "cb2079_spoiler_8", "cb2079_spoiler_9", "cb2079_stack_wing_5")) {
+                    $railScaleMap[$cn] = [double]$ch.visualScale.X
                 }
                 if ($isSlotless -and $null -ne $ch.parentTransform -and $null -ne $ch.parentTransform.Data) {
                     $sn = [string]$ch.parentTransform.Data.slotName.'$value'
                     if ($sn -match '^brake_') {
                         throw "Brake slot guard fail: $sn bound on slotless chassis $($jf.Name)"
                     }
+                }
+            }
+        }
+        # Assert CLK GTR +30 cm/side overhang AND Guardrail +17..+20 cm/side overhang on EVERY patched chassis
+        if ($stemBodyWidth.ContainsKey($entStem)) {
+            $bwAct = [double]$stemBodyWidth[$entStem]
+            foreach ($ck in @("cb2079_spoiler_7", "cb2079_stack_wing_4", "cb2079_weld_rear_clk")) {
+                if (-not $clkScaleMap.ContainsKey($ck)) { throw "Missing $ck in $($jf.Name)" }
+                $spanM = $clkScaleMap[$ck] * 1.936
+                if ($spanM -lt ($bwAct + 0.60)) {
+                    throw "CLK GTR width guard fail in $($jf.Name)::${ck}: span=$([Math]::Round($spanM,3))m < bodyWidth($([Math]::Round($bwAct,3)))+0.60m"
+                }
+            }
+            foreach ($rk in @("cb2079_splitter_5", "cb2079_spoiler_8", "cb2079_spoiler_9", "cb2079_stack_wing_5")) {
+                if (-not $railScaleMap.ContainsKey($rk)) { throw "Missing $rk in $($jf.Name)" }
+                $rSpanM = $railScaleMap[$rk] * 1.934
+                if ($rSpanM -lt ($bwAct + 0.34)) {
+                    throw "Guardrail width guard fail in $($jf.Name)::${rk}: span=$([Math]::Round($rSpanM,3))m < bodyWidth($([Math]::Round($bwAct,3)))+0.34m"
                 }
             }
         }
@@ -1099,10 +1305,15 @@ try {
         }
     }
 
+    $hasPanam = (@($builtPatches | Where-Object { $_.File -eq "panam_vehicle_patch.ent" }).Count -gt 0)
+    $hasJudy  = (@($builtPatches | Where-Object { $_.File -eq "judy_van_patch.ent" }).Count -gt 0)
+    if (-not $hasPanam -or -not $hasJudy) {
+        throw "Hero quest vehicle patch missing! panam=$hasPanam judy=$hasJudy"
+    }
     $n6wF = @($builtPatches | Where-Object { $_.Is6wF }).Count
     $n6wR = @($builtPatches | Where-Object { $_.Is6wR }).Count
     $nNoBrake = $slotlessBrakePatches.Count
-    Write-Host "[PASS] Edgerunners2079_AllCars.archive round-trip verified:"
+    Write-Host "[PASS] Edgerunners2079_AllCars.archive round-trip verified (incl. Panam's Warhorse + Judy's Van, <= 230 gate, CLK GTR >= +30cm/side):"
     Write-Host "  Patched unique chassis: $($builtPatches.Count) (6w_front=$n6wF, 6w_rear=$n6wR, slotless_brakes=$nNoBrake)"
     Write-Host "  Total unique CRUIDs:    $($globalCruids.Count) (zero duplicates)"
     Write-Host "  XL targets mapped:      $($xlMap.Values | ForEach-Object { $_.Count } | Measure-Object -Sum | Select-Object -ExpandProperty Sum)"

@@ -723,7 +723,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_drv_slowmo'
     )
     foreach ($fName in $usedFacts) {
-        if ($fName -match '^cb2079_(spinner_[56]_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-4]|spoiler_[1-7])$') {
+        if ($fName -match '^cb2079_(spinner_[56]_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-7]|spoiler_[1-9]|stack_sleeve|stack_wing_[1-5]|weld_(front|plow|rear_lip|rear_wing|rear_clk)|xmas_(front|plow|lip|wing)_[ab]|xmas_tail_[1-3]|xmas_(cord|light|hero_wrap))$') {
             continue
         }
         if ($nonFactCNames -contains $fName) {

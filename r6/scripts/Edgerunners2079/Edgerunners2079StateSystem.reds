@@ -324,6 +324,34 @@ public class Cb2079Facts {
         return StringToName("cb2079_s" + IntToString(slot) + "_rspoiler");
     }
 
+    public static func SlotFrontSplitterWelded(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_fsplit_weld");
+    }
+
+    public static func SlotFrontSplitterXmas(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_fsplit_xmas");
+    }
+
+    public static func SlotRearSpoilerWelded(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rspoil_weld");
+    }
+
+    public static func SlotRearSpoilerXmas(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rspoil_xmas");
+    }
+
+    public static func SlotDoubleWingStyle(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_dwing_style");
+    }
+
+    public static func SlotDoubleWingHeightCm(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_dwing_hcm");
+    }
+
+    public static func SlotEvenMoreFestive(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_even_festive");
+    }
+
     public static func IsCooldownActive(gi: GameInstance, dayFact: CName, secFact: CName) -> Bool {
         let qs: ref<QuestsSystem> = GameInstance.GetQuestsSystem(gi);
         let expDay: Int32 = qs.GetFact(dayFact);
@@ -365,11 +393,29 @@ public class Cb2079QuestExemptions {
         return false;
     }
 
+    public static func IsHeroLoreModdableVehicle(recordID: TweakDBID) -> Bool {
+        if recordID == t"Vehicle.v_standard3_thorton_mackinaw_nomad_panam"
+            || recordID == t"Vehicle.panam_vehicle"
+            || recordID == t"Vehicle.q103_panam_vehicle"
+            || recordID == t"Vehicle.q114_panam_vehicle"
+            || recordID == t"Vehicle.v_standard25_villefort_columbus_judy_van"
+            || recordID == t"Vehicle.judy_van"
+            || recordID == t"Vehicle.sq030_judy_van"
+            || recordID == t"Vehicle.q105_judy_van" {
+            return true;
+        }
+        return false;
+    }
+
     public static func IsExemptVehicleObject(veh: ref<VehicleObject>) -> Bool {
         if !IsDefined(veh) {
             return true;
         }
-        if Cb2079QuestExemptions.IsExemptVehicle(veh.GetRecordID()) {
+        let recId: TweakDBID = veh.GetRecordID();
+        if Cb2079QuestExemptions.IsHeroLoreModdableVehicle(recId) {
+            return false;
+        }
+        if Cb2079QuestExemptions.IsExemptVehicle(recId) {
             return true;
         }
         let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
@@ -1151,6 +1197,13 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotBodykit(slot), 0);
         this.SetFact(Cb2079Facts.SlotFrontSplitter(slot), 0);
         this.SetFact(Cb2079Facts.SlotRearSpoiler(slot), 0);
+        this.SetFact(Cb2079Facts.SlotFrontSplitterWelded(slot), 0);
+        this.SetFact(Cb2079Facts.SlotFrontSplitterXmas(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRearSpoilerWelded(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRearSpoilerXmas(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDoubleWingStyle(slot), 0);
+        this.SetFact(Cb2079Facts.SlotDoubleWingHeightCm(slot), 0);
+        this.SetFact(Cb2079Facts.SlotEvenMoreFestive(slot), 0);
         this.SetFact(Cb2079Facts.SlotPaint(slot), 0);
         this.SetFact(Cb2079Facts.SlotLightPreset(slot), 0);
         this.SetFact(Cb2079Facts.SlotLightHead(slot), 0);
@@ -1432,22 +1485,96 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     public func GetSlotFrontSplitter(slot: Int32) -> Int32 {
         if slot < 0 || slot > 63 { return 0; }
-        return Clamp(this.GetFact(Cb2079Facts.SlotFrontSplitter(slot)), 0, 4);
+        return Clamp(this.GetFact(Cb2079Facts.SlotFrontSplitter(slot)), 0, 7);
     }
 
     public func SetSlotFrontSplitter(slot: Int32, idx: Int32) -> Void {
         if slot < 0 || slot > 63 { return; }
-        this.SetFact(Cb2079Facts.SlotFrontSplitter(slot), Clamp(idx, 0, 4));
+        this.SetFact(Cb2079Facts.SlotFrontSplitter(slot), Clamp(idx, 0, 7));
     }
 
     public func GetSlotRearSpoiler(slot: Int32) -> Int32 {
         if slot < 0 || slot > 63 { return 0; }
-        return Clamp(this.GetFact(Cb2079Facts.SlotRearSpoiler(slot)), 0, 7);
+        return Clamp(this.GetFact(Cb2079Facts.SlotRearSpoiler(slot)), 0, 9);
     }
 
     public func SetSlotRearSpoiler(slot: Int32, idx: Int32) -> Void {
         if slot < 0 || slot > 63 { return; }
-        this.SetFact(Cb2079Facts.SlotRearSpoiler(slot), Clamp(idx, 0, 7));
+        this.SetFact(Cb2079Facts.SlotRearSpoiler(slot), Clamp(idx, 0, 9));
+    }
+
+    public func GetSlotFrontSplitterWelded(slot: Int32) -> Bool {
+        if slot < 0 || slot > 63 { return false; }
+        return this.GetFact(Cb2079Facts.SlotFrontSplitterWelded(slot)) != 0;
+    }
+
+    public func SetSlotFrontSplitterWelded(slot: Int32, enabled: Bool) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotFrontSplitterWelded(slot), enabled ? 1 : 0);
+    }
+
+    public func GetSlotFrontSplitterXmas(slot: Int32) -> Bool {
+        if slot < 0 || slot > 63 { return false; }
+        return this.GetFact(Cb2079Facts.SlotFrontSplitterXmas(slot)) != 0;
+    }
+
+    public func SetSlotFrontSplitterXmas(slot: Int32, enabled: Bool) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotFrontSplitterXmas(slot), enabled ? 1 : 0);
+    }
+
+    public func GetSlotRearSpoilerWelded(slot: Int32) -> Bool {
+        if slot < 0 || slot > 63 { return false; }
+        return this.GetFact(Cb2079Facts.SlotRearSpoilerWelded(slot)) != 0;
+    }
+
+    public func SetSlotRearSpoilerWelded(slot: Int32, enabled: Bool) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotRearSpoilerWelded(slot), enabled ? 1 : 0);
+    }
+
+    public func GetSlotRearSpoilerXmas(slot: Int32) -> Bool {
+        if slot < 0 || slot > 63 { return false; }
+        return this.GetFact(Cb2079Facts.SlotRearSpoilerXmas(slot)) != 0;
+    }
+
+    public func SetSlotRearSpoilerXmas(slot: Int32, enabled: Bool) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotRearSpoilerXmas(slot), enabled ? 1 : 0);
+    }
+
+    public func GetSlotDoubleWingStyle(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 63 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotDoubleWingStyle(slot)), 0, 5);
+    }
+
+    public func SetSlotDoubleWingStyle(slot: Int32, style: Int32) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotDoubleWingStyle(slot), Clamp(style, 0, 5));
+    }
+
+    public func GetSlotDoubleWingHeightCm(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 63 { return 45; }
+        let raw: Int32 = this.GetFact(Cb2079Facts.SlotDoubleWingHeightCm(slot));
+        if raw <= 0 {
+            return 45;
+        }
+        return Clamp(raw, 20, 100);
+    }
+
+    public func SetSlotDoubleWingHeightCm(slot: Int32, heightCm: Int32) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotDoubleWingHeightCm(slot), Clamp(heightCm, 20, 100));
+    }
+
+    public func GetSlotEvenMoreFestive(slot: Int32) -> Bool {
+        if slot < 0 || slot > 63 { return false; }
+        return this.GetFact(Cb2079Facts.SlotEvenMoreFestive(slot)) != 0;
+    }
+
+    public func SetSlotEvenMoreFestive(slot: Int32, enabled: Bool) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotEvenMoreFestive(slot), enabled ? 1 : 0);
     }
 
     public func GetSlotStance(slot: Int32) -> Int32 {
