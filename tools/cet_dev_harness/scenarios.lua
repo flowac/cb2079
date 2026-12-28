@@ -6506,6 +6506,144 @@ function Scenarios.build(name, helpers, params)
         }
     end
 
+    if name == "phase0_xform_probe" then
+        return {
+            {
+                name = "spawn_hella_probe",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    if not ctx.data.hellaSpawned then
+                        ctx.data.hellaSpawned = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    local cand = garageSys:GetLastAttachedVehicle()
+                    if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                        ctx.data.hellaVeh = cand
+                        return "done", "Hella attached (slot 3)"
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "stage_and_enable_spoiler7",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.hellaVeh
+                    if not garageSys or not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    if not ctx.data.staged then
+                        ctx.data.staged = true
+                        garageSys:StageShowcaseVehicle(v, 3, -1, 5.0, 140.0)
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(15.0)
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.7 then return "wait" end
+                    garageSys:SetTuneRearSpoiler(v, 3, 7)
+                    local c7 = v:FindComponentByName(CName.new("cb2079_spoiler_7"))
+                    if not c7 or not c7:IsEnabled() then
+                        return "abort", "cb2079_spoiler_7 missing or disabled"
+                    end
+                    local p0 = c7:GetLocalPosition()
+                    local q0 = c7:GetLocalOrientation()
+                    ctx.data.p0 = p0
+                    ctx.data.q0 = q0
+                    local vp = v:GetWorldPosition()
+                    local vf = v:GetWorldForward()
+                    local vr = v:GetWorldRight()
+                    local cx = vp.x - vf.x * 4.2 + vr.x * 2.8
+                    local cy = vp.y - vf.y * 4.2 + vr.y * 2.8
+                    local yawDeg = math.deg(math.atan2(-(vp.x - cx), vp.y - cy))
+                    Game.GetTeleportationFacility():Teleport(
+                        pl,
+                        Vector4.new(cx, cy, vp.z + 0.65, 1.0),
+                        EulerAngles.new(0.0, 0.0, yawDeg)
+                    )
+                    return "done", string.format("Baseline p0=(%.3f,%.3f,%.3f) q0=(%.3f,%.3f,%.3f,%.3f)",
+                        p0.x, p0.y, p0.z, q0.i, q0.j, q0.k, q0.r)
+                end
+            },
+            {
+                name = "wait_before_shot",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.5 then return "wait" end
+                    return "done", "Settled for before shot"
+                end
+            },
+            helpers.requestScreenshotStep(name, "phase0_spoiler7_before", { requireCapture = true }),
+            {
+                name = "mutate_xform_direct",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local v = ctx.data.hellaVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    local c7 = v:FindComponentByName(CName.new("cb2079_spoiler_7"))
+                    if not c7 then return "abort", "Missing cb2079_spoiler_7" end
+                    local p0 = ctx.data.p0
+                    local np = Vector4.new(p0.x, p0.y, p0.z + 0.65, 1.0)
+                    local nq = EulerAngles.ToQuat(EulerAngles.new(-25.0, 0.0, 0.0))
+                    c7:SetLocalPosition(np)
+                    c7:SetLocalOrientation(nq)
+                    local p1 = c7:GetLocalPosition()
+                    local q1 = c7:GetLocalOrientation()
+                    return "done", string.format("Direct SetLocal: p1=(%.3f,%.3f,%.3f) dZ=%.3f q1=(%.3f,%.3f,%.3f,%.3f)",
+                        p1.x, p1.y, p1.z, p1.z - p0.z, q1.i, q1.j, q1.k, q1.r)
+                end
+            },
+            {
+                name = "wait_direct_shot",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.5 then return "wait" end
+                    return "done", "Settled for direct shot"
+                end
+            },
+            helpers.requestScreenshotStep(name, "phase0_spoiler7_after_direct", { requireCapture = true }),
+            {
+                name = "toggle_flush_xform",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local v = ctx.data.hellaVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    local c7 = v:FindComponentByName(CName.new("cb2079_spoiler_7"))
+                    if not c7 then return "abort", "Missing cb2079_spoiler_7" end
+                    c7:Toggle(false)
+                    c7:Toggle(true)
+                    local p2 = c7:GetLocalPosition()
+                    return "done", string.format("Post-Toggle p2=(%.3f,%.3f,%.3f)", p2.x, p2.y, p2.z)
+                end
+            },
+            {
+                name = "wait_toggle_shot",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.5 then return "wait" end
+                    return "done", "Settled for post-toggle shot"
+                end
+            },
+            helpers.requestScreenshotStep(name, "phase0_spoiler7_after_toggle", { requireCapture = true }),
+            {
+                name = "cleanup_probe",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if garageSys then garageSys:DespawnShowcaseVehicle(3) end
+                    if stateSys then stateSys:ResetSlotCustomFacts(3) end
+                    ctx.data.hellaVeh = nil
+                    return "done", "Cleaned up phase0 probe"
+                end
+            }
+        }
+    end
+
     return nil, "Unknown scenario: " .. tostring(name)
 end
 
