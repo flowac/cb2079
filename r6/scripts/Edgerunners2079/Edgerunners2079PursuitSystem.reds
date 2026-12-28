@@ -356,7 +356,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
 
     public func LatchBustedInProgress(vehSlot: Int32) -> Void {
         this.m_bustedLatched = true;
-        if vehSlot >= 0 && vehSlot <= 15 {
+        if vehSlot >= 0 && vehSlot <= 16 {
             this.m_chaseVehSlot = vehSlot;
         }
     }
@@ -1367,7 +1367,7 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
             let stSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
             if IsDefined(stSys) {
                 let vSlot: Int32 = stSys.GetSlotForRecord(veh.GetRecordID());
-                this.m_chaseVehSlot = (vSlot >= 0 && vSlot <= 15) ? vSlot : 16;
+                this.m_chaseVehSlot = (vSlot >= 0 && vSlot <= 16) ? vSlot : 17;
             }
             if speed > 44.70 && (nowSim - this.m_cdExcessiveSpeed) >= 7.5 {
                 this.m_cdExcessiveSpeed = nowSim;

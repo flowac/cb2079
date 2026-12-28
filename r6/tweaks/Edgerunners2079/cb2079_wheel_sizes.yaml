@@ -1,22 +1,22 @@
-# Cyberpunk 2079 (Patch 2.51): Wheel-Size Physics Parity (Small 0.88x / Large 1.10x)
+# Cyberpunk 2079 (Patch 2.51): Wheel-Size Physics Parity (Small 0.85x / Large 1.12x)
 # Defines per-chassis VehicleWheelDimensionsSetup presets, Slammed+Large clearance drive models,
 # and 96 lightweight inheritance records (4 beaters x 4 tiers x 3 stances x 2 non-stock sizes)
 # registered in Vehicle.vehicle_list.list via !append-once.
 
 # ===========================================================================
-# 1. Per-Chassis Wheel Dimension Presets (Small 0.88x YZ / 0.95x X, Large 1.10x YZ / 1.04x X)
+# 1. Per-Chassis Wheel Dimension Presets (Small 0.85x YZ / 0.95x X, Large 1.12x YZ / 1.04x X)
 # ===========================================================================
 Cb2079.WheelDimFront_MaiMai_Small:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.2024
-  rimRadius: 0.1452
+  tireRadius: 0.1955
+  rimRadius: 0.1403
   tireWidth: 0.190
   wheelOffset: -0.03
 
 Cb2079.WheelDimBack_MaiMai_Small:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.2024
-  rimRadius: 0.1452
+  tireRadius: 0.1955
+  rimRadius: 0.1403
   tireWidth: 0.190
   wheelOffset: 0.0
 
@@ -27,15 +27,15 @@ Cb2079.WheelDimensions_MaiMai_Small:
 
 Cb2079.WheelDimFront_MaiMai_Large:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.2530
-  rimRadius: 0.1815
+  tireRadius: 0.2576
+  rimRadius: 0.1848
   tireWidth: 0.208
   wheelOffset: -0.03
 
 Cb2079.WheelDimBack_MaiMai_Large:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.2530
-  rimRadius: 0.1815
+  tireRadius: 0.2576
+  rimRadius: 0.1848
   tireWidth: 0.208
   wheelOffset: 0.0
 
@@ -47,15 +47,15 @@ Cb2079.WheelDimensions_MaiMai_Large:
 # Galena
 Cb2079.WheelDimFront_Galena_Small:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.2816
-  rimRadius: 0.2112
+  tireRadius: 0.2720
+  rimRadius: 0.2040
   tireWidth: 0.2185
   wheelOffset: 0.06
 
 Cb2079.WheelDimBack_Galena_Small:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.2816
-  rimRadius: 0.2112
+  tireRadius: 0.2720
+  rimRadius: 0.2040
   tireWidth: 0.3230
   wheelOffset: 0.07
 
@@ -66,15 +66,15 @@ Cb2079.WheelDimensions_Galena_Small:
 
 Cb2079.WheelDimFront_Galena_Large:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.3520
-  rimRadius: 0.2640
+  tireRadius: 0.3584
+  rimRadius: 0.2688
   tireWidth: 0.2392
   wheelOffset: 0.06
 
 Cb2079.WheelDimBack_Galena_Large:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.3520
-  rimRadius: 0.2640
+  tireRadius: 0.3584
+  rimRadius: 0.2688
   tireWidth: 0.3536
   wheelOffset: 0.07
 
@@ -86,15 +86,15 @@ Cb2079.WheelDimensions_Galena_Large:
 # Hella
 Cb2079.WheelDimFront_Hella_Small:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.3080
-  rimRadius: 0.2112
+  tireRadius: 0.2975
+  rimRadius: 0.2040
   tireWidth: 0.2660
   wheelOffset: 0.06
 
 Cb2079.WheelDimBack_Hella_Small:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.3080
-  rimRadius: 0.2112
+  tireRadius: 0.2975
+  rimRadius: 0.2040
   tireWidth: 0.3515
   wheelOffset: 0.07
 
@@ -105,15 +105,15 @@ Cb2079.WheelDimensions_Hella_Small:
 
 Cb2079.WheelDimFront_Hella_Large:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.3850
-  rimRadius: 0.2640
+  tireRadius: 0.3920
+  rimRadius: 0.2688
   tireWidth: 0.2912
   wheelOffset: 0.06
 
 Cb2079.WheelDimBack_Hella_Large:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.3850
-  rimRadius: 0.2640
+  tireRadius: 0.3920
+  rimRadius: 0.2688
   tireWidth: 0.3848
   wheelOffset: 0.07
 
@@ -122,18 +122,18 @@ Cb2079.WheelDimensions_Hella_Large:
   frontPreset: Cb2079.WheelDimFront_Hella_Large
   backPreset: Cb2079.WheelDimBack_Hella_Large
 
-# Hozuki (anchored to R_phys = 0.364 m -> 0.3203 m / 0.4004 m)
+# Hozuki (anchored to R_phys = 0.364 m -> 0.3094 m / 0.4077 m)
 Cb2079.WheelDimFront_Hozuki_Small:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.3203
-  rimRadius: 0.2288
+  tireRadius: 0.3094
+  rimRadius: 0.2210
   tireWidth: 0.2470
   wheelOffset: 0.05
 
 Cb2079.WheelDimBack_Hozuki_Small:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.3203
-  rimRadius: 0.2288
+  tireRadius: 0.3094
+  rimRadius: 0.2210
   tireWidth: 0.2660
   wheelOffset: 0.06
 
@@ -144,15 +144,15 @@ Cb2079.WheelDimensions_Hozuki_Small:
 
 Cb2079.WheelDimFront_Hozuki_Large:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.4004
-  rimRadius: 0.2860
+  tireRadius: 0.4077
+  rimRadius: 0.2912
   tireWidth: 0.2704
   wheelOffset: 0.05
 
 Cb2079.WheelDimBack_Hozuki_Large:
   $type: gamedataVehicleWheelDimensionsPreset_Record
-  tireRadius: 0.4004
-  rimRadius: 0.2860
+  tireRadius: 0.4077
+  rimRadius: 0.2912
   tireWidth: 0.2912
   wheelOffset: 0.06
 

@@ -302,7 +302,7 @@ private func Cb2079RenderShopPage() -> Void {
         this.m_cb2079ShopRoot = null;
     }
 
-    if this.m_cb2079SelectedSlot < 0 || this.m_cb2079SelectedSlot > 15 {
+    if this.m_cb2079SelectedSlot < 0 || this.m_cb2079SelectedSlot > 16 {
         this.m_cb2079SelectedSlot = 1;
     }
 
@@ -341,12 +341,12 @@ private func Cb2079RenderShopPage() -> Void {
     this.Cb2079AddButton(root, "[HANDLING]", 905.0, 56.0, 167.0, 36.0, this.m_cb2079SelectedTab == 3 ? activeBg : panelBg, white, 2, 3, 0);
     this.Cb2079AddButton(root, "[NCPD DB]", 1080.0, 56.0, 167.0, 36.0, this.m_cb2079SelectedTab == 4 ? activeBg : panelBg, this.m_cb2079SelectedTab == 4 ? yellow : white, 2, 4, 0);
 
-    // Left Rail: Garage Roster (Slots 0..4 + active/defeated Trophies 5..14 + Vanilla Javelina 15; fits all 16 slots above y=526)
-    this.Cb2079AddText(root, "GARAGE ROSTER (SLOTS 0-15)", 24.0, 62.0, 20, yellow);
+    // Left Rail: Garage Roster (Slots 0..4 + active/defeated Trophies 5..14 + Vanilla Javelina 15 & Jen Rowley 16)
+    this.Cb2079AddText(root, "GARAGE ROSTER (SLOTS 0-16)", 24.0, 62.0, 20, yellow);
     let unlockedMask: Int32 = stateSys.GetUnlockedSlotMask();
     let slotY: Float = 92.0;
     let s: Int32 = 0;
-    while s <= 15 {
+    while s <= 16 {
         let isOwned: Bool = (unlockedMask & Edgerunners2079StateSystem.SlotBit(s)) != 0;
         let showSlot: Bool = (s <= 4) || isOwned || stateSys.IsSlotLostOrImpounded(s);
         if showSlot && slotY < 512.0 {
@@ -933,9 +933,10 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 6:
             if IsDefined(stateSys) && IsDefined(garageSys) {
-                let nextC: Int32 = (stateSys.GetSlotCamber(data.paramA) + 1) % 4;
+                let curC: Int32 = stateSys.GetSlotCamber(data.paramA);
+                let nextC: Int32 = curC == 0 ? -3 : (curC == -3 ? -6 : (curC == -6 ? -10 : 0));
                 garageSys.SetSlotCamberLevel(data.paramA, nextC);
-                this.m_cb2079ToastMsg = "CAMBER STANCE SET TO LEVEL " + IntToString(nextC);
+                this.m_cb2079ToastMsg = "CAMBER: " + garageSys.GetCamberDisplayName(nextC);
             }
             break;
         case 7:
@@ -1001,11 +1002,10 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 16:
             if IsDefined(garageSys) {
-                let cVal: Int32 = Clamp(data.paramB, 0, 3);
+                let cVal: Int32 = Clamp(data.paramB, -20, 30);
                 garageSys.SetSlotCamberLevel(data.paramA, cVal);
                 this.m_cb2079ToastMsg = "CAMBER: " + garageSys.GetCamberDisplayName(cVal);
             }
-            this.m_cb2079ShopPopup = 0;
             break;
         case 17:
             if data.paramA >= 1 && data.paramA <= 4 && IsDefined(garageSys) {

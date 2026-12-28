@@ -82,8 +82,14 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_nosPurgeTimer: Float;
     private let m_nosPurgeCount: Int32;
     private let m_nosWheelieActive: Bool;
+    private let m_nosWheelieLatchedThisBurn: Bool;
     private let m_nosWheelieVehicle: wref<VehicleObject>;
     private let m_nosWheelieImpulseCount: Int32;
+    private let m_nosWheeliePitchDeg: Float;
+
+    public static func GetEcuProximityRadius() -> Float {
+        return 3.0;
+    }
 
     // Cyberware-gated driving slow-mo & anime Edgerunners S1 barrier/car hop state (un-dilated GetEngineTime)
     private let m_lastEngineTime: Float;
@@ -324,6 +330,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.SetNosExhaustLightState(veh, true);
         if speed >= 1.5 && speed < 17.88 && !veh.IsFlippedOver() && this.IsNosWheelieEligible(veh) {
             this.m_nosWheelieActive = true;
+            this.m_nosWheelieLatchedThisBurn = true;
             this.m_nosWheelieVehicle = veh;
         } else {
             this.StopNosWheelie();
@@ -338,12 +345,17 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func ReleaseNitrousHold() -> Void {
         this.m_nosButtonHeld = false;
         this.m_nitrousActiveTimer = 0.0;
+        this.m_nosWheelieLatchedThisBurn = false;
         this.StopNosWheelie();
         this.SetNosExhaustLightState(null, false);
     }
 
     public func IsNosButtonHeld() -> Bool {
         return this.m_nosButtonHeld;
+    }
+
+    public func IsDrivingInputRegistered() -> Bool {
+        return IsDefined(this.m_inputListeningPlayer);
     }
 
     public func SetNosHoldForTest(held: Bool) -> Bool {
@@ -530,6 +542,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func StopNosWheelie() -> Void {
         this.m_nosWheelieActive = false;
         this.m_nosWheelieVehicle = null;
+        this.m_nosWheeliePitchDeg = 0.0;
     }
 
     public func TriggerNosWheelieForTest(veh: ref<VehicleObject>) -> Bool {
@@ -539,49 +552,57 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nitrousCharge = MaxF(this.m_nitrousCharge, 60.0);
         this.m_nitrousActiveTimer = 1.5;
         this.m_nosWheelieActive = true;
+        this.m_nosWheeliePitchDeg = 0.0;
         this.m_nosWheelieVehicle = veh;
         this.EnsureTickLoopStarted();
         return true;
     }
 
-    // Pure zero-net-force pitch torque couple (+Z at front axle, -Z at rear axle) so rear tires stay planted
-    private func ApplyWheeliePitchCouple(veh: ref<VehicleObject>, pitchDv: Float) -> Void {
-        if !IsDefined(veh) || AbsF(pitchDv) <= 0.0005 {
+    // Smooth rear-axle-pivoted drag wheelstand pitch controller (REDengine PhysicalImpulseEvent is CoM-only linear)
+    private func ApplyWheeliePitchStep(veh: ref<VehicleObject>, targetDeg: Float, dt: Float) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() {
             return;
         }
-        let mass: Float = ClampF(veh.GetTotalMass(), 900.0, 2600.0);
-        let impZ: Float = pitchDv * mass;
+        let gi: GameInstance = this.GetGameInstance();
+        let tp: ref<TeleportationFacility> = GameInstance.GetTeleportationFacility(gi);
+        if !IsDefined(tp) {
+            return;
+        }
+        let prevDeg: Float = this.m_nosWheeliePitchDeg;
+        let nextDeg: Float = prevDeg;
+        if targetDeg > prevDeg {
+            nextDeg = MinF(targetDeg, prevDeg + (38.0 * dt));
+        } else {
+            nextDeg = MaxF(targetDeg, prevDeg - (28.0 * dt));
+        }
+        this.m_nosWheeliePitchDeg = ClampF(nextDeg, 0.0, 16.0);
+
+        let probeEuler: EulerAngles;
+        probeEuler.Pitch = 15.0;
+        let probeFwd: Vector4 = EulerAngles.GetForward(probeEuler);
+        let pitchSign: Float = probeFwd.Z >= 0.0 ? 1.0 : -1.0;
+
+        let prevVel: Vector4 = veh.GetLinearVelocity();
         let pos: Vector4 = veh.GetWorldPosition();
-        let fwd: Vector4 = veh.GetWorldForward();
+        let curEuler: EulerAngles = Quaternion.ToEulerAngles(veh.GetWorldOrientation());
+        curEuler.Pitch = pitchSign * this.m_nosWheeliePitchDeg;
 
-        let frontPos: Vector4;
-        frontPos.X = pos.X + fwd.X * 1.55;
-        frontPos.Y = pos.Y + fwd.Y * 1.55;
-        frontPos.Z = pos.Z + 0.35;
-        frontPos.W = 1.0;
+        let dDeg: Float = this.m_nosWheeliePitchDeg - prevDeg;
+        pos.Z += SinF(Deg2Rad(dDeg)) * 1.15;
+        tp.Teleport(veh, pos, curEuler);
 
-        let rearPos: Vector4;
-        rearPos.X = pos.X - fwd.X * 1.55;
-        rearPos.Y = pos.Y - fwd.Y * 1.55;
-        rearPos.Z = pos.Z + 0.35;
-        rearPos.W = 1.0;
-
-        let upImp: Vector4;
-        upImp.X = 0.0; upImp.Y = 0.0; upImp.Z = impZ; upImp.W = 0.0;
-        let dnImp: Vector4;
-        dnImp.X = 0.0; dnImp.Y = 0.0; dnImp.Z = -impZ; dnImp.W = 0.0;
-
-        let evtFront: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
-        evtFront.radius = 1.2;
-        evtFront.worldPosition = Vector4.Vector4To3(frontPos);
-        evtFront.worldImpulse = Vector4.Vector4To3(upImp);
-        veh.QueueEvent(evtFront);
-
-        let evtRear: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
-        evtRear.radius = 1.2;
-        evtRear.worldPosition = Vector4.Vector4To3(rearPos);
-        evtRear.worldImpulse = Vector4.Vector4To3(dnImp);
-        veh.QueueEvent(evtRear);
+        // Preserve forward momentum if Teleport dampens linear velocity
+        let postVel: Vector4 = veh.GetLinearVelocity();
+        let prevSpd: Float = Vector4.Length2D(prevVel);
+        let postSpd: Float = Vector4.Length2D(postVel);
+        if prevSpd > 0.5 && postSpd < (prevSpd * 0.6) {
+            let restoreDv: Vector4;
+            restoreDv.X = prevVel.X - postVel.X;
+            restoreDv.Y = prevVel.Y - postVel.Y;
+            restoreDv.Z = 0.0;
+            restoreDv.W = 0.0;
+            this.ApplyVehicleDeltaV(veh, restoreDv);
+        }
     }
 
     private func SetNosExhaustLightState(veh: ref<VehicleObject>, active: Bool) -> Void {
@@ -678,7 +699,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             return false;
         }
         stateSys.SetDriftMode(isDrift);
-        if slot >= 0 && slot <= 15 {
+        if slot >= 0 && slot <= 16 {
             if isDrift {
                 stateSys.SetSlotHandlingSlider(slot, 0, 3);
                 stateSys.SetSlotHandlingSlider(slot, 2, -1);
@@ -735,6 +756,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             // Latch drag wheelstand on non-FWD cars below 40 mph (17.88 m/s)
             if launchSpeed >= 1.5 && launchSpeed < 17.88 && !veh.IsFlippedOver() && this.IsNosWheelieEligible(veh) {
                 this.m_nosWheelieActive = true;
+                this.m_nosWheelieLatchedThisBurn = true;
                 this.m_nosWheelieVehicle = veh;
             } else {
                 this.StopNosWheelie();
@@ -834,6 +856,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
         let veh: ref<VehicleObject> = IsDefined(player) ? player.GetMountedVehicle() : null;
         if IsDefined(veh) && veh.IsPlayerDriver() {
+            // Self-healing driving input listener: recovers from save load mid-drive, photo mode, or quest seat swaps
+            if !Equals(this.m_inputListeningPlayer, player) {
+                this.RegisterDrivingInput(player);
+            }
             if IsDefined(hudSys) && hudSys.GetEcuHintVisible() {
                 hudSys.UpdateEcuHint(false, "");
             }
@@ -909,11 +935,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 this.m_ecuHintAccum = 0.0;
                 if IsDefined(hudSys) {
                     let showHint: Bool = false;
-                    if IsDefined(player) && IsDefined(garageSys) && !player.IsInCombat() && !Cb2079QuestExemptions.IsExemptSceneForOnFootEcu(gi, player) {
+                    if IsDefined(player) && IsDefined(garageSys) && !player.IsInCombat() && !IsDefined(GameObject.GetActiveWeapon(player)) && !Cb2079QuestExemptions.IsExemptSceneForOnFootEcu(gi, player) {
                         let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
                         let uiBusy: Bool = IsDefined(uiSys) && (uiSys.IsEcuLaptopOpen() || uiSys.IsHubOpen());
                         if !uiBusy {
-                            let nearVeh: ref<VehicleObject> = garageSys.FindNearestOpenHoodPlayerVehicle(player, 8.0);
+                            let nearVeh: ref<VehicleObject> = garageSys.FindNearestOpenHoodPlayerVehicle(player, Edgerunners2079DriftPhysicsSystem.GetEcuProximityRadius());
                             if IsDefined(nearVeh) {
                                 showHint = true;
                             }
@@ -948,7 +974,19 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             }
         }
 
-        // Tick non-FWD NOS wheelstand (<40 mph latch -> releases at 80 mph = 35.76 m/s or on hold release)
+        // Dynamic mid-burn wheelie latch as player accelerates into 1.5..17.88 m/s (3.3..40 mph) while NOS is burning
+        if !this.m_nosWheelieActive && !this.m_nosWheelieLatchedThisBurn && (this.m_nosButtonHeld || this.m_nitrousActiveTimer > 0.0) && this.m_nitrousCharge > 0.0 {
+            if IsDefined(veh) && veh.IsPlayerDriver() && !veh.IsInAir() && !veh.IsFlippedOver() && this.IsNosWheelieEligible(veh) {
+                let dynSpd: Float = Vector4.Length2D(veh.GetLinearVelocity());
+                if dynSpd >= 1.5 && dynSpd < 17.88 {
+                    this.m_nosWheelieActive = true;
+                    this.m_nosWheelieLatchedThisBurn = true;
+                    this.m_nosWheelieVehicle = veh;
+                }
+            }
+        }
+
+        // Tick non-FWD NOS wheelstand (<40 mph latch -> tapers 60..80 mph = 26.8..35.76 m/s or on hold release)
         if this.m_nosWheelieActive {
             let wVeh: ref<VehicleObject> = this.m_nosWheelieVehicle;
             if (!this.m_nosButtonHeld && this.m_nitrousActiveTimer <= 0.0) || !IsDefined(wVeh) || !wVeh.IsAttached() {
@@ -959,18 +997,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 if wSpd >= 35.76 || wVeh.IsFlippedOver() || (IsDefined(wPs) && wPs.GetIsSubmerged()) {
                     this.StopNosWheelie();
                 } else {
-                    let wFwd: Vector4 = wVeh.GetWorldForward();
-                    let pitchSin: Float = wFwd.Z;
-                    let pitchDv: Float = 0.0;
-                    if pitchSin < 0.24 {
-                        pitchDv = ClampF((0.26 - pitchSin) * 14.0 * dt, 0.0, 0.95);
-                    } else if pitchSin > 0.28 {
-                        pitchDv = -ClampF((pitchSin - 0.26) * 18.0 * dt, 0.0, 0.85);
-                    }
-                    if AbsF(pitchDv) > 0.0005 {
-                        this.ApplyWheeliePitchCouple(wVeh, pitchDv);
-                        this.m_nosWheelieImpulseCount += 1;
-                    }
+                    let taper: Float = wSpd <= 26.8 ? 1.0 : ClampF((35.76 - wSpd) / (35.76 - 26.8), 0.0, 1.0);
+                    let targetDeg: Float = 14.5 * taper;
+                    this.ApplyWheeliePitchStep(wVeh, targetDeg, dt);
+                    this.m_nosWheelieImpulseCount += 1;
                     // When triggered on foot for GITL tests, tick down m_nitrousActiveTimer so it expires cleanly
                     if !wVeh.IsPlayerDriver() {
                         this.m_nitrousActiveTimer = MaxF(0.0, this.m_nitrousActiveTimer - dt);
@@ -1078,7 +1108,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
         let maxNos: Float = 100.0 + Cast<Float>(nosLvl) * 33.34;
         let nosRegenMult: Float = 1.0 + Cast<Float>(nosLvl) * 0.25;
-        let topSpeedCap: Float = 58.0 + Cast<Float>(engLvl) * 6.0 - Cast<Float>(tAero) * 1.2;
+        let topSpeedCap: Float = 68.0 + Cast<Float>(engLvl) * 6.5 - Cast<Float>(tAero) * 1.0;
         let driftCarryMult: Float = (1.0 + Cast<Float>(trnLvl) * 0.15) * (1.0 + Cast<Float>(tDrift) * 0.08);
         let driftSlipCeiling: Float = 62.0 + Cast<Float>(tDrift) * 2.0;
         let driftStabMult: Float = 1.0 - Cast<Float>(tDrift) * 0.05;
@@ -1180,38 +1210,40 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.m_knobbyAsphaltImpulseCount += 1;
                 }
             }
+        }
 
-            // Nitrous boost: hold-to-use (or timed test trigger); fixed 10.0s full-tank burn; rebalanced 6.20..10.70 m/s^2 pull
-            if (this.m_nosButtonHeld || this.m_nitrousActiveTimer > 0.0) && this.m_nitrousCharge > 0.0 {
-                nosBoosting = true;
-                if this.m_nitrousActiveTimer > 0.0 {
-                    this.m_nitrousActiveTimer = MaxF(0.0, this.m_nitrousActiveTimer - dt);
-                }
-                this.m_nitrousCharge = MaxF(0.0, this.m_nitrousCharge - (dt * (maxNos / 10.0)));
-                this.SetNosExhaustLightState(veh, true);
-                if speed < topSpeedCap {
-                    let nosAccel: Float = 6.2 + Cast<Float>(nosLvl) * 1.15 + Cast<Float>(engLvl) * 0.35;
-                    let boostDv: Float = ClampF(nosAccel * dt, 0.0, 1.2);
-                    let boostVec: Vector4;
-                    boostVec.X = fwd.X * boostDv;
-                    boostVec.Y = fwd.Y * boostDv;
-                    boostVec.Z = 0.0;
-                    boostVec.W = 0.0;
-                    this.ApplyVehicleDeltaV(veh, boostVec);
-                }
-                if this.m_nitrousCharge <= 0.0 || (!this.m_nosButtonHeld && this.m_nitrousActiveTimer <= 0.0) {
-                    this.m_nosButtonHeld = false;
-                    this.m_nitrousActiveTimer = 0.0;
-                    this.StopNosWheelie();
-                    this.SetNosExhaustLightState(veh, false);
-                }
-            } else {
-                if this.m_nosWheelieActive {
-                    this.StopNosWheelie();
-                }
-                if IsDefined(this.m_nosExhaustVehicle) && Equals(this.m_nosExhaustVehicle, veh) {
-                    this.SetNosExhaustLightState(veh, false);
-                }
+        // Nitrous boost & release cleanup outside grounded guard so road bumps never wedge NOS hold/light
+        let canBoost: Bool = !veh.IsFlippedOver() && (!IsDefined(ps) || !ps.GetIsSubmerged());
+        if canBoost && (this.m_nosButtonHeld || this.m_nitrousActiveTimer > 0.0) && this.m_nitrousCharge > 0.0 {
+            nosBoosting = true;
+            if this.m_nitrousActiveTimer > 0.0 {
+                this.m_nitrousActiveTimer = MaxF(0.0, this.m_nitrousActiveTimer - dt);
+            }
+            this.m_nitrousCharge = MaxF(0.0, this.m_nitrousCharge - (dt * (maxNos / 10.0)));
+            this.SetNosExhaustLightState(veh, true);
+            if speed < topSpeedCap {
+                let nosAccel: Float = 6.2 + Cast<Float>(nosLvl) * 1.15 + Cast<Float>(engLvl) * 0.35;
+                let boostDv: Float = ClampF(nosAccel * dt, 0.0, 1.2);
+                let boostVec: Vector4;
+                boostVec.X = fwd.X * boostDv;
+                boostVec.Y = fwd.Y * boostDv;
+                boostVec.Z = 0.0;
+                boostVec.W = 0.0;
+                this.ApplyVehicleDeltaV(veh, boostVec);
+            }
+            if this.m_nitrousCharge <= 0.0 || (!this.m_nosButtonHeld && this.m_nitrousActiveTimer <= 0.0) {
+                this.m_nosButtonHeld = false;
+                this.m_nitrousActiveTimer = 0.0;
+                this.m_nosWheelieLatchedThisBurn = false;
+                this.StopNosWheelie();
+                this.SetNosExhaustLightState(veh, false);
+            }
+        } else {
+            if this.m_nosWheelieActive {
+                this.StopNosWheelie();
+            }
+            if IsDefined(this.m_nosExhaustVehicle) && Equals(this.m_nosExhaustVehicle, veh) {
+                this.SetNosExhaustLightState(veh, false);
             }
         }
 
@@ -1227,8 +1259,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 this.m_nitrousCharge = ClampF(this.m_nitrousCharge + (dt * 9.0 * nosRegenMult), 0.0, maxNos);
             }
         } else {
-            if !nosBoosting && speed > 28.0 && grounded {
-                this.m_nitrousCharge = ClampF(this.m_nitrousCharge + (dt * 2.5 * nosRegenMult), 0.0, maxNos);
+            if !nosBoosting && grounded {
+                if speed > 28.0 {
+                    this.m_nitrousCharge = ClampF(this.m_nitrousCharge + (dt * 3.0 * nosRegenMult), 0.0, maxNos);
+                } else if speed > 5.0 {
+                    this.m_nitrousCharge = ClampF(this.m_nitrousCharge + (dt * 1.5 * nosRegenMult), 0.0, maxNos);
+                }
             }
             if this.m_isDrifting {
                 this.m_driftSettleTimer += dt;
@@ -1994,15 +2030,15 @@ protected cb func OnUnmountingEvent(evt: ref<UnmountingEvent>) -> Bool {
             let child: ref<GameObject> = GameInstance.FindEntityByID(gi, evt.request.lowLevelMountingInfo.childId) as GameObject;
             isPlayerUnmounting = IsDefined(child) && child.IsPlayer();
         }
-        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
-        if IsDefined(driftSys) {
-            if isPlayerUnmounting {
+        if isPlayerUnmounting {
+            let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
+            if IsDefined(driftSys) {
                 driftSys.StopDriveSlowMo(gi, GetPlayer(gi), true);
+                driftSys.UnregisterDrivingInput();
+                driftSys.StopNosPurge();
+                driftSys.StopNosWheelie();
+                driftSys.TriggerNosExhaustVisualForTest(veh, false);
             }
-            driftSys.UnregisterDrivingInput();
-            driftSys.StopNosPurge();
-            driftSys.StopNosWheelie();
-            driftSys.TriggerNosExhaustVisualForTest(veh, false);
         }
     }
     let ret: Bool = wrappedMethod(evt);

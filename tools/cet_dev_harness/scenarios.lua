@@ -23,7 +23,8 @@ Scenarios.catalog = {
     "burnout_street_race_and_ncpd_star",
     "pursuit_hud_roadblock_spikes",
     "police_db_and_chase_cam",
-    "cyberware_barrier_hop_and_spike_reflex"
+    "cyberware_barrier_hop_and_spike_reflex",
+    "car_overhaul_e2e"
 }
 
 Scenarios.isDestructive = {
@@ -43,6 +44,7 @@ Scenarios.isDestructive = {
     decals_and_wheel_size_ecu = true,
     wheel_offset_and_tire_sidewalls_ecu = true,
     burnout_street_race_and_ncpd_star = true,
+    car_overhaul_e2e = true,
     pursuit_hud_roadblock_spikes = true,
     police_db_and_chase_cam = true,
     cyberware_barrier_hop_and_spike_reflex = true
@@ -5147,6 +5149,291 @@ function Scenarios.build(name, helpers, params)
                 end
             },
             helpers.waitDelayStep("wait_post_hop_cleanup", 1.8)
+        }
+    end
+
+    if name == "car_overhaul_e2e" then
+        return {
+            helpers.waitGameplayReadyStep("wait_gameplay_ready"),
+            {
+                name = "verify_orthogonal_state_and_slot16",
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if not stateSys or not garageSys or not driftSys then
+                        return "abort", "Missing core systems"
+                    end
+                    stateSys:ResetSlotCustomFacts(3)
+
+                    -- 1. Orthogonal Wheel Size x Tire Sidewall x Rim Style (0..8) — ZERO mutual resets
+                    garageSys:SetSlotWheelSizePreset(3, 2)
+                    garageSys:SetSlotTireSidewallPreset(3, 3)
+                    garageSys:SetSlotRimStyle(3, 7)
+                    if stateSys:GetSlotWheelSize(3) ~= 2 or stateSys:GetSlotTireSidewall(3) ~= 3 or stateSys:GetSlotRimStyle(3) ~= 7 then
+                        return "abort", string.format("Mutual reset detected (Painted Steelie): ws=%d sw=%d rs=%d", stateSys:GetSlotWheelSize(3), stateSys:GetSlotTireSidewall(3), stateSys:GetSlotRimStyle(3))
+                    end
+                    garageSys:SetSlotRimStyle(3, 8)
+                    if stateSys:GetSlotWheelSize(3) ~= 2 or stateSys:GetSlotTireSidewall(3) ~= 3 or stateSys:GetSlotRimStyle(3) ~= 8 then
+                        return "abort", string.format("Mutual reset detected (Raw Steelie): ws=%d sw=%d rs=%d", stateSys:GetSlotWheelSize(3), stateSys:GetSlotTireSidewall(3), stateSys:GetSlotRimStyle(3))
+                    end
+
+                    -- 2. Extreme Signed Camber (-20..+30 deg) & Offset (-50..+100mm) + Stance independence
+                    garageSys:SetSlotCamberLevel(3, -20)
+                    if stateSys:GetSlotCamber(3) ~= -20 then
+                        return "abort", "Negative camber -20 did not persist: got " .. tostring(stateSys:GetSlotCamber(3))
+                    end
+                    garageSys:SetSlotStancePreset(3, 1)
+                    if stateSys:GetSlotCamber(3) ~= -20 then
+                        return "abort", "SetSlotStancePreset overwrote camber! got " .. tostring(stateSys:GetSlotCamber(3))
+                    end
+                    garageSys:SetSlotCamberLevel(3, 30)
+                    if stateSys:GetSlotCamber(3) ~= 30 then
+                        return "abort", "Positive camber +30 did not persist: got " .. tostring(stateSys:GetSlotCamber(3))
+                    end
+                    garageSys:SetSlotWheelOffset(3, -10)
+                    if stateSys:GetSlotWheelOffset(3) ~= -10 then
+                        return "abort", "Offset -10 (-50mm) did not persist"
+                    end
+                    garageSys:SetSlotWheelOffset(3, 20)
+                    if stateSys:GetSlotWheelOffset(3) ~= 20 then
+                        return "abort", "Offset +20 (+100mm) did not persist"
+                    end
+
+                    -- 3. Slot 16 Jen Rowley & Slot 5 Rozar isolation + wheelie eligibility
+                    local javId = TweakDBID.new("Vehicle.v_sport2_quadra_type66_nomad_player")
+                    local rowleyId = TweakDBID.new("Vehicle.v_sport2_quadra_type66_player")
+                    local rozarId = TweakDBID.new("Vehicle.cb2079_trophy_10_rozar")
+                    if stateSys:GetSlotForRecord(rowleyId) ~= 16 or stateSys:GetSlotDisplayName(16) ~= "Quadra Type-66 'Jen Rowley'" then
+                        return "abort", "Slot 16 Jen Rowley mapping failed"
+                    end
+                    if stateSys:GetSlotForRecord(rozarId) ~= 5 then
+                        return "abort", "Slot 5 Rozar mapping broken"
+                    end
+                    if not driftSys:IsRecordWheelieEligible(javId) or not driftSys:IsRecordWheelieEligible(rowleyId) then
+                        return "abort", "Javelina or Jen Rowley not wheelie-eligible"
+                    end
+                    return "done", "Orthogonal wheel/sidewall/rim, -20..+30 camber, -50..+100mm offset, and Slot 16 Jen Rowley verified"
+                end
+            },
+            {
+                name = "spawn_hella_open_ecu_stance_tab",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not garageSys or not stateSys or not uiSys then
+                        return "abort", "Missing systems for Hella ECU UI check"
+                    end
+                    if not ctx.data.hellaSpawned then
+                        ctx.data.hellaSpawned = true
+                        garageSys:SetSlotCamberLevel(3, -15)
+                        garageSys:SetSlotWheelOffset(3, 12)
+                        garageSys:SetSlotRimStyle(3, 8)
+                        garageSys:SetSlotWheelSizePreset(3, 2)
+                        garageSys:SetSlotTireSidewallPreset(3, 3)
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    local v = ctx.data.hellaVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand
+                            ctx.data.hellaVeh = v
+                            garageSys:StageShowcaseVehicle(v, 3, -1, 4.8, 132.0)
+                            garageSys:ApplyWheelSizeForSlotToVehicle(v, 3)
+                            garageSys:ApplyWheelStanceToVehicle(v, -15, 12)
+                        else
+                            return "wait"
+                        end
+                    end
+                    if not ctx.data.ecuOpened then
+                        ctx.data.ecuOpened = true
+                        if not uiSys:OpenEcuLaptopForVehicle(v) then
+                            return "abort", "OpenEcuLaptopForVehicle(hella) failed"
+                        end
+                        return "wait"
+                    end
+                    if not uiSys:HasActiveEcuController() then
+                        return "wait"
+                    end
+                    if not uiSys:InvokeEcuAction(1, 1, 0) then
+                        return "abort", "Failed to switch ECU to Tab 1 (STANCE)"
+                    end
+                    return "done", "Hella staged (Raw Steelie + Big + Knobby + -15deg/+60mm) with ECU Tab 1 STANCE open"
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_stance_render", 1.2),
+            helpers.requestScreenshotStep(name, "overhaul_ecu_stance_tab", { requireCapture = true }),
+            {
+                name = "open_ecu_body_stay_open_picker",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not uiSys or not uiSys:HasActiveEcuController() then
+                        return "abort", "ECU controller not active for Tab 2 BODY test"
+                    end
+                    if not uiSys:InvokeEcuAction(1, 2, 0) then
+                        return "abort", "Failed to switch ECU to Tab 2 (BODY)"
+                    end
+                    if not uiSys:InvokeEcuAction(14, 1, 0) then
+                        return "abort", "Failed to open Paint Swatch picker (popup 1)"
+                    end
+                    if not uiSys:InvokeEcuAction(7, 3, 2) then
+                        return "abort", "Failed to apply live Paint #2 inside picker"
+                    end
+                    return "done", "ECU Tab 2 BODY Paint Swatch picker stayed open after clicking live swatch #2"
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_body_render", 0.6),
+            helpers.requestScreenshotStep(name, "overhaul_ecu_body_stay_open", { requireCapture = true }),
+            {
+                name = "close_ecu_and_spawn_javelina_underglow",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local vs = Game.GetVehicleSystem()
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not driftSys or not uiSys or not vs or not pl then
+                        return "abort", "Missing systems"
+                    end
+                    if not ctx.data.javSpawned then
+                        ctx.data.javSpawned = true
+                        if uiSys:IsEcuLaptopOpen() then
+                            uiSys:CloseEcuLaptop()
+                        end
+                        garageSys:DespawnShowcaseVehicle(3)
+                        ctx.data.hellaVeh = nil
+                        vs:EnablePlayerVehicle("Vehicle.v_sport2_quadra_type66_nomad_player", true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, TweakDBID.new("Vehicle.v_sport2_quadra_type66_nomad_player"), false)
+                        return "wait"
+                    end
+                    local v = ctx.data.javVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 15 then
+                            v = cand
+                            ctx.data.javVeh = v
+                            garageSys:StageShowcaseVehicle(v, 15, -1, 4.8, 132.0)
+                            v:ForceBrakesUntilStoppedOrFor(3.0)
+                        else
+                            return "wait"
+                        end
+                    end
+                    if not garageSys:HasUnderglowHardware(v) then
+                        return "abort", "Slot 15 Javelina missing cb2079_underglow_* hardware!"
+                    end
+                    garageSys:ApplyLightChannelToVehicle(v, 3, 1)
+                    if not ctx.data.javStageWaitT then
+                        ctx.data.javStageWaitT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.javStageWaitT) < 1.5 then
+                        return "wait"
+                    end
+                    if not ctx.data.javMounted then
+                        ctx.data.javMounted = true
+                        garageSys:MountPlayerInVehicle(v)
+                        return "wait"
+                    end
+                    local mounted = pl:GetMountedVehicle()
+                    if not mounted or not mounted:IsPlayerDriver() then
+                        if ctx.stepElapsed > 18.0 then
+                            return "abort", "Timed out mounting Javelina for NOS HUD screenshot"
+                        end
+                        return "wait"
+                    end
+                    driftSys:EnsureTickLoopStarted()
+                    driftSys:SetNitrousChargeForTest(75.0)
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    if not ctx.data.javMountDoneT then
+                        ctx.data.javMountDoneT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.javMountDoneT) < 1.5 or (hudSys and not hudSys:IsOverlayVisible()) then
+                        return "wait"
+                    end
+                    return "done", "Mounted in staged Javelina with Cyan underglow ON and NOS HUD actively visible"
+                end
+            },
+            helpers.waitDelayStep("wait_nos_hud_render", 0.5),
+            helpers.requestScreenshotStep(name, "overhaul_nos_hud_and_underglow", { requireCapture = true }),
+            {
+                name = "trigger_javelina_wheelie",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.javVeh
+                    if not driftSys or not v or not v:IsAttached() then
+                        return "abort", "Missing Javelina before wheelie"
+                    end
+                    ctx.data.javInitFwdZ = v:GetWorldForward().z
+                    ctx.data.javInitPosZ = v:GetWorldPosition().z
+                    ctx.data.javWheelieImp = driftSys:GetNosWheelieImpulseCount()
+                    driftSys:TriggerNosWheelieForTest(v)
+                    return "done", string.format("Javelina wheelie triggered (initFwdZ=%.3f mass=%.0f)", ctx.data.javInitFwdZ, v:GetTotalMass())
+                end
+            },
+            {
+                name = "wait_javelina_wheelie_apex",
+                timeoutSec = 4.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.javVeh
+                    if not driftSys or not v or not v:IsAttached() then
+                        return "abort", "Missing Javelina during wheelie check"
+                    end
+                    local curZ = v:GetWorldForward().z
+                    local deltaZ = curZ - (ctx.data.javInitFwdZ or 0.0)
+                    if deltaZ > (ctx.data.javPeakDeltaZ or -1.0) then
+                        ctx.data.javPeakDeltaZ = deltaZ
+                    end
+                    local posDz = v:GetWorldPosition().z - (ctx.data.javInitPosZ or 0.0)
+                    if posDz > (ctx.data.javPeakPosDz or -1.0) then
+                        ctx.data.javPeakPosDz = posDz
+                    end
+                    if ctx.stepElapsed < 0.65 then
+                        return "wait"
+                    end
+                    local impAfter = driftSys:GetNosWheelieImpulseCount()
+                    if impAfter <= (ctx.data.javWheelieImp or 0) or (ctx.data.javPeakDeltaZ or 0.0) < 0.08 then
+                        driftSys:StopNosWheelie()
+                        return "abort", string.format("Javelina wheelie lift too weak: peakDeltaZ=%.3f peakPosDz=%.3f imp=%d->%d", ctx.data.javPeakDeltaZ or 0.0, ctx.data.javPeakPosDz or 0.0, ctx.data.javWheelieImp or 0, impAfter)
+                    end
+                    return "done", string.format("Javelina mid-wheelie apex reached: pitch=+%.3f (posDz=+%.2fm imp=%d->%d)", ctx.data.javPeakDeltaZ, ctx.data.javPeakPosDz or 0.0, ctx.data.javWheelieImp or 0, impAfter)
+                end
+            },
+            helpers.requestScreenshotStep(name, "overhaul_javelina_wheelie", { requireCapture = true }),
+            {
+                name = "cleanup_car_overhaul_e2e",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if uiSys and uiSys:IsEcuLaptopOpen() then uiSys:CloseEcuLaptop() end
+                    if driftSys then driftSys:StopNosWheelie() end
+                    if garageSys then
+                        if ctx.data.javVeh and ctx.data.javVeh:IsAttached() then
+                            garageSys:UnmountPlayerFromVehicle(ctx.data.javVeh)
+                        end
+                        garageSys:DespawnShowcaseVehicle(15)
+                        garageSys:DespawnShowcaseVehicle(3)
+                    end
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(3)
+                        stateSys:ResetSlotCustomFacts(15)
+                    end
+                    return "done", "Cleaned up car_overhaul_e2e"
+                end
+            }
         }
     end
 

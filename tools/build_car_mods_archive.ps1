@@ -609,10 +609,15 @@ function Build-BeaterCustomAppJson {
         }
     }
 
-    # Append disabled-by-default Small (0.88x YZ, 0.95x X) and Large (1.10x YZ, 1.04x X) wheel/tire/shadow/(spinner) sets
+    # Append disabled-by-default Small (0.85x YZ, 0.95x X) and Large (1.12x YZ, 1.04x X) wheel/tire/shadow/(spinner) sets
     $sizeSpecs = @(
-        @{ Tag = "sm"; MX = 0.95; MYZ = 0.88 },
-        @{ Tag = "lg"; MX = 1.04; MYZ = 1.10 }
+        @{ Tag = "sm"; MX = 0.95; MYZ = 0.85 },
+        @{ Tag = "lg"; MX = 1.04; MYZ = 1.12 }
+    )
+    $allSizeSpecs = @(
+        @{ Tag = "sm";  MX = 0.95; MYZ = 0.85 },
+        @{ Tag = "std"; MX = 1.00; MYZ = 1.00 },
+        @{ Tag = "lg";  MX = 1.04; MYZ = 1.12 }
     )
     $wsIdx = 0
     $cornerSlotMap = @{
@@ -685,102 +690,66 @@ function Build-BeaterCustomAppJson {
         }
     }
 
-    # Append 24 disabled-by-default tire sidewall + shadow components (3 profiles x 4 corners)
+    # Append 36 disabled-by-default orthogonal tire sidewall components (3 profiles x 3 rim sizes x 4 corners)
     $tswSpecs = @(
-        @{ Tag = "thin";  Mesh = "base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh"; ShMesh = "base\vehicles\cb2079\wheels\tire_01_ultrathin_shadow.mesh" },
-        @{ Tag = "thick"; Mesh = "base\vehicles\cb2079\wheels\tire_02_thick.mesh";     ShMesh = "base\vehicles\cb2079\wheels\tire_02_thick_shadow.mesh" },
-        @{ Tag = "knob";  Mesh = "base\vehicles\cb2079\wheels\tire_03_knobby.mesh";    ShMesh = "base\vehicles\cb2079\wheels\tire_03_knobby_shadow.mesh" }
+        @{ Tag = "thin";  Mesh = "base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh" },
+        @{ Tag = "thick"; Mesh = "base\vehicles\cb2079\wheels\tire_02_thick.mesh"     },
+        @{ Tag = "knob";  Mesh = "base\vehicles\cb2079\wheels\tire_03_knobby.mesh"    }
     )
     $tswIdx = 0
     $tswPosBits = @([int]$WheelPosBits, 0, 0)
     foreach ($tsw in $tswSpecs) {
-        foreach ($ct in $cornerTags) {
-            $tswSlot = $cornerSlotMap[$ct]
-            $tswIdx++
-            $tswCruid = [string]($baseCruidInt + 500 + $tswIdx)
-            $tswPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
-                -CompName "cb2079_tsw_$($tsw.Tag)_$ct" -MeshPath $tsw.Mesh -MeshApp "default" -SlotName $tswSlot `
-                -Cruid $tswCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
-                -YawDeg 0.0 -ScaleXYZ $WheelScale -PosBitsOverride $tswPosBits
-            [void]$keptComps.Add($tswPair[0])
-            [void]$keptChunks.Add($tswPair[1])
-
-            $tswIdx++
-            $tswShCruid = [string]($baseCruidInt + 500 + $tswIdx)
-            $tswShPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
-                -CompName "cb2079_tswsh_$($tsw.Tag)_$ct" -MeshPath $tsw.ShMesh -MeshApp "default" -SlotName $tswSlot `
-                -Cruid $tswShCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
-                -YawDeg 0.0 -ScaleXYZ $WheelScale -PosBitsOverride $tswPosBits
-            [void]$keptComps.Add($tswShPair[0])
-            [void]$keptChunks.Add($tswShPair[1])
+        foreach ($ss in $allSizeSpecs) {
+            $tswScale = @(
+                ([double]$WheelScale[0] * $ss.MX),
+                ([double]$WheelScale[1] * $ss.MYZ),
+                ([double]$WheelScale[2] * $ss.MYZ)
+            )
+            foreach ($ct in $cornerTags) {
+                $tswSlot = $cornerSlotMap[$ct]
+                $tswIdx++
+                $tswCruid = [string]($baseCruidInt + 500 + $tswIdx)
+                $tswPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+                    -CompName "cb2079_tsw_$($tsw.Tag)_$($ss.Tag)_$ct" -MeshPath $tsw.Mesh -MeshApp "default" -SlotName $tswSlot `
+                    -Cruid $tswCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+                    -YawDeg 0.0 -ScaleXYZ $tswScale -PosBitsOverride $tswPosBits
+                [void]$keptComps.Add($tswPair[0])
+                [void]$keptChunks.Add($tswPair[1])
+            }
         }
     }
 
-    # Append 12 disabled-by-default circular-hole steelie (0.88x sm + 0.73x kn) and 0.73x crawler kit rim components
+    # Append 96 disabled-by-default orthogonal wheel style components (Styles 1..8 x 3 rim sizes x 4 corners)
+    # Style 0 = Kit/Stock (handled by vanilla wheel_* + cb2079_wheel_{sm,lg}_*)
+    $rimStyleSpecs = @(
+        @{ Id = 1; Mesh = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh"        },
+        @{ Id = 2; Mesh = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh"        },
+        @{ Id = 3; Mesh = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh"     },
+        @{ Id = 4; Mesh = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"    },
+        @{ Id = 5; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh"  },
+        @{ Id = 6; Mesh = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"},
+        @{ Id = 7; Mesh = "base\vehicles\cb2079\wheels\wheel_07_steelie.mesh"     },
+        @{ Id = 8; Mesh = "base\vehicles\cb2079\wheels\wheel_07_steelie_raw.mesh" }
+    )
     $rcIdx = 0
-    $steelieMeshDepot = "base\vehicles\cb2079\wheels\wheel_07_steelie.mesh"
-    $steelieSmScale = @(
-        ([double]$WheelScale[0] * 0.95),
-        ([double]$WheelScale[1] * 0.88),
-        ([double]$WheelScale[2] * 0.88)
-    )
-    $steelieKnScale = @(
-        ([double]$WheelScale[0] * 1.00),
-        ([double]$WheelScale[1] * 0.73),
-        ([double]$WheelScale[2] * 0.73)
-    )
-    foreach ($ct in $cornerTags) {
-        $rcSlot = $cornerSlotMap[$ct]
-
-        # 1) Small Street circular-hole steelie (0.88x YZ, 0.95x X)
-        $rcIdx++
-        $rcCruid = [string]($baseCruidInt + 600 + $rcIdx)
-        $stSmPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
-            -CompName "cb2079_steelie_sm_$ct" -MeshPath $steelieMeshDepot -MeshApp "default" -SlotName $rcSlot `
-            -Cruid $rcCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
-            -YawDeg 0.0 -ScaleXYZ $steelieSmScale -PosBitsOverride $tswPosBits
-        [void]$keptComps.Add($stSmPair[0])
-        [void]$keptChunks.Add($stSmPair[1])
-
-        # 2) Extreme Rock-Crawler circular-hole steelie (0.73x YZ, 1.00x X)
-        $rcIdx++
-        $rcCruid = [string]($baseCruidInt + 600 + $rcIdx)
-        $stKnPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
-            -CompName "cb2079_steelie_kn_$ct" -MeshPath $steelieMeshDepot -MeshApp "default" -SlotName $rcSlot `
-            -Cruid $rcCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
-            -YawDeg 0.0 -ScaleXYZ $steelieKnScale -PosBitsOverride $tswPosBits
-        [void]$keptComps.Add($stKnPair[0])
-        [void]$keptChunks.Add($stKnPair[1])
-
-        # 3) Cloned kit/stock rim scaled to 0.73x YZ for players running KIT RIM inside crawler knobbies
-        if ($capturedWheels.ContainsKey($ct)) {
-            $rcIdx++
-            $srcComp = $capturedWheels[$ct][0]
-            $srcChunk = $capturedWheels[$ct][1]
-            $rcCruid = [string]($baseCruidInt + 600 + $rcIdx)
-            $srcMesh = [string]$srcComp.mesh.DepotPath.'$value'
-            $srcApp = if ($null -ne $srcComp.PSObject.Properties["meshAppearance"] -and $null -ne $srcComp.meshAppearance) { [string]$srcComp.meshAppearance.'$value' } else { "default" }
-            $srcSlot = $rcSlot
-            if ($null -ne $srcChunk.PSObject.Properties["parentTransform"] -and $null -ne $srcChunk.parentTransform -and $null -ne $srcChunk.parentTransform.PSObject.Properties["Data"] -and $null -ne $srcChunk.parentTransform.Data) {
-                $candSlot = [string]$srcChunk.parentTransform.Data.slotName.'$value'
-                if (-not [string]::IsNullOrWhiteSpace($candSlot)) { $srcSlot = $candSlot }
+    foreach ($rs in $rimStyleSpecs) {
+        foreach ($ss in $allSizeSpecs) {
+            $rimScale = @(
+                ([double]$WheelScale[0] * $ss.MX),
+                ([double]$WheelScale[1] * $ss.MYZ),
+                ([double]$WheelScale[2] * $ss.MYZ)
+            )
+            foreach ($ct in $cornerTags) {
+                $rcSlot = $cornerSlotMap[$ct]
+                $rcIdx++
+                $rcCruid = [string]($baseCruidInt + 600 + $rcIdx)
+                $rimPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
+                    -CompName "cb2079_rim_$($rs.Id)_$($ss.Tag)_$ct" -MeshPath $rs.Mesh -MeshApp "default" -SlotName $rcSlot `
+                    -Cruid $rcCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
+                    -YawDeg 0.0 -ScaleXYZ $rimScale -PosBitsOverride $tswPosBits
+                [void]$keptComps.Add($rimPair[0])
+                [void]$keptChunks.Add($rimPair[1])
             }
-            $srcBits = @(
-                [int]$srcComp.localTransform.Position.x.Bits,
-                [int]$srcComp.localTransform.Position.y.Bits,
-                [int]$srcComp.localTransform.Position.z.Bits
-            )
-            $knWheelScale = @(
-                ([double]$srcComp.visualScale.X * 1.00),
-                ([double]$srcComp.visualScale.Y * 0.73),
-                ([double]$srcComp.visualScale.Z * 0.73)
-            )
-            $wkPair = New-ClonedCarPartPair -TemplateComp $partTemplateComp -TemplateChunk $partTemplateChunk `
-                -CompName "cb2079_wheel_kn_$ct" -MeshPath $srcMesh -MeshApp $srcApp -SlotName $srcSlot `
-                -Cruid $rcCruid -NextHandleId ([ref]$nextHid) -IsEnabled 0 `
-                -ScaleXYZ $knWheelScale -PosBitsOverride $srcBits -OrientationOverride $srcComp.localTransform.Orientation
-            [void]$keptComps.Add($wkPair[0])
-            [void]$keptChunks.Add($wkPair[1])
         }
     }
 
@@ -1045,6 +1014,170 @@ function Patch-VehicleEntJson {
     return @{ Vanilla = $origApps.Count; Total = $newApps.Count; PlayerApp = $TemplateAppearanceName; StockApp = $StockAppName; StockAppDepot = "$AppDepotDir\$StockAppName.app" }
 }
 
+function Build-LightInjectedAppJson {
+    param(
+        $FullAppObj,
+        [string]$SourceAppName,
+        [string]$TargetAppName,
+        [string]$OutAppJsonPath,
+        [hashtable]$EcuPlacement,
+        [string]$EcuCruid,
+        [hashtable]$LightLayout,
+        $StaticPartTemplateComp,
+        $StaticPartTemplateChunk
+    )
+    $appObj = Deep-Clone $FullAppObj
+    $srcApp = @($appObj.Data.RootChunk.appearances) | Where-Object { [string]$_.Data.name.'$value' -eq $SourceAppName } | Select-Object -First 1
+    if ($null -eq $srcApp) { throw "Could not locate '$SourceAppName' appearance for '$TargetAppName'." }
+    $appObj.Data.RootChunk.appearances = @($srcApp)
+    $appDef = $appObj.Data.RootChunk.appearances[0].Data
+    $appDef.name.'$value' = $TargetAppName
+
+    $origComps = @($appDef.components)
+    $origChunks = @($appDef.compiledData.Data.Chunks)
+    if ($origComps.Count -ne $origChunks.Count) {
+        throw "[$TargetAppName] Component/Chunk mismatch ($($origComps.Count) vs $($origChunks.Count))."
+    }
+
+    $nextHid = (Get-MaxHandleId -AppDef $appDef) + 100
+    $keptComps = New-Object System.Collections.ArrayList
+    $keptChunks = New-Object System.Collections.ArrayList
+    $lightTemplateComp = $null
+    $lightTemplateChunk = $null
+    $vcIdx = -1
+
+    for ($i = 0; $i -lt $origComps.Count; $i++) {
+        $c = $origComps[$i]
+        $ch = $origChunks[$i]
+        $ctype = [string]$c.'$type'
+        $cname = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
+        if ($ctype -eq "entAppearanceProxyMeshComponent" -or $cname -eq "AppearanceProxyMesh") {
+            continue
+        }
+        if ($null -eq $lightTemplateComp -and $ctype -eq "vehicleLightComponent") {
+            $lightTemplateComp = Deep-Clone $c
+            $lightTemplateChunk = Deep-Clone $ch
+        }
+        $idxNew = $keptComps.Add($c)
+        [void]$keptChunks.Add($ch)
+        if ($ctype -eq "entVisualControllerComponent") { $vcIdx = $idxNew }
+    }
+
+    if ($null -eq $lightTemplateComp) {
+        throw "[$TargetAppName] Missing vanilla vehicleLightComponent template in '$SourceAppName'."
+    }
+
+    $ecuPair = New-ClonedCarPartPair -TemplateComp $StaticPartTemplateComp -TemplateChunk $StaticPartTemplateChunk `
+        -CompName "cb2079_ecu_laptop" -MeshPath "base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh" `
+        -MeshApp "default" -SlotName "Base" -Cruid $EcuCruid -NextHandleId ([ref]$nextHid) `
+        -IsEnabled 0 -PosMeters $EcuPlacement.Pos -YawDeg $EcuPlacement.Yaw
+    [void]$keptComps.Add($ecuPair[0])
+    [void]$keptChunks.Add($ecuPair[1])
+
+    $baseCruidInt = [int64]$EcuCruid
+    $lightSpecs = @(
+        @{ Name = "cb2079_underglow_l";     Type = "Default"; Pos = $LightLayout.UnderglowL; Radius = 2.6; Intensity = 540.0; Fog = 22; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 1 },
+        @{ Name = "cb2079_underglow_r";     Type = "Default"; Pos = $LightLayout.UnderglowR; Radius = 2.6; Intensity = 540.0; Fog = 22; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 2 },
+        @{ Name = "cb2079_underglow_f";     Type = "Default"; Pos = $LightLayout.UnderglowF; Radius = 2.2; Intensity = 480.0; Fog = 18; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 3 },
+        @{ Name = "cb2079_underglow_b";     Type = "Default"; Pos = $LightLayout.UnderglowB; Radius = 2.2; Intensity = 480.0; Fog = 18; Color = @(0, 240, 255);   FStr = 0.0;  FPer = 0.0;  Off = 4 },
+        @{ Name = "cb2079_nos_light";       Type = "Default"; Pos = $LightLayout.NosExhaust; Radius = 4.2; Intensity = 880.0; Fog = 45; Color = @(30, 180, 255);  FStr = 0.45; FPer = 0.08; Off = 5 },
+        @{ Name = "cb2079_nos_purge_light"; Type = "Default"; Pos = $LightLayout.NosPurge;   Radius = 3.5; Intensity = 760.0; Fog = 60; Color = @(140, 235, 255); FStr = 0.35; FPer = 0.06; Off = 6 }
+    )
+    foreach ($ls in $lightSpecs) {
+        $lCruid = [string]($baseCruidInt + [int64]$ls.Off)
+        $lPair = New-ClonedVehicleLightPair -TemplateComp $lightTemplateComp -TemplateChunk $lightTemplateChunk `
+            -CompName $ls.Name -LightType $ls.Type -Cruid $lCruid -NextHandleId ([ref]$nextHid) `
+            -PosMeters $ls.Pos -Radius $ls.Radius -Intensity $ls.Intensity -ScaleVolFog $ls.Fog `
+            -ColorRGB $ls.Color -FlickerStrength $ls.FStr -FlickerPeriod $ls.FPer
+        [void]$keptComps.Add($lPair[0])
+        [void]$keptChunks.Add($lPair[1])
+    }
+
+    if ($null -ne $appDef.PSObject.Properties["proxyMesh"] -and $null -ne $appDef.proxyMesh) {
+        $appDef.proxyMesh.DepotPath.'$storage' = "uint64"
+        $appDef.proxyMesh.DepotPath.'$value' = "0"
+    }
+    if ($null -ne $appDef.PSObject.Properties["parametersBuffer"] -and $null -ne $appDef.parametersBuffer) {
+        Set-JsonProp -Obj $appDef.parametersBuffer -Name "parameterBuffers" -Value @()
+    }
+
+    $cruidDict = [ordered]@{}
+    $seenCruids = New-Object 'System.Collections.Generic.HashSet[string]'
+    $depPaths = New-Object 'System.Collections.Generic.HashSet[string]'
+    $resolvedDeps = New-Object System.Collections.ArrayList
+    $vcDeps = New-Object System.Collections.ArrayList
+
+    for ($i = 0; $i -lt $keptComps.Count; $i++) {
+        $c = $keptComps[$i]
+        $cid = [string]$c.id
+        $cname = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
+        if (-not $seenCruids.Add($cid) -and $cname -like "cb2079_*") { throw "[$TargetAppName] Duplicate custom CRUID '$cid' on '$cname' at index $i." }
+        $cruidDict[$i.ToString()] = $cid
+
+        if ($null -ne $c.PSObject.Properties["mesh"] -and $null -ne $c.mesh -and $null -ne $c.mesh.DepotPath) {
+            $dp = [string]$c.mesh.DepotPath.'$value'
+            if (-not [string]::IsNullOrWhiteSpace($dp) -and $dp -ne "0") {
+                if ($depPaths.Add($dp)) {
+                    [void]$resolvedDeps.Add([ordered]@{
+                        DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = $dp }
+                        Flags = "Soft"
+                    })
+                }
+                $mApp = if ($null -ne $c.PSObject.Properties["meshAppearance"] -and $null -ne $c.meshAppearance) { [string]$c.meshAppearance.'$value' } else { "default" }
+                [void]$vcDeps.Add([ordered]@{
+                    '$type' = "entVisualControllerDependency"
+                    appearanceName = [ordered]@{ '$type' = "CName"; '$storage' = "string"; '$value' = $mApp }
+                    componentName = [ordered]@{ '$type' = "CName"; '$storage' = "string"; '$value' = [string]$c.name.'$value' }
+                    mesh = [ordered]@{
+                        DepotPath = [ordered]@{ '$type' = "ResourcePath"; '$storage' = "string"; '$value' = $dp }
+                        Flags = "Default"
+                    }
+                })
+            }
+        }
+    }
+
+    if ($vcIdx -ge 0) {
+        foreach ($vco in @($keptComps[$vcIdx], $keptChunks[$vcIdx])) {
+            Set-JsonProp -Obj $vco -Name "appearanceDependency" -Value @($vcDeps)
+        }
+    }
+    $appDef.components = @($keptComps)
+    $appDef.compiledData.Data.Chunks = @($keptChunks)
+    $appDef.compiledData.Data.CruidDict = $cruidDict
+    Set-JsonProp -Obj $appDef -Name "resolvedDependencies" -Value @($resolvedDeps)
+
+    $jsonOut = $appObj | ConvertTo-Json -Depth 100
+    [System.IO.File]::WriteAllText($OutAppJsonPath, $jsonOut, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function Patch-TrophyEntJson {
+    param(
+        [string]$SrcEntJsonPath,
+        [hashtable]$RedirectMap,
+        [string]$AppDepotDir,
+        [string]$OutEntJsonPath
+    )
+    $entObj = Get-Content -LiteralPath $SrcEntJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $origApps = @($entObj.Data.RootChunk.appearances)
+    $matched = 0
+    foreach ($ea in $origApps) {
+        $an = [string]$ea.name.'$value'
+        if ($RedirectMap.ContainsKey($an)) {
+            $targetName = [string]$RedirectMap[$an]
+            $ea.appearanceName.'$value' = $targetName
+            $ea.appearanceResource.DepotPath.'$value' = "$AppDepotDir\$targetName.app"
+            $ea.appearanceResource.DepotPath.'$storage' = "string"
+            $matched++
+        }
+    }
+    if ($matched -ne $RedirectMap.Count) {
+        throw "Patch-TrophyEntJson matched $matched/$($RedirectMap.Count) appearances in '$SrcEntJsonPath'."
+    }
+    [System.IO.File]::WriteAllText($OutEntJsonPath, ($entObj | ConvertTo-Json -Depth 100), (New-Object System.Text.UTF8Encoding($false)))
+    return @{ Vanilla = $origApps.Count; Total = $origApps.Count; IsTrophy = $true; RedirectMap = $RedirectMap; AppDepotDir = $AppDepotDir }
+}
+
 try {
     Write-Host "=== Building Unified archive/pc/mod/Edgerunners2079_CarMods.archive (All 4 Beaters + Wheels + ECU Laptop) ==="
     if (Test-Path -LiteralPath $BuildWork) { Remove-Item -LiteralPath $BuildWork -Recurse -Force }
@@ -1060,17 +1193,20 @@ try {
     $StageHella  = Join-Path $StageRoot "base\vehicles\cb2079\hella"
     $StageHozuki = Join-Path $StageRoot "base\vehicles\cb2079\hozuki"
     $StagePolice = Join-Path $StageRoot "base\vehicles\cb2079\police"
+    $StageTrophies = Join-Path $StageRoot "base\vehicles\cb2079\trophies"
     $StageEntBase = Join-Path $StageRoot "base\vehicles\standard"
     $StageEntEp1  = Join-Path $StageRoot "ep1\vehicles\standard"
+    $StageEntSportBase = Join-Path $StageRoot "base\vehicles\sport"
+    $StageEntSportEp1  = Join-Path $StageRoot "ep1\vehicles\sport"
     $RtExtract   = Join-Path $BuildWork "rt_extract"
     $RtJson      = Join-Path $BuildWork "rt_json"
 
-    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StagePolice, $StageEntBase, $StageEntEp1, $RtExtract, $RtJson -Force | Out-Null
+    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StagePolice, $StageTrophies, $StageEntBase, $StageEntEp1, $StageEntSportBase, $StageEntSportEp1, $RtExtract, $RtJson -Force | Out-Null
 
-    Write-Host "[1/6] Extracting read-only vanilla templates for MaiMai, Galena, Hella (+Police), Hozuki & Quartz from <GameDir>..."
-    $rxBase = '(makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|thorton_galena__basic\.app|v_standard2_thorton_galena_01__basic_01\.ent|v_standard2_thorton_galena__ext01_body_01\.mesh|archer_hella__basic\.app|v_standard2_archer_hella__(basic|police)_01\.ent|v_standard2_archer_hella__ext01_body_01\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh)$'
+    Write-Host "[1/6] Extracting read-only vanilla templates for MaiMai, Galena, Hella (+Police), Hozuki, Quartz & Slots 5..16..."
+    $rxBase = '(makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|thorton_galena__basic\.app|v_standard2_thorton_galena_01__basic_01\.ent|v_standard2_thorton_galena__ext01_body_01\.mesh|archer_hella__basic\.app|v_standard2_archer_hella__(basic|police)_01\.ent|v_standard2_archer_hella__ext01_body_01\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh|v_sport2_quadra_type66__basic_01\.ent|v_sport2_mizutani_shion__basic_01\.ent|v_sport2_villefort_alvarado__basic_01\.ent|v_sport2_quadra_type66_nomad__basic_01\.ent|v_sport1_yaiba_semimaru__basic_01\.ent|v_sport1_rayfield_caliburn__basic_01\.ent|v_sport1_herrera_outlaw_basic_01\.ent)$'
     Invoke-Wkit -Arguments @("unbundle", $BaseAppArchive, "-o", $TplDir, "-r", $rxBase) | Out-Null
-    $rxEp1 = '(mizutani_hozuki__basic\.app|v_standard2_mizutani_hozuki__basic_01\.ent|v_standard2_mizutani_hozuki__ext01_hood_player_01\.mesh)$'
+    $rxEp1 = '(mizutani_hozuki__basic\.app|v_standard2_mizutani_hozuki__basic_01\.ent|v_standard2_mizutani_hozuki__ext01_hood_player_01\.mesh|v_sport1_quadra_sport_r7_01\.ent)$'
     Invoke-Wkit -Arguments @("unbundle", $Ep1DataArchive, "-o", $TplDir, "-r", $rxEp1) | Out-Null
 
     $TplEntMaiMai  = Join-Path $TplDir "base\vehicles\standard\v_standard2_makigai_maimai_01_basic_01.ent"
@@ -1462,9 +1598,11 @@ try {
             )
     }
 
+    $matSteelieDish    = New-MetalBaseMat -R 0.055 -G 0.058 -B 0.065 -Metallic 0.72 -Roughness 0.38
+    $matSteelieRawDish = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.630 -Metallic 0.88 -Roughness 0.34
+    $matSteelieChrome  = New-MetalBaseMat -R 0.720 -G 0.750 -B 0.800 -Metallic 0.94 -Roughness 0.22
+
     if ($importTireSidewallsFromGlb) {
-        $matSteelieDish   = New-MetalBaseMat -R 0.055 -G 0.058 -B 0.065 -Metallic 0.72 -Roughness 0.38
-        $matSteelieChrome = New-MetalBaseMat -R 0.720 -G 0.750 -B 0.800 -Metallic 0.94 -Roughness 0.22
         Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "wheel_07_steelie.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "wheel_07_steelie.patched.mesh.json") `
             -AppearanceName "default" -SlotNames @("steelie_dish_black", "steelie_lugs_chrome") -Materials @($matSteelieDish, $matSteelieChrome)
 
@@ -1478,7 +1616,12 @@ try {
             Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir ($shName + ".mesh.json")) -OutMeshJsonPath (Join-Path $JsonDir ($shName + ".patched.mesh.json")) `
                 -AppearanceName "default" -SlotNames @("tire_shadow") -Materials @($matTireShadow)
         }
+    } else {
+        Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $StageWheels "wheel_07_steelie.mesh"), "-o", $JsonDir) | Out-Null
     }
+    # Always synthesize wheel_07_steelie_raw.mesh (bright stamped raw galvanized steel) from wheel_07_steelie
+    Build-CustomStaticMeshJson -SourceMeshJsonPath (Join-Path $JsonDir "wheel_07_steelie.mesh.json") -OutMeshJsonPath (Join-Path $JsonDir "wheel_07_steelie_raw.patched.mesh.json") `
+        -AppearanceName "default" -SlotNames @("steelie_dish_raw", "steelie_lugs_chrome") -Materials @($matSteelieRawDish, $matSteelieChrome)
 
     if ($importSpikeFromGlb) {
         $matSpikeFrame    = New-MetalBaseMat -R 0.140 -G 0.150 -B 0.175 -Metallic 0.68 -Roughness 0.34
@@ -1750,6 +1893,7 @@ try {
         $rel = $tj.OutDir.Substring($StageRoot.Length + 1) + "\" + $tj.Name + ".mesh"
         [void]$expectedDepot.Add($rel)
     }
+    [void]$expectedDepot.Add("base\vehicles\cb2079\wheels\wheel_07_steelie_raw.mesh")
     foreach ($sj in $spikeGlbJobs) {
         $rel = $sj.OutDir.Substring($StageRoot.Length + 1) + "\" + $sj.Name + ".mesh"
         [void]$expectedDepot.Add($rel)
@@ -1825,6 +1969,217 @@ try {
     [void]$expectedDepot.Add("base\vehicles\standard\v_standard2_archer_hella__police_01.ent")
     Write-Host ("  - Patched police     .ent: preserved ALL {0} vanilla appearances + 1 cb2079_ncpd_roadblock_spike -> {1} total." -f $policeCounts.Vanilla, $policeCounts.Total)
 
+    # --- Build Light-Injected .app + .ent Presets for Slots 5..16 (10 Blacklist Trophies + Javelina + Jen Rowley) ---
+    Write-Host "[4b/6] Building underglow + NOS light + ECU laptop presets for Slots 5..16 (8 unique sport .ent files)..."
+    $trophyEntConfigs = @(
+        @{
+            Key = "type66_basic"
+            Archive = $BaseAppArchive
+            EntRel = "base\vehicles\sport\v_sport2_quadra_type66__basic_01.ent"
+            EntOutName = "v_sport2_quadra_type66__basic_01.ent"
+            EntStageDir = $StageEntSportBase
+            EcuPlacement = @{ Pos = @(-0.42, 1.88, 0.04); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.96,  0.00, -0.48)
+                UnderglowR = @( 0.96,  0.00, -0.48)
+                UnderglowF = @( 0.00,  1.85, -0.50)
+                UnderglowB = @( 0.00, -1.85, -0.50)
+                NosExhaust = @( 0.00, -2.85, -0.34)
+                NosPurge   = @( 0.00,  1.85,  0.34)
+            }
+            Targets = @(
+                @{ EntApp = "quadra_type66__basic_jen_rowley";       TargetApp = "cb2079_trophy_app_type66_rowley"; EcuCruid = "920790000000050100" },
+                @{ EntApp = "quadra_type66__basic_player_urban_03";  TargetApp = "cb2079_trophy_app_type66_falco";  EcuCruid = "920790000000050200" }
+            )
+        },
+        @{
+            Key = "shion_basic"
+            Archive = $BaseAppArchive
+            EntRel = "base\vehicles\sport\v_sport2_mizutani_shion__basic_01.ent"
+            EntOutName = "v_sport2_mizutani_shion__basic_01.ent"
+            EntStageDir = $StageEntSportBase
+            EcuPlacement = @{ Pos = @(-0.40, 1.78, 0.02); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.94,  0.00, -0.46)
+                UnderglowR = @( 0.94,  0.00, -0.46)
+                UnderglowF = @( 0.00,  1.78, -0.48)
+                UnderglowB = @( 0.00, -1.78, -0.48)
+                NosExhaust = @( 0.00, -2.72, -0.32)
+                NosPurge   = @( 0.00,  1.75,  0.32)
+            }
+            Targets = @(
+                @{ EntApp = "mizutani_shion__basic_player_01";   TargetApp = "cb2079_trophy_app_shion_david"; EcuCruid = "920790000000050300" },
+                @{ EntApp = "mizutani_shion__basic_suburban_07"; TargetApp = "cb2079_trophy_app_shion_kiwi";  EcuCruid = "920790000000050400" }
+            )
+        },
+        @{
+            Key = "alvarado_basic"
+            Archive = $BaseAppArchive
+            EntRel = "base\vehicles\sport\v_sport2_villefort_alvarado__basic_01.ent"
+            EntOutName = "v_sport2_villefort_alvarado__basic_01.ent"
+            EntStageDir = $StageEntSportBase
+            EcuPlacement = @{ Pos = @(-0.46, 2.25, 0.04); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-1.02,  0.00, -0.52)
+                UnderglowR = @( 1.02,  0.00, -0.52)
+                UnderglowF = @( 0.00,  2.20, -0.54)
+                UnderglowB = @( 0.00, -2.20, -0.54)
+                NosExhaust = @( 0.00, -3.25, -0.36)
+                NosPurge   = @( 0.00,  2.20,  0.36)
+            }
+            Targets = @(
+                @{ EntApp = "villefort_alvarado__basic_player_01"; TargetApp = "cb2079_trophy_app_alvarado_ozob"; EcuCruid = "920790000000050500" }
+            )
+        },
+        @{
+            Key = "type66_nomad"
+            Archive = $BaseAppArchive
+            EntRel = "base\vehicles\sport\v_sport2_quadra_type66_nomad__basic_01.ent"
+            EntOutName = "v_sport2_quadra_type66_nomad__basic_01.ent"
+            EntStageDir = $StageEntSportBase
+            EcuPlacement = @{ Pos = @(-0.42, 1.88, 0.06); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.98,  0.00, -0.52)
+                UnderglowR = @( 0.98,  0.00, -0.52)
+                UnderglowF = @( 0.00,  1.88, -0.54)
+                UnderglowB = @( 0.00, -1.85, -0.54)
+                NosExhaust = @( 0.00, -2.88, -0.36)
+                NosPurge   = @( 0.00,  1.85,  0.36)
+            }
+            Targets = @(
+                @{ EntApp = "quadra_type66_nomad_tribute_01"; TargetApp = "cb2079_trophy_app_type66_rebecca";  EcuCruid = "920790000000050600" },
+                @{ EntApp = "quadra_type66_nomad_player_01";  TargetApp = "cb2079_trophy_app_type66_javelina"; EcuCruid = "920790000000050700" }
+            )
+        },
+        @{
+            Key = "semimaru_basic"
+            Archive = $BaseAppArchive
+            EntRel = "base\vehicles\sport\v_sport1_yaiba_semimaru__basic_01.ent"
+            EntOutName = "v_sport1_yaiba_semimaru__basic_01.ent"
+            EntStageDir = $StageEntSportBase
+            EcuPlacement = @{ Pos = @(-0.40, 1.75, 0.02); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.96,  0.00, -0.44)
+                UnderglowR = @( 0.96,  0.00, -0.44)
+                UnderglowF = @( 0.00,  1.78, -0.46)
+                UnderglowB = @( 0.00, -1.78, -0.46)
+                NosExhaust = @( 0.00, -2.72, -0.30)
+                NosPurge   = @( 0.00,  1.75,  0.30)
+            }
+            Targets = @(
+                @{ EntApp = "yaiba_semimaru_basic_urban_01"; TargetApp = "cb2079_trophy_app_semimaru_lucy"; EcuCruid = "920790000000050800" }
+            )
+        },
+        @{
+            Key = "sport_r7"
+            Archive = $Ep1DataArchive
+            EntRel = "ep1\vehicles\sport\v_sport1_quadra_sport_r7_01.ent"
+            EntOutName = "v_sport1_quadra_sport_r7_01.ent"
+            EntStageDir = $StageEntSportEp1
+            EcuPlacement = @{ Pos = @(-0.42, 1.84, 0.02); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.96,  0.00, -0.46)
+                UnderglowR = @( 0.96,  0.00, -0.46)
+                UnderglowF = @( 0.00,  1.84, -0.48)
+                UnderglowB = @( 0.00, -1.84, -0.48)
+                NosExhaust = @( 0.00, -2.80, -0.32)
+                NosPurge   = @( 0.00,  1.80,  0.32)
+            }
+            Targets = @(
+                @{ EntApp = "quadra_sport_r7_basic_player_01"; TargetApp = "cb2079_trophy_app_r7_meredith"; EcuCruid = "920790000000050900" }
+            )
+        },
+        @{
+            Key = "caliburn_basic"
+            Archive = $BaseAppArchive
+            EntRel = "base\vehicles\sport\v_sport1_rayfield_caliburn__basic_01.ent"
+            EntOutName = "v_sport1_rayfield_caliburn__basic_01.ent"
+            EntStageDir = $StageEntSportBase
+            EcuPlacement = @{ Pos = @(-0.40, 1.82, 0.02); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.98,  0.00, -0.44)
+                UnderglowR = @( 0.98,  0.00, -0.44)
+                UnderglowF = @( 0.00,  1.82, -0.46)
+                UnderglowB = @( 0.00, -1.82, -0.46)
+                NosExhaust = @( 0.00, -2.76, -0.30)
+                NosPurge   = @( 0.00,  1.80,  0.30)
+            }
+            Targets = @(
+                @{ EntApp = "rayfield_caliburn__basic_player_01";              TargetApp = "cb2079_trophy_app_caliburn_hanako";      EcuCruid = "920790000000051000" },
+                @{ EntApp = "rayfield_caliburn__basic_player_01_customizable"; TargetApp = "cb2079_trophy_app_caliburn_hanako_cust"; EcuCruid = "920790000000051100" }
+            )
+        },
+        @{
+            Key = "outlaw_basic"
+            Archive = $BaseAppArchive
+            EntRel = "base\vehicles\sport\v_sport1_herrera_outlaw_basic_01.ent"
+            EntOutName = "v_sport1_herrera_outlaw_basic_01.ent"
+            EntStageDir = $StageEntSportBase
+            EcuPlacement = @{ Pos = @(-0.42, 1.92, 0.02); Yaw = -15.0 }
+            LightLayout = @{
+                UnderglowL = @(-0.98,  0.00, -0.46)
+                UnderglowR = @( 0.98,  0.00, -0.46)
+                UnderglowF = @( 0.00,  1.92, -0.48)
+                UnderglowB = @( 0.00, -1.92, -0.48)
+                NosExhaust = @( 0.00, -2.90, -0.32)
+                NosPurge   = @( 0.00,  1.88,  0.32)
+            }
+            Targets = @(
+                @{ EntApp = "herrera_outlaw__basic_player_01"; TargetApp = "cb2079_trophy_app_outlaw_yorinobu"; EcuCruid = "920790000000051200" }
+            )
+        }
+    )
+
+    $trophyAppNamesBuilt = New-Object System.Collections.ArrayList
+    $trophyAppCache = @{}
+    foreach ($tc in $trophyEntConfigs) {
+        $srcEntFile = Join-Path $TplDir $tc.EntRel
+        if (-not (Test-Path -LiteralPath $srcEntFile)) { throw "Missing trophy donor .ent '$srcEntFile'." }
+        Invoke-Wkit -Arguments @("convert", "serialize", $srcEntFile, "-o", $JsonDir) | Out-Null
+        $srcEntJsonPath = Join-Path $JsonDir ($tc.EntOutName + ".json")
+        $entRawObj = Get-Content -LiteralPath $srcEntJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
+        $redirectMap = @{}
+        foreach ($tgt in $tc.Targets) {
+            $eaEntry = @($entRawObj.Data.RootChunk.appearances) | Where-Object { [string]$_.name.'$value' -eq $tgt.EntApp } | Select-Object -First 1
+            if ($null -eq $eaEntry) { throw "Could not find appearance '$($tgt.EntApp)' in '$($tc.EntOutName)'." }
+            $appDepotRel = [string]$eaEntry.appearanceResource.DepotPath.'$value'
+            $srcAppInternal = [string]$eaEntry.appearanceName.'$value'
+
+            if (-not $trophyAppCache.ContainsKey($appDepotRel)) {
+                $appFileName = [System.IO.Path]::GetFileName($appDepotRel)
+                $appExtracted = Join-Path $TplDir $appDepotRel
+                if (-not (Test-Path -LiteralPath $appExtracted)) {
+                    $archToUse = if ($appDepotRel -like "ep1\*") { $Ep1DataArchive } else { $BaseAppArchive }
+                    Invoke-Wkit -Arguments @("unbundle", $archToUse, "-o", $TplDir, "-r", ([regex]::Escape($appDepotRel) + '$')) | Out-Null
+                }
+                if (-not (Test-Path -LiteralPath $appExtracted)) {
+                    throw "Failed to extract donor .app '$appDepotRel' for '$($tgt.EntApp)'."
+                }
+                Invoke-Wkit -Arguments @("convert", "serialize", $appExtracted, "-o", $JsonDir) | Out-Null
+                $appJsonPath = Join-Path $JsonDir ($appFileName + ".json")
+                $trophyAppCache[$appDepotRel] = Get-Content -LiteralPath $appJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            }
+
+            $outAppJson = Join-Path $JsonDir ($tgt.TargetApp + ".app.json")
+            Build-LightInjectedAppJson -FullAppObj $trophyAppCache[$appDepotRel] -SourceAppName $srcAppInternal `
+                -TargetAppName $tgt.TargetApp -OutAppJsonPath $outAppJson `
+                -EcuPlacement $tc.EcuPlacement -EcuCruid $tgt.EcuCruid -LightLayout $tc.LightLayout `
+                -StaticPartTemplateComp $sharedPartComp -StaticPartTemplateChunk $sharedPartChunk
+
+            $redirectMap[$tgt.EntApp] = $tgt.TargetApp
+            [void]$trophyAppNamesBuilt.Add($tgt.TargetApp)
+            [void]$expectedDepot.Add("base\vehicles\cb2079\trophies\$($tgt.TargetApp).app")
+        }
+
+        $patchedTrophyEntJson = Join-Path $JsonDir ($tc.Key + ".patched.ent.json")
+        $tCounts = Patch-TrophyEntJson -SrcEntJsonPath $srcEntJsonPath -RedirectMap $redirectMap `
+            -AppDepotDir "base\vehicles\cb2079\trophies" -OutEntJsonPath $patchedTrophyEntJson
+        $entExpectedCounts[$tc.EntOutName] = $tCounts
+        [void]$expectedDepot.Add($tc.EntRel)
+        Write-Host ("  - Patched trophy     .ent: {0,-42} preserved ALL {1} vanilla ({2} redirected -> cb2079 lights)" -f $tc.EntOutName, $tCounts.Vanilla, $redirectMap.Count)
+    }
+
     Write-Host "[5/6] Deserializing CR2W files & packing Edgerunners2079_CarMods.archive + .xl ($($expectedDepot.Count) total files)..."
     if (-not $usePackedMeshes) {
         foreach ($j in $glbJobs) {
@@ -1856,6 +2211,11 @@ try {
             Move-Item -LiteralPath $deser -Destination $final -Force
         }
     }
+    Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir "wheel_07_steelie_raw.patched.mesh.json"), "-o", $StageWheels) | Out-Null
+    $deserRawSt = Join-Path $StageWheels "wheel_07_steelie_raw.patched.mesh"
+    $finalRawSt = Join-Path $StageWheels "wheel_07_steelie_raw.mesh"
+    if (Test-Path -LiteralPath $finalRawSt) { Remove-Item -LiteralPath $finalRawSt -Force }
+    Move-Item -LiteralPath $deserRawSt -Destination $finalRawSt -Force
     if ($importSpikeFromGlb) {
         foreach ($sj in $spikeGlbJobs) {
             $pj = Join-Path $JsonDir ($sj.Name + ".patched.mesh.json")
@@ -1882,6 +2242,16 @@ try {
         $finalEnt = Join-Path $bc.EntStageDir $bc.EntOutName
         if (Test-Path -LiteralPath $finalEnt) { Remove-Item -LiteralPath $finalEnt -Force }
         Move-Item -LiteralPath $deserEnt -Destination $finalEnt -Force
+    }
+    foreach ($tAppName in $trophyAppNamesBuilt) {
+        Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($tAppName + ".app.json")), "-o", $StageTrophies) | Out-Null
+    }
+    foreach ($tc in $trophyEntConfigs) {
+        Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir ($tc.Key + ".patched.ent.json")), "-o", $tc.EntStageDir) | Out-Null
+        $deserTEnt = Join-Path $tc.EntStageDir ($tc.Key + ".patched.ent")
+        $finalTEnt = Join-Path $tc.EntStageDir $tc.EntOutName
+        if (Test-Path -LiteralPath $finalTEnt) { Remove-Item -LiteralPath $finalTEnt -Force }
+        Move-Item -LiteralPath $deserTEnt -Destination $finalTEnt -Force
     }
 
     if (-not (Test-Path -LiteralPath $OutArchiveDir)) { New-Item -ItemType Directory -Path $OutArchiveDir -Force | Out-Null }
@@ -1918,6 +2288,7 @@ resource:
       - base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh
       - base\vehicles\cb2079\wheels\wheel_07_steelie.mesh
+      - base\vehicles\cb2079\wheels\wheel_07_steelie_raw.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin_shadow.mesh
       - base\vehicles\cb2079\wheels\tire_02_thick.mesh
@@ -1968,6 +2339,23 @@ resource:
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_spinner.app
     cb2079_police_appearances:
       - base\vehicles\cb2079\police\cb2079_ncpd_roadblock_spike.app
+    cb2079_trophy_appearances:
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_type66_rowley.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_type66_falco.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_shion_david.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_shion_kiwi.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_alvarado_ozob.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_type66_rebecca.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_type66_javelina.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_semimaru_lucy.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_r7_meredith.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_caliburn_hanako.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_caliburn_hanako_cust.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_outlaw_yorinobu.app
+localization:
+  onscreens:
+    en-us:
+      - edgerunners2079\localization\en-us\onscreens.json
 "@
     [System.IO.File]::WriteAllText($OutXlPath, $xlContent, (New-Object System.Text.UTF8Encoding($false)))
 
@@ -2036,6 +2424,29 @@ resource:
                 Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true spikeStrips=2/2(off) spikeLights=2/2(off,Default) LOD0=AlwaysVisible" -f $rf.Name, $comps.Count)
                 continue
             }
+            if ($rf.Name -like "cb2079_trophy_app_*.app") {
+                $hasEcuT = $false
+                $foundLightsT = New-Object 'System.Collections.Generic.HashSet[string]'
+                $expectedLightsT = @("cb2079_underglow_l", "cb2079_underglow_r", "cb2079_underglow_f", "cb2079_underglow_b", "cb2079_nos_light", "cb2079_nos_purge_light")
+                foreach ($chk in $chunks) {
+                    $cn = if ($null -ne $chk.PSObject.Properties["name"] -and $null -ne $chk.name) { [string]$chk.name.'$value' } else { "" }
+                    if ($cn -eq "cb2079_ecu_laptop") {
+                        $hasEcuT = $true
+                        if ([int]$chk.isEnabled -ne 0) { throw "Trophy ECU laptop must be isEnabled=0 in $($rf.Name)." }
+                    }
+                    if ($cn -in $expectedLightsT) {
+                        if ([int]$chk.emissiveOnly -ne 0 -or [int]$chk.turnOnByDefault -ne 0) {
+                            throw "Trophy light guard fail on $($rf.Name)::${cn}"
+                        }
+                        [void]$foundLightsT.Add($cn)
+                    }
+                }
+                if (-not $hasEcuT -or $foundLightsT.Count -ne 6) {
+                    throw "Trophy app $($rf.Name) missing components (ecu=$hasEcuT, lights=$($foundLightsT.Count)/6)."
+                }
+                Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 (trophy/sport)" -f $rf.Name, $comps.Count)
+                continue
+            }
             $hasEcu = $false
             $foundSpinners = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundScaledSpinners = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -2043,9 +2454,7 @@ resource:
             $foundScaledWheels = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundScaledTires = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundTsw = New-Object 'System.Collections.Generic.HashSet[string]'
-            $foundTswSh = New-Object 'System.Collections.Generic.HashSet[string]'
-            $foundSteelies = New-Object 'System.Collections.Generic.HashSet[string]'
-            $foundKnWheels = New-Object 'System.Collections.Generic.HashSet[string]'
+            $foundRims = New-Object 'System.Collections.Generic.HashSet[string]'
             $foundLights = New-Object 'System.Collections.Generic.HashSet[string]'
             $expectedLights = @("cb2079_underglow_l", "cb2079_underglow_r", "cb2079_underglow_f", "cb2079_underglow_b", "cb2079_nos_light", "cb2079_nos_purge_light")
             foreach ($chk in $chunks) {
@@ -2075,21 +2484,13 @@ resource:
                     if ([int]$chk.isEnabled -ne 0) { throw "Scaled tire $cn must be isEnabled=0 in $($rf.Name)." }
                     [void]$foundScaledTires.Add($cn)
                 }
-                if ($cn -match '^cb2079_tsw_(thin|thick|knob)_(fl|fr|bl|br)$') {
+                if ($cn -match '^cb2079_tsw_(thin|thick|knob)_(sm|std|lg)_(fl|fr|bl|br)$') {
                     if ([int]$chk.isEnabled -ne 0) { throw "Tire sidewall $cn must be isEnabled=0 in $($rf.Name)." }
                     [void]$foundTsw.Add($cn)
                 }
-                if ($cn -match '^cb2079_tswsh_(thin|thick|knob)_(fl|fr|bl|br)$') {
-                    if ([int]$chk.isEnabled -ne 0) { throw "Tire sidewall shadow $cn must be isEnabled=0 in $($rf.Name)." }
-                    [void]$foundTswSh.Add($cn)
-                }
-                if ($cn -match '^cb2079_steelie_(sm|kn)_(fl|fr|bl|br)$') {
-                    if ([int]$chk.isEnabled -ne 0) { throw "Steelie rim $cn must be isEnabled=0 in $($rf.Name)." }
-                    [void]$foundSteelies.Add($cn)
-                }
-                if ($cn -match '^cb2079_wheel_kn_(fl|fr|bl|br)$') {
-                    if ([int]$chk.isEnabled -ne 0) { throw "Crawler wheel $cn must be isEnabled=0 in $($rf.Name)." }
-                    [void]$foundKnWheels.Add($cn)
+                if ($cn -match '^cb2079_rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)$') {
+                    if ([int]$chk.isEnabled -ne 0) { throw "Wheel style $cn must be isEnabled=0 in $($rf.Name)." }
+                    [void]$foundRims.Add($cn)
                 }
                 if ($cn -in $expectedLights) {
                     if ([int]$chk.emissiveOnly -ne 0 -or [int]$chk.turnOnByDefault -ne 0) {
@@ -2115,17 +2516,17 @@ resource:
             if ($foundScaledWheels.Count -ne 8 -or $foundScaledTires.Count -ne 8) {
                 throw "Wheel-size guard fail on $($rf.Name): expected 8 scaled wheels & 8 scaled tires, found $($foundScaledWheels.Count)/8 & $($foundScaledTires.Count)/8."
             }
-            if ($foundTsw.Count -ne 12 -or $foundTswSh.Count -ne 12) {
-                throw "Tire-sidewall guard fail on $($rf.Name): expected 12 cb2079_tsw_* & 12 cb2079_tswsh_*, found $($foundTsw.Count)/12 & $($foundTswSh.Count)/12."
+            if ($foundTsw.Count -ne 36) {
+                throw "Tire-sidewall guard fail on $($rf.Name): expected 36 orthogonal cb2079_tsw_* components, found $($foundTsw.Count)/36."
             }
-            if ($foundSteelies.Count -ne 8 -or $foundKnWheels.Count -ne 4) {
-                throw "Steelie/crawler-rim guard fail on $($rf.Name): expected 8 cb2079_steelie_{sm,kn}_* & 4 cb2079_wheel_kn_*, found $($foundSteelies.Count)/8 & $($foundKnWheels.Count)/4."
+            if ($foundRims.Count -ne 96) {
+                throw "Wheel-style guard fail on $($rf.Name): expected 96 orthogonal cb2079_rim_* components, found $($foundRims.Count)/96."
             }
             if ($rf.Name -match '_spinner\.app$' -and ($foundSpinners.Count -ne 4 -or $foundScaledSpinners.Count -ne 8)) {
                 throw "Spinner .app $($rf.Name) missing spinners (base=$($foundSpinners.Count)/4, scaled=$($foundScaledSpinners.Count)/8)."
             }
             $spInfo = if ($rf.Name -match '_spinner\.app$') { " spinners=4+8" } else { "" }
-            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 decals=12/12 wsize=8+8 tsw=12+12 steelie=8+4 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
+            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6 decals=12/12 wsize=8+8 tsw=36 rims=96 LOD0=AlwaysVisible{2}" -f $rf.Name, $comps.Count, $spInfo)
         } elseif ($rf.Extension -eq ".ent") {
             $entApps = @($ro.Data.RootChunk.appearances)
             $eaCount = $entApps.Count
@@ -2133,7 +2534,18 @@ resource:
             if ($eaCount -ne $expC.Total) {
                 throw "Ent appearance count mismatch in $($rf.Name): expected $($expC.Total), got $eaCount."
             }
-            if ([string]::IsNullOrWhiteSpace($expC.StockApp)) {
+            if ($expC.ContainsKey("IsTrophy") -and $expC.IsTrophy) {
+                foreach ($k in $expC.RedirectMap.Keys) {
+                    $tTarget = [string]$expC.RedirectMap[$k]
+                    $tEntry = @($entApps) | Where-Object { [string]$_.name.'$value' -eq $k } | Select-Object -First 1
+                    if ($null -eq $tEntry) { throw "Trophy ent $($rf.Name) missing appearance '$k'." }
+                    $expRes = "$($expC.AppDepotDir)\$tTarget.app"
+                    if ([string]$tEntry.appearanceName.'$value' -ne $tTarget -or [string]$tEntry.appearanceResource.DepotPath.'$value' -ne $expRes) {
+                        throw "Trophy ent $($rf.Name) redirect mismatch for '$k'."
+                    }
+                }
+                Write-Host ("  [PASS .ent ] {0,-44} appearances={1} (ALL {2} vanilla preserved, {3} redirected -> lights)" -f $rf.Name, $eaCount, $expC.Vanilla, $expC.RedirectMap.Count)
+            } elseif ([string]::IsNullOrWhiteSpace($expC.StockApp)) {
                 $vanEntry = @($entApps) | Where-Object { [string]$_.name.'$value' -eq $expC.PlayerApp } | Select-Object -First 1
                 if ($null -eq $vanEntry) {
                     throw "Ent $($rf.Name) missing preserved vanilla appearance '$($expC.PlayerApp)'."

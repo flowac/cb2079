@@ -58,13 +58,13 @@ R_SEAL = 0.258  # Safely outside barrel inner bore (0.251 m) and spinner clearan
 X_RIM_OUT = -0.272
 X_RIM_IN = 0.024
 
-# Small 0.73x rock-crawler rim bead envelope (exact match for 0.73x scaled Quartz rims)
-KN_RIM_SCALE = 0.73
-R_LIP_KN = R_LIP * KN_RIM_SCALE        # 0.21827 m
-R_BARREL_KN = R_BARREL * KN_RIM_SCALE  # 0.19491 m
-R_SEAL_KN = 0.1860                     # Clears 0.73 * 0.251 = 0.18323 m inner bore, zero bead gap
-R_KNOBBY_CARCASS = 0.4460
-R_KNOBBY_OUTER = 0.4711                # 1.32x Quartz outer radius (+25.1 mm mud paddles)
+# Shared 1.00x bead knobby envelope (scales cleanly with 0.85x Small / 1.00x Stock / 1.12x Big rims)
+KN_RIM_SCALE = 1.00
+R_LIP_KN = R_LIP
+R_BARREL_KN = R_BARREL
+R_SEAL_KN = R_SEAL
+R_KNOBBY_CARCASS = 0.4550
+R_KNOBBY_OUTER = 0.4850                # Deep off-road lugs (+30 mm mud paddles) on 1.00x bead
 
 
 def make_tire_mat(name, rgb, roughness=0.80, metallic=0.02):
@@ -571,10 +571,10 @@ def build_tire_02_thick(col, mat_tread, mat_sidewall):
 
 def build_tire_03_knobby(col, mat_tread, mat_sidewall):
     """
-    EXTREME ROCK-CRAWLER / MUD-BOGGER KNOBBIES (1.32x Quartz):
-      - R_outer = 0.4711 m (carcass 0.4460 m + 25.1 mm ultra-deep 3D mud paddles).
-      - Small 0.73x crawler bead (R_BARREL_KN = 0.1949 m, R_SEAL_KN = 0.1860 m) tucked cleanly
-        behind R_LIP_KN = 0.2183 m -> ~253 mm massive ballooning sidewall (R_rim/R_outer = 0.463).
+    EXTREME ROCK-CRAWLER / MUD-BOGGER KNOBBIES (shared 1.00x Quartz bead):
+      - R_outer = 0.4850 m (carcass 0.4550 m + 30.0 mm ultra-deep 3D mud paddles).
+      - Shared 1.00x bead (R_BARREL = 0.267 m, R_LIP = 0.299 m, R_SEAL = 0.258 m) so
+        scaling with Small (0.85x), Stock (1.00x), and Big (1.12x) rims has zero bead gap.
       - Wider carcass bulge X in [-0.362, +0.064 m], coarse 24-pitch staggered mud-bogger shoulder
         paddles, alternating chevron center lugs, and heavy dual-tier outboard -X rock-crawler cleats.
     """
@@ -583,29 +583,29 @@ def build_tire_03_knobby(col, mat_tread, mat_sidewall):
     bm_tread = bmesh.new()
     bm_side = bmesh.new()
 
-    # Massive ballooning mud-bogger carcass seated flush on the 0.73x crawler rim (R_LIP_KN=0.2183 m)
+    # Massive ballooning mud-bogger carcass seated flush on the shared 1.00x rim bead (R_LIP=0.299 m)
     side_out = [
-        (-0.236, R_SEAL_KN),
-        (-0.252, R_BARREL_KN),
-        (-0.262, 0.216),
-        (-0.270, 0.222),
-        (-0.308, 0.250),
-        (-0.342, 0.292),
-        (-0.362, 0.340),  # Peak ballooning sidewall bulge
-        (-0.358, 0.386),
-        (-0.338, 0.424),
+        (-0.240, R_SEAL),
+        (-0.256, R_BARREL),
+        (-0.264, 0.295),
+        (-0.272, 0.303),
+        (-0.312, 0.326),
+        (-0.348, 0.354),
+        (-0.362, 0.384),  # Peak ballooning sidewall bulge
+        (-0.356, 0.412),
+        (-0.336, 0.436),
         (-0.312, r_carcass),
     ]
     side_in = [
         (0.032, r_carcass),
-        (0.050, 0.422),
-        (0.064, 0.376),
-        (0.060, 0.316),
-        (0.044, 0.256),
-        (0.026, 0.216),
-        (0.020, R_BARREL_KN),
-        (0.008, R_SEAL_KN),
-        (-0.236, R_SEAL_KN),
+        (0.050, 0.434),
+        (0.064, 0.396),
+        (0.060, 0.352),
+        (0.042, 0.314),
+        (0.028, 0.295),
+        (0.022, R_BARREL),
+        (0.010, R_SEAL),
+        (-0.240, R_SEAL),
     ]
     add_revolved_strip(bm_side, side_out, segs=56, mat_idx=0, closed=False)
     add_revolved_strip(bm_side, side_in, segs=56, mat_idx=0, closed=False)
@@ -662,21 +662,21 @@ def build_tire_03_knobby(col, mat_tread, mat_sidewall):
             mat_idx=0, skew_top=(step_th * 0.13 if is_alt else -step_th * 0.13), taper_x=0.006
         )
 
-        # 4) Upper-tier outboard (-X) sidewall rock-crawler cleats (to X=-0.372 m, R=0.36..0.43 m)
+        # 4) Upper-tier outboard (-X) sidewall rock-crawler cleats (to X=-0.372 m, R=0.385..0.448 m)
         add_radial_lug_box(
             bm_side,
             x0=-0.372, x1=-0.326,
-            r0=0.362, r1=0.432,
+            r0=0.385, r1=0.448,
             th_center=th + (step_th * 0.05 if is_alt else 0.0),
             dth_base=step_th * 0.46, dth_top=step_th * 0.30,
             mat_idx=0, skew_top=0.0, taper_x=0.005
         )
 
-        # 5) Lower-tier outboard (-X) sidewall armor ribs (half-pitch staggered, R=0.29..0.355 m)
+        # 5) Lower-tier outboard (-X) sidewall armor ribs (half-pitch staggered, R=0.330..0.382 m)
         add_radial_lug_box(
             bm_side,
             x0=-0.366, x1=-0.340,
-            r0=0.290, r1=0.354,
+            r0=0.330, r1=0.382,
             th_center=th + step_th * 0.5,
             dth_base=step_th * 0.36, dth_top=step_th * 0.24,
             mat_idx=0, skew_top=0.0, taper_x=0.004
@@ -963,7 +963,7 @@ def main():
 
     sc_1 = (1.0, 1.0, 1.0)
     sc_kn = (1.0, KN_RIM_SCALE, KN_RIM_SCALE)
-    sc_sm = (0.95, 0.88, 0.88)
+    sc_sm = (0.95, 0.85, 0.85)
 
     # Gate 1 Sheet A: steelie_and_crawler_render.png (2x2 hero showcase)
     #   TL: Close-up 3/4 bare circular-hole steelie (1.00x)

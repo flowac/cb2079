@@ -287,18 +287,18 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
     return ret;
 }
 
-// Anywhere-near-car [R] (Reload) shortcut on foot when standing within 8m of a player car with an open hood
+// Tight-proximity [R] (Reload) shortcut on foot within 3.0m of a player car (never intercepts when weapon is drawn or in combat)
 @wrapMethod(PlayerPuppet)
 protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
     if Equals(ListenerAction.GetName(action), n"Reload") && ListenerAction.IsButtonJustPressed(action) {
-        if !IsDefined(this.GetMountedVehicle()) && !this.IsInCombat() {
+        if !IsDefined(this.GetMountedVehicle()) && !this.IsInCombat() && !IsDefined(GameObject.GetActiveWeapon(this)) {
             let gi: GameInstance = this.GetGame();
             if !Cb2079QuestExemptions.IsExemptSceneForOnFootEcu(gi, this) {
                 let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
                 if IsDefined(uiSys) && !uiSys.IsEcuLaptopOpen() && !uiSys.IsHubOpen() {
                     let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
                     if IsDefined(garageSys) {
-                        let nearVeh: ref<VehicleObject> = garageSys.FindNearestOpenHoodPlayerVehicle(this, 8.0);
+                        let nearVeh: ref<VehicleObject> = garageSys.FindNearestOpenHoodPlayerVehicle(this, Edgerunners2079DriftPhysicsSystem.GetEcuProximityRadius());
                         if IsDefined(nearVeh) {
                             uiSys.OpenEcuLaptopForVehicle(nearVeh);
                             ListenerActionConsumer.Consume(consumer);

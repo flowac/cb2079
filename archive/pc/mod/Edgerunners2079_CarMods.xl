@@ -25,6 +25,7 @@ resource:
       - base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh
       - base\vehicles\cb2079\wheels\wheel_07_steelie.mesh
+      - base\vehicles\cb2079\wheels\wheel_07_steelie_raw.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin_shadow.mesh
       - base\vehicles\cb2079\wheels\tire_02_thick.mesh
@@ -75,6 +76,19 @@ resource:
       - base\vehicles\cb2079\hozuki\cb2079_hozuki_cyber_spinner.app
     cb2079_police_appearances:
       - base\vehicles\cb2079\police\cb2079_ncpd_roadblock_spike.app
+    cb2079_trophy_appearances:
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_type66_rowley.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_type66_falco.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_shion_david.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_shion_kiwi.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_alvarado_ozob.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_type66_rebecca.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_type66_javelina.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_semimaru_lucy.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_r7_meredith.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_caliburn_hanako.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_caliburn_hanako_cust.app
+      - base\vehicles\cb2079\trophies\cb2079_trophy_app_outlaw_yorinobu.app
 localization:
   onscreens:
     en-us:

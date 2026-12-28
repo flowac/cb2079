@@ -886,9 +886,8 @@ local function registerSaveLoadObservers()
         writeHeartbeat()
     end)
 
-    Observe("InitialLoadingScreenLogicController", "OnAnimReadyForLoadingSkipEvent", function(self)
+    Observe("InitialLoadingScreenLogicController", "OnAnimReadyForLoadingSkipEvent", function(_)
         rpc.loadingSkipReady = true
-        pcall(function() self:OnAnimReadyForLoadingSkip() end)
         writeHeartbeat()
     end)
 

@@ -6,6 +6,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     private let m_regCalls: Int32;
     private let m_regNullStart: Int32;
     private let m_overlayRoot: ref<inkCanvas>;
+    private let m_statusRoot: ref<inkCanvas>;
     private let m_modeText: ref<inkText>;
     private let m_driftText: ref<inkText>;
     private let m_nitrousText: ref<inkText>;
@@ -15,6 +16,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     private let m_nosBarFill: ref<inkRectangle>;
     private let m_nosBarFillWidth: Float;
     private let m_nosBarActive: Bool;
+    private let m_statusVisible: Bool;
     private let m_ecuHintRoot: ref<inkCanvas>;
     private let m_ecuHintText: ref<inkText>;
     private let m_ecuHintVisible: Bool;
@@ -70,6 +72,12 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
                 parent.RemoveChild(this.m_overlayRoot);
             }
         }
+        if IsDefined(this.m_statusRoot) {
+            let sParent: wref<inkCompoundWidget> = this.m_statusRoot.GetParentWidget() as inkCompoundWidget;
+            if IsDefined(sParent) {
+                sParent.RemoveChild(this.m_statusRoot);
+            }
+        }
         if IsDefined(this.m_ecuHintRoot) {
             let hParent: wref<inkCompoundWidget> = this.m_ecuHintRoot.GetParentWidget() as inkCompoundWidget;
             if IsDefined(hParent) {
@@ -87,6 +95,8 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         this.m_regCalls = 0;
         this.m_regNullStart = 0;
         this.m_overlayRoot = null;
+        this.m_statusRoot = null;
+        this.m_statusVisible = false;
         this.m_modeText = null;
         this.m_driftText = null;
         this.m_nitrousText = null;
@@ -174,6 +184,12 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
                 oldParent.RemoveChild(this.m_overlayRoot);
             }
         }
+        if IsDefined(this.m_statusRoot) {
+            let oldSParent: wref<inkCompoundWidget> = this.m_statusRoot.GetParentWidget() as inkCompoundWidget;
+            if IsDefined(oldSParent) {
+                oldSParent.RemoveChild(this.m_statusRoot);
+            }
+        }
         if IsDefined(this.m_ecuHintRoot) {
             let oldHParent: wref<inkCompoundWidget> = this.m_ecuHintRoot.GetParentWidget() as inkCompoundWidget;
             if IsDefined(oldHParent) {
@@ -196,78 +212,117 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         if IsDefined(existing) {
             parentRoot.RemoveChild(existing);
         }
+        let existingStatus: ref<inkWidget> = parentRoot.GetWidgetByPathName(n"hud2079_status_root");
+        if IsDefined(existingStatus) {
+            parentRoot.RemoveChild(existingStatus);
+        }
 
+        // Sleek single-row horizontal NOS strip tucked cleanly above/beside the vanilla speedometer (BottomLeft)
         let canvas: ref<inkCanvas> = new inkCanvas();
         canvas.SetName(n"hud2079_root");
-        canvas.SetAnchor(inkEAnchor.TopRight);
+        canvas.SetAnchor(inkEAnchor.BottomLeft);
         let hudAp: Vector2;
-        hudAp.X = 1.0;
-        hudAp.Y = 0.0;
+        hudAp.X = 0.0;
+        hudAp.Y = 1.0;
         canvas.SetAnchorPoint(hudAp);
-        canvas.SetSize(460.0, 204.0);
-        canvas.SetMargin(this.MakeMargin(0.0, 196.0, 680.0, 0.0));
+        canvas.SetSize(244.0, 24.0);
+        canvas.SetMargin(this.MakeMargin(88.0, 0.0, 0.0, 520.0));
         canvas.SetVisible(false);
 
         let hudBg: ref<inkRectangle> = new inkRectangle();
         hudBg.SetName(n"ui2079_hud_bg");
         hudBg.SetAnchor(inkEAnchor.TopLeft);
-        hudBg.SetSize(460.0, 204.0);
-        hudBg.SetTintColor(this.MakeColor(0.03, 0.06, 0.11, 0.72));
+        hudBg.SetSize(244.0, 24.0);
+        hudBg.SetTintColor(this.MakeColor(0.03, 0.05, 0.09, 0.78));
         hudBg.Reparent(canvas);
 
         let hudAccent: ref<inkRectangle> = new inkRectangle();
         hudAccent.SetName(n"ui2079_hud_accent");
         hudAccent.SetAnchor(inkEAnchor.TopLeft);
-        hudAccent.SetSize(4.0, 204.0);
+        hudAccent.SetSize(3.0, 24.0);
         hudAccent.SetTintColor(this.MakeColor(0.08, 0.92, 1.0, 0.95));
         hudAccent.Reparent(canvas);
 
-        this.m_modeText = this.CreateHudLine(canvas, n"hud2079_mode", 10.0, 24, this.MakeColor(0.1, 0.92, 1.0, 1.0));
-        this.m_driftText = this.CreateHudLine(canvas, n"hud2079_drift", 42.0, 28, this.MakeColor(1.0, 0.85, 0.1, 1.0));
-        this.m_nitrousText = this.CreateHudLine(canvas, n"hud2079_nos", 78.0, 22, this.MakeColor(0.3, 1.0, 0.45, 1.0));
+        let tagTxt: ref<inkText> = new inkText();
+        tagTxt.SetName(n"hud2079_nos_tag");
+        tagTxt.SetFontFamily("base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily");
+        tagTxt.SetFontStyle(n"Bold");
+        tagTxt.SetFontSize(15);
+        tagTxt.SetTintColor(this.MakeColor(0.10, 0.94, 1.0, 1.0));
+        tagTxt.SetMargin(this.MakeMargin(9.0, 3.0, 0.0, 0.0));
+        tagTxt.SetAnchor(inkEAnchor.TopLeft);
+        tagTxt.SetText("N2O");
+        tagTxt.Reparent(canvas);
 
-        // Dedicated visual NOS charge bar directly below NOS label (left-to-right fill, zero new inkBorder)
         let nosBarTrack: ref<inkRectangle> = new inkRectangle();
         nosBarTrack.SetName(n"ui2079_nos_bar_track");
         nosBarTrack.SetAnchor(inkEAnchor.TopLeft);
-        nosBarTrack.SetMargin(this.MakeMargin(18.0, 110.0, 0.0, 0.0));
-        nosBarTrack.SetSize(220.0, 14.0);
-        nosBarTrack.SetTintColor(this.MakeColor(0.06, 0.09, 0.14, 0.92));
+        nosBarTrack.SetMargin(this.MakeMargin(42.0, 7.0, 0.0, 0.0));
+        nosBarTrack.SetSize(156.0, 10.0);
+        nosBarTrack.SetTintColor(this.MakeColor(0.08, 0.12, 0.18, 0.94));
         nosBarTrack.Reparent(canvas);
         this.m_nosBarTrack = nosBarTrack;
 
         let nosBarFill: ref<inkRectangle> = new inkRectangle();
         nosBarFill.SetName(n"ui2079_nos_bar_fill");
         nosBarFill.SetAnchor(inkEAnchor.TopLeft);
-        nosBarFill.SetMargin(this.MakeMargin(18.0, 110.0, 0.0, 0.0));
-        nosBarFill.SetSize(110.0, 14.0);
+        nosBarFill.SetMargin(this.MakeMargin(42.0, 7.0, 0.0, 0.0));
+        nosBarFill.SetSize(78.0, 10.0);
         nosBarFill.SetTintColor(this.MakeColor(0.08, 0.92, 1.0, 1.0));
         nosBarFill.Reparent(canvas);
         this.m_nosBarFill = nosBarFill;
-        this.m_nosBarFillWidth = 110.0;
+        this.m_nosBarFillWidth = 78.0;
         this.m_nosBarActive = false;
 
-        let nosBorderTop: ref<inkRectangle> = new inkRectangle();
-        nosBorderTop.SetName(n"ui2079_nos_bar_top");
-        nosBorderTop.SetAnchor(inkEAnchor.TopLeft);
-        nosBorderTop.SetMargin(this.MakeMargin(18.0, 109.0, 0.0, 0.0));
-        nosBorderTop.SetSize(220.0, 2.0);
-        nosBorderTop.SetTintColor(this.MakeColor(0.10, 0.92, 1.0, 0.80));
-        nosBorderTop.Reparent(canvas);
-
-        let nosBorderBot: ref<inkRectangle> = new inkRectangle();
-        nosBorderBot.SetName(n"ui2079_nos_bar_bot");
-        nosBorderBot.SetAnchor(inkEAnchor.TopLeft);
-        nosBorderBot.SetMargin(this.MakeMargin(18.0, 123.0, 0.0, 0.0));
-        nosBorderBot.SetSize(220.0, 2.0);
-        nosBorderBot.SetTintColor(this.MakeColor(0.10, 0.92, 1.0, 0.80));
-        nosBorderBot.Reparent(canvas);
-
-        this.m_bustedText = this.CreateHudLine(canvas, n"hud2079_busted", 132.0, 26, this.MakeColor(1.0, 0.18, 0.22, 1.0));
-        this.m_raceText = this.CreateHudLine(canvas, n"hud2079_race", 166.0, 22, this.MakeColor(1.0, 0.95, 0.95, 1.0));
+        let nosPctTxt: ref<inkText> = new inkText();
+        nosPctTxt.SetName(n"hud2079_nos");
+        nosPctTxt.SetFontFamily("base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily");
+        nosPctTxt.SetFontStyle(n"Bold");
+        nosPctTxt.SetFontSize(15);
+        nosPctTxt.SetTintColor(this.MakeColor(0.86, 0.96, 1.0, 1.0));
+        nosPctTxt.SetMargin(this.MakeMargin(204.0, 3.0, 0.0, 0.0));
+        nosPctTxt.SetAnchor(inkEAnchor.TopLeft);
+        nosPctTxt.SetText("100%");
+        nosPctTxt.Reparent(canvas);
+        this.m_nitrousText = nosPctTxt;
 
         parentRoot.AddChildWidget(canvas);
         this.m_overlayRoot = canvas;
+        this.m_modeText = null;
+
+        // Compact dynamic event strip (Drift / Busted / Race) — auto-hidden (0px clutter) during normal cruising
+        let statusCanvas: ref<inkCanvas> = new inkCanvas();
+        statusCanvas.SetName(n"hud2079_status_root");
+        statusCanvas.SetAnchor(inkEAnchor.TopRight);
+        let stAp: Vector2;
+        stAp.X = 1.0;
+        stAp.Y = 0.0;
+        statusCanvas.SetAnchorPoint(stAp);
+        statusCanvas.SetSize(420.0, 96.0);
+        statusCanvas.SetMargin(this.MakeMargin(0.0, 196.0, 680.0, 0.0));
+        statusCanvas.SetVisible(false);
+
+        let stBg: ref<inkRectangle> = new inkRectangle();
+        stBg.SetName(n"hud2079_status_bg");
+        stBg.SetAnchor(inkEAnchor.TopLeft);
+        stBg.SetSize(420.0, 96.0);
+        stBg.SetTintColor(this.MakeColor(0.03, 0.05, 0.10, 0.72));
+        stBg.Reparent(statusCanvas);
+
+        let stAcc: ref<inkRectangle> = new inkRectangle();
+        stAcc.SetName(n"hud2079_status_acc");
+        stAcc.SetAnchor(inkEAnchor.TopLeft);
+        stAcc.SetSize(3.0, 96.0);
+        stAcc.SetTintColor(this.MakeColor(1.0, 0.84, 0.10, 0.95));
+        stAcc.Reparent(statusCanvas);
+
+        this.m_driftText = this.CreateHudLine(statusCanvas, n"hud2079_drift", 8.0, 24, this.MakeColor(1.0, 0.85, 0.1, 1.0));
+        this.m_bustedText = this.CreateHudLine(statusCanvas, n"hud2079_busted", 38.0, 22, this.MakeColor(1.0, 0.18, 0.22, 1.0));
+        this.m_raceText = this.CreateHudLine(statusCanvas, n"hud2079_race", 66.0, 20, this.MakeColor(1.0, 0.95, 0.95, 1.0));
+
+        parentRoot.AddChildWidget(statusCanvas);
+        this.m_statusRoot = statusCanvas;
+        this.m_statusVisible = false;
         this.m_hasRenderedTelemetry = false;
 
         // Standalone on-foot ECU hint pill (independent of driving telemetry m_overlayRoot)
@@ -538,14 +593,16 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     public func UpdateNosBar(nosCharge: Float, maxNos: Float, nosActive: Bool) -> Void {
         let denom: Float = maxNos > 1.0 ? maxNos : 100.0;
         let frac: Float = ClampF(nosCharge / denom, 0.0, 1.0);
-        let fillW: Float = frac * 220.0;
+        let fillW: Float = frac * 156.0;
         this.m_nosBarFillWidth = fillW;
         this.m_nosBarActive = nosActive;
         let fill: ref<inkRectangle> = this.m_nosBarFill;
         if IsDefined(fill) {
-            fill.SetSize(MaxF(0.0, fillW), 14.0);
+            fill.SetSize(MaxF(0.0, fillW), 10.0);
             if nosActive {
-                fill.SetTintColor(this.MakeColor(1.0, 0.58, 0.08, 1.0));
+                fill.SetTintColor(this.MakeColor(1.0, 0.56, 0.08, 1.0));
+            } else if frac < 0.10 {
+                fill.SetTintColor(this.MakeColor(0.85, 0.18, 0.22, 0.90));
             } else {
                 fill.SetTintColor(this.MakeColor(0.08, 0.92, 1.0, 1.0));
             }
@@ -575,18 +632,20 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         bustedProg: Float,
         raceStatus: String
     ) -> Void {
-        if !inVehicle && !this.m_overlayVisible {
-            return;
-        }
         let root: ref<inkCanvas> = this.m_overlayRoot;
-        let visChanged: Bool = (inVehicle != this.m_overlayVisible) || !this.m_hasRenderedTelemetry;
-        this.m_overlayVisible = inVehicle;
         if !inVehicle {
+            this.m_overlayVisible = false;
+            this.m_statusVisible = false;
             if IsDefined(root) {
                 root.SetVisible(false);
             }
+            if IsDefined(this.m_statusRoot) {
+                this.m_statusRoot.SetVisible(false);
+            }
             return;
         }
+        let visChanged: Bool = (inVehicle != this.m_overlayVisible) || !this.m_hasRenderedTelemetry;
+        this.m_overlayVisible = inVehicle;
         if !IsDefined(root) {
             return;
         }
@@ -602,8 +661,6 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         if visChanged || isDriftMode != this.m_lastDriftMode {
             this.m_lastDriftMode = isDriftMode;
             this.m_lastModeText = isDriftMode ? "[2079] CARBON DRIFT" : "[2079] APEX GRIP";
-            let modeW: ref<inkText> = this.m_modeText;
-            if IsDefined(modeW) { modeW.SetText(this.m_lastModeText); }
         }
         if visChanged || driftScore != this.m_lastDriftScore || multTenths != this.m_lastMultTenths || slipInt != this.m_lastSlipInt {
             this.m_lastDriftScore = driftScore;
@@ -615,7 +672,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         }
         if visChanged || nosInt != this.m_lastNosInt {
             this.m_lastNosInt = nosInt;
-            this.m_lastNitrousText = "NOS: " + IntToString(nosInt) + "%";
+            this.m_lastNitrousText = IntToString(nosInt) + "%";
             let nosW: ref<inkText> = this.m_nitrousText;
             if IsDefined(nosW) { nosW.SetText(this.m_lastNitrousText); }
         }
@@ -629,6 +686,14 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
             this.m_lastRaceText = raceStatus;
             let raceW: ref<inkText> = this.m_raceText;
             if IsDefined(raceW) { raceW.SetText(this.m_lastRaceText); }
+        }
+        let wantStatus: Bool = driftScore > 0 || bustPct > 0 || NotEquals(raceStatus, "");
+        if visChanged || wantStatus != this.m_statusVisible {
+            this.m_statusVisible = wantStatus;
+            let sRoot: ref<inkCanvas> = this.m_statusRoot;
+            if IsDefined(sRoot) {
+                sRoot.SetVisible(wantStatus);
+            }
         }
         this.m_hasRenderedTelemetry = true;
     }
