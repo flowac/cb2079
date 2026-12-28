@@ -10,6 +10,18 @@ resource:
     cb2079_props:
       - base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh
       - base\vehicles\cb2079\props\cb2079_spike_strip.mesh
+    cb2079_aero:
+      - base\vehicles\cb2079\aero\cb2079_splitter_1.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_2.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_3.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_4.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_1.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_2.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_3.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_4.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_5.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_6.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_7.mesh
     cb2079_decals:
       - base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh
       - base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh

@@ -566,9 +566,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
             if IsDefined(garageSys) && IsDefined(stateSys) {
                 let slot: Int32 = stateSys.GetSlotForRecord(wVeh.GetRecordID());
-                if slot >= 0 && slot <= 16 {
-                    garageSys.ApplyWheelStanceToVehicle(wVeh, stateSys.GetSlotCamber(slot), stateSys.GetSlotWheelOffset(slot));
-                }
+                garageSys.ApplyDualStanceForVehicle(wVeh, slot);
             }
         }
     }
@@ -940,7 +938,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             }
             if !Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
                 let vehId: EntityID = veh.GetEntityID();
-                let curRev: Int32 = IsDefined(stateSys) ? stateSys.GetStateRevision() : 0;
+                let curRev: Int32 = (IsDefined(stateSys) ? stateSys.GetStateRevision() : 0) + (IsDefined(garageSys) ? garageSys.GetStreetTuneRev() * 100000 : 0);
                 if vehId != this.m_cachedVehId || curRev != this.m_cachedStateRev {
                     this.m_cachedVehId = vehId;
                     this.m_cachedStateRev = curRev;
@@ -948,17 +946,18 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.m_cachedSlot = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
                     this.m_cachedDriftMode = IsDefined(stateSys) && stateSys.IsDriftMode();
                     this.m_cachedChaseCamOn = !IsDefined(stateSys) || stateSys.IsChaseCamAutoFollow();
-                    this.m_cachedIsKnobby = IsDefined(stateSys) && (stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) == 3 || (this.m_cachedSlot >= 1 && this.m_cachedSlot <= 4 && stateSys.GetSlotTireSidewall(this.m_cachedSlot) == 3));
-                    if this.m_cachedSlot >= 0 && IsDefined(stateSys) {
-                        this.m_cachedEng = stateSys.GetSlotModularPart(this.m_cachedSlot, 0);
-                        this.m_cachedTrn = stateSys.GetSlotModularPart(this.m_cachedSlot, 1);
-                        this.m_cachedNos = stateSys.GetSlotModularPart(this.m_cachedSlot, 2);
-                        this.m_cachedSus = stateSys.GetSlotModularPart(this.m_cachedSlot, 3);
-                        this.m_cachedBrk = stateSys.GetSlotModularPart(this.m_cachedSlot, 4);
-                        this.m_cachedTuneDrift = stateSys.GetSlotHandlingSlider(this.m_cachedSlot, 0);
-                        this.m_cachedTuneAero = stateSys.GetSlotHandlingSlider(this.m_cachedSlot, 2);
-                        this.m_cachedBodykit = stateSys.GetSlotBodykit(this.m_cachedSlot);
-                        this.m_cachedSpinnerStyle = (this.m_cachedSlot >= 1 && this.m_cachedSlot <= 4) ? stateSys.GetSlotSpinnerStyle(this.m_cachedSlot) : 0;
+                    let curSw: Int32 = IsDefined(garageSys) ? garageSys.GetTuneTireSidewall(veh, this.m_cachedSlot) : 0;
+                    this.m_cachedIsKnobby = (IsDefined(stateSys) && stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) == 3) || curSw == 3;
+                    if IsDefined(garageSys) {
+                        this.m_cachedEng = garageSys.GetTuneModularPart(veh, this.m_cachedSlot, 0);
+                        this.m_cachedTrn = garageSys.GetTuneModularPart(veh, this.m_cachedSlot, 1);
+                        this.m_cachedNos = garageSys.GetTuneModularPart(veh, this.m_cachedSlot, 2);
+                        this.m_cachedSus = garageSys.GetTuneModularPart(veh, this.m_cachedSlot, 3);
+                        this.m_cachedBrk = garageSys.GetTuneModularPart(veh, this.m_cachedSlot, 4);
+                        this.m_cachedTuneDrift = garageSys.GetTuneHandlingSlider(veh, this.m_cachedSlot, 0);
+                        this.m_cachedTuneAero = garageSys.GetTuneHandlingSlider(veh, this.m_cachedSlot, 2);
+                        this.m_cachedBodykit = (this.m_cachedSlot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotBodykit(this.m_cachedSlot) : 0;
+                        this.m_cachedSpinnerStyle = garageSys.GetTuneSpinnerStyle(veh, this.m_cachedSlot);
                     } else {
                         this.m_cachedEng = 0; this.m_cachedTrn = 0; this.m_cachedNos = 0;
                         this.m_cachedSus = 0; this.m_cachedBrk = 0;

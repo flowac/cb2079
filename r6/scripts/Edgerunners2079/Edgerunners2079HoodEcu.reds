@@ -65,10 +65,7 @@ public class Cb2079OpenEcuLaptopAction extends ActionBool {
 @addMethod(VehicleComponentPS)
 public func Cb2079IsEcuEligible() -> Bool {
     let owner: ref<VehicleObject> = this.GetOwnerEntity();
-    if !IsDefined(owner) {
-        return false;
-    }
-    if !(this.GetIsPlayerVehicle() || owner.IsPlayerVehicle()) {
+    if !IsDefined(owner) || !IsDefined(owner as CarObject) {
         return false;
     }
     if Cb2079QuestExemptions.IsExemptVehicleObject(owner) {
@@ -245,10 +242,8 @@ public func Cb2079FindRealHoodEcuAction() -> ref<Cb2079OpenEcuLaptopAction> {
 protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
-    if IsDefined(veh) && veh.IsAttached() {
-        let ps: ref<VehicleComponentPS> = this.GetPS();
-        let isPlayerCar: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
-        if isPlayerCar && !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+    if IsDefined(veh) && veh.IsAttached() && IsDefined(veh as CarObject) {
+        if !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
             this.Cb2079SetEcuLaptopVisible(true);
         }
     }
@@ -279,7 +274,12 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) && veh.IsPlayerDriver() {
         this.Cb2079SetEcuLaptopVisible(false);
-        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(veh.GetGame());
+        let gi: GameInstance = veh.GetGame();
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+        if IsDefined(garageSys) {
+            garageSys.TrackLastMountedVehicle(veh);
+        }
+        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
         if IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() {
             uiSys.CloseEcuLaptop();
         }

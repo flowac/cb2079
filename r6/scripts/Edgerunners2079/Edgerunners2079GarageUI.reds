@@ -270,7 +270,9 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
             this.ClosePitStopHub();
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        let isPlayerCar: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
+        let slot: Int32 = IsDefined(stateSys) ? stateSys.GetOrAllocateSlotForRecord(veh.GetRecordID(), isPlayerCar) : -1;
         let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
         if IsDefined(garageSys) {
             garageSys.SetEcuTargetVehicle(veh);

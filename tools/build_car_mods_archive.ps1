@@ -668,7 +668,11 @@ function Build-BeaterCustomAppJson {
         }
     }
 
-    # Append 36 disabled-by-default orthogonal tire sidewall components (3 profiles x 3 rim sizes x 4 corners)
+    # Append 12 disabled-by-default orthogonal tire sidewall components (3 profiles x std x 4 corners)
+    # Kept std-only so beater .apps stay strictly <= 235 components (Patch 2.51 0x181043A 256-comp stack buffer limit).
+    $stdSizeSpecs = @(
+        @{ Tag = "std"; MX = 1.0; MYZ = 1.0 }
+    )
     $tswSpecs = @(
         @{ Tag = "thin";  Mesh = "base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh" },
         @{ Tag = "thick"; Mesh = "base\vehicles\cb2079\wheels\tire_02_thick.mesh"     },
@@ -677,7 +681,7 @@ function Build-BeaterCustomAppJson {
     $tswIdx = 0
     $tswPosBits = @([int]$WheelPosBits, 0, 0)
     foreach ($tsw in $tswSpecs) {
-        foreach ($ss in $allSizeSpecs) {
+        foreach ($ss in $stdSizeSpecs) {
             $tswScale = @(
                 ([double]$WheelScale[0] * $ss.MX),
                 ([double]$WheelScale[1] * $ss.MYZ),
@@ -697,7 +701,7 @@ function Build-BeaterCustomAppJson {
         }
     }
 
-    # Append 96 disabled-by-default orthogonal wheel style components (Styles 1..8 x 3 rim sizes x 4 corners)
+    # Append 32 disabled-by-default orthogonal wheel style components (Styles 1..8 x std x 4 corners)
     # Style 0 = Kit/Stock (handled by vanilla wheel_* + cb2079_wheel_{sm,lg}_*)
     $rimStyleSpecs = @(
         @{ Id = 1; Mesh = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh"        },
@@ -711,7 +715,7 @@ function Build-BeaterCustomAppJson {
     )
     $rcIdx = 0
     foreach ($rs in $rimStyleSpecs) {
-        foreach ($ss in $allSizeSpecs) {
+        foreach ($ss in $stdSizeSpecs) {
             $rimScale = @(
                 ([double]$WheelScale[0] * $ss.MX),
                 ([double]$WheelScale[1] * $ss.MYZ),
@@ -731,7 +735,7 @@ function Build-BeaterCustomAppJson {
         }
     }
 
-    # Append 24 disabled-by-default orthogonal spinner components (DUB 5 & Cyber 6 x 3 rim sizes x 4 corners) on ALL beater .apps
+    # Append 8 disabled-by-default orthogonal spinner components (DUB 5 & Cyber 6 x std x 4 corners) on ALL beater .apps
     if ($null -ne $SpinnerPosBits) {
         $spinnerStyleSpecs = @(
             @{ Id = 5; Mesh = "base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh"   },
@@ -745,7 +749,7 @@ function Build-BeaterCustomAppJson {
         }
         $spIdx = 0
         foreach ($sp in $spinnerStyleSpecs) {
-            foreach ($ss in $allSizeSpecs) {
+            foreach ($ss in $stdSizeSpecs) {
                 $spScale = @(
                     ([double]$WheelScale[0] * $ss.MX),
                     ([double]$WheelScale[1] * $ss.MYZ),
@@ -1199,6 +1203,7 @@ try {
     $JsonDir     = Join-Path $BuildWork "json"
     $StageRoot   = Join-Path $BuildWork "Edgerunners2079_CarMods"
     $StageProps  = Join-Path $StageRoot "base\vehicles\cb2079\props"
+    $StageAero   = Join-Path $StageRoot "base\vehicles\cb2079\aero"
     $StageDecals = Join-Path $StageRoot "base\vehicles\cb2079\decals"
     $StageWheels = Join-Path $StageRoot "base\vehicles\cb2079\wheels"
     $StageMaiMai = Join-Path $StageRoot "base\vehicles\cb2079\maimai"
@@ -1214,7 +1219,7 @@ try {
     $RtExtract   = Join-Path $BuildWork "rt_extract"
     $RtJson      = Join-Path $BuildWork "rt_json"
 
-    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StagePolice, $StageTrophies, $StageEntBase, $StageEntEp1, $StageEntSportBase, $StageEntSportEp1, $RtExtract, $RtJson -Force | Out-Null
+    New-Item -ItemType Directory -Path $TplDir, $ImportDir, $JsonDir, $StageProps, $StageAero, $StageDecals, $StageWheels, $StageMaiMai, $StageGalena, $StageHella, $StageHozuki, $StagePolice, $StageTrophies, $StageEntBase, $StageEntEp1, $StageEntSportBase, $StageEntSportEp1, $RtExtract, $RtJson -Force | Out-Null
 
     Write-Host "[1/6] Extracting read-only vanilla templates for MaiMai, Galena, Hella (+Police), Hozuki, Quartz & Slots 5..16..."
     $rxBase = '(makigai_maimai__basic\.app|v_standard2_makigai_maimai_01_basic_01\.ent|v_standard2_makigai_maimai__ext01_(body_01|spoiler_gt_01)\.mesh|thorton_galena__basic\.app|v_standard2_thorton_galena_01__basic_01\.ent|v_standard2_thorton_galena__ext01_body_01\.mesh|archer_hella__basic\.app|v_standard2_archer_hella__(basic|police)_01\.ent|v_standard2_archer_hella__ext01_body_01\.mesh|v_standard2_archer_quartz__ext01_wheel_fl_02\.mesh|v_sport2_quadra_type66__basic_01\.ent|v_sport2_mizutani_shion__basic_01\.ent|v_sport2_villefort_alvarado__basic_01\.ent|v_sport2_quadra_type66_nomad__basic_01\.ent|v_sport1_yaiba_semimaru__basic_01\.ent|v_sport1_rayfield_caliburn__basic_01\.ent|v_sport1_herrera_outlaw_basic_01\.ent)$'
@@ -1291,6 +1296,19 @@ try {
     )
     $spikeGlbJobs = @(
         @{ Name = "cb2079_spike_strip";       Tpl = $TplStaticPart; OutDir = $StageProps }
+    )
+    $aeroGlbJobs = @(
+        @{ Name = "cb2079_splitter_1";        Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_splitter_2";        Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_splitter_3";        Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_splitter_4";        Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_spoiler_1";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_spoiler_2";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_spoiler_3";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_spoiler_4";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_spoiler_5";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 },
+        @{ Name = "cb2079_spoiler_6";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 3 },
+        @{ Name = "cb2079_spoiler_7";         Tpl = $TplStaticPart; OutDir = $StageAero; Slots = 2 }
     )
     $usePackedMeshes = [bool]$ReusePackedMeshes
     if (-not $usePackedMeshes) {
@@ -1469,6 +1487,50 @@ try {
             Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $sj.OutDir ($sj.Name + ".mesh")) -Force
         }
         Write-Host "[2d/6] Reused verified cb2079_spike_strip.mesh from existing archive."
+    }
+
+    $importAeroFromGlb = (-not $usePackedMeshes)
+    if ($importAeroFromGlb) {
+        if (-not (Test-Path -LiteralPath $GlbDir)) {
+            $importAeroFromGlb = $false
+        } else {
+            foreach ($aj in $aeroGlbJobs) {
+                if (-not (Test-Path -LiteralPath (Join-Path $GlbDir ($aj.Name + ".glb")))) {
+                    $importAeroFromGlb = $false
+                    break
+                }
+            }
+        }
+    }
+    if ($importAeroFromGlb) {
+        Write-Host "[2e/6] Importing 11 Universal Zero-Flare Aero Pack GLBs via WolvenKit.CLI import -k..."
+        foreach ($aj in $aeroGlbJobs) {
+            $srcGlb = Join-Path $GlbDir ($aj.Name + ".glb")
+            $sub = Join-Path $ImportDir $aj.Name
+            New-Item -ItemType Directory -Path $sub -Force | Out-Null
+            Copy-Item -LiteralPath $aj.Tpl -Destination (Join-Path $sub ($aj.Name + ".mesh")) -Force
+            Copy-Item -LiteralPath $srcGlb -Destination (Join-Path $sub ($aj.Name + ".glb")) -Force
+            Invoke-Wkit -Arguments @("import", (Join-Path $sub ($aj.Name + ".glb")), "-o", $sub, "-k") | Out-Null
+            Invoke-Wkit -Arguments @("convert", "serialize", (Join-Path $sub ($aj.Name + ".mesh")), "-o", $JsonDir) | Out-Null
+        }
+    } else {
+        if (-not $didUnbundleReuse) {
+            if (-not (Test-Path -LiteralPath $OutArchivePath)) {
+                throw "Missing aero GLBs in '$GlbDir' and no existing archive '$OutArchivePath' to reuse from. Run build_aero_pack.py first."
+            }
+            New-Item -ItemType Directory -Path $ReuseExtract -Force | Out-Null
+            Invoke-Wkit -Arguments @("unbundle", $OutArchivePath, "-o", $ReuseExtract, "-r", '\.mesh$') | Out-Null
+            $didUnbundleReuse = $true
+        }
+        foreach ($aj in $aeroGlbJobs) {
+            $rel = $aj.OutDir.Substring($StageRoot.Length + 1) + "\" + $aj.Name + ".mesh"
+            $srcMesh = Join-Path $ReuseExtract $rel
+            if (-not (Test-Path -LiteralPath $srcMesh)) {
+                throw "Missing aero GLB '$($aj.Name).glb' in '$GlbDir' and missing '$rel' in '$OutArchivePath'. Run build_aero_pack.py first."
+            }
+            Copy-Item -LiteralPath $srcMesh -Destination (Join-Path $aj.OutDir ($aj.Name + ".mesh")) -Force
+        }
+        Write-Host "[2e/6] Reused all 11 verified aero pack .mesh files from existing archive."
     }
 
     Write-Host "[3/6] Serializing vanilla .ent, .app, and donor CrystalCoat paint meshes for all 4 beaters + NCPD police cruiser..."
@@ -1650,6 +1712,23 @@ try {
             )
     }
 
+    if ($importAeroFromGlb) {
+        $matAeroCarbon  = New-MetalBaseMat -R 0.032 -G 0.034 -B 0.040 -Metallic 0.15 -Roughness 0.38
+        $matAeroTi      = New-MetalBaseMat -R 0.580 -G 0.600 -B 0.640 -Metallic 0.88 -Roughness 0.26
+        $matAeroAcrylic = New-MetalBaseMat -R 0.055 -G 0.062 -B 0.075 -Metallic 0.05 -Roughness 0.10
+        foreach ($aj in $aeroGlbJobs) {
+            $srcJ = Join-Path $JsonDir ($aj.Name + ".mesh.json")
+            $outJ = Join-Path $JsonDir ($aj.Name + ".patched.mesh.json")
+            if ([int]$aj.Slots -eq 3) {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("aero_carbon", "aero_titanium", "aero_smoked_acrylic") -Materials @($matAeroCarbon, $matAeroTi, $matAeroAcrylic)
+            } else {
+                Build-CustomStaticMeshJson -SourceMeshJsonPath $srcJ -OutMeshJsonPath $outJ `
+                    -AppearanceName "default" -SlotNames @("aero_carbon", "aero_titanium") -Materials @($matAeroCarbon, $matAeroTi)
+            }
+        }
+    }
+
     $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
     $QuartzTireShadowDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01_shadow.mesh"
 
@@ -1691,26 +1770,12 @@ try {
                 NosPurge   = @( 0.00,  0.78,  0.42)
             }
             Specs = @(
-                # Clean GT-wing-only silhouette on touge_te37 (ducktail lives on street_ducktail)
-                @{ Name = "cb2079_maimai_touge_te37";      Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true;  EcuCruid = "920790000000001090"; Parts = @(
-                    @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001001"; Enabled = 1 },
-                    @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001002"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_maimai_street_ducktail"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $false; EcuCruid = "920790000000001190"; Parts = @(
-                    @{ Name = "cb2079_maimai_spoiler_01_ducktail";    Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh";    App = "urban_04"; Slot = "Base"; Cruid = "920790000000001101"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_maimai_tuner_gt";        Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $true;  EcuCruid = "920790000000001290"; Parts = @(
-                    @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001201"; Enabled = 1 },
-                    @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001202"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_maimai_cyber_turbo";     Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000001390"; Parts = @(
-                    @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001301"; Enabled = 1 },
-                    @{ Name = "cb2079_maimai_spoiler_02_gt_wing";     Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_02_gt_wing.mesh";     App = "default";  Slot = "Base"; Cruid = "920790000000001302"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_maimai_dub_spinner";     Wheel = "base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh"; Wide = $true; EcuCruid = "920790000000001490"; Parts = @(
-                    @{ Name = "cb2079_maimai_aero_02_touge_widebody"; Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_aero_02_touge_widebody.mesh"; App = "urban_04"; Slot = "Base"; Cruid = "920790000000001401"; Enabled = 1 },
-                    @{ Name = "cb2079_maimai_spoiler_01_ducktail";    Mesh = "base\vehicles\cb2079\maimai\cb2079_maimai_spoiler_01_ducktail.mesh";    App = "urban_04"; Slot = "Base"; Cruid = "920790000000001402"; Enabled = 1 }
-                ) }
+                # Zero-flare OEM bodywork on all 5 beater appearances (universal splitters/spoilers patched via Edgerunners2079_AllCars.archive)
+                @{ Name = "cb2079_maimai_touge_te37";      Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $false; EcuCruid = "920790000000001090"; Parts = @() },
+                @{ Name = "cb2079_maimai_street_ducktail"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $false; EcuCruid = "920790000000001190"; Parts = @() },
+                @{ Name = "cb2079_maimai_tuner_gt";        Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $false; EcuCruid = "920790000000001290"; Parts = @() },
+                @{ Name = "cb2079_maimai_cyber_turbo";     Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $false; EcuCruid = "920790000000001390"; Parts = @() },
+                @{ Name = "cb2079_maimai_dub_spinner";     Wheel = "base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh"; Wide = $false; EcuCruid = "920790000000001490"; Parts = @() }
             )
         },
         @{
@@ -1746,25 +1811,11 @@ try {
                 NosPurge   = @( 0.00,  1.35,  0.32)
             }
             Specs = @(
-                @{ Name = "cb2079_galena_rally_groupb"; Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true;  EcuCruid = "920790000000002090"; Parts = @(
-                    @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002001"; Enabled = 1 },
-                    @{ Name = "cb2079_galena_spoiler_01_rally_box"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_01_rally_box.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002002"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_galena_tarmac_gt";    Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $true;  EcuCruid = "920790000000002190"; Parts = @(
-                    @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002101"; Enabled = 1 },
-                    @{ Name = "cb2079_galena_spoiler_02_gt_wing";   Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh";   App = "default";  Slot = "Base"; Cruid = "920790000000002102"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_galena_street_mesh";  Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $false; EcuCruid = "920790000000002290"; Parts = @(
-                    @{ Name = "cb2079_galena_spoiler_01_rally_box"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_01_rally_box.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002201"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_galena_cyber_turbo";  Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000002390"; Parts = @(
-                    @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002301"; Enabled = 1 },
-                    @{ Name = "cb2079_galena_spoiler_02_gt_wing";   Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh";   App = "default";  Slot = "Base"; Cruid = "920790000000002302"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_galena_cyber_spinner"; Wheel = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"; Wide = $true; EcuCruid = "920790000000002490"; Parts = @(
-                    @{ Name = "cb2079_galena_aero_01_rally_flares"; Mesh = "base\vehicles\cb2079\galena\cb2079_galena_aero_01_rally_flares.mesh"; App = "urban_01"; Slot = "Base"; Cruid = "920790000000002401"; Enabled = 1 },
-                    @{ Name = "cb2079_galena_spoiler_02_gt_wing";   Mesh = "base\vehicles\cb2079\galena\cb2079_galena_spoiler_02_gt_wing.mesh";   App = "default";  Slot = "Base"; Cruid = "920790000000002402"; Enabled = 1 }
-                ) }
+                @{ Name = "cb2079_galena_rally_groupb";  Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";       Wide = $false; EcuCruid = "920790000000002090"; Parts = @() },
+                @{ Name = "cb2079_galena_tarmac_gt";     Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";    Wide = $false; EcuCruid = "920790000000002190"; Parts = @() },
+                @{ Name = "cb2079_galena_street_mesh";   Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";       Wide = $false; EcuCruid = "920790000000002290"; Parts = @() },
+                @{ Name = "cb2079_galena_cyber_turbo";   Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh";   Wide = $false; EcuCruid = "920790000000002390"; Parts = @() },
+                @{ Name = "cb2079_galena_cyber_spinner"; Wheel = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"; Wide = $false; EcuCruid = "920790000000002490"; Parts = @() }
             )
         },
         @{
@@ -1800,27 +1851,11 @@ try {
                 NosPurge   = @( 0.00,  1.95,  0.38)
             }
             Specs = @(
-                @{ Name = "cb2079_hella_interceptor"; Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $false; EcuCruid = "920790000000003090"; Parts = @(
-                    @{ Name = "cb2079_hella_aero_01_interceptor";   Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_01_interceptor.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000003001"; Enabled = 1 },
-                    @{ Name = "cb2079_hella_spoiler_01_louvers_lip"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003002"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_hella_muscle_wide"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $true;  EcuCruid = "920790000000003190"; Parts = @(
-                    @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003101"; Enabled = 1 },
-                    @{ Name = "cb2079_hella_spoiler_01_louvers_lip";  Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh";  App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003102"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_hella_pursuit_gt";  Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true;  EcuCruid = "920790000000003290"; Parts = @(
-                    @{ Name = "cb2079_hella_aero_01_interceptor";     Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_01_interceptor.mesh";     App = "default";       Slot = "Base"; Cruid = "920790000000003201"; Enabled = 1 },
-                    @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003202"; Enabled = 1 },
-                    @{ Name = "cb2079_hella_spoiler_02_gt_wing";      Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_02_gt_wing.mesh";      App = "default";       Slot = "Base"; Cruid = "920790000000003203"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_hella_cyber_turbo"; Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true;  EcuCruid = "920790000000003390"; Parts = @(
-                    @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003301"; Enabled = 1 },
-                    @{ Name = "cb2079_hella_spoiler_02_gt_wing";      Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_02_gt_wing.mesh";      App = "default";       Slot = "Base"; Cruid = "920790000000003302"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_hella_dub_spinner"; Wheel = "base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh"; Wide = $true; EcuCruid = "920790000000003490"; Parts = @(
-                    @{ Name = "cb2079_hella_aero_03_widebody_muscle"; Mesh = "base\vehicles\cb2079\hella\cb2079_hella_aero_03_widebody_muscle.mesh"; App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003401"; Enabled = 1 },
-                    @{ Name = "cb2079_hella_spoiler_01_louvers_lip";  Mesh = "base\vehicles\cb2079\hella\cb2079_hella_spoiler_01_louvers_lip.mesh";  App = "player_ext_01"; Slot = "Base"; Cruid = "920790000000003402"; Enabled = 1 }
-                ) }
+                @{ Name = "cb2079_hella_interceptor"; Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";    Wide = $false; EcuCruid = "920790000000003090"; Parts = @() },
+                @{ Name = "cb2079_hella_muscle_wide"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";       Wide = $false; EcuCruid = "920790000000003190"; Parts = @() },
+                @{ Name = "cb2079_hella_pursuit_gt";  Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";       Wide = $false; EcuCruid = "920790000000003290"; Parts = @() },
+                @{ Name = "cb2079_hella_cyber_turbo"; Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh";   Wide = $false; EcuCruid = "920790000000003390"; Parts = @() },
+                @{ Name = "cb2079_hella_dub_spinner"; Wheel = "base\vehicles\cb2079\wheels\wheel_05_dub_barrel.mesh"; Wide = $false; EcuCruid = "920790000000003490"; Parts = @() }
             )
         },
         @{
@@ -1856,26 +1891,11 @@ try {
                 NosPurge   = @( 0.00,  1.55,  0.34)
             }
             Specs = @(
-                @{ Name = "cb2079_hozuki_rocket_ducktail"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";     Wide = $true; EcuCruid = "920790000000004090"; Parts = @(
-                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004001"; Enabled = 1 },
-                    @{ Name = "cb2079_hozuki_spoiler_01_ducktail";     Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh";     App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004002"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_hozuki_touge_te37";      Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";     Wide = $true; EcuCruid = "920790000000004190"; Parts = @(
-                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004101"; Enabled = 1 },
-                    @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";   Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000004102"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_hozuki_drift_tuner";     Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";  Wide = $true; EcuCruid = "920790000000004290"; Parts = @(
-                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004201"; Enabled = 1 },
-                    @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";   Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000004202"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_hozuki_cyber_turbo";     Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh"; Wide = $true; EcuCruid = "920790000000004390"; Parts = @(
-                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004301"; Enabled = 1 },
-                    @{ Name = "cb2079_hozuki_spoiler_03_chassis_gt";   Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_03_chassis_gt.mesh";   App = "default";       Slot = "Base"; Cruid = "920790000000004302"; Enabled = 1 }
-                ) },
-                @{ Name = "cb2079_hozuki_cyber_spinner";   Wheel = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"; Wide = $true; EcuCruid = "920790000000004490"; Parts = @(
-                    @{ Name = "cb2079_hozuki_aero_02_rocket_widebody"; Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_aero_02_rocket_widebody.mesh"; App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004401"; Enabled = 1 },
-                    @{ Name = "cb2079_hozuki_spoiler_01_ducktail";     Mesh = "base\vehicles\cb2079\hozuki\cb2079_hozuki_spoiler_01_ducktail.mesh";     App = "ext_player_01"; Slot = "Base"; Cruid = "920790000000004402"; Enabled = 1 }
-                ) }
+                @{ Name = "cb2079_hozuki_rocket_ducktail"; Wheel = "base\vehicles\cb2079\wheels\wheel_02_mesh.mesh";       Wide = $false; EcuCruid = "920790000000004090"; Parts = @() },
+                @{ Name = "cb2079_hozuki_touge_te37";      Wheel = "base\vehicles\cb2079\wheels\wheel_01_te37.mesh";       Wide = $false; EcuCruid = "920790000000004190"; Parts = @() },
+                @{ Name = "cb2079_hozuki_drift_tuner";     Wheel = "base\vehicles\cb2079\wheels\wheel_03_tuner10.mesh";    Wide = $false; EcuCruid = "920790000000004290"; Parts = @() },
+                @{ Name = "cb2079_hozuki_cyber_turbo";     Wheel = "base\vehicles\cb2079\wheels\wheel_04_turbofan.mesh";   Wide = $false; EcuCruid = "920790000000004390"; Parts = @() },
+                @{ Name = "cb2079_hozuki_cyber_spinner";   Wheel = "base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh"; Wide = $false; EcuCruid = "920790000000004490"; Parts = @() }
             )
         }
     )
@@ -1897,6 +1917,10 @@ try {
     [void]$expectedDepot.Add("base\vehicles\cb2079\wheels\wheel_07_steelie_raw.mesh")
     foreach ($sj in $spikeGlbJobs) {
         $rel = $sj.OutDir.Substring($StageRoot.Length + 1) + "\" + $sj.Name + ".mesh"
+        [void]$expectedDepot.Add($rel)
+    }
+    foreach ($aj in $aeroGlbJobs) {
+        $rel = $aj.OutDir.Substring($StageRoot.Length + 1) + "\" + $aj.Name + ".mesh"
         [void]$expectedDepot.Add($rel)
     }
 
@@ -2228,6 +2252,16 @@ try {
             Move-Item -LiteralPath $deser -Destination $final -Force
         }
     }
+    if ($importAeroFromGlb) {
+        foreach ($aj in $aeroGlbJobs) {
+            $pj = Join-Path $JsonDir ($aj.Name + ".patched.mesh.json")
+            Invoke-Wkit -Arguments @("convert", "deserialize", $pj, "-o", $aj.OutDir) | Out-Null
+            $deser = Join-Path $aj.OutDir ($aj.Name + ".patched.mesh")
+            $final = Join-Path $aj.OutDir ($aj.Name + ".mesh")
+            if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
+            Move-Item -LiteralPath $deser -Destination $final -Force
+        }
+    }
     Invoke-Wkit -Arguments @("convert", "deserialize", (Join-Path $JsonDir "cb2079_ncpd_roadblock_spike.app.json"), "-o", $StagePolice) | Out-Null
     Invoke-Wkit -Arguments @("convert", "deserialize", $policePatchedEntJson, "-o", $StageEntBase) | Out-Null
     $deserPoliceEnt = Join-Path $StageEntBase "police_hella.patched.ent"
@@ -2275,6 +2309,18 @@ resource:
     cb2079_props:
       - base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh
       - base\vehicles\cb2079\props\cb2079_spike_strip.mesh
+    cb2079_aero:
+      - base\vehicles\cb2079\aero\cb2079_splitter_1.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_2.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_3.mesh
+      - base\vehicles\cb2079\aero\cb2079_splitter_4.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_1.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_2.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_3.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_4.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_5.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_6.mesh
+      - base\vehicles\cb2079\aero\cb2079_spoiler_7.mesh
     cb2079_decals:
       - base\vehicles\cb2079\decals\cb2079_decal_01_stripes.mesh
       - base\vehicles\cb2079\decals\cb2079_decal_02_number79.mesh
@@ -2432,7 +2478,10 @@ localization:
                 $expectedLightsT = @("cb2079_underglow_l", "cb2079_underglow_r", "cb2079_underglow_f", "cb2079_underglow_b", "cb2079_nos_light", "cb2079_nos_purge_light")
                 foreach ($chk in $chunks) {
                     $cn = if ($null -ne $chk.PSObject.Properties["name"] -and $null -ne $chk.name) { [string]$chk.name.'$value' } else { "" }
-                    if ($cn -eq "cb2079_ecu_laptop") {
+                    if ($cn -match '_widebody|_rally_flares|_interceptor') {
+                    throw "Zero-flare guard fail on $($rf.Name)::$cn"
+                }
+                if ($cn -eq "cb2079_ecu_laptop") {
                         $hasEcuT = $true
                         if ([int]$chk.isEnabled -ne 0) { throw "Trophy ECU laptop must be isEnabled=0 in $($rf.Name)." }
                     }
@@ -2461,6 +2510,9 @@ localization:
             foreach ($chk in $chunks) {
                 $cn = if ($null -ne $chk.PSObject.Properties["name"] -and $null -ne $chk.name) { [string]$chk.name.'$value' } else { "" }
                 $chkType = [string]$chk.'$type'
+                if ($cn -match '_widebody|_rally_flares|_interceptor') {
+                    throw "Zero-flare guard fail on $($rf.Name)::$cn"
+                }
                 if ($cn -eq "cb2079_ecu_laptop") {
                     $hasEcu = $true
                     if ([int]$chk.isEnabled -ne 0) { throw "ECU laptop must be isEnabled=0 by default in $($rf.Name)." }
@@ -2511,16 +2563,19 @@ localization:
             if ($foundScaledWheels.Count -ne 8 -or $foundScaledTires.Count -ne 8) {
                 throw "Wheel-size guard fail on $($rf.Name): expected 8 scaled wheels & 8 scaled tires, found $($foundScaledWheels.Count)/8 & $($foundScaledTires.Count)/8."
             }
-            if ($foundTsw.Count -ne 36) {
-                throw "Tire-sidewall guard fail on $($rf.Name): expected 36 orthogonal cb2079_tsw_* components, found $($foundTsw.Count)/36."
+            if ($foundTsw.Count -ne 12) {
+                throw "Tire-sidewall guard fail on $($rf.Name): expected 12 orthogonal cb2079_tsw_* components, found $($foundTsw.Count)/12."
             }
-            if ($foundRims.Count -ne 96) {
-                throw "Wheel-style guard fail on $($rf.Name): expected 96 orthogonal cb2079_rim_* components, found $($foundRims.Count)/96."
+            if ($foundRims.Count -ne 32) {
+                throw "Wheel-style guard fail on $($rf.Name): expected 32 orthogonal cb2079_rim_* components, found $($foundRims.Count)/32."
             }
-            if ($foundSpinners.Count -ne 24) {
-                throw "Spinner guard fail on $($rf.Name): expected 24 orthogonal cb2079_spinner_* components, found $($foundSpinners.Count)/24."
+            if ($foundSpinners.Count -ne 8) {
+                throw "Spinner guard fail on $($rf.Name): expected 8 orthogonal cb2079_spinner_* components, found $($foundSpinners.Count)/8."
             }
-            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6(off,Default) decals=12/12 wsize=8+8 tsw=36 rims=96 spinners=24 LOD0=AlwaysVisible" -f $rf.Name, $comps.Count)
+            if ($comps.Count -gt 235) {
+                throw "Component count guard fail on $($rf.Name): $($comps.Count) > 235 (Patch 2.51 0x181043A 256-comp stack limit)."
+            }
+            Write-Host ("  [PASS .app ] {0,-44} comps={1,3} proxyStripped=true ecuLaptop=off lights=6/6(off,Default) decals=12/12 wsize=8+8 tsw=12 rims=32 spinners=8 LOD0=AlwaysVisible" -f $rf.Name, $comps.Count)
         } elseif ($rf.Extension -eq ".ent") {
             $entApps = @($ro.Data.RootChunk.appearances)
             $eaCount = $entApps.Count

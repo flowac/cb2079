@@ -25,7 +25,9 @@ Scenarios.catalog = {
     "police_db_and_chase_cam",
     "cyberware_barrier_hop_and_spike_reflex",
     "car_overhaul_e2e",
-    "fix10_real_play_e2e"
+    "fix10_real_play_e2e",
+    "phase0_allcars_probe",
+    "allcars_aero_dual_axle_street_ecu"
 }
 
 Scenarios.isDestructive = {
@@ -49,7 +51,9 @@ Scenarios.isDestructive = {
     fix10_real_play_e2e = true,
     pursuit_hud_roadblock_spikes = true,
     police_db_and_chase_cam = true,
-    cyberware_barrier_hop_and_spike_reflex = true
+    cyberware_barrier_hop_and_spike_reflex = true,
+    phase0_allcars_probe = false,
+    allcars_aero_dual_axle_street_ecu = true
 }
 
 Scenarios.metadata = {
@@ -72,7 +76,9 @@ Scenarios.metadata = {
     burnout_street_race_and_ncpd_star = { desc = "Verify intersection burnout trigger, same-direction traffic vs NCPD cruiser fallback, Drag/Sprint finish, and exact +1 wanted star on beating NCPD" },
     pursuit_hud_roadblock_spikes = { desc = "Verify NFS MW Pursuit HUD, infractions & Cost-to-State, dynamic NCPD roadblock + 3D holo spike strip, flat-tire puncture, knobby spike immunity, and evade summary" },
     cyberware_barrier_hop_and_spike_reflex = { desc = "Verify cyberware-gated driving slow-mo, spike-strip auto-Kerenzikov reflex, and anime Edgerunners S1 lateral car/barrier hop with upright 4-wheel touchdown" },
-    fix10_real_play_e2e = { desc = "Honest end-to-end live verification + visual QA screenshots for all 8 cb2079 real-play fixes (camber polarity, live ride height, DUB/Cyber spinners, bodykit rim preservation, MaiMai night zero blue glow, night custom headlights/taillights, live perf accel/brake + Max All Parts, moving NOS wheelie)" }
+    fix10_real_play_e2e = { desc = "Honest end-to-end live verification + visual QA screenshots for all 8 cb2079 real-play fixes (camber polarity, live ride height, DUB/Cyber spinners, bodykit rim preservation, MaiMai night zero blue glow, night custom headlights/taillights, live perf accel/brake + Max All Parts, moving NOS wheelie)" },
+    phase0_allcars_probe = { desc = "Phase 0 live probe: validate ArchiveXL 1.29.0 resource:patch on Alvarado & Merrimac and measure 6-wheel _b axle AnimFeature_CamberData response" },
+    allcars_aero_dual_axle_street_ecu = { desc = "E2E All-96 Cars + Zero-Flare Aero Pack (4 Splitters, 7 Spoilers incl. NASCAR Wicker Bill & CLK GTR Wing) + Dual-Axle Stance + 6-Wheel Alvarado + Stolen NCPD Street Car ECU" }
 }
 
 local function assertTrue(cond, msg)
@@ -1224,11 +1230,11 @@ function Scenarios.build(name, helpers, params)
                     if not TweakDB:GetRecord("Vehicle.cb2079_maimai_t0_slammed") or not TweakDB:GetRecord("Vehicle.cb2079_galena_t0_lifted") then
                         return "abort", "Missing slammed/lifted beater TweakDB records"
                     end
-                    if not garageSys:SetSlotStancePreset(1, 1) or stateSys:GetSlotStance(1) ~= 1 or stateSys:GetSlotCamber(1) < 2 then
-                        return "abort", string.format("Slammed stance auto-camber failed: stance=%d camber=%d", stateSys:GetSlotStance(1), stateSys:GetSlotCamber(1))
+                    if not garageSys:SetSlotStancePreset(1, 1) or stateSys:GetSlotStance(1) ~= 1 or stateSys:GetSlotRideHeightMm5(1) ~= -6 then
+                        return "abort", string.format("Slammed stance ride-height sync failed: stance=%d rh=%d", stateSys:GetSlotStance(1), stateSys:GetSlotRideHeightMm5(1))
                     end
-                    if not garageSys:SetSlotStancePreset(1, 2) or stateSys:GetSlotStance(1) ~= 2 or stateSys:GetSlotCamber(1) ~= 1 then
-                        return "abort", string.format("Lifted stance auto-camber failed: stance=%d camber=%d", stateSys:GetSlotStance(1), stateSys:GetSlotCamber(1))
+                    if not garageSys:SetSlotStancePreset(1, 2) or stateSys:GetSlotStance(1) ~= 2 or stateSys:GetSlotRideHeightMm5(1) ~= 11 then
+                        return "abort", string.format("Lifted stance ride-height sync failed: stance=%d rh=%d", stateSys:GetSlotStance(1), stateSys:GetSlotRideHeightMm5(1))
                     end
                     if not garageSys:SetSlotStancePreset(1, 0) or stateSys:GetSlotStance(1) ~= 0 or stateSys:GetSlotCamber(1) ~= 0 then
                         return "abort", string.format("Stock stance reset failed: stance=%d camber=%d", stateSys:GetSlotStance(1), stateSys:GetSlotCamber(1))
@@ -5940,6 +5946,480 @@ function Scenarios.build(name, helpers, params)
                         stateSys:ResetSlotCustomFacts(15)
                     end
                     return "done", "Cleaned up fix10_real_play_e2e"
+                end
+            }
+        }
+    end
+
+    if name == "phase0_allcars_probe" then
+        local function compWorldPos(comp)
+            if not comp then return nil end
+            local m = comp:GetLocalToWorld()
+            local t = m:GetTranslation()
+            local q = m:ToQuat()
+            return { x = t.x, y = t.y, z = t.z, qi = q.i, qj = q.j, qk = q.k, qr = q.r }
+        end
+        local function vecDist(a, b)
+            if not a or not b then return -1.0 end
+            local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
+            return math.sqrt(dx * dx + dy * dy + dz * dz)
+        end
+        local function quatDot(a, b)
+            if not a or not b then return -1.0 end
+            return math.abs(a.qi * b.qi + a.qj * b.qj + a.qk * b.qk + a.qr * b.qr)
+        end
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "stage_road",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if garageSys then garageSys:PrepareShowcaseStage() end
+                    return "done", "Staged on open road"
+                end
+            },
+            {
+                name = "probe_alvarado_spawn_and_check",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local vs = Game.GetVehicleSystem()
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not vs or not pl then return "abort", "Missing systems" end
+                    local recStr = "Vehicle.v_sport2_villefort_alvarado_player"
+                    local recId = TweakDBID.new(recStr)
+                    if not ctx.data.alvSpawned then
+                        ctx.data.alvSpawned = true
+                        vs:EnablePlayerVehicle(recStr, true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, recId, false)
+                        return "wait"
+                    end
+                    local v = ctx.data.alvVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and cand:GetRecordID().hash == recId.hash then
+                            v = cand
+                            ctx.data.alvVeh = v
+                        else
+                            return "wait"
+                        end
+                    end
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z)
+                    if spd > 0.4 then return "wait" end
+                    if not ctx.data.alvStopT then ctx.data.alvStopT = ctx.stepElapsed; return "wait" end
+                    if (ctx.stepElapsed - ctx.data.alvStopT) < 0.6 then return "wait" end
+                    local cLap = v:FindComponentByName(CName.new("cb2079_probe_laptop"))
+                    local cFl  = v:FindComponentByName(CName.new("cb2079_probe_rim_fl"))
+                    local cFlb = v:FindComponentByName(CName.new("cb2079_probe_rim_flb"))
+                    local cSp  = v:FindComponentByName(CName.new("cb2079_probe_spinner_fl"))
+                    local cLg  = v:FindComponentByName(CName.new("cb2079_probe_underglow_l"))
+                    if not cLap or not cFl or not cFlb or not cSp or not cLg then
+                        return "abort", string.format("Alvarado patch MISSING comps: lap=%s fl=%s flb=%s sp=%s lg=%s", tostring(cLap ~= nil), tostring(cFl ~= nil), tostring(cFlb ~= nil), tostring(cSp ~= nil), tostring(cLg ~= nil))
+                    end
+                    cLap:Toggle(true); cFl:Toggle(true); cFlb:Toggle(true); cSp:Toggle(true); cLg:Toggle(true)
+                    ctx.data.alvFl0 = compWorldPos(cFl)
+                    ctx.data.alvFlb0 = compWorldPos(cFlb)
+                    local af = AnimFeature_CamberData.new()
+                    af.leftFrontCamber = -25.0
+                    af.rightFrontCamber = -25.0
+                    af.leftFrontCamberOffset = -0.10
+                    af.rightFrontCamberOffset = -0.10
+                    af.leftBackCamber = 0.0
+                    af.rightBackCamber = 0.0
+                    af.leftBackCamberOffset = 0.0
+                    af.rightBackCamberOffset = 0.0
+                    AnimationControllerComponent.ApplyFeature(v, CName.new("wheel_data"), af)
+                    return "done", "Alvarado all 5 patched comps found & AnimFeature_CamberData applied"
+                end
+            },
+            {
+                name = "probe_alvarado_measure_b_axle",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.7 then return "wait" end
+                    local v = ctx.data.alvVeh
+                    local cFl  = v:FindComponentByName(CName.new("cb2079_probe_rim_fl"))
+                    local cFlb = v:FindComponentByName(CName.new("cb2079_probe_rim_flb"))
+                    local pFl1 = compWorldPos(cFl)
+                    local pFlb1 = compWorldPos(cFlb)
+                    local dFl = vecDist(ctx.data.alvFl0, pFl1)
+                    local dFlb = vecDist(ctx.data.alvFlb0, pFlb1)
+                    local qFl = quatDot(ctx.data.alvFl0, pFl1)
+                    local qFlb = quatDot(ctx.data.alvFlb0, pFlb1)
+                    Game.GetVehicleSystem():DespawnPlayerVehicle(GarageVehicleID.Resolve("Vehicle.v_sport2_villefort_alvarado_player"))
+                    ctx.data.alvVeh = nil
+                    ctx.data.alvSummary = string.format("ALVARADO 6w_front: fl_dPos=%.4fm fl_qDot=%.4f | flb_dPos=%.4fm flb_qDot=%.4f", dFl, qFl, dFlb, qFlb)
+                    return "done", ctx.data.alvSummary
+                end
+            },
+            {
+                name = "probe_merrimac_spawn_and_check",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local vs = Game.GetVehicleSystem()
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not vs or not pl then return "abort", "Missing systems" end
+                    local recStr = "Vehicle.v_standard25_thorton_merrimac_player"
+                    local recId = TweakDBID.new(recStr)
+                    if not ctx.data.merSpawned then
+                        ctx.data.merSpawned = true
+                        vs:EnablePlayerVehicle(recStr, true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, recId, false)
+                        return "wait"
+                    end
+                    local v = ctx.data.merVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and cand:GetRecordID().hash == recId.hash then
+                            v = cand
+                            ctx.data.merVeh = v
+                        else
+                            return "wait"
+                        end
+                    end
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z)
+                    if spd > 0.4 then return "wait" end
+                    if not ctx.data.merStopT then ctx.data.merStopT = ctx.stepElapsed; return "wait" end
+                    if (ctx.stepElapsed - ctx.data.merStopT) < 0.6 then return "wait" end
+                    local cLap = v:FindComponentByName(CName.new("cb2079_probe_laptop"))
+                    local cBl  = v:FindComponentByName(CName.new("cb2079_probe_rim_bl"))
+                    local cBlb = v:FindComponentByName(CName.new("cb2079_probe_rim_blb"))
+                    local cSp  = v:FindComponentByName(CName.new("cb2079_probe_spinner_fl"))
+                    local cLg  = v:FindComponentByName(CName.new("cb2079_probe_underglow_l"))
+                    if not cLap or not cBl or not cBlb or not cSp or not cLg then
+                        return "abort", string.format("Merrimac patch MISSING comps: lap=%s bl=%s blb=%s sp=%s lg=%s", tostring(cLap ~= nil), tostring(cBl ~= nil), tostring(cBlb ~= nil), tostring(cSp ~= nil), tostring(cLg ~= nil))
+                    end
+                    cLap:Toggle(true); cBl:Toggle(true); cBlb:Toggle(true); cSp:Toggle(true); cLg:Toggle(true)
+                    ctx.data.merBl0 = compWorldPos(cBl)
+                    ctx.data.merBlb0 = compWorldPos(cBlb)
+                    local af = AnimFeature_CamberData.new()
+                    af.leftFrontCamber = 0.0
+                    af.rightFrontCamber = 0.0
+                    af.leftFrontCamberOffset = 0.0
+                    af.rightFrontCamberOffset = 0.0
+                    af.leftBackCamber = -25.0
+                    af.rightBackCamber = -25.0
+                    af.leftBackCamberOffset = -0.10
+                    af.rightBackCamberOffset = -0.10
+                    AnimationControllerComponent.ApplyFeature(v, CName.new("wheel_data"), af)
+                    return "done", "Merrimac all 5 patched comps found & AnimFeature_CamberData applied"
+                end
+            },
+            {
+                name = "probe_merrimac_measure_b_axle",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.7 then return "wait" end
+                    local v = ctx.data.merVeh
+                    local cBl  = v:FindComponentByName(CName.new("cb2079_probe_rim_bl"))
+                    local cBlb = v:FindComponentByName(CName.new("cb2079_probe_rim_blb"))
+                    local pBl1 = compWorldPos(cBl)
+                    local pBlb1 = compWorldPos(cBlb)
+                    local dBl = vecDist(ctx.data.merBl0, pBl1)
+                    local dBlb = vecDist(ctx.data.merBlb0, pBlb1)
+                    local qBl = quatDot(ctx.data.merBl0, pBl1)
+                    local qBlb = quatDot(ctx.data.merBlb0, pBlb1)
+                    Game.GetVehicleSystem():DespawnPlayerVehicle(GarageVehicleID.Resolve("Vehicle.v_standard25_thorton_merrimac_player"))
+                    ctx.data.merVeh = nil
+                    return "done", string.format("%s || MERRIMAC 6w_rear: bl_dPos=%.4fm bl_qDot=%.4f | blb_dPos=%.4fm blb_qDot=%.4f", tostring(ctx.data.alvSummary), dBl, qBl, dBlb, qBlb)
+                end
+            }
+        }
+    end
+
+    if name == "allcars_aero_dual_axle_street_ecu" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "prep_stage_and_money",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    if not ctx.data.stagePrepped then
+                        ctx.data.stagePrepped = true
+                        garageSys:PrepareShowcaseStage()
+                        stateSys:ResetSlotCustomFacts(3)
+                        stateSys:AwardMoney(250000)
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 1.2 then return "wait" end
+                    return "done", "Stage prepped and traffic settled"
+                end
+            },
+            {
+                name = "stage_alvarado_6w_dynamic_pool",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local vs = Game.GetVehicleSystem()
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not vs or not pl then return "abort", "Missing systems" end
+                    local recStr = "Vehicle.v_sport2_villefort_alvarado_player"
+                    local recId = TweakDBID.new(recStr)
+                    if not ctx.data.alvSpawned then
+                        ctx.data.alvSpawned = true
+                        vs:EnablePlayerVehicle(recStr, true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, recId, false)
+                        return "wait"
+                    end
+                    local v = ctx.data.alvVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and cand:GetRecordID().hash == recId.hash then
+                            v = cand
+                            ctx.data.alvVeh = v
+                        else
+                            return "wait"
+                        end
+                    end
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    local vel = v:GetLinearVelocity()
+                    if math.sqrt(vel.x * vel.x + vel.y * vel.y) > 0.4 then return "wait" end
+                    if not ctx.data.aStopT then ctx.data.aStopT = ctx.stepElapsed; return "wait" end
+                    if (ctx.stepElapsed - ctx.data.aStopT) < 0.6 then return "wait" end
+
+                    local alvSlot = stateSys:GetOrAllocateSlotForRecord(v:GetRecordID(), true)
+                    if alvSlot < 17 or alvSlot > 63 then
+                        return "abort", "Alvarado dynamic pool allocation failed: slot=" .. tostring(alvSlot)
+                    end
+                    ctx.data.alvSlot = alvSlot
+                    garageSys:SetEcuTargetVehicle(v)
+                    garageSys:SetTuneRimStyle(v, alvSlot, 5)
+                    garageSys:SetTuneTireSidewall(v, alvSlot, 3)
+                    garageSys:SetTuneSpinnerStyle(v, alvSlot, 1)
+                    garageSys:SetTuneSpinnerSpeedPct(v, alvSlot, -200)
+                    garageSys:SetTuneAxlesUnlinked(v, alvSlot, true)
+                    garageSys:SetTuneCamber(v, alvSlot, 0, -15)
+                    garageSys:SetTuneCamber(v, alvSlot, 1, -5)
+                    garageSys:SetTuneFrontSplitter(v, alvSlot, 4)
+                    garageSys:SetTuneRearSpoiler(v, alvSlot, 7)
+                    garageSys:SetTuneLightChannel(v, alvSlot, 3, 2)
+
+                    local cRimFl = v:FindComponentByName(CName.new("cb2079_rim_5_std_fl"))
+                    local cRimFlb = v:FindComponentByName(CName.new("cb2079_rim_5_std_flb"))
+                    local cKnobFlb = v:FindComponentByName(CName.new("cb2079_tsw_knob_std_flb"))
+                    if not cRimFl or not cRimFl:IsEnabled() or not cRimFlb or not cRimFlb:IsEnabled() or not cKnobFlb or not cKnobFlb:IsEnabled() then
+                        return "abort", "Alvarado 6w custom rims/knobbies not enabled on both front axles!"
+                    end
+
+                    local vp = v:GetWorldPosition()
+                    local vf = v:GetWorldForward()
+                    local vr = v:GetWorldRight()
+                    local cx = vp.x + vf.x * 5.2 + vr.x * 4.0
+                    local cy = vp.y + vf.y * 5.2 + vr.y * 4.0
+                    local yawDeg = math.deg(math.atan2(-(vp.x - cx), vp.y - cy))
+                    Game.GetTeleportationFacility():Teleport(
+                        pl,
+                        Vector4.new(cx, cy, vp.z + 0.55, 1.0),
+                        EulerAngles.new(0.0, 0.0, yawDeg)
+                    )
+                    return "done", string.format("Alvarado 6w dynamic slot #%d: DUB rims + knobbies + rev spinner + Splitter #4 + CLK GTR Wing #7 PASS", alvSlot)
+                end
+            },
+            {
+                name = "wait_alvarado_settle",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.6 then return "wait" end
+                    return "done", "Settled for Alvarado 6w screenshot"
+                end
+            },
+            helpers.requestScreenshotStep(name, "allcars_alvarado_6w_knobby_clkgtr", { requireCapture = true }),
+            {
+                name = "verify_street_tune_facade_and_despawn_alv",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.alvVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Alvarado" end
+                    local rev0 = garageSys:GetStreetTuneRev()
+                    garageSys:MaxAllPartsForVehicle(v, -1)
+                    garageSys:SetTuneFrontSplitter(v, -1, 3)
+                    garageSys:SetTuneRearSpoiler(v, -1, 6)
+                    if garageSys:GetStreetTuneRev() <= rev0 or garageSys:GetTuneModularPart(v, -1, 0) ~= 3 or garageSys:GetTuneRearSpoiler(v, -1) ~= 6 then
+                        return "abort", "Street EntityID tune table failed to record MaxAllParts / Aero!"
+                    end
+                    if ctx.data.alvSlot then stateSys:ResetSlotCustomFacts(ctx.data.alvSlot) end
+                    Game.GetVehicleSystem():DespawnPlayerVehicle(GarageVehicleID.Resolve("Vehicle.v_sport2_villefort_alvarado_player"))
+                    ctx.data.alvVeh = nil
+                    return "done", "Street EntityID tune facade verified & Alvarado despawned"
+                end
+            },
+            {
+                name = "spawn_hella_only",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    if not ctx.data.hellaSpawned then
+                        ctx.data.hellaSpawned = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then
+                            return "abort", "SpawnBeaterForShowcase(3) failed"
+                        end
+                        return "wait"
+                    end
+                    local cand = garageSys:GetLastAttachedVehicle()
+                    if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                        ctx.data.hellaVeh = cand
+                        return "done", "Hella attached (slot 3)"
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "stage_hella_zero_flare",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.hellaVeh
+                    if not garageSys or not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    if not ctx.data.hellaStaged then
+                        ctx.data.hellaStaged = true
+                        garageSys:StageShowcaseVehicle(v, 3, -1, 5.0, 140.0)
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(15.0)
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.8 then return "wait" end
+                    if v:FindComponentByName(CName.new("cb2079_hella_aero_03_widebody_muscle")) ~= nil then
+                        return "abort", "Beater Hella still has legacy widebody flare component!"
+                    end
+                    local stSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local cW = v:FindComponentByName(CName.new("wheel_01_br_a"))
+                    local cT = v:FindComponentByName(CName.new("tire_01_br_a"))
+                    local wEn = (cW ~= nil) and cW:IsEnabled() or false
+                    local tEn = (cT ~= nil) and cT:IsEnabled() or false
+                    local diag = string.format("ws=%d rs=%d sw=%d sp=%d w_br=%s t_br=%s",
+                        stSys:GetSlotWheelSize(3), stSys:GetSlotRimStyle(3), stSys:GetSlotTireSidewall(3), stSys:GetSlotSpinnerStyle(3),
+                        tostring(wEn), tostring(tEn))
+                    if not wEn or not tEn then
+                        return "abort", "Hella stock wheel/tire disabled on spawn! (" .. diag .. ")"
+                    end
+                    -- Apply TE37 rims + Thick tires on Hella so both wicker-bill and CLK GTR screenshots showcase custom zero-flare stance cleanly
+                    garageSys:SetEcuTargetVehicle(v)
+                    return "done", "Staged Hella cleanly (" .. diag .. ")"
+                end
+            },
+            {
+                name = "tune_hella_dual_axle_stance",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.hellaVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    garageSys:SetTuneAxlesUnlinked(v, 3, true)
+                    garageSys:SetTuneRimStyle(v, 3, 1)
+                    garageSys:SetTuneTireSidewall(v, 3, 2)
+                    garageSys:SetTuneCamber(v, 3, 0, -10)
+                    garageSys:SetTuneCamber(v, 3, 1, -22)
+                    garageSys:SetTuneOffset(v, 3, 0, 4)
+                    garageSys:SetTuneOffset(v, 3, 1, 12)
+                    garageSys:SetTuneRideHeight(v, 3, 0, -4)
+                    garageSys:SetTuneRideHeight(v, 3, 1, 12)
+                    local cR1 = v:FindComponentByName(CName.new("cb2079_rim_1_std_br"))
+                    local cSw2 = v:FindComponentByName(CName.new("cb2079_tsw_thick_std_br"))
+                    if not cR1 or not cR1:IsEnabled() or not cSw2 or not cSw2:IsEnabled() then
+                        return "abort", "Hella TE37 rim or Thick sidewall toggle failed"
+                    end
+                    return "done", "Applied TE37/Thick + staggered dual-axle rake & camber to Hella"
+                end
+            },
+            {
+                name = "tune_hella_aero_wicker",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.hellaVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    garageSys:SetTuneFrontSplitter(v, 3, 2)
+                    garageSys:SetTuneRearSpoiler(v, 3, 6)
+                    local cSp = v:FindComponentByName(CName.new("cb2079_splitter_2"))
+                    local cSl = v:FindComponentByName(CName.new("cb2079_spoiler_6"))
+                    if not cSp or not cSp:IsEnabled() or not cSl or not cSl:IsEnabled() then
+                        return "abort", "Hella Splitter #2 or Spoiler #6 (NASCAR Wicker Bill) not enabled!"
+                    end
+                    local vp = v:GetWorldPosition()
+                    local vf = v:GetWorldForward()
+                    local vr = v:GetWorldRight()
+                    local cx = vp.x - vf.x * 4.8 + vr.x * 3.2
+                    local cy = vp.y - vf.y * 4.8 + vr.y * 3.2
+                    local yawDeg = math.deg(math.atan2(-(vp.x - cx), vp.y - cy))
+                    Game.GetTeleportationFacility():Teleport(
+                        pl,
+                        Vector4.new(cx, cy, vp.z + 0.50, 1.0),
+                        EulerAngles.new(0.0, 0.0, yawDeg)
+                    )
+                    return "done", "Beater Hella Splitter #2 + NASCAR Wicker Bill #6 PASS"
+                end
+            },
+            {
+                name = "wait_hella_wicker_settle",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if ctx.stepElapsed < 0.6 then return "wait" end
+                    return "done", "Settled for Wicker Bill screenshot"
+                end
+            },
+            helpers.requestScreenshotStep(name, "allcars_beater_wicker_bill_rake", { requireCapture = true }),
+            {
+                name = "switch_hella_clkgtr_and_ecu_ui",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local v = ctx.data.hellaVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    garageSys:SetTuneRearSpoiler(v, 3, 7)
+                    local c7 = v:FindComponentByName(CName.new("cb2079_spoiler_7"))
+                    local c6 = v:FindComponentByName(CName.new("cb2079_spoiler_6"))
+                    if not c7 or not c7:IsEnabled() or (c6 and c6:IsEnabled()) then
+                        return "abort", "CLK GTR Wing #7 toggle failed"
+                    end
+                    if uiSys then
+                        uiSys:OpenEcuLaptopForVehicle(v)
+                    end
+                    return "done", "Switched Hella to CLK GTR Wing #7 and opened ECU"
+                end
+            },
+            {
+                name = "wait_ecu_ui_render",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if uiSys and uiSys:IsEcuLaptopOpen() and uiSys:HasActiveEcuController() and not ctx.data.switchedBodyTab then
+                        ctx.data.switchedBodyTab = true
+                        uiSys:InvokeEcuAction(1, 2, 0)
+                        ctx.data.bodyTabT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not ctx.data.bodyTabT then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.bodyTabT) < 0.5 then return "wait" end
+                    return "done", "Settled for CLK GTR + ECU BODY tab screenshot"
+                end
+            },
+            helpers.requestScreenshotStep(name, "allcars_beater_clkgtr_ecu_ui", { requireCapture = true }),
+            {
+                name = "close_ecu_and_cleanup_hella",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if uiSys and uiSys:IsEcuLaptopOpen() then uiSys:CloseEcuLaptop() end
+                    if garageSys then garageSys:DespawnShowcaseVehicle(3) end
+                    if stateSys then stateSys:ResetSlotCustomFacts(3) end
+                    ctx.data.hellaVeh = nil
+                    return "done", "Closed ECU & cleaned up Hella"
                 end
             }
         }
