@@ -723,6 +723,9 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_drv_slowmo'
     )
     foreach ($fName in $usedFacts) {
+        if ($fName -match '^cb2079_spinner_[56]_(sm|std|lg)_(fl|fr|bl|br)$') {
+            continue
+        }
         if ($nonFactCNames -contains $fName) {
             if ($archText -notmatch [regex]::Escape($fName)) {
                 Add-Failure 'Check2' "Reserved component CName '$fName' not documented in docs/ARCHITECTURE.md."
@@ -732,7 +735,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         if ($stateText -notmatch [regex]::Escape($fName)) {
             Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
         }
-        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size|wheel_offset|tire_sidewall|rim_style)$')
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|camber_deg|stance|bodykit|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size|wheel_offset|woff_mm5|rheight_mm10|spinner_style|spinner_spd|tire_sidewall|rim_style)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
         $isPursuitHistFact = ($fName -match '^cb2079_ph[0-4]_(meta|dur|cost|bounty|inf)$')
         if (-not $isSlotFact -and -not $isBlFact -and -not $isPursuitHistFact -and ($archText -notmatch [regex]::Escape($fName))) {

@@ -551,9 +551,13 @@ function Invoke-CetRpc {
                 $vkVal = [int](Get-JsonProp $inReq 'vk' 0)
                 $scanVal = [int](Get-JsonProp $inReq 'scan' 0)
                 $isExt = [bool](Get-JsonProp $inReq 'isExtended' $false)
+                $holdMs = [int](Get-JsonProp $inReq 'holdMs' 0)
                 if ($vkVal -le 0 -and -not [string]::IsNullOrWhiteSpace($keyName)) {
                     switch ($keyName.ToUpperInvariant()) {
                         'R'      { $vkVal = 0x52; $scanVal = 0x13; $isExt = $false }
+                        'W'      { $vkVal = 0x57; $scanVal = 0x11; $isExt = $false }
+                        'S'      { $vkVal = 0x53; $scanVal = 0x1F; $isExt = $false }
+                        'LSHIFT' { $vkVal = 0xA0; $scanVal = 0x2A; $isExt = $false }
                         'ESC'    { $vkVal = 0x1B; $scanVal = 0x01; $isExt = $false }
                         'ESCAPE' { $vkVal = 0x1B; $scanVal = 0x01; $isExt = $false }
                         'SPACE'  { $vkVal = 0x20; $scanVal = 0x39; $isExt = $false }
@@ -562,9 +566,33 @@ function Invoke-CetRpc {
                 if ($vkVal -gt 0 -and $null -ne $GameProc -and -not $GameProc.HasExited) {
                     $GameProc.Refresh()
                     $inHwnd = $GameProc.MainWindowHandle
-                    $inOk = Send-CpKeyPulse -Hwnd $inHwnd -Vk ([uint16]$vkVal) -Scan ([uint16]$scanVal) -IsExtended $isExt -TryActivate $true
+                    if ($holdMs -gt 0) {
+                        if (-not ('Cb2079KeyHold' -as [type])) {
+                            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class Cb2079KeyHold {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+    public static bool Hold(IntPtr hwnd, byte vk, byte scan, int holdMs) {
+        if (hwnd == IntPtr.Zero) return false;
+        SetForegroundWindow(hwnd);
+        Thread.Sleep(25);
+        keybd_event(vk, scan, 0, UIntPtr.Zero);
+        Thread.Sleep(Math.Max(50, Math.Min(holdMs, 6000)));
+        keybd_event(vk, scan, 2, UIntPtr.Zero);
+        return true;
+    }
+}
+"@
+                        }
+                        $inOk = [Cb2079KeyHold]::Hold($inHwnd, [byte]$vkVal, [byte]$scanVal, $holdMs)
+                    } else {
+                        $inOk = Send-CpKeyPulse -Hwnd $inHwnd -Vk ([uint16]$vkVal) -Scan ([uint16]$scanVal) -IsExtended $isExt -TryActivate $true
+                    }
                     if (-not $inOk) {
-                        Write-Host ("[GITL-KEY-FAIL] key={0} vk={1} scan={2} hwnd={3} hasExited={4}" -f $keyName, $vkVal, $scanVal, $inHwnd, $GameProc.HasExited)
+                        Write-Host ("[GITL-KEY-FAIL] key={0} vk={1} scan={2} holdMs={3} hwnd={4} hasExited={5}" -f $keyName, $vkVal, $scanVal, $holdMs, $inHwnd, $GameProc.HasExited)
                     }
                 }
                 Write-JsonAtomicHost -DstPath $inAckPath -Obj ([ordered]@{

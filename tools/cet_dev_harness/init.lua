@@ -515,9 +515,10 @@ local function makeHelpers()
             local vkNum = type(keySpec) == "table" and tonumber(keySpec.vk) or 0
             local scanNum = type(keySpec) == "table" and tonumber(keySpec.scan) or 0
             local isExt = type(keySpec) == "table" and (keySpec.isExtended == true) or false
+            local holdMs = type(opts) == "table" and tonumber(opts.holdMs) or 0
             return {
                 name = label or ("key_pulse_" .. tostring(keyName)),
-                timeoutSec = 10.0,
+                timeoutSec = 12.0 + (holdMs / 1000.0),
                 abortOnTimeout = requireAck,
                 fn = function(ctx, _)
                     if not ctx.data._inReqSent then
@@ -529,7 +530,8 @@ local function makeHelpers()
                             key = keyName,
                             vk = vkNum,
                             scan = scanNum,
-                            isExtended = isExt
+                            isExtended = isExt,
+                            holdMs = holdMs
                         })
                         return "wait"
                     end

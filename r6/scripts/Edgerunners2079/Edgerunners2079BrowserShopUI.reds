@@ -523,13 +523,19 @@ private func Cb2079RenderShopPage() -> Void {
                     pIdx += 1;
                 }
             } else if this.m_cb2079ShopPopup == 2 {
-                let cLvl: Int32 = 0;
-                while cLvl <= 3 {
-                    let cy: Float = 164.0 + Cast<Float>(cLvl) * 64.0;
-                    let isSel: Bool = curCamber == cLvl;
-                    this.Cb2079AddButton(root, garageSys.GetCamberDisplayName(cLvl), 380.0, cy, 870.0, 52.0, isSel ? activeBg : btnBg, isSel ? cyan : white, 16, sel, cLvl);
+                let cPresets: array<Int32>;
+                ArrayPush(cPresets, 0);
+                ArrayPush(cPresets, -5);
+                ArrayPush(cPresets, -12);
+                ArrayPush(cPresets, -20);
+                let ci2: Int32 = 0;
+                while ci2 < ArraySize(cPresets) {
+                    let cDeg: Int32 = cPresets[ci2];
+                    let cy: Float = 164.0 + Cast<Float>(ci2) * 64.0;
+                    let isSel: Bool = curCamber == cDeg;
+                    this.Cb2079AddButton(root, garageSys.GetCamberDisplayName(cDeg), 380.0, cy, 870.0, 52.0, isSel ? activeBg : btnBg, isSel ? cyan : white, 16, sel, cDeg);
                     if isSel { this.Cb2079AddOutline(root, 380.0, cy, 870.0, 52.0, 3.0, cyan); }
-                    cLvl += 1;
+                    ci2 += 1;
                 }
             } else if this.m_cb2079ShopPopup == 3 {
                 let st: Int32 = 0;
@@ -724,7 +730,7 @@ private func Cb2079RenderShopPage() -> Void {
         let carryPct: Int32 = Cast<Int32>(((1.0 + Cast<Float>(trnLvl) * 0.15) * (1.0 + Cast<Float>(tDrift) * 0.08)) * 100.0);
         let slipCeil: Int32 = 62 + tDrift * 2;
         let aeroPct: Int32 = Cast<Int32>((1.0 + Cast<Float>(tAero) * 0.10) * 100.0);
-        let topSpdKmh: Int32 = Cast<Int32>((58.0 + Cast<Float>(engLvl) * 6.0 - Cast<Float>(tAero) * 1.2) * 3.6);
+        let topSpdKmh: Int32 = Cast<Int32>((68.0 + Cast<Float>(engLvl) * 6.5 - Cast<Float>(tAero) * 1.0) * 3.6);
 
         let driftReadout: String = "CARRY " + IntToString(carryPct) + "% | CEIL " + IntToString(slipCeil) + " DEG";
         let aeroReadout: String = "AERO " + IntToString(aeroPct) + "% | CAP " + IntToString(topSpdKmh) + " KM/H";

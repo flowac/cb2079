@@ -268,6 +268,18 @@ public class Cb2079Facts {
         return StringToName("cb2079_s" + IntToString(slot) + "_woff_mm5");
     }
 
+    public static func SlotRideHeightMm5(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rheight_mm10");
+    }
+
+    public static func SlotSpinnerStyle(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_spinner_style");
+    }
+
+    public static func SlotSpinnerSpeedPct(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_spinner_spd");
+    }
+
     public static func SlotTireSidewall(slot: Int32) -> CName {
         return StringToName("cb2079_s" + IntToString(slot) + "_tire_sidewall");
     }
@@ -1051,6 +1063,9 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotWheelSize(slot), 0);
         this.SetFact(Cb2079Facts.SlotWheelOffset(slot), 0);
         this.SetFact(Cb2079Facts.SlotWheelOffsetMm5(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRideHeightMm5(slot), 0);
+        this.SetFact(Cb2079Facts.SlotSpinnerStyle(slot), 0);
+        this.SetFact(Cb2079Facts.SlotSpinnerSpeedPct(slot), 0);
         this.SetFact(Cb2079Facts.SlotTireSidewall(slot), 0);
         this.SetFact(Cb2079Facts.SlotRimStyle(slot), 0);
     }
@@ -1216,12 +1231,12 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         return this.GetFact(Cb2079Facts.SlotTier(slot));
     }
 
-    // Signed camber in degrees (-20..+30 deg), stored biased (+21 -> 1..51) with legacy 0..3 fallback
+    // Signed camber in degrees (-30..+30 deg), stored biased (+31 -> 1..61) with legacy 0..3 fallback
     public func GetSlotCamber(slot: Int32) -> Int32 {
         if slot < 0 || slot > 16 { return 0; }
         let rawDeg: Int32 = this.GetFact(Cb2079Facts.SlotCamberDeg(slot));
-        if rawDeg >= 1 && rawDeg <= 51 {
-            return Clamp(rawDeg - 21, -20, 30);
+        if rawDeg >= 1 && rawDeg <= 61 {
+            return Clamp(rawDeg - 31, -30, 30);
         }
         let legacy: Int32 = this.GetFact(Cb2079Facts.SlotCamber(slot));
         if legacy == 1 { return -3; }
@@ -1232,8 +1247,8 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     public func SetSlotCamberDeg(slot: Int32, deg: Int32) -> Void {
         if slot < 0 || slot > 16 { return; }
-        let clamped: Int32 = Clamp(deg, -20, 30);
-        this.SetFact(Cb2079Facts.SlotCamberDeg(slot), clamped + 21);
+        let clamped: Int32 = Clamp(deg, -30, 30);
+        this.SetFact(Cb2079Facts.SlotCamberDeg(slot), clamped + 31);
         this.SetFact(Cb2079Facts.SlotCamber(slot), 0);
     }
 
@@ -1396,6 +1411,49 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         let clamped: Int32 = Clamp(offsetStep, -10, 20);
         this.SetFact(Cb2079Facts.SlotWheelOffsetMm5(slot), clamped + 11);
         this.SetFact(Cb2079Facts.SlotWheelOffset(slot), 0);
+    }
+
+    // Per-slot Live Ride Height (-25..+50 at 10mm/step -> -250..+500mm; biased +26 -> 1..76; ALL slots 0..16)
+    public func GetSlotRideHeightMm5(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 16 { return 0; }
+        let raw: Int32 = this.GetFact(Cb2079Facts.SlotRideHeightMm5(slot));
+        if raw >= 1 && raw <= 76 {
+            return Clamp(raw - 26, -25, 50);
+        }
+        return 0;
+    }
+
+    public func SetSlotRideHeightMm5(slot: Int32, step10mm: Int32) -> Void {
+        if slot < 0 || slot > 16 { return; }
+        let clamped: Int32 = Clamp(step10mm, -25, 50);
+        this.SetFact(Cb2079Facts.SlotRideHeightMm5(slot), clamped + 26);
+    }
+
+    // Per-slot Independent Spinner Overlay (Beaters 1..4: 0=OFF, 1=DUB CHROME, 2=CYBER TRI-BLADE; works on EVERY rim style 0..8!)
+    public func GetSlotSpinnerStyle(slot: Int32) -> Int32 {
+        if slot < 1 || slot > 4 { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotSpinnerStyle(slot)), 0, 2);
+    }
+
+    public func SetSlotSpinnerStyle(slot: Int32, style: Int32) -> Void {
+        if slot < 1 || slot > 4 { return; }
+        this.SetFact(Cb2079Facts.SlotSpinnerStyle(slot), Clamp(style, 0, 2));
+    }
+
+    // Per-slot Spinner Speed % (-300..+300%, default +100%, stored biased +301 -> 1..601; 0=unset -> +100)
+    public func GetSlotSpinnerSpeedPct(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 16 { return 100; }
+        let raw: Int32 = this.GetFact(Cb2079Facts.SlotSpinnerSpeedPct(slot));
+        if raw >= 1 && raw <= 601 {
+            return Clamp(raw - 301, -300, 300);
+        }
+        return 100;
+    }
+
+    public func SetSlotSpinnerSpeedPct(slot: Int32, pct: Int32) -> Void {
+        if slot < 0 || slot > 16 { return; }
+        let clamped: Int32 = Clamp(pct, -300, 300);
+        this.SetFact(Cb2079Facts.SlotSpinnerSpeedPct(slot), clamped + 301);
     }
 
     // Per-slot Tire Sidewall (Beaters 1..4: 0=NORMAL, 1=ULTRA THIN, 2=THICK, 3=OFF-ROAD KNOBBIES)

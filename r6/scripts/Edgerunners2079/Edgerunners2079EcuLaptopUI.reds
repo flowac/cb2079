@@ -19,7 +19,13 @@ public class Cb2079EcuActionData extends inkUserData {
     // 34=SetHandlingSliderDirect (paramA=sliderId, paramB=val),
     // 35=AdjustCamberDeg (paramA=slot, paramB=deltaDeg),
     // 36=SetWheelOffsetDirect (paramA=slot, paramB=step -10..+20),
-    // 37=SetDecalAxisDirect (paramA=axis 0..3, paramB=targetVal)
+    // 37=SetDecalAxisDirect (paramA=axis 0..3, paramB=targetVal),
+    // 38=UpgradeAllParts (paramA=slot),
+    // 39=AdjustRideHeight (paramA=slot, paramB=delta),
+    // 40=SetRideHeightDirect (paramA=slot, paramB=step -25..+50),
+    // 41=SetSpinnerStyle (paramA=slot, paramB=0..2),
+    // 42=AdjustSpinnerSpeed (paramA=slot, paramB=deltaPct),
+    // 43=SetSpinnerSpeedDirect (paramA=slot, paramB=pct 25..300)
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -203,6 +209,9 @@ private let m_cb2079DirectCamber: Int32;
 
 @addField(ShardNotificationController)
 private let m_cb2079DirectWheelOffset: Int32;
+
+@addField(ShardNotificationController)
+private let m_cb2079DirectRideHeight: Int32;
 
 @addField(ShardNotificationController)
 private let m_cb2079DirectLight0: Int32;
@@ -785,10 +794,13 @@ private func Cb2079RenderEcuConsole() -> Void {
 
     let curCamber: Int32 = isRegistered ? stateSys.GetSlotCamber(slot) : this.m_cb2079DirectCamber;
     let curWheelOff: Int32 = isRegistered ? stateSys.GetSlotWheelOffset(slot) : this.m_cb2079DirectWheelOffset;
+    let curRideHeight: Int32 = isRegistered ? stateSys.GetSlotRideHeightMm5(slot) : this.m_cb2079DirectRideHeight;
     let curStance: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotStance(slot) : 0;
     let curWs: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotWheelSize(slot) : 0;
     let curSw: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotTireSidewall(slot) : 0;
     let curRs: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotRimStyle(slot) : 0;
+    let curSp: Int32 = (slot >= 1 && slot <= 4) ? stateSys.GetSlotSpinnerStyle(slot) : 0;
+    let curSpSpd: Int32 = isRegistered ? stateSys.GetSlotSpinnerSpeedPct(slot) : 100;
 
     if this.m_cb2079EcuTab == 0 {
         // TAB 0: DRIVE & HANDLING (Stepped clickable sliders + Drive Mode Presets + World Toggles)
@@ -838,15 +850,15 @@ private func Cb2079RenderEcuConsole() -> Void {
         }
     } else if this.m_cb2079EcuTab == 1 {
         // TAB 1: STANCE & WHEELS (100% inline — zero nested popups, zero mutual resets!)
-        this.Cb2079AddText(canvas, "CAMBER & WHEEL OFFSET (LIVE ON ALL CARS)", 20.0, 120.0, 14, yellow);
+        this.Cb2079AddText(canvas, "CAMBER, OFFSET & RIDE HEIGHT (LIVE ON ALL CARS)", 20.0, 114.0, 14, yellow);
 
-        // Camber clickable stepped slider (-20..+30 deg, 11x 5deg segments, 1deg fine step)
+        // Camber clickable stepped slider (-30..+30 deg, 13x 5deg segments, 1deg fine step)
         this.Cb2079AddSteppedSliderRow(
             canvas,
-            "CAMBER (-20..+30 DEG)",
+            "CAMBER (-30 \\ / ... +30 / \\)",
             garageSys.GetCamberDisplayName(curCamber),
-            20.0, 144.0, 640.0,
-            curCamber, -20, 30, 5, 1,
+            20.0, 132.0, 640.0,
+            curCamber, -30, 30, 5, 1,
             35, slot,
             15, slot,
             true
@@ -857,27 +869,39 @@ private func Cb2079RenderEcuConsole() -> Void {
             canvas,
             "WHEEL OFFSET (-50..+100mm)",
             garageSys.GetWheelOffsetDisplayName(curWheelOff),
-            20.0, 212.0, 640.0,
+            20.0, 188.0, 640.0,
             curWheelOff, -10, 20, 2, 1,
             27, slot,
             36, slot,
             true
         );
 
+        // Live Ride Height clickable stepped slider (-250..+500mm = -25..+50 steps of 10mm, 16x 50mm segments)
+        this.Cb2079AddSteppedSliderRow(
+            canvas,
+            "RIDE HEIGHT (-250..+500mm)",
+            garageSys.GetRideHeightDisplayName(curRideHeight),
+            20.0, 244.0, 640.0,
+            curRideHeight, -25, 50, 5, 1,
+            39, slot,
+            40, slot,
+            true
+        );
+
         if slot >= 1 && slot <= 4 {
-            // Ride Height Stance pills (independent of camber!)
-            this.Cb2079AddText(canvas, "RIDE HEIGHT STANCE (INDEPENDENT OF CAMBER)", 20.0, 282.0, 14, yellow);
+            // Ride Height Stance quick presets (synced with slider + TweakXL suspension swap!)
+            this.Cb2079AddText(canvas, "QUICK STANCE PRESETS (SYNCED WITH RIDE HEIGHT)", 20.0, 302.0, 13, yellow);
             let stIdx: Int32 = 0;
             while stIdx <= 2 {
                 let stX: Float = 20.0 + Cast<Float>(stIdx) * 216.0;
                 let stSel: Bool = curStance == stIdx;
-                this.Cb2079AddButton(canvas, garageSys.GetStanceDisplayName(stIdx), stX, 304.0, 208.0, 34.0, stSel ? activeBg : btnBg, stSel ? yellow : white, 16, slot, stIdx);
-                if stSel { this.Cb2079AddOutline(canvas, stX, 304.0, 208.0, 34.0, 2.0, yellow); }
+                this.Cb2079AddButton(canvas, garageSys.GetStanceDisplayName(stIdx), stX, 319.0, 208.0, 28.0, stSel ? activeBg : btnBg, stSel ? yellow : white, 16, slot, stIdx);
+                if stSel { this.Cb2079AddOutline(canvas, stX, 319.0, 208.0, 28.0, 2.0, yellow); }
                 stIdx += 1;
             }
 
             // Rim Size pills (SMALL 0.85x / STOCK 1.00x / BIG 1.12x — independent of sidewall & style!)
-            this.Cb2079AddText(canvas, "RIM SIZE (0.85x / 1.00x / 1.12x)", 20.0, 348.0, 14, yellow);
+            this.Cb2079AddText(canvas, "RIM SIZE (0.85x / 1.00x / 1.12x)", 20.0, 353.0, 13, yellow);
             let wsOrd: array<Int32>;
             ArrayPush(wsOrd, 1);
             ArrayPush(wsOrd, 0);
@@ -887,13 +911,13 @@ private func Cb2079RenderEcuConsole() -> Void {
                 let wv: Int32 = wsOrd[wi];
                 let wx: Float = 20.0 + Cast<Float>(wi) * 216.0;
                 let wSel: Bool = curWs == wv;
-                this.Cb2079AddButton(canvas, garageSys.GetWheelSizeDisplayName(wv), wx, 370.0, 208.0, 34.0, wSel ? activeBg : btnBg, wSel ? cyan : white, 25, slot, wv);
-                if wSel { this.Cb2079AddOutline(canvas, wx, 370.0, 208.0, 34.0, 2.0, cyan); }
+                this.Cb2079AddButton(canvas, garageSys.GetWheelSizeDisplayName(wv), wx, 370.0, 208.0, 28.0, wSel ? activeBg : btnBg, wSel ? cyan : white, 25, slot, wv);
+                if wSel { this.Cb2079AddOutline(canvas, wx, 370.0, 208.0, 28.0, 2.0, cyan); }
                 wi += 1;
             }
 
             // Tire Sidewall pills (NORMAL / ULTRA THIN / THICK / KNOBBY — independent of rim size & style!)
-            this.Cb2079AddText(canvas, "TIRE SIDEWALL (ZERO BEAD GAP ACROSS ALL SIZES)", 20.0, 414.0, 14, yellow);
+            this.Cb2079AddText(canvas, "TIRE SIDEWALL (ZERO BEAD GAP ACROSS ALL SIZES)", 20.0, 404.0, 13, yellow);
             let swNames: array<String>;
             ArrayPush(swNames, "NORMAL");
             ArrayPush(swNames, "ULTRA THIN");
@@ -903,30 +927,53 @@ private func Cb2079RenderEcuConsole() -> Void {
             while swi < 4 {
                 let swx: Float = 20.0 + Cast<Float>(swi) * 162.0;
                 let swSel: Bool = curSw == swi;
-                this.Cb2079AddButton(canvas, swNames[swi], swx, 436.0, 154.0, 34.0, swSel ? activeBg : btnBg, swSel ? yellow : white, 29, slot, swi);
-                if swSel { this.Cb2079AddOutline(canvas, swx, 436.0, 154.0, 34.0, 2.0, yellow); }
+                this.Cb2079AddButton(canvas, swNames[swi], swx, 421.0, 154.0, 28.0, swSel ? activeBg : btnBg, swSel ? yellow : white, 29, slot, swi);
+                if swSel { this.Cb2079AddOutline(canvas, swx, 421.0, 154.0, 28.0, 2.0, yellow); }
                 swi += 1;
             }
 
-            // 3x3 Wheel Style Grid (0=KIT/STOCK, 1..6=Aftermarket, 7=PAINTED STEELIE, 8=RAW STEELIE)
-            this.Cb2079AddText(canvas, "WHEEL STYLE (3x3 — INDEPENDENT OF BODYKIT & TIRE)", 20.0, 480.0, 14, yellow);
+            // 3x3 Wheel Style Grid (0=OEM STOCK, 1..6=Aftermarket, 7=PAINTED STEELIE, 8=RAW STEELIE)
+            this.Cb2079AddText(canvas, "WHEEL STYLE (3x3 — INDEPENDENT OF BODYKIT & TIRE)", 20.0, 455.0, 13, yellow);
             let rsIdx: Int32 = 0;
             while rsIdx <= 8 {
                 let rCol: Int32 = rsIdx % 3;
                 let rRow: Int32 = rsIdx / 3;
                 let rx: Float = 20.0 + Cast<Float>(rCol) * 216.0;
-                let ry: Float = 502.0 + Cast<Float>(rRow) * 42.0;
+                let ry: Float = 472.0 + Cast<Float>(rRow) * 34.0;
                 let rSel: Bool = curRs == rsIdx;
-                this.Cb2079AddButton(canvas, garageSys.GetRimStyleDisplayName(rsIdx), rx, ry, 208.0, 36.0, rSel ? activeBg : btnBg, rSel ? cyan : white, 30, slot, rsIdx);
-                if rSel { this.Cb2079AddOutline(canvas, rx, ry, 208.0, 36.0, 2.0, cyan); }
+                this.Cb2079AddButton(canvas, garageSys.GetRimStyleDisplayName(rsIdx), rx, ry, 208.0, 30.0, rSel ? activeBg : btnBg, rSel ? cyan : white, 30, slot, rsIdx);
+                if rSel { this.Cb2079AddOutline(canvas, rx, ry, 208.0, 30.0, 2.0, cyan); }
                 rsIdx += 1;
             }
 
-            this.Cb2079AddText(canvas, "Visuals update live. Re-summon to sync tire/ride-height physics.", 20.0, 636.0, 13, muted);
-            this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 660.0, 360.0, 40.0, activeBg, cyan, 26, slot, 0);
+            // Independent Spinner Overlay (OFF | DUB CHROME | CYBER TRI-BLADE — works on EVERY rim style 0..8!)
+            this.Cb2079AddText(canvas, "SPINNER OVERLAY (WORKS ON EVERY RIM OPTION)", 20.0, 578.0, 13, yellow);
+            let spIdx: Int32 = 0;
+            while spIdx <= 2 {
+                let spX: Float = 20.0 + Cast<Float>(spIdx) * 216.0;
+                let spSel: Bool = curSp == spIdx;
+                this.Cb2079AddButton(canvas, garageSys.GetSpinnerStyleDisplayName(spIdx), spX, 595.0, 208.0, 28.0, spSel ? activeBg : btnBg, spSel ? cyan : white, 41, slot, spIdx);
+                if spSel { this.Cb2079AddOutline(canvas, spX, 595.0, 208.0, 28.0, 2.0, cyan); }
+                spIdx += 1;
+            }
+
+            // Spinner Speed slider (-300..+300% in 50% segments, 25% fine steps; negative = reverse, 0 = stop)
+            let spSpdTxt: String = curSpSpd > 0 ? ("+" + IntToString(curSpSpd) + "% FWD") : (curSpSpd < 0 ? (IntToString(curSpSpd) + "% REV") : "0% STOP");
+            this.Cb2079AddSteppedSliderRow(
+                canvas,
+                "SPINNER SPEED (-300% REV .. +300% FWD)",
+                spSpdTxt,
+                20.0, 629.0, 640.0,
+                curSpSpd, -300, 300, 50, 25,
+                42, slot,
+                43, slot,
+                true
+            );
+
+            this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, 692.0, 360.0, 34.0, activeBg, cyan, 26, slot, 0);
         } else {
-            this.Cb2079AddText(canvas, "Custom Stance, Wheel Styles & Sidewalls are available on Beaters 1-4.", 20.0, 294.0, 14, muted);
-            this.Cb2079AddText(canvas, "Camber (-20..+30 deg) and Wheel Offset (-50..+100mm) work live on this car!", 20.0, 320.0, 14, cyan);
+            this.Cb2079AddText(canvas, "Custom Wheel Styles, Spinners & Sidewalls are available on Beaters 1-4.", 20.0, 316.0, 14, muted);
+            this.Cb2079AddText(canvas, "Camber (-30..+30 deg), Offset & Ride Height (-250..+500mm) work live!", 20.0, 342.0, 14, cyan);
         }
     } else if this.m_cb2079EcuTab == 2 {
         // TAB 2: BODY & STYLE (Stay-open pickers for Paint, Bodykit, Lights/Underglow, Decals + Repair/Respray)
@@ -1143,24 +1190,31 @@ private func Cb2079RenderEcuConsole() -> Void {
             this.Cb2079AddText(canvas, "MODULAR PARTS REQUIRE A REGISTERED 2079 SLOT (0-16).", 20.0, 144.0, 17, yellow);
             this.Cb2079AddText(canvas, "Own a Beater (1-4), Trophy (5-14), Javelina (15), or Jen Rowley (16).", 20.0, 176.0, 15, white);
         } else {
+            let maxAllCost: Int32 = garageSys.GetUpgradeAllSlotModularCost(slot);
+            let maxAllLabel: String = maxAllCost > 0
+                ? ("[MAX ALL PARTS (" + IntToString(maxAllCost) + " E$)]")
+                : "[ALL PARTS MAXED AT SUPERPRO]";
+            this.Cb2079AddButton(canvas, maxAllLabel, 20.0, 124.0, 640.0, 38.0, maxAllCost > 0 ? activeBg : panelBg, maxAllCost > 0 ? yellow : cyan, 38, slot, 0);
+            if maxAllCost > 0 { this.Cb2079AddOutline(canvas, 20.0, 124.0, 640.0, 38.0, 2.0, yellow); }
+
             let cat: Int32 = 0;
             while cat < 6 {
                 let col: Int32 = cat / 3;
                 let row: Int32 = cat % 3;
                 let cx: Float = 20.0 + Cast<Float>(col) * 326.0;
-                let cy: Float = 128.0 + Cast<Float>(row) * 102.0;
+                let cy: Float = 176.0 + Cast<Float>(row) * 96.0;
                 let lvl: Int32 = stateSys.GetSlotModularPart(slot, cat);
                 let cost: Int32 = garageSys.GetModularUpgradeCost(cat, lvl);
                 this.Cb2079AddText(canvas, this.Cb2079CategoryName(cat) + " - " + this.Cb2079StageLabel(lvl), cx, cy, 15, white);
                 let btnTxt: String = lvl >= 3 ? "MAXED [SUPERPRO]" : ("INSTALL (" + IntToString(cost) + " E$)");
-                this.Cb2079AddButton(canvas, btnTxt, cx, cy + 26.0, 314.0, 38.0, lvl >= 3 ? panelBg : btnBg, cyan, 6, slot, cat);
+                this.Cb2079AddButton(canvas, btnTxt, cx, cy + 24.0, 314.0, 36.0, lvl >= 3 ? panelBg : btnBg, cyan, 6, slot, cat);
                 cat += 1;
             }
             // Live 4 stat bars in clean 2x2 grid (640px wide)
-            this.Cb2079AddStatBar(canvas, "TOP SPEED", stateSys.ComputeSlotStatRating(slot, 0), 20.0, 456.0, 310.0, cyan);
-            this.Cb2079AddStatBar(canvas, "ACCEL", stateSys.ComputeSlotStatRating(slot, 1), 350.0, 456.0, 310.0, yellow);
-            this.Cb2079AddStatBar(canvas, "DRIFT", stateSys.ComputeSlotStatRating(slot, 2), 20.0, 514.0, 310.0, this.Cb2079MakeColor(0.95, 0.25, 0.72, 1.0));
-            this.Cb2079AddStatBar(canvas, "ARMOR", stateSys.ComputeSlotStatRating(slot, 3), 350.0, 514.0, 310.0, this.Cb2079MakeColor(0.28, 0.95, 0.45, 1.0));
+            this.Cb2079AddStatBar(canvas, "TOP SPEED", stateSys.ComputeSlotStatRating(slot, 0), 20.0, 480.0, 310.0, cyan);
+            this.Cb2079AddStatBar(canvas, "ACCEL", stateSys.ComputeSlotStatRating(slot, 1), 350.0, 480.0, 310.0, yellow);
+            this.Cb2079AddStatBar(canvas, "DRIFT", stateSys.ComputeSlotStatRating(slot, 2), 20.0, 538.0, 310.0, this.Cb2079MakeColor(0.95, 0.25, 0.72, 1.0));
+            this.Cb2079AddStatBar(canvas, "ARMOR", stateSys.ComputeSlotStatRating(slot, 3), 350.0, 538.0, 310.0, this.Cb2079MakeColor(0.28, 0.95, 0.45, 1.0));
         }
     } else {
         // TAB 4: NCPD RAP SHEET (compact 640px wide)
@@ -1442,12 +1496,12 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             break;
         case 15:
             if isRegistered && IsDefined(garageSys) {
-                let cVal: Int32 = Clamp(paramB, -20, 30);
+                let cVal: Int32 = Clamp(paramB, -30, 30);
                 garageSys.SetSlotCamberLevel(slot, cVal);
                 this.m_cb2079EcuToast = "CAMBER: " + garageSys.GetCamberDisplayName(cVal);
             } else if IsDefined(garageSys) && IsDefined(veh) {
-                this.m_cb2079DirectCamber = Clamp(paramB, -20, 30);
-                garageSys.ApplyWheelStanceToVehicle(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset);
+                this.m_cb2079DirectCamber = Clamp(paramB, -30, 30);
+                garageSys.ApplyWheelStanceToVehicleEx(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset, this.m_cb2079DirectRideHeight);
                 this.m_cb2079EcuToast = "LIVE CAMBER: " + garageSys.GetCamberDisplayName(this.m_cb2079DirectCamber);
             }
             break;
@@ -1617,8 +1671,8 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 let nextDeg: Int32 = garageSys.AdjustSlotCamberDeg(slot, paramB);
                 this.m_cb2079EcuToast = "CAMBER: " + garageSys.GetCamberDisplayName(nextDeg);
             } else if IsDefined(garageSys) && IsDefined(veh) {
-                this.m_cb2079DirectCamber = Clamp(this.m_cb2079DirectCamber + paramB, -20, 30);
-                garageSys.ApplyWheelStanceToVehicle(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset);
+                this.m_cb2079DirectCamber = Clamp(this.m_cb2079DirectCamber + paramB, -30, 30);
+                garageSys.ApplyWheelStanceToVehicleEx(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset, this.m_cb2079DirectRideHeight);
                 this.m_cb2079EcuToast = "LIVE CAMBER: " + garageSys.GetCamberDisplayName(this.m_cb2079DirectCamber);
             }
             break;
@@ -1629,7 +1683,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 this.m_cb2079EcuToast = "WHEEL OFFSET: " + garageSys.GetWheelOffsetDisplayName(dirOff);
             } else if IsDefined(garageSys) && IsDefined(veh) {
                 this.m_cb2079DirectWheelOffset = Clamp(paramB, -10, 20);
-                garageSys.ApplyWheelStanceToVehicle(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset);
+                garageSys.ApplyWheelStanceToVehicleEx(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset, this.m_cb2079DirectRideHeight);
                 this.m_cb2079EcuToast = "LIVE WHEEL OFFSET: " + garageSys.GetWheelOffsetDisplayName(this.m_cb2079DirectWheelOffset);
             }
             break;
@@ -1637,6 +1691,55 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             if slot >= 1 && slot <= 4 && IsDefined(garageSys) {
                 garageSys.SetSlotDecalAxis(slot, paramA, paramB);
                 this.m_cb2079EcuToast = "DECAL POSITION UPDATED LIVE";
+            }
+            break;
+        case 38:
+            if isRegistered && IsDefined(garageSys) && garageSys.UpgradeAllSlotModularParts(slot) {
+                this.m_cb2079EcuToast = "ALL PARTS MAXED AT SUPERPRO ON SLOT #" + IntToString(slot);
+            } else {
+                this.m_cb2079EcuToast = "MAX ALL BLOCKED (INSUFFICIENT EDDIES, ALREADY MAXED, OR SLOT LOST)";
+            }
+            break;
+        case 39:
+            if isRegistered && IsDefined(garageSys) {
+                let nextRh: Int32 = garageSys.AdjustSlotRideHeightMm5(slot, paramB);
+                this.m_cb2079EcuToast = "RIDE HEIGHT: " + garageSys.GetRideHeightDisplayName(nextRh);
+            } else if IsDefined(garageSys) && IsDefined(veh) {
+                this.m_cb2079DirectRideHeight = Clamp(this.m_cb2079DirectRideHeight + paramB, -25, 50);
+                garageSys.ApplyWheelStanceToVehicleEx(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset, this.m_cb2079DirectRideHeight);
+                this.m_cb2079EcuToast = "LIVE RIDE HEIGHT: " + garageSys.GetRideHeightDisplayName(this.m_cb2079DirectRideHeight);
+            }
+            break;
+        case 40:
+            if isRegistered && IsDefined(garageSys) {
+                let dirRh: Int32 = Clamp(paramB, -25, 50);
+                garageSys.SetSlotRideHeightMm5(slot, dirRh);
+                this.m_cb2079EcuToast = "RIDE HEIGHT: " + garageSys.GetRideHeightDisplayName(dirRh);
+            } else if IsDefined(garageSys) && IsDefined(veh) {
+                this.m_cb2079DirectRideHeight = Clamp(paramB, -25, 50);
+                garageSys.ApplyWheelStanceToVehicleEx(veh, this.m_cb2079DirectCamber, this.m_cb2079DirectWheelOffset, this.m_cb2079DirectRideHeight);
+                this.m_cb2079EcuToast = "LIVE RIDE HEIGHT: " + garageSys.GetRideHeightDisplayName(this.m_cb2079DirectRideHeight);
+            }
+            break;
+        case 41:
+            if slot >= 1 && slot <= 4 && IsDefined(garageSys) {
+                let spVal: Int32 = Clamp(paramB, 0, 2);
+                if garageSys.SetSlotSpinnerStyle(slot, spVal) {
+                    this.m_cb2079EcuToast = "SPINNER OVERLAY: " + garageSys.GetSpinnerStyleDisplayName(spVal);
+                }
+            }
+            break;
+        case 42:
+            if isRegistered && IsDefined(garageSys) {
+                let nextSpd: Int32 = garageSys.AdjustSlotSpinnerSpeedPct(slot, paramB);
+                this.m_cb2079EcuToast = "SPINNER SPEED: " + (nextSpd > 0 ? ("+" + IntToString(nextSpd) + "% FWD") : (nextSpd < 0 ? (IntToString(nextSpd) + "% REV") : "0% STOP"));
+            }
+            break;
+        case 43:
+            if isRegistered && IsDefined(garageSys) {
+                let dirSpd: Int32 = Clamp(paramB, -300, 300);
+                garageSys.SetSlotSpinnerSpeedPct(slot, dirSpd);
+                this.m_cb2079EcuToast = "SPINNER SPEED: " + (dirSpd > 0 ? ("+" + IntToString(dirSpd) + "% FWD") : (dirSpd < 0 ? (IntToString(dirSpd) + "% REV") : "0% STOP"));
             }
             break;
         default:

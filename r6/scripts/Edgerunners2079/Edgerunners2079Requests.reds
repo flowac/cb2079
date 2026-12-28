@@ -15,6 +15,10 @@ public class Cb2079VehicleAttachRequest extends ScriptableSystemRequest {
     public let recordId: TweakDBID;
 }
 
+public class Cb2079VehicleAppChangeRequest extends ScriptableSystemRequest {
+    public let vehicle: wref<VehicleObject>;
+}
+
 public class Cb2079AiRivalSpawnedRequest extends ScriptableSystemRequest {
     public let requestId: Uint32;
     public let vehicle: wref<WheeledObject>;

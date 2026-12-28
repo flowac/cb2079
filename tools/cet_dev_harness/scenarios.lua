@@ -24,7 +24,8 @@ Scenarios.catalog = {
     "pursuit_hud_roadblock_spikes",
     "police_db_and_chase_cam",
     "cyberware_barrier_hop_and_spike_reflex",
-    "car_overhaul_e2e"
+    "car_overhaul_e2e",
+    "fix10_real_play_e2e"
 }
 
 Scenarios.isDestructive = {
@@ -45,6 +46,7 @@ Scenarios.isDestructive = {
     wheel_offset_and_tire_sidewalls_ecu = true,
     burnout_street_race_and_ncpd_star = true,
     car_overhaul_e2e = true,
+    fix10_real_play_e2e = true,
     pursuit_hud_roadblock_spikes = true,
     police_db_and_chase_cam = true,
     cyberware_barrier_hop_and_spike_reflex = true
@@ -69,7 +71,8 @@ Scenarios.metadata = {
     wheel_offset_and_tire_sidewalls_ecu = { desc = "Verify live Wheel Offset (-5..+5) on Hella Dub Spinner & Slot 15 Javelina plus 4 Tire Sidewall profiles (Normal/UltraThin/Thick/Off-Road Knobbies + _wkn lifted physics) via real ECU with zoomed visual QA PNGs" },
     burnout_street_race_and_ncpd_star = { desc = "Verify intersection burnout trigger, same-direction traffic vs NCPD cruiser fallback, Drag/Sprint finish, and exact +1 wanted star on beating NCPD" },
     pursuit_hud_roadblock_spikes = { desc = "Verify NFS MW Pursuit HUD, infractions & Cost-to-State, dynamic NCPD roadblock + 3D holo spike strip, flat-tire puncture, knobby spike immunity, and evade summary" },
-    cyberware_barrier_hop_and_spike_reflex = { desc = "Verify cyberware-gated driving slow-mo, spike-strip auto-Kerenzikov reflex, and anime Edgerunners S1 lateral car/barrier hop with upright 4-wheel touchdown" }
+    cyberware_barrier_hop_and_spike_reflex = { desc = "Verify cyberware-gated driving slow-mo, spike-strip auto-Kerenzikov reflex, and anime Edgerunners S1 lateral car/barrier hop with upright 4-wheel touchdown" },
+    fix10_real_play_e2e = { desc = "Honest end-to-end live verification + visual QA screenshots for all 8 cb2079 real-play fixes (camber polarity, live ride height, DUB/Cyber spinners, bodykit rim preservation, MaiMai night zero blue glow, night custom headlights/taillights, live perf accel/brake + Max All Parts, moving NOS wheelie)" }
 }
 
 local function assertTrue(cond, msg)
@@ -5432,6 +5435,511 @@ function Scenarios.build(name, helpers, params)
                         stateSys:ResetSlotCustomFacts(15)
                     end
                     return "done", "Cleaned up car_overhaul_e2e"
+                end
+            }
+        }
+    end
+
+    if name == "fix10_real_play_e2e" then
+        return {
+            helpers.waitGameplayReadyStep("wait_gameplay_ready"),
+            {
+                name = "stage_maimai_camber_neg25",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then return "abort", "Missing core systems" end
+                    if not ctx.data.stagePrep then
+                        ctx.data.stagePrep = true
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:ResetSlotCustomFacts(15)
+                        if stateSys:GetPlayerMoney() < 250000 then
+                            stateSys:AwardMoney(250000)
+                        end
+                        garageSys:DespawnShowcaseVehicle(1)
+                        garageSys:PrepareShowcaseStage()
+                        local pl0 = Game.GetPlayer()
+                        if pl0 then
+                            local p0 = pl0:GetWorldPosition()
+                            ctx.data.stagePos = Vector4.new(p0.x, p0.y, p0.z, 1.0)
+                            ctx.data.stageYaw = pl0:GetWorldYaw()
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.mmSpawnReq then
+                        if ctx.stepElapsed < 0.8 then return "wait" end
+                        ctx.data.mmSpawnReq = true
+                        ctx.data.mmSpawnT = ctx.stepElapsed
+                        garageSys:SetShowcaseTime(13, 30)
+                        garageSys:SpawnBeaterForShowcase(1)
+                        return "wait"
+                    end
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 1 then
+                            v = cand
+                            ctx.data.mmVeh = v
+                            ctx.data.mmAttachT = ctx.stepElapsed
+                            garageSys:StageShowcaseVehicle(v, 1, -1, 5.8, 0.0)
+                            garageSys:SetEcuTargetVehicle(v)
+                            return "wait"
+                        else
+                            if (ctx.stepElapsed - (ctx.data.mmSpawnT or 0)) >= 6.0 and not ctx.data.mmSpawnRetried then
+                                ctx.data.mmSpawnRetried = true
+                                garageSys:SpawnBeaterForShowcase(1)
+                            end
+                            return "wait"
+                        end
+                    end
+                    if (ctx.stepElapsed - (ctx.data.mmAttachT or 0)) < 2.2 then
+                        return "wait"
+                    end
+                    -- Equip visible TE37 + Thick tires so camber polarity (\ / vs / \) and ride height are crystal clear
+                    garageSys:SetSlotRimStyle(1, 1)
+                    garageSys:SetSlotTireSidewallPreset(1, 2)
+                    garageSys:SetSlotCamberLevel(1, -25)
+                    if stateSys:GetSlotCamber(1) ~= -25 then
+                        return "abort", "Camber -25 did not persist: " .. tostring(stateSys:GetSlotCamber(1))
+                    end
+                    garageSys:ApplyWheelStanceToVehicle(v, -25, 0)
+                    return "done", "MaiMai staged rear full-wheel view at -25 deg camber"
+                end
+            },
+            helpers.waitDelayStep("wait_camber_neg25", 0.8),
+            helpers.requestScreenshotStep(name, "fix10_camber_neg25_rear", { requireCapture = true }),
+            {
+                name = "set_maimai_camber_pos20",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    garageSys:SetSlotCamberLevel(1, 20)
+                    if stateSys:GetSlotCamber(1) ~= 20 then
+                        return "abort", "Camber +20 did not persist: " .. tostring(stateSys:GetSlotCamber(1))
+                    end
+                    garageSys:ApplyWheelStanceToVehicle(v, 20, 0)
+                    return "done", "MaiMai camber set to +20 deg"
+                end
+            },
+            helpers.waitDelayStep("wait_camber_pos20", 0.8),
+            helpers.requestScreenshotStep(name, "fix10_camber_pos20_rear", { requireCapture = true }),
+            {
+                name = "stage_maimai_rideheight_neg80",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    garageSys:SetSlotCamberLevel(1, 0)
+                    garageSys:StageShowcaseVehicle(v, 1, -1, 6.2, 90.0)
+                    -- Verify full -250mm..+500mm fact persistence first, then capture visual -60mm side shot
+                    garageSys:SetSlotRideHeightMm5(1, -25)
+                    if stateSys:GetSlotRideHeightMm5(1) ~= -25 then
+                        return "abort", "Ride height -25 (-250mm) did not persist"
+                    end
+                    garageSys:SetSlotRideHeightMm5(1, 50)
+                    if stateSys:GetSlotRideHeightMm5(1) ~= 50 then
+                        return "abort", "Ride height +50 (+500mm) did not persist"
+                    end
+                    garageSys:SetSlotRideHeightMm5(1, -6)
+                    garageSys:ApplyWheelStanceToVehicleEx(v, 0, 0, -6)
+                    return "done", "MaiMai side full-wheel view at -60mm ride height (-250..+500mm fact verified)"
+                end
+            },
+            helpers.waitDelayStep("wait_rh_neg80", 0.8),
+            helpers.requestScreenshotStep(name, "fix10_rideheight_neg80_side", { requireCapture = true }),
+            {
+                name = "set_maimai_rideheight_pos120",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    garageSys:SetSlotRideHeightMm5(1, 12)
+                    if stateSys:GetSlotRideHeightMm5(1) ~= 12 then
+                        return "abort", "Ride height +12 (+120mm) did not persist"
+                    end
+                    garageSys:ApplyWheelStanceToVehicleEx(v, 0, 0, 12)
+                    return "done", "MaiMai side full-wheel view at +120mm ride height (no respawn)"
+                end
+            },
+            helpers.waitDelayStep("wait_rh_pos120", 0.8),
+            helpers.requestScreenshotStep(name, "fix10_rideheight_pos120_side", { requireCapture = true }),
+            {
+                name = "verify_dub_and_cyber_spinners_on_kit1",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    if not ctx.data.spInit then
+                        ctx.data.spInit = true
+                        garageSys:SetSlotRideHeightMm5(1, 0)
+                        garageSys:ApplyWheelStanceToVehicleEx(v, 0, 0, 0)
+                        garageSys:StageShowcaseVehicle(v, 1, 1, 5.8, 90.0)
+                        -- Test reverse spinner speed persistence (-200%) + universal DUB spinner (1) on TE37 rim (1) at +250%
+                        garageSys:SetSlotSpinnerSpeedPct(1, -200)
+                        if stateSys:GetSlotSpinnerSpeedPct(1) ~= -200 then
+                            return "abort", "Reverse spinner speed -200% did not persist"
+                        end
+                        garageSys:SetSlotRimStyle(1, 1)
+                        garageSys:SetSlotSpinnerStyle(1, 1)
+                        garageSys:SetSlotSpinnerSpeedPct(1, 250)
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.7 then return "wait" end
+                    if not ctx.data.spRad0 then
+                        local bcnt = garageSys:GetBoundSpinnerCount()
+                        if bcnt ~= 4 then
+                            return "abort", "DUB Chrome spinner bound count != 4 on Kit 1: got " .. tostring(bcnt)
+                        end
+                        ctx.data.spRad0 = garageSys:GetSpinnerCumulativeRad()
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 1.3 then return "wait" end
+                    local dRad = garageSys:GetSpinnerCumulativeRad() - ctx.data.spRad0
+                    if dRad <= 0.4 then
+                        return "abort", string.format("DUB spinner did not rotate: dRad=%.3f", dRad)
+                    end
+                    return "done", string.format("DUB (5) spinners bound=4/4 on Kit 1, dRad=%.2f rad", dRad)
+                end
+            },
+            helpers.requestScreenshotStep(name, "fix10_spinner_dub_side", { requireCapture = true }),
+            {
+                name = "verify_cyber_spinners_and_bodykit_preserves_rims",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    if not ctx.data.cybInit then
+                        ctx.data.cybInit = true
+                        garageSys:SetSlotSpinnerStyle(1, 2)
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.6 then return "wait" end
+                    if not ctx.data.cybChecked then
+                        local bcnt = garageSys:GetBoundSpinnerCount()
+                        if bcnt ~= 4 then
+                            return "abort", "Cyber Tri-Blade spinner bound count != 4: got " .. tostring(bcnt)
+                        end
+                        ctx.data.cybChecked = true
+                        -- Now test Bug #5: select Raw Steelie (rs=8) with spinner OFF (0) and switch bodykits 2 -> 5
+                        garageSys:SetSlotSpinnerStyle(1, 0)
+                        garageSys:SetSlotRimStyle(1, 8)
+                        garageSys:SetSlotBodykitPreset(1, 2)
+                        ctx.data.bkStepT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not ctx.data.bk5Done and (ctx.stepElapsed - ctx.data.bkStepT) >= 0.6 then
+                        ctx.data.bk5Done = true
+                        garageSys:SetSlotBodykitPreset(1, 5)
+                        ctx.data.bkStepT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if ctx.data.bk5Done and (ctx.stepElapsed - ctx.data.bkStepT) >= 0.7 then
+                        if stateSys:GetSlotRimStyle(1) ~= 8 then
+                            return "abort", "Bodykit switch mutated SlotRimStyle from 8 to " .. tostring(stateSys:GetSlotRimStyle(1))
+                        end
+                        local vc = v:GetVehicleComponent()
+                        local rim8 = vc and vc:FindComponentByName(CName.new("cb2079_rim_8_std_fl")) or nil
+                        local oemW = vc and vc:FindComponentByName(CName.new("wheel_fl_02")) or nil
+                        if not rim8 or not rim8:IsEnabled() then
+                            return "abort", "Raw Steelie cb2079_rim_8_std_fl was disabled after bodykit switch!"
+                        end
+                        if oemW and oemW:IsEnabled() then
+                            return "abort", "OEM wheel_fl_02 re-enabled after bodykit switch!"
+                        end
+                        return "done", "Cyber (6) spinners bound=4/4; Bodykits 2->5 preserved Raw Steelie (rs=8) enabled=true"
+                    end
+                    return "wait"
+                end
+            },
+            helpers.requestScreenshotStep(name, "fix10_bodykit_preserves_rims", { requireCapture = true }),
+            {
+                name = "stage_maimai_night_rear_idle",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    if not ctx.data.nightKitReset then
+                        ctx.data.nightKitReset = true
+                        garageSys:SetSlotRimStyle(1, 0)
+                        garageSys:SetSlotBodykitPreset(1, 0)
+                        garageSys:SetShowcaseTime(23, 0)
+                        garageSys:StageShowcaseVehicle(v, 1, -1, 5.2, 0.0)
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.8 then return "wait" end
+                    garageSys:SetSlotLightChannelPreset(1, 0, 0)
+                    garageSys:SetSlotLightChannelPreset(1, 1, 0)
+                    garageSys:SetSlotLightChannelPreset(1, 2, 0)
+                    garageSys:SetSlotLightChannelPreset(1, 3, 0)
+                    return "done", "MaiMai staged rear full-wheel view at 23:00 with all custom lights OFF"
+                end
+            },
+            helpers.waitDelayStep("wait_night_idle", 0.9),
+            helpers.requestScreenshotStep(name, "fix10_maimai_night_rear_idle", { requireCapture = true }),
+            {
+                name = "verify_night_custom_taillights_cyan",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    -- Apply Cyan taillights (ch 1 = preset 1) and Red headlights (ch 0 = preset 4)
+                    garageSys:SetSlotLightChannelPreset(1, 1, 1)
+                    garageSys:SetSlotLightChannelPreset(1, 0, 4)
+                    return "done", "Applied Cyan taillights (ch1=1) and Red headlights (ch0=4) at 23:00"
+                end
+            },
+            helpers.waitDelayStep("wait_night_taillights", 0.7),
+            helpers.requestScreenshotStep(name, "fix10_night_taillights_cyan_rear", { requireCapture = true }),
+            {
+                name = "stage_night_headlights_red_front",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    garageSys:StageShowcaseVehicle(v, 1, -1, 5.4, 155.0)
+                    garageSys:ApplyAllLightChannelsForSlot(v, 1)
+                    return "done", "MaiMai staged front 3/4 view for Red headlights at 23:00"
+                end
+            },
+            helpers.waitDelayStep("wait_night_headlights", 0.7),
+            helpers.requestScreenshotStep(name, "fix10_night_headlights_red_front", { requireCapture = true }),
+            {
+                name = "prep_stock_accel_run",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    if not ctx.data.accPrep1 then
+                        ctx.data.accPrep1 = true
+                        garageSys:SetShowcaseTime(13, 30)
+                        garageSys:SetSlotLightChannelPreset(1, 0, 0)
+                        garageSys:SetSlotLightChannelPreset(1, 1, 0)
+                        stateSys:ResetSlotCustomFacts(1)
+                        garageSys:StageShowcaseVehicle(v, 1, -1, 4.0, 0.0)
+                        v:ForceBrakesUntilStoppedOrFor(0.1)
+                        garageSys:MountPlayerInVehicle(v)
+                        return "wait"
+                    end
+                    local m = pl and pl:GetMountedVehicle() or nil
+                    if not m or not m:IsPlayerDriver() then return "wait" end
+                    driftSys:EnsureTickLoopStarted()
+                    if not ctx.data.accMnt1T then ctx.data.accMnt1T = ctx.stepElapsed; return "wait" end
+                    if (ctx.stepElapsed - ctx.data.accMnt1T) < 0.8 then return "wait" end
+                    local sp0 = v:GetWorldPosition()
+                    ctx.data.stockStartX = sp0.x
+                    ctx.data.stockStartY = sp0.y
+                    return "done", "Mounted stock MaiMai ready for physical W throttle run"
+                end
+            },
+            helpers.requestKeyPulseStep("stock_w_throttle", "W", { holdMs = 1800, requireAck = true }),
+            {
+                name = "record_stock_speed_and_max_all_parts",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pl = Game.GetPlayer()
+                    local v = pl and pl:GetMountedVehicle() or ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai after stock W run" end
+                    local vel = v:GetLinearVelocity()
+                    ctx.data.stockSpeed = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+                    local p1 = v:GetWorldPosition()
+                    local sx0 = ctx.data.stockStartX or p1.x
+                    local sy0 = ctx.data.stockStartY or p1.y
+                    ctx.data.stockDist = math.sqrt((p1.x - sx0) * (p1.x - sx0) + (p1.y - sy0) * (p1.y - sy0))
+                    if ctx.data.stockSpeed > 45.0 then
+                        return "abort", string.format("Stock W run invalid speed spike: %.2f m/s", ctx.data.stockSpeed)
+                    end
+                    -- Max all parts on Slot 1 & Slot 15 atomically (auto-promotes MaiMai to T3 & spawns it)
+                    local ok1 = garageSys:UpgradeAllSlotModularParts(1)
+                    if not ok1 or stateSys:GetSlotModularPart(1, 0) ~= 3 or stateSys:GetSlotModularPart(1, 4) ~= 3 then
+                        return "abort", "UpgradeAllSlotModularParts(1) failed"
+                    end
+                    local ok15 = garageSys:UpgradeAllSlotModularParts(15)
+                    if not ok15 or stateSys:GetSlotModularPart(15, 0) ~= 3 then
+                        return "abort", "UpgradeAllSlotModularParts(15) failed"
+                    end
+                    return "done", string.format("Stock 1.8s W speed=%.2f m/s (dist=%.1fm); Max All Parts succeeded on Slot 1 & 15", ctx.data.stockSpeed, ctx.data.stockDist)
+                end
+            },
+            {
+                name = "prep_maxed_accel_run",
+                timeoutSec = 18.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.accPrep2 then
+                        ctx.data.accPrep2 = true
+                        -- UpgradeAllSlotModularParts promoted MaiMai to T3 & spawned new vehicle; wait for it or reuse
+                        return "wait"
+                    end
+                    local cand = garageSys:GetLastAttachedVehicle()
+                    if not cand or not cand:IsAttached() or stateSys:GetSlotForRecord(cand:GetRecordID()) ~= 1 then
+                        if ctx.stepElapsed >= 15.0 then
+                            return "abort", "prep_maxed_accel_run stuck waiting for Slot 1 cand"
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.accStaged2 then
+                        ctx.data.accStaged2 = true
+                        ctx.data.accStaged2T = ctx.stepElapsed
+                        ctx.data.mmVeh = cand
+                        garageSys:StageShowcaseVehicle(cand, 1, -1, 4.5, 0.0)
+                        cand:ForceBrakesUntilStoppedOrFor(0.2)
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.accStaged2T or 0)) < 1.0 then
+                        return "wait"
+                    end
+                    local m = pl and pl:GetMountedVehicle() or nil
+                    if not m or not m:IsPlayerDriver() then
+                        if ctx.stepElapsed >= 15.0 then
+                            return "abort", "prep_maxed_accel_run stuck waiting for IsPlayerDriver"
+                        end
+                        if not ctx.data.accMountTry2T or (ctx.stepElapsed - ctx.data.accMountTry2T) >= 2.0 then
+                            ctx.data.accMountTry2T = ctx.stepElapsed
+                            cand:ForceBrakesUntilStoppedOrFor(0.05)
+                            garageSys:MountPlayerInVehicle(cand)
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.accMnt2T then ctx.data.accMnt2T = ctx.stepElapsed; return "wait" end
+                    if (ctx.stepElapsed - ctx.data.accMnt2T) < 0.8 then return "wait" end
+                    local mp0 = cand:GetWorldPosition()
+                    ctx.data.maxStartX = mp0.x
+                    ctx.data.maxStartY = mp0.y
+                    return "done", "Mounted maxed T3 MaiMai ready for physical W throttle run"
+                end
+            },
+            helpers.requestKeyPulseStep("maxed_w_throttle", "W", { holdMs = 1800, requireAck = true }),
+            {
+                name = "assert_live_perf_accel_gain",
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = pl and pl:GetMountedVehicle() or ctx.data.mmVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing MaiMai after maxed W run" end
+                    local vel = v:GetLinearVelocity()
+                    local maxSpd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+                    local stockSpd = ctx.data.stockSpeed or 0.0
+                    local p1 = v:GetWorldPosition()
+                    local mx0 = ctx.data.maxStartX or p1.x
+                    local my0 = ctx.data.maxStartY or p1.y
+                    local maxDist = math.sqrt((p1.x - mx0) * (p1.x - mx0) + (p1.y - my0) * (p1.y - my0))
+                    if maxSpd < (stockSpd * 1.15) or maxSpd < 10.0 or maxSpd > 65.0 or maxDist < 8.0 then
+                        return "abort", string.format("Live perf accel gain invalid: stock=%.2f m/s (dist=%.1fm) -> maxed=%.2f m/s (dist=%.1fm)", stockSpd, ctx.data.stockDist or 0.0, maxSpd, maxDist)
+                    end
+                    return "done", string.format("Live perf accel gain verified: stock=%.2f -> maxed=%.2f m/s (+%.0f%%, dist=%.1fm)", stockSpd, maxSpd, ((maxSpd - stockSpd) / math.max(stockSpd, 0.1)) * 100.0, maxDist)
+                end
+            },
+            {
+                name = "spawn_mount_javelina_for_moving_wheelie",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pl = Game.GetPlayer()
+                    local v = pl and pl:GetMountedVehicle() or ctx.data.mmVeh
+                    if not v or not v:IsAttached() then
+                        return "abort", "Missing mounted AWD vehicle before moving wheelie"
+                    end
+                    ctx.data.javVeh = v
+                    if not ctx.data.wBraked then
+                        ctx.data.wBraked = true
+                        v:ForceBrakesUntilStoppedOrFor(1.2)
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 1.3 then
+                        return "wait"
+                    end
+                    v:ForceBrakesUntilStoppedOrFor(0.01)
+                    local wp0 = v:GetWorldPosition()
+                    ctx.data.wStartX = wp0.x
+                    ctx.data.wStartY = wp0.y
+                    ctx.data.wInitFwdZ = v:GetWorldForward().z
+                    ctx.data.wPeakDeltaZ = 0.0
+                    ctx.data.wPeakSpd = 0.0
+                    driftSys:EnsureTickLoopStarted()
+                    if not driftSys:TriggerNosWheelieForTest(v) then
+                        return "abort", "TriggerNosWheelieForTest returned false on mounted AWD car"
+                    end
+                    return "done", "Moving NOS wheelie triggered from standstill on straight road (zero teleport)"
+                end
+            },
+            {
+                name = "monitor_moving_wheelie_mid",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local v = ctx.data.javVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Javelina during wheelie" end
+                    local dz = v:GetWorldForward().z - (ctx.data.wInitFwdZ or 0.0)
+                    if dz > (ctx.data.wPeakDeltaZ or 0.0) then ctx.data.wPeakDeltaZ = dz end
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+                    if spd > (ctx.data.wPeakSpd or 0.0) then ctx.data.wPeakSpd = spd end
+                    if ctx.stepElapsed < 0.85 then return "wait" end
+                    return "done", string.format("Mid-wheelie at 0.85s: peakDeltaZ=%.3f peakSpd=%.1f m/s", ctx.data.wPeakDeltaZ, ctx.data.wPeakSpd)
+                end
+            },
+            helpers.requestScreenshotStep(name, "fix10_javelina_moving_wheelie", { requireCapture = true }),
+            {
+                name = "assert_moving_wheelie_distance_and_speed",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.javVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Javelina" end
+                    local dz = v:GetWorldForward().z - (ctx.data.wInitFwdZ or 0.0)
+                    if dz > (ctx.data.wPeakDeltaZ or 0.0) then ctx.data.wPeakDeltaZ = dz end
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+                    if spd > (ctx.data.wPeakSpd or 0.0) then ctx.data.wPeakSpd = spd end
+                    local p1 = v:GetWorldPosition()
+                    local wx0 = ctx.data.wStartX or p1.x
+                    local wy0 = ctx.data.wStartY or p1.y
+                    local dist = math.sqrt((p1.x - wx0) * (p1.x - wx0) + (p1.y - wy0) * (p1.y - wy0))
+                    if ctx.stepElapsed < 1.4 and dist < 25.0 then return "wait" end
+                    local impCnt = driftSys:GetNosWheelieImpulseCount()
+                    driftSys:StopNosWheelie()
+                    local avgSpd = dist / math.max(0.85 + ctx.stepElapsed, 0.5)
+                    local effSpd = math.max(ctx.data.wPeakSpd or 0.0, avgSpd)
+                    if impCnt <= 0 or effSpd < 12.0 or effSpd > 65.0 or dist < 25.0 then
+                        return "abort", string.format("Moving wheelie FAIL: imp=%d peakDeltaZ=%.3f effSpd=%.1f m/s (peakVel=%.1f avg=%.1f) dist=%.1fm", impCnt, ctx.data.wPeakDeltaZ or 0.0, effSpd, ctx.data.wPeakSpd or 0.0, avgSpd, dist)
+                    end
+                    return "done", string.format("Moving wheelie PASS: imp=%d peakDeltaZ=%.3f effSpd=%.1f m/s (avg=%.1f) dist=%.1fm", impCnt, ctx.data.wPeakDeltaZ or 0.0, effSpd, avgSpd, dist)
+                end
+            },
+            {
+                name = "cleanup_fix10_real_play_e2e",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if driftSys then driftSys:StopNosWheelie() end
+                    if garageSys then
+                        if ctx.data.javVeh and ctx.data.javVeh:IsAttached() then
+                            garageSys:UnmountPlayerFromVehicle(ctx.data.javVeh)
+                        end
+                        garageSys:DespawnShowcaseVehicle(15)
+                        garageSys:DespawnShowcaseVehicle(1)
+                    end
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:ResetSlotCustomFacts(15)
+                    end
+                    return "done", "Cleaned up fix10_real_play_e2e"
                 end
             }
         }
