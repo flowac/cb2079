@@ -102,7 +102,11 @@ $DestructiveScenarios = @(
     'rg_pursuit_drive_spikes_knobby_and_db',
     'rg_cyberware_hop_reflex_cam_hp_coinstall',
     'probe_spinner_lineup_maimai_type66',
-    'probe_wheel_fitment_closeup'
+    'probe_wheel_fitment_closeup',
+    'probe_phase0_ent_appearance_size',
+    'probe_ws1_ecu_presets_3tier',
+    'probe_ws3_wheelie_sweep',
+    'probe_wheel_combo_garbage_truck'
 )
 
 $BenignLogErrorPatterns = @(

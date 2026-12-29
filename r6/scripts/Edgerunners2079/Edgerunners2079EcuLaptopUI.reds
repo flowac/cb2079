@@ -216,6 +216,14 @@ private let m_cb2079DirectLight2: Int32;
 @addField(ShardNotificationController)
 private let m_cb2079DirectLight3: Int32;
 
+@addField(ShardNotificationController)
+private let m_cb2079HighlightedPreset: Int32; // 0=none, 1=CARBON DRIFT, 2=APEX GRIP
+
+@addMethod(ShardNotificationController)
+public func Cb2079GetHighlightedPreset() -> Int32 {
+    return this.m_cb2079HighlightedPreset;
+}
+
 @addMethod(ShardNotificationController)
 private func Cb2079MakeColor(r: Float, g: Float, b: Float, a: Float) -> HDRColor {
     let c: HDRColor;
@@ -890,7 +898,6 @@ private func Cb2079RenderEcuConsole() -> Void {
 
     if this.m_cb2079EcuTab == 0 {
         // TAB 0: DRIVE & HANDLING (Unlocked on ALL cars: Beaters, Trophies, Pool 17..63 & Street!)
-        let driftMode: Bool = stateSys.IsDriftMode();
         let chaseCamOn: Bool = stateSys.IsChaseCamAutoFollow();
         let chaseLabel: String = chaseCamOn ? "[CHASE CAM: ON]" : "[CHASE CAM: OFF]";
         let requireHoodOn: Bool = stateSys.IsHoodRequiredForEcu();
@@ -898,16 +905,20 @@ private func Cb2079RenderEcuConsole() -> Void {
         let meleeOnlyOn: Bool = stateSys.IsMeleeOnlyEnabled();
         let meleeOnlyLabel: String = meleeOnlyOn ? "[MELEE-ONLY: ON]" : "[MELEE-ONLY: OFF]";
 
-        this.Cb2079AddText(canvas, "DRIVE MODE PRESETS", 20.0, 122.0, 15, yellow);
-        this.Cb2079AddButton(canvas, "CARBON DRIFT (+3/-1)", 20.0, 146.0, 314.0, 38.0, driftMode ? activeBg : btnBg, driftMode ? cyan : white, 3, 1, 0);
-        if driftMode { this.Cb2079AddOutline(canvas, 20.0, 146.0, 314.0, 38.0, 2.0, cyan); }
-        this.Cb2079AddButton(canvas, "APEX GRIP (-3/+2)", 346.0, 146.0, 314.0, 38.0, !driftMode ? activeBg : btnBg, !driftMode ? cyan : white, 3, 2, 0);
-        if !driftMode { this.Cb2079AddOutline(canvas, 346.0, 146.0, 314.0, 38.0, 2.0, cyan); }
-
         let tDrift: Int32 = garageSys.GetTuneHandlingSlider(veh, slot, 0);
         let tAero: Int32 = garageSys.GetTuneHandlingSlider(veh, slot, 2);
         let engLvl: Int32 = garageSys.GetTuneModularPart(veh, slot, 0);
         let trnLvl: Int32 = garageSys.GetTuneModularPart(veh, slot, 1);
+
+        let isDriftPreset: Bool = (tDrift == 3 && tAero == -1);
+        let isGripPreset: Bool = (tDrift == -3 && tAero == 2);
+        this.m_cb2079HighlightedPreset = isDriftPreset ? 1 : (isGripPreset ? 2 : 0);
+
+        this.Cb2079AddText(canvas, "DRIVE MODE PRESETS", 20.0, 122.0, 15, yellow);
+        this.Cb2079AddButton(canvas, "CARBON DRIFT (+3/-1)", 20.0, 146.0, 314.0, 38.0, isDriftPreset ? activeBg : btnBg, isDriftPreset ? cyan : white, 3, 1, 0);
+        if isDriftPreset { this.Cb2079AddOutline(canvas, 20.0, 146.0, 314.0, 38.0, 2.0, cyan); }
+        this.Cb2079AddButton(canvas, "APEX GRIP (-3/+2)", 346.0, 146.0, 314.0, 38.0, isGripPreset ? activeBg : btnBg, isGripPreset ? cyan : white, 3, 2, 0);
+        if isGripPreset { this.Cb2079AddOutline(canvas, 346.0, 146.0, 314.0, 38.0, 2.0, cyan); }
 
         let carryPct: Int32 = Cast<Int32>(((1.0 + Cast<Float>(trnLvl) * 0.15) * (1.0 + Cast<Float>(tDrift) * 0.08)) * 100.0);
         let slipCeil: Int32 = 62 + tDrift * 2;
@@ -1598,9 +1609,9 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             if IsDefined(driftSys) {
                 let nowDrift: Bool = false;
                 if paramA == 1 {
-                    nowDrift = driftSys.ApplyDriveModePreset(slot, true);
+                    nowDrift = driftSys.ApplyDriveModePresetForVehicle(veh, slot, true);
                 } else if paramA == 2 {
-                    nowDrift = driftSys.ApplyDriveModePreset(slot, false);
+                    nowDrift = driftSys.ApplyDriveModePresetForVehicle(veh, slot, false);
                 } else {
                     nowDrift = driftSys.ToggleDriftMode();
                 }

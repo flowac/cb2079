@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedUtc": "2026-12-29T05:32:02.742728+00:00",
+  "generatedUtc": "2026-12-29T17:51:50.029021+00:00",
   "tolerancePosMm": 2.0,
   "toleranceRotDeg": 0.5,
   "chassisCount": 8,
@@ -12,11 +12,11 @@
       "suspensionSettleDeltaMm": null,
       "partDeltas": {
         "cb2079_splitter_2": {
-          "posErrMm": 0.0,
+          "posErrMm": 0.001,
           "rotErrDeg": 0.0
         },
         "cb2079_spoiler_3": {
-          "posErrMm": 0.003,
+          "posErrMm": 0.004,
           "rotErrDeg": 0.0
         },
         "cb2079_spoiler_6": {
@@ -33,8 +33,8 @@
     },
     "panam_vehicle": {
       "restingRideHeightM": null,
-      "rigGroundZ": -1.0289,
-      "restingGroundZ": -1.0289,
+      "rigGroundZ": -1.0247,
+      "restingGroundZ": -1.0247,
       "suspensionSettleDeltaMm": null,
       "partDeltas": {
         "cb2079_splitter_2": {
@@ -59,8 +59,8 @@
     },
     "v_sport2_quadra_type66__basic_01": {
       "restingRideHeightM": null,
-      "rigGroundZ": -0.8547,
-      "restingGroundZ": -0.8547,
+      "rigGroundZ": -0.8549,
+      "restingGroundZ": -0.8549,
       "suspensionSettleDeltaMm": null,
       "partDeltas": {
         "cb2079_splitter_2": {
@@ -85,8 +85,8 @@
     },
     "v_sport2_villefort_alvarado__basic_01": {
       "restingRideHeightM": null,
-      "rigGroundZ": -0.8547,
-      "restingGroundZ": -0.8547,
+      "rigGroundZ": -0.8505,
+      "restingGroundZ": -0.8505,
       "suspensionSettleDeltaMm": null,
       "partDeltas": {
         "cb2079_splitter_2": {
@@ -113,16 +113,16 @@
     },
     "v_standard2_archer_hella__basic_01": {
       "restingRideHeightM": null,
-      "rigGroundZ": -0.8184,
-      "restingGroundZ": -0.8184,
+      "rigGroundZ": -0.8159,
+      "restingGroundZ": -0.8159,
       "suspensionSettleDeltaMm": null,
       "partDeltas": {
         "cb2079_splitter_2": {
-          "posErrMm": 0.001,
+          "posErrMm": 0.002,
           "rotErrDeg": 0.0
         },
         "cb2079_spoiler_3": {
-          "posErrMm": 0.003,
+          "posErrMm": 0.004,
           "rotErrDeg": 0.0
         },
         "cb2079_spoiler_6": {
@@ -139,8 +139,8 @@
     },
     "v_standard2_makigai_maimai_01_basic_01": {
       "restingRideHeightM": null,
-      "rigGroundZ": -0.508,
-      "restingGroundZ": -0.508,
+      "rigGroundZ": -0.5056,
+      "restingGroundZ": -0.5056,
       "suspensionSettleDeltaMm": null,
       "partDeltas": {
         "cb2079_splitter_2": {
@@ -191,8 +191,8 @@
     },
     "v_standard2_thorton_galena_01__basic_01": {
       "restingRideHeightM": null,
-      "rigGroundZ": -0.7232,
-      "restingGroundZ": -0.7232,
+      "rigGroundZ": -0.7231,
+      "restingGroundZ": -0.7231,
       "suspensionSettleDeltaMm": null,
       "partDeltas": {
         "cb2079_splitter_2": {

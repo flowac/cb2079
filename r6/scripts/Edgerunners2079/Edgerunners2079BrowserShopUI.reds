@@ -710,15 +710,16 @@ private func Cb2079RenderShopPage() -> Void {
         this.Cb2079AddButton(root, "RE-BUY HOZUKI (11000 E$)", 380.0, 560.0, 240.0, 36.0, btnBg, white, 10, 4, 0);
         this.Cb2079AddButton(root, "CLAIM LOANER MAIMAI (0 E$)", 640.0, 560.0, 300.0, 36.0, activeBg, yellow, 11, 0, 0);
     } else if this.m_cb2079SelectedTab == 3 {
-        let driftMode: Bool = stateSys.IsDriftMode();
-        this.Cb2079AddText(root, stateSys.GetSlotDisplayName(sel) + "  |  DRIVE MODE PRESETS & ECU HANDLING", 380.0, 108.0, 19, yellow);
-        this.Cb2079AddButton(root, "[CARBON DRIFT] (DRIFT +3 / AERO -1)", 380.0, 142.0, 424.0, 40.0, driftMode ? activeBg : btnBg, driftMode ? cyan : white, 20, sel, 1);
-        if driftMode { this.Cb2079AddOutline(root, 380.0, 142.0, 424.0, 40.0, 3.0, cyan); }
-        this.Cb2079AddButton(root, "[APEX GRIP] (DRIFT -3 / AERO +2)", 826.0, 142.0, 424.0, 40.0, !driftMode ? activeBg : btnBg, !driftMode ? cyan : white, 20, sel, 0);
-        if !driftMode { this.Cb2079AddOutline(root, 826.0, 142.0, 424.0, 40.0, 3.0, cyan); }
-
         let tDrift: Int32 = stateSys.GetSlotHandlingSlider(sel, 0);
         let tAero: Int32 = stateSys.GetSlotHandlingSlider(sel, 2);
+        let isDriftPreset: Bool = (tDrift == 3 && tAero == -1);
+        let isGripPreset: Bool = (tDrift == -3 && tAero == 2);
+
+        this.Cb2079AddText(root, stateSys.GetSlotDisplayName(sel) + "  |  DRIVE MODE PRESETS & ECU HANDLING", 380.0, 108.0, 19, yellow);
+        this.Cb2079AddButton(root, "[CARBON DRIFT] (DRIFT +3 / AERO -1)", 380.0, 142.0, 424.0, 40.0, isDriftPreset ? activeBg : btnBg, isDriftPreset ? cyan : white, 20, sel, 1);
+        if isDriftPreset { this.Cb2079AddOutline(root, 380.0, 142.0, 424.0, 40.0, 3.0, cyan); }
+        this.Cb2079AddButton(root, "[APEX GRIP] (DRIFT -3 / AERO +2)", 826.0, 142.0, 424.0, 40.0, isGripPreset ? activeBg : btnBg, isGripPreset ? cyan : white, 20, sel, 0);
+        if isGripPreset { this.Cb2079AddOutline(root, 826.0, 142.0, 424.0, 40.0, 3.0, cyan); }
 
         let engLvl: Int32 = stateSys.GetSlotModularPart(sel, 0);
         let trnLvl: Int32 = stateSys.GetSlotModularPart(sel, 1);
@@ -1100,7 +1101,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             break;
         case 31:
-            if data.paramA >= 1 && data.paramA <= 4 && IsDefined(garageSys) {
+            if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
                 let swVal: Int32 = Clamp(data.paramB, 0, 3);
                 garageSys.SetSlotTireSidewallPreset(data.paramA, swVal);
                 this.m_cb2079ToastMsg = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(swVal);

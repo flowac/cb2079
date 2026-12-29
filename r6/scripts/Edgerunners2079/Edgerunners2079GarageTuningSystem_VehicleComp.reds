@@ -803,6 +803,29 @@ public func Cb2079ApplyAeroPartsEx(
 }
 
 @addMethod(VehicleComponent)
+public func Cb2079SetCompMeshAppearance(compName: CName, appName: CName, toggleCycle: Bool) -> Bool {
+    let comp: wref<IPlacedComponent> = this.FindComponentByName(compName) as IPlacedComponent;
+    if !IsDefined(comp) {
+        return false;
+    }
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if !IsDefined(veh) {
+        return false;
+    }
+    let evt: ref<entAppearanceEvent> = new entAppearanceEvent();
+    evt.appearanceName = appName;
+    evt.componentName = compName;
+    if toggleCycle {
+        comp.Toggle(false);
+    }
+    veh.QueueEvent(evt);
+    if toggleCycle {
+        comp.Toggle(true);
+    }
+    return true;
+}
+
+@addMethod(VehicleComponent)
 public func Cb2079SetStockWheelsVisible(showRim: Bool, showTire: Bool) -> Int32 {
     let count: Int32 = 0;
     let rims: array<CName> = Edgerunners2079StockWheelCatalog.GetVanillaRimNames();
@@ -859,46 +882,51 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
             effSw = 0;
         }
     }
+    // Strict matched-size pair resolution (Path B): effWs resolves to 1 (sm) or 2 (lg) ONLY when BOTH
+    // the active rim family AND active tire family have matched sm/lg components on this entity.
+    // Custom rims (effRs >= 1) are unified 1.00x std -> clamp effWs = 0 so 1.00x tires and 0.85x/1.12x rims never mix!
     let effWs: Int32 = ws;
-    if effWs == 1 {
-        if !IsDefined(this.FindComponentByName(n"cb2079_wheel_sm_fl") as IPlacedComponent) || !IsDefined(this.FindComponentByName(n"cb2079_tire_sm_fl") as IPlacedComponent) {
-            effWs = 0;
+    if effRs >= 1 {
+        effWs = 0;
+    } else if effWs == 1 || effWs == 2 {
+        let wsTagCk: String = effWs == 1 ? "sm" : "lg";
+        let hasRimSz: Bool = IsDefined(this.FindComponentByName(StringToName("cb2079_wheel_" + wsTagCk + "_fl")) as IPlacedComponent);
+        let hasTireSz: Bool = false;
+        if effSw == 0 {
+            hasTireSz = IsDefined(this.FindComponentByName(StringToName("cb2079_tire_" + wsTagCk + "_fl")) as IPlacedComponent);
+        } else {
+            let swTagCk: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
+            hasTireSz = IsDefined(this.FindComponentByName(StringToName("cb2079_tsw_" + swTagCk + "_" + wsTagCk + "_fl")) as IPlacedComponent);
         }
-    } else if effWs == 2 {
-        if !IsDefined(this.FindComponentByName(n"cb2079_wheel_lg_fl") as IPlacedComponent) || !IsDefined(this.FindComponentByName(n"cb2079_tire_lg_fl") as IPlacedComponent) {
+        if !hasRimSz || !hasTireSz {
             effWs = 0;
         }
     }
     let kitStockWheelOn: Bool = effRs == 0 && effWs == 0;
     let kitSmWheelOn: Bool = effRs == 0 && effWs == 1;
     let kitLgWheelOn: Bool = effRs == 0 && effWs == 2;
-    // Bead parity: custom rims (effRs >= 1) are unified 1.00x std diameter -> pair with 1.00x stock tire when effSw == 0
-    // so tire bead never gaps or clips through the rim barrel regardless of effWs!
-    let stockTireOn: Bool = (effSw == 0) && (effWs == 0 || effRs >= 1);
-    let smStockTireOn: Bool = (effSw == 0) && (effRs == 0) && (effWs == 1);
-    let lgStockTireOn: Bool = (effSw == 0) && (effRs == 0) && (effWs == 2);
+    let stockTireOn: Bool = (effSw == 0) && (effWs == 0);
+    let smStockTireOn: Bool = (effSw == 0) && (effWs == 1);
+    let lgStockTireOn: Bool = (effSw == 0) && (effWs == 2);
     let count: Int32 = 0;
 
     // 1. Universal ground-truth stock rim & tire/shadow hiding across ALL 98 cars & 4 beaters (4w & 6w _b axles)
     count += this.Cb2079SetStockWheelsVisible(kitStockWheelOn, stockTireOn);
 
-    // 2. Toggle scaled kit wheels (Style 0) & scaled normal tires (Sidewall 0 & Style 0) across 4w & 6w (_b) axles
+    // 2. Toggle scaled kit wheels (Style 0) & scaled normal tires (Sidewall 0 & Style 0) across 4w & 6w-front (flb/frb) axles
+    // (8w rear-tandem trucks budget-drop TIER-1w under the <= 230 comp cap, so blb/brb clones are never emitted.)
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_fl", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_fr", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_bl", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_br", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_flb", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_frb", kitSmWheelOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_blb", kitSmWheelOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_brb", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_fl", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_fr", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_bl", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_br", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_flb", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_frb", smStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_blb", smStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_brb", smStockTireOn);
 
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_fl", kitLgWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_fr", kitLgWheelOn);
@@ -906,18 +934,14 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_br", kitLgWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_flb", kitLgWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_frb", kitLgWheelOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_blb", kitLgWheelOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_brb", kitLgWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_fl", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_fr", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_bl", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_br", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_flb", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_frb", lgStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_blb", lgStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_brb", lgStockTireOn);
 
-    // 3. Toggle orthogonal Wheel Styles 1..8 (unified std across all 96 cars & beaters; keeps entity <= 235 comps)
+    // 3. Toggle orthogonal Wheel Styles 1..8 (unified std across all 98 cars & beaters; keeps entity <= 230 comps)
     let r: Int32 = 1;
     while r <= 8 {
         let on: Bool = (effRs == r);
@@ -933,20 +957,42 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
         r += 1;
     }
 
-    // 4. Toggle orthogonal custom Tire Sidewalls (thin/thick/knob, unified std across all 98 cars & beaters)
+    // 4. Toggle orthogonal custom Tire Sidewalls (thin/thick/knob) across matched std / sm / lg sizes
     let sIdx: Int32 = 1;
     while sIdx <= 3 {
         let swTag: String = sIdx == 1 ? "thin" : (sIdx == 2 ? "thick" : "knob");
-        let onSw: Bool = (effSw == sIdx);
-        let pfxSw: String = "cb2079_tsw_" + swTag + "_std_";
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "fl"), onSw);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "fr"), onSw);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "bl"), onSw);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "br"), onSw);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "flb"), onSw);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "frb"), onSw);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "blb"), onSw);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "brb"), onSw);
+        let onStd: Bool = (effSw == sIdx) && (effWs == 0);
+        let onSm: Bool = (effSw == sIdx) && (effWs == 1);
+        let onLg: Bool = (effSw == sIdx) && (effWs == 2);
+        let pfxStd: String = "cb2079_tsw_" + swTag + "_std_";
+        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + "fl"), onStd);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + "fr"), onStd);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + "bl"), onStd);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + "br"), onStd);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + "flb"), onStd);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + "frb"), onStd);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + "blb"), onStd);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + "brb"), onStd);
+
+        let pfxSm: String = "cb2079_tsw_" + swTag + "_sm_";
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + "fl"), onSm);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + "fr"), onSm);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + "bl"), onSm);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + "br"), onSm);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + "flb"), onSm);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + "frb"), onSm);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + "blb"), onSm);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + "brb"), onSm);
+
+        let pfxLg: String = "cb2079_tsw_" + swTag + "_lg_";
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + "fl"), onLg);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + "fr"), onLg);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + "bl"), onLg);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + "br"), onLg);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + "flb"), onLg);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + "frb"), onLg);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + "blb"), onLg);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + "brb"), onLg);
         sIdx += 1;
     }
 

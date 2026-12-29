@@ -651,7 +651,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if qs.GetFact(Cb2079Facts.Initialized()) <= 0 {
             qs.SetFact(Cb2079Facts.Initialized(), 1);
             qs.SetFact(Cb2079Facts.BlacklistRank(), 10);
-            qs.SetFact(Cb2079Facts.DriftMode(), 1);
+            qs.SetFact(Cb2079Facts.DriftMode(), 0);
             qs.SetFact(n"vvc_visual_customization_for_all_vehicles", 1);
         } else {
             if qs.GetFact(n"vvc_visual_customization_for_all_vehicles") <= 0 {

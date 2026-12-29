@@ -85,6 +85,14 @@ cb2079_tsw_thick_std_bl
 cb2079_tsw_thick_std_br
 cb2079_tsw_thick_std_fl
 cb2079_tsw_thick_std_fr
+cb2079_tsw_thin_lg_bl
+cb2079_tsw_thin_lg_br
+cb2079_tsw_thin_lg_fl
+cb2079_tsw_thin_lg_fr
+cb2079_tsw_thin_sm_bl
+cb2079_tsw_thin_sm_br
+cb2079_tsw_thin_sm_fl
+cb2079_tsw_thin_sm_fr
 cb2079_tsw_thin_std_bl
 cb2079_tsw_thin_std_br
 cb2079_tsw_thin_std_fl

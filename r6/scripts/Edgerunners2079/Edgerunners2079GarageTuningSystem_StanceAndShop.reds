@@ -164,29 +164,42 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
                 effRs = 0;
             }
         }
-        let hasCustomTsw: Bool = false;
-        if targetSw >= 1 && targetSw <= 3 {
-            let tswCkTag: String = targetSw == 1 ? "thin" : (targetSw == 2 ? "thick" : "knob");
-            hasCustomTsw = IsDefined(veh.FindComponentByName(StringToName("cb2079_tsw_" + tswCkTag + "_std_fl")) as IPlacedComponent);
+        let effSw: Int32 = targetSw;
+        if effSw >= 1 && effSw <= 3 {
+            let tswCkTag: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
+            if !IsDefined(veh.FindComponentByName(StringToName("cb2079_tsw_" + tswCkTag + "_std_fl")) as IPlacedComponent) {
+                effSw = 0;
+            }
+        } else {
+            effSw = 0;
         }
-        let hasScaledKitWheels: Bool = false;
-        if targetWs == 1 {
-            hasScaledKitWheels = IsDefined(veh.FindComponentByName(n"cb2079_wheel_sm_fl") as IPlacedComponent) && IsDefined(veh.FindComponentByName(n"cb2079_tire_sm_fl") as IPlacedComponent);
-        } else if targetWs == 2 {
-            hasScaledKitWheels = IsDefined(veh.FindComponentByName(n"cb2079_wheel_lg_fl") as IPlacedComponent) && IsDefined(veh.FindComponentByName(n"cb2079_tire_lg_fl") as IPlacedComponent);
+        // Mirror Path B strict matched-size resolution from Cb2079ApplyWheelAndSidewallEx
+        let effWs: Int32 = targetWs;
+        if effRs >= 1 {
+            effWs = 0;
+        } else if effWs == 1 || effWs == 2 {
+            let wsTagCk: String = effWs == 1 ? "sm" : "lg";
+            let hasRimSz: Bool = IsDefined(veh.FindComponentByName(StringToName("cb2079_wheel_" + wsTagCk + "_fl")) as IPlacedComponent);
+            let hasTireSz: Bool = false;
+            if effSw == 0 {
+                hasTireSz = IsDefined(veh.FindComponentByName(StringToName("cb2079_tire_" + wsTagCk + "_fl")) as IPlacedComponent);
+            } else {
+                let swTagCk: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
+                hasTireSz = IsDefined(veh.FindComponentByName(StringToName("cb2079_tsw_" + swTagCk + "_" + wsTagCk + "_fl")) as IPlacedComponent);
+            }
+            if !hasRimSz || !hasTireSz {
+                effWs = 0;
+            }
         }
+        let wsMul: Float = effWs == 1 ? 0.85 : (effWs == 2 ? 1.12 : 1.0);
         let rimScF: Float = metric.rimScaleFront > 0.10 ? metric.rimScaleFront : (rFrontM * 0.8378 / 0.2995);
         let rimScR: Float = metric.rimScaleRear > 0.10 ? metric.rimScaleRear : (rRearM * 0.8378 / 0.2995);
-        let rVisFront: Float = rFrontM;
-        let rVisRear: Float = rRearM;
-        if hasCustomTsw {
-            let tswRefR: Float = targetSw == 1 ? 0.3140 : (targetSw == 2 ? 0.3926 : 0.4850);
-            rVisFront = tswRefR * rimScF;
-            rVisRear = tswRefR * rimScR;
-        } else if targetSw == 0 && effRs == 0 && hasScaledKitWheels {
-            let wsMul: Float = targetWs == 1 ? 0.85 : 1.12;
-            rVisFront = wsMul * rFrontM;
-            rVisRear = wsMul * rRearM;
+        let rVisFront: Float = wsMul * rFrontM;
+        let rVisRear: Float = wsMul * rRearM;
+        if effSw >= 1 {
+            let tswRefR: Float = effSw == 1 ? 0.3140 : (effSw == 2 ? 0.3926 : 0.4850);
+            rVisFront = wsMul * tswRefR * rimScF;
+            rVisRear = wsMul * tswRefR * rimScR;
         }
         let spawnedClass: Int32 = (slot >= 1 && slot <= 4 && IsDefined(stateSys)) ? stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) : 0;
         let spawnedMul: Float = spawnedClass == 1 ? 0.85 : (spawnedClass == 2 ? 1.12 : (spawnedClass == 3 ? 1.32 : 1.0));

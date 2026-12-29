@@ -701,25 +701,29 @@ return function(register, shared)
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.mountedAt) < 0.7 then return "wait" end
-                    -- Give low-speed rolling start (~7.0 m/s = 15 mph) after brake fully released!
+                    -- Give low-speed rolling start (~7.0 m/s = 15 mph) at low Z+0.05 after brake fully released!
+                    v:TurnEngineOn(true)
                     v:ForceBrakesUntilStoppedOrFor(0.0)
                     local vp = v:GetWorldPosition()
                     local vf = v:GetWorldForward()
                     local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
                     local evt = PhysicalImpulseEvent.new()
                     evt.radius = 1.5
-                    evt.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.35)
-                    evt.worldImpulse = Vector3.new(vf.x * 7.0 * mass, vf.y * 7.0 * mass, 0.0)
+                    evt.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.05)
+                    evt.worldImpulse = Vector3.new(vf.x * 7.5 * mass, vf.y * 7.5 * mass, 0.0)
                     v:QueueEvent(evt)
                     ctx.data.wStartX = vp.x
                     ctx.data.wStartY = vp.y
                     ctx.data.maxPitch = 0.0
                     ctx.data.camberWiped = false
+                    ctx.data.holdPts = {}
+                    ctx.data.settlePts = {}
+                    ctx.data.lastSampT = -1.0
                     driftSys:EnsureTickLoopStarted()
                     driftSys:SetNitrousChargeForTest(100.0)
                     ctx.data.nosEngaged = false
                     ctx.data.rollT = ctx.stepElapsed
-                    return "done", "Mounted Hella (-15/-20 camber) rolling for real NOS wheelie"
+                    return "done", "Mounted Hella (-15/-20 camber) rolling for smooth <= 20 deg NOS wheelie"
                 end
             },
             {
@@ -733,19 +737,27 @@ return function(register, shared)
                     if not ctx.data.nosEngaged then
                         local vel = v:GetLinearVelocity()
                         local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
-                        if spd >= 2.0 or ctx.stepElapsed >= 0.35 then
+                        if spd >= 2.5 or ctx.stepElapsed >= 0.35 then
                             ctx.data.nosEngaged = true
+                            ctx.data.holdT0 = ctx.stepElapsed
                             driftSys:SetNosHoldForTest(true)
                         end
                     end
                     local vf = v:GetWorldForward()
                     local pitch = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
                     if pitch > ctx.data.maxPitch then ctx.data.maxPitch = pitch end
+                    if ctx.data.nosEngaged then
+                        local ht = ctx.stepElapsed - (ctx.data.holdT0 or 0.0)
+                        if (ht - (ctx.data.lastSampT or -1.0)) >= 0.04 then
+                            ctx.data.lastSampT = ht
+                            table.insert(ctx.data.holdPts, { t = ht, p = pitch })
+                        end
+                    end
                     -- Check persisted camber never wiped
                     if garageSys:GetTuneFrontCamber(v, 3) ~= -15 or garageSys:GetTuneRearCamber(v, 3) ~= -20 then
                         ctx.data.camberWiped = true
                     end
-                    if ctx.stepElapsed >= 1.15 or (pitch >= 21.0 and ctx.stepElapsed >= 0.30) then
+                    if ctx.stepElapsed >= 1.25 or (pitch >= 16.5 and ctx.stepElapsed >= 0.55) then
                         local vp = v:GetWorldPosition()
                         local dist = math.sqrt((vp.x - ctx.data.wStartX)^2 + (vp.y - ctx.data.wStartY)^2)
                         ctx.data.midDist = dist
@@ -757,7 +769,7 @@ return function(register, shared)
             helpers.requestScreenshotStep(name, "probe_wheelie_hella_side_20_30", { requireCapture = true }),
             {
                 name = "verify_wheelie_bounds_and_camber_preserved",
-                timeoutSec = 6.0,
+                timeoutSec = 8.0,
                 fn = function(ctx, _)
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
@@ -767,13 +779,47 @@ return function(register, shared)
                     local vf = v:GetWorldForward()
                     local pitch = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
                     if pitch > ctx.data.maxPitch then ctx.data.maxPitch = pitch end
-                    if ctx.stepElapsed < 0.9 then return "wait" end
-                    driftSys:SetNosHoldForTest(false)
+                    if not ctx.data.nosReleased then
+                        if (ctx.stepElapsed - (ctx.data.lastHold2T or -1.0)) >= 0.04 then
+                            ctx.data.lastHold2T = ctx.stepElapsed
+                            table.insert(ctx.data.holdPts, { t = 1.2 + ctx.stepElapsed, p = pitch })
+                        end
+                        if ctx.stepElapsed < 0.75 then return "wait" end
+                        ctx.data.nosReleased = true
+                        ctx.data.relT = ctx.stepElapsed
+                        driftSys:SetNosHoldForTest(false)
+                        ctx.data.activeOnRel = driftSys:IsNosWheelieActive()
+                        ctx.data.settlingOnRel = driftSys:IsNosWheelieSettling()
+                        ctx.data.lastSetT = -1.0
+                        return "wait"
+                    end
+                    local stT = ctx.stepElapsed - ctx.data.relT
+                    if (stT - (ctx.data.lastSetT or -1.0)) >= 0.04 then
+                        ctx.data.lastSetT = stT
+                        table.insert(ctx.data.settlePts, { t = stT, p = pitch })
+                    end
+                    if stT < 1.45 then return "wait" end
+                    driftSys:StopNosWheelie()
                     v:ForceBrakesUntilStoppedOrFor(10.0)
                     local vp = v:GetWorldPosition()
                     local dist = math.sqrt((vp.x - ctx.data.wStartX)^2 + (vp.y - ctx.data.wStartY)^2)
-                    if ctx.data.maxPitch < 20.0 or ctx.data.maxPitch > 36.0 then
-                        return "abort", string.format("Wheelie maxPitch %.1f deg outside [20, 36]!", ctx.data.maxPitch)
+                    -- Analyze post-touchdown settle rebound
+                    local touched, minAfter2, maxRebound = false, 999.0, 0.0
+                    for _, pt in ipairs(ctx.data.settlePts or {}) do
+                        if not touched and pt.p <= 2.0 then touched = true; minAfter2 = pt.p end
+                        if touched then
+                            if pt.p < minAfter2 then minAfter2 = pt.p end
+                            if (pt.p - minAfter2) > maxRebound then maxRebound = pt.p - minAfter2 end
+                        end
+                    end
+                    if ctx.data.activeOnRel then
+                        return "abort", "IsNosWheelieActive() stayed true after NOS release (breaks zero-burst contract)!"
+                    end
+                    if ctx.data.maxPitch < 14.0 or ctx.data.maxPitch > 22.0 then
+                        return "abort", string.format("Wheelie maxPitch %.1f deg outside smooth [14.0, 22.0] bounds!", ctx.data.maxPitch)
+                    end
+                    if maxRebound > 3.5 then
+                        return "abort", string.format("Wheelie post-touchdown rebound %.1f deg > 3.5 deg!", maxRebound)
                     end
                     if dist < 8.0 then
                         return "abort", string.format("Wheelie forward distance %.1fm too short!", dist)
@@ -802,7 +848,7 @@ return function(register, shared)
                     local cy = vp.y - vf.y * 3.8 + vr.y * 2.2
                     local yawDeg = math.deg(math.atan2(-(vp.x - cx), vp.y - cy))
                     Game.GetTeleportationFacility():Teleport(pl, Vector4.new(cx, cy, vp.z + 0.35, 1.0), EulerAngles.new(0.0, 0.0, yawDeg))
-                    return "done", string.format("Hella wheelie PASS: maxPitch=%.1f deg dist=%.1fm camber=(-15/-20) intact", ctx.data.maxPitch, dist)
+                    return "done", string.format("Hella smooth wheelie PASS: maxPitch=%.1f deg actRel=%s setRel=%s reb=%.1f deg dist=%.1fm camber=(-15/-20) intact", ctx.data.maxPitch, tostring(ctx.data.activeOnRel), tostring(ctx.data.settlingOnRel), maxRebound, dist)
                 end
             },
             { name = "settle_camber_shot", timeoutSec = 3.0, fn = function(ctx, _) return ctx.stepElapsed >= 0.5 and "done" or "wait" end },

@@ -369,13 +369,17 @@ return function(register, shared)
                     if stateSys:AdjustSlotHandlingSlider(1, 1, 3) ~= 0 or stateSys:GetSlotHandlingSlider(1, 1) ~= 0 then
                         return "abort", "sliderId=1 must be a no-op returning 0!"
                     end
-                    -- 2. Verify Drive Mode presets visibly move handling sliders:
-                    --    CARBON DRIFT -> Drift +3, Aero -1; APEX GRIP -> Drift -3, Aero +2
-                    if not uiSys:InvokeEcuAction(3, 1, 0) or stateSys:GetSlotHandlingSlider(1, 0) ~= 3 or stateSys:GetSlotHandlingSlider(1, 2) ~= -1 then
-                        return "abort", string.format("CARBON DRIFT preset failed: drift=%d aero=%d", stateSys:GetSlotHandlingSlider(1, 0), stateSys:GetSlotHandlingSlider(1, 2))
+                    -- 1b. Verify neither preset is highlighted at default (0 / 0)
+                    if uiSys:GetEcuHighlightedPreset() ~= 0 then
+                        return "abort", string.format("Default (0/0) must highlight neither preset (got %d)!", uiSys:GetEcuHighlightedPreset())
                     end
-                    if not uiSys:InvokeEcuAction(3, 2, 0) or stateSys:GetSlotHandlingSlider(1, 0) ~= -3 or stateSys:GetSlotHandlingSlider(1, 2) ~= 2 then
-                        return "abort", string.format("APEX GRIP preset failed: drift=%d aero=%d", stateSys:GetSlotHandlingSlider(1, 0), stateSys:GetSlotHandlingSlider(1, 2))
+                    -- 2. Verify Drive Mode presets visibly move handling sliders & update highlight truthfully:
+                    --    CARBON DRIFT -> Drift +3, Aero -1 (hl=1); APEX GRIP -> Drift -3, Aero +2 (hl=2)
+                    if not uiSys:InvokeEcuAction(3, 1, 0) or stateSys:GetSlotHandlingSlider(1, 0) ~= 3 or stateSys:GetSlotHandlingSlider(1, 2) ~= -1 or uiSys:GetEcuHighlightedPreset() ~= 1 then
+                        return "abort", string.format("CARBON DRIFT preset failed: drift=%d aero=%d hl=%d", stateSys:GetSlotHandlingSlider(1, 0), stateSys:GetSlotHandlingSlider(1, 2), uiSys:GetEcuHighlightedPreset())
+                    end
+                    if not uiSys:InvokeEcuAction(3, 2, 0) or stateSys:GetSlotHandlingSlider(1, 0) ~= -3 or stateSys:GetSlotHandlingSlider(1, 2) ~= 2 or uiSys:GetEcuHighlightedPreset() ~= 2 then
+                        return "abort", string.format("APEX GRIP preset failed: drift=%d aero=%d hl=%d", stateSys:GetSlotHandlingSlider(1, 0), stateSys:GetSlotHandlingSlider(1, 2), uiSys:GetEcuHighlightedPreset())
                     end
                     -- 3. Switch to Tab 2 (Live Visuals) and open Paint 3x3 RGB Swatch Grid Popup (popup=1)
                     if not uiSys:InvokeEcuAction(1, 2, 0) or uiSys:GetEcuActiveTab() ~= 2 then

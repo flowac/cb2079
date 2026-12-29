@@ -45,7 +45,11 @@ Scenarios.catalog = {
     "probe_fitment_xform_api_check",
     "probe_fitment_transform_dump",
     "probe_spinner_lineup_maimai_type66",
-    "probe_wheel_fitment_closeup"
+    "probe_wheel_fitment_closeup",
+    "probe_phase0_ent_appearance_size",
+    "probe_ws1_ecu_presets_3tier",
+    "probe_ws3_wheelie_sweep",
+    "probe_wheel_combo_garbage_truck"
 }
 
 Scenarios.isDestructive = {
@@ -89,7 +93,11 @@ Scenarios.isDestructive = {
     probe_fitment_xform_api_check = true,
     probe_fitment_transform_dump = true,
     probe_spinner_lineup_maimai_type66 = true,
-    probe_wheel_fitment_closeup = true
+    probe_wheel_fitment_closeup = true,
+    probe_phase0_ent_appearance_size = true,
+    probe_ws1_ecu_presets_3tier = true,
+    probe_ws3_wheelie_sweep = true,
+    probe_wheel_combo_garbage_truck = true
 }
 
 Scenarios.metadata = {
@@ -132,7 +140,11 @@ Scenarios.metadata = {
     probe_fitment_xform_api_check = { desc = "Tier 3 Step 3a: 1-feature Patch 2.51 CET 1.39 transform/slot/raycast API feasibility probe on 1 settled vehicle (zero screenshots)" },
     probe_fitment_transform_dump = { desc = "Tier 3 Step 3b: Warm numeric transform dump across 8 representative chassis (wheel hubs, resting ride height, attached custom parts, zero screenshots)" },
     probe_spinner_lineup_maimai_type66 = { desc = "Focused early-2000s spinner lineup probe on MaiMai (Slot 1) and Type-66 Javelina (Slot 15): real ECU Tab 1 action 41 across moderate & fat styles, 4-corner binding, 60Hz flywheel rad advance, and zoomed daylight close-up screenshots" },
-    probe_wheel_fitment_closeup = { desc = "Focused HUD-free zoomed wheel close-up probe (>=40% wheel framing) on Type-66 Javelina (FL & BL DUB spinner + stock knobby tire), MaiMai (FL DUB spinner), and Galena (BL Cyber spinner + stock & thick sidewall ground contact)" }
+    probe_wheel_fitment_closeup = { desc = "Focused HUD-free zoomed wheel close-up probe (>=40% wheel framing) on Type-66 Javelina (FL & BL DUB spinner + stock knobby tire), MaiMai (FL DUB spinner), and Galena (BL Cyber spinner + stock & thick sidewall ground contact)" },
+    probe_phase0_ent_appearance_size = { desc = "WS2 Phase 0: 1-mesh warm GITL feasibility probe for live entAppearanceEvent default/sm/lg swap on Beater Hella (.app) and kaukaz_bratsk (resource: patch:)" },
+    probe_ws1_ecu_presets_3tier = { desc = "WS1 Focused Probe: Verify ECU Drift/Grip preset slider updates & slider-truthful highlights across all 3 tiers (Slot 1 beater, Slot 17..63 dynamic player pool, and slot < 0 street car)" },
+    probe_ws3_wheelie_sweep = { desc = "WS3 Focused Probe: Single-boot multi-parameter NOS wheelie sweep across Hella (RWD), Javelina (Slot 15 AWD), and MaiMai (short-wheelbase RWD) logging full pitch(t) time-series & smoothness metrics" },
+    probe_wheel_combo_garbage_truck = { desc = "WS2 Focused Probe: HUD-free (>= 40% framing) wheel-combo close-ups & matched-size component assertions on kaukaz_bratsk_dumpster, kaukaz_zeya_full, and Beater Hella" }
 }
 
 local function assertTrue(cond, msg)
@@ -157,7 +169,8 @@ local SUBMODULES = {
     "nos_and_stance_probes",
     "rg_ecu_and_driving",
     "rg_race_pursuit_cyberware",
-    "fitment_probes"
+    "fitment_probes",
+    "wheel_combo_probes"
 }
 
 local BUILDERS = {}

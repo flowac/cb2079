@@ -459,12 +459,12 @@ def cmd_allcars_emit(args):
         dep_set = set()
         c_idx = 1
 
-        def add_mesh(c_name, m_path, s_name, pos_m, yaw_d, sc_xyz, pos_bits_ov=None, quat_ov=None):
+        def add_mesh(c_name, m_path, s_name, pos_m, yaw_d, sc_xyz, pos_bits_ov=None, quat_ov=None, mesh_app="default"):
             nonlocal cruid_counter, next_h, c_idx
             cruid_counter += 1
             cid = str(cruid_counter)
             comp, chunk, next_h = make_ent_mesh_pair(
-                mesh_tpl_comp, mesh_tpl_chunk, c_name, m_path, "default", s_name, cid, next_h,
+                mesh_tpl_comp, mesh_tpl_chunk, c_name, m_path, mesh_app, s_name, cid, next_h,
                 is_enabled=0, pos_meters=pos_m, yaw_deg=yaw_d, scale_xyz=sc_xyz,
                 pos_bits_override=pos_bits_ov, quat_override=quat_ov,
             )
@@ -537,18 +537,24 @@ def cmd_allcars_emit(args):
         xmas_l_pos = [0.0, round(lip_pos[1] - 0.18, 3), round(lip_pos[2] + 0.25, 3)]
         add_light("cb2079_xmas_light", xmas_l_pos, 2.8, 20, (255, 210, 140))
 
-        # TIER-1o: Budget-gated 8 guardrail & CLK overlays
-        if (max_app + len(comps) + 8) <= 230:
-            add_mesh("cb2079_weld_rail_f", "base\\vehicles\\cb2079\\aero\\cb2079_weld_rail_f.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
-            add_mesh("cb2079_xmas_rail_f_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_f_a.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
-            add_mesh("cb2079_xmas_rail_f_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_f_b.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
-            add_mesh("cb2079_weld_rail_r", "base\\vehicles\\cb2079\\aero\\cb2079_weld_rail_r.mesh", "Base", wing_pos, 0.0, rail_rear_scale)
-            add_mesh("cb2079_xmas_rail_r_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_r_a.mesh", "Base", wing_pos, 0.0, rail_rear_scale)
-            add_mesh("cb2079_xmas_rail_r_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_r_b.mesh", "Base", wing_pos, 0.0, rail_rear_scale)
-            add_mesh("cb2079_xmas_clk_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_clk_a.mesh", "Base", wing_pos, 0.0, clk_scale)
-            add_mesh("cb2079_xmas_clk_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_clk_b.mesh", "Base", wing_pos, 0.0, clk_scale)
-        else:
-            print(f"  [TIER-1o OVERLAYS DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
+        def emit_tier1o_overlays():
+            if (max_app + len(comps) + 8) <= 230:
+                add_mesh("cb2079_weld_rail_f", "base\\vehicles\\cb2079\\aero\\cb2079_weld_rail_f.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
+                add_mesh("cb2079_xmas_rail_f_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_f_a.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
+                add_mesh("cb2079_xmas_rail_f_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_f_b.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
+                add_mesh("cb2079_weld_rail_r", "base\\vehicles\\cb2079\\aero\\cb2079_weld_rail_r.mesh", "Base", wing_pos, 0.0, rail_rear_scale)
+                add_mesh("cb2079_xmas_rail_r_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_r_a.mesh", "Base", wing_pos, 0.0, rail_rear_scale)
+                add_mesh("cb2079_xmas_rail_r_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_r_b.mesh", "Base", wing_pos, 0.0, rail_rear_scale)
+                add_mesh("cb2079_xmas_clk_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_clk_a.mesh", "Base", wing_pos, 0.0, clk_scale)
+                add_mesh("cb2079_xmas_clk_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_clk_b.mesh", "Base", wing_pos, 0.0, clk_scale)
+            else:
+                print(f"  [TIER-1o OVERLAYS DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
+
+        is_heavy_multi_axle = (is_6w_f or is_6w_r) and (not is_beater) and (stem not in hero_wrap_map)
+        # Keep 4w & hero priority unchanged (TIER-1o before wheels); defer TIER-1o on non-hero 6w/8w trucks
+        # so heavy utility trucks (kaukaz_bratsk 6w/8w, mahir_mt28_coach) prioritize TIER-1b + TIER-1w <= 230.
+        if not is_heavy_multi_axle:
+            emit_tier1o_overlays()
 
         # 2. ECU laptop + 6 lights + universal std wheels/sidewalls/spinners + wheel sizes on non-beaters
         if not is_beater:
@@ -655,20 +661,69 @@ def cmd_allcars_emit(args):
             else:
                 slotless_brake_patches.append(stem + "_patch.ent")
 
+            # TIER-1w: Donor-cloned cb2079_wheel_{sm,lg} & cb2079_tire_{sm,lg} (eliminates quartzPairScale mismatch!)
+            donor_wheels = cdata.get("wheels") or {}
+            donor_tires = cdata.get("tires") or {}
+
+            def pick_donor_part(dmap, tag):
+                if tag in dmap:
+                    return dmap[tag]
+                fb_order = {
+                    "fl": ("fr", "bl", "br"), "fr": ("fl", "br", "bl"),
+                    "bl": ("br", "fl", "fr"), "br": ("bl", "fr", "fl"),
+                    "flb": ("fl", "frb", "fr"), "frb": ("fr", "flb", "fl"),
+                    "blb": ("bl", "brb", "br"), "brb": ("br", "blb", "bl"),
+                }.get(tag, ("fl", "bl"))
+                for k in fb_order:
+                    if k in dmap:
+                        return dmap[k]
+                for v in dmap.values():
+                    return v
+                return None
+
             ws_add_count = 4 * len(wheel_corners)
+            has_tier1w = False
             if (max_app + len(comps) + ws_add_count) <= 230:
-                ws_rim = "base\\vehicles\\cb2079\\wheels\\wheel_01_te37.mesh"
-                ws_tire = "base\\vehicles\\standard\\v_standard2_archer_quartz\\entities\\meshes\\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
+                has_tier1w = True
                 for tag, slot, axk, sc, bits in wheel_corners:
-                    qp_sc, qp_bits = get_corner_qp_cfg(tag, axk, sc, bits)
-                    sm_sc = [round(qp_sc[0] * 0.85, 4), round(qp_sc[1] * 0.85, 4), round(qp_sc[2] * 0.85, 4)]
-                    lg_sc = [round(qp_sc[0] * 1.12, 4), round(qp_sc[1] * 1.12, 4), round(qp_sc[2] * 1.12, 4)]
-                    add_mesh(f"cb2079_wheel_sm_{tag}", ws_rim, slot, [0.0, 0.0, 0.0], 0.0, sm_sc, pos_bits_ov=qp_bits)
-                    add_mesh(f"cb2079_tire_sm_{tag}", ws_tire, slot, [0.0, 0.0, 0.0], 0.0, sm_sc, pos_bits_ov=qp_bits)
-                    add_mesh(f"cb2079_wheel_lg_{tag}", ws_rim, slot, [0.0, 0.0, 0.0], 0.0, lg_sc, pos_bits_ov=qp_bits)
-                    add_mesh(f"cb2079_tire_lg_{tag}", ws_tire, slot, [0.0, 0.0, 0.0], 0.0, lg_sc, pos_bits_ov=qp_bits)
+                    dw = pick_donor_part(donor_wheels, tag)
+                    dt = pick_donor_part(donor_tires, tag)
+                    for sz_tag, ws_mul in (("sm", 0.85), ("lg", 1.12)):
+                        if dw is not None:
+                            w_sc0 = dw.get("scale") or [1.0, 1.0, 1.0]
+                            w_sc = [round(float(w_sc0[0]), 5), round(float(w_sc0[1]) * ws_mul, 5), round(float(w_sc0[2]) * ws_mul, 5)]
+                            w_bits = [int(x) for x in (dw.get("bits") or [0, 0, 0])]
+                            w_ori = dw.get("ori")
+                            w_app = str(dw.get("app") or "default")
+                            add_mesh(f"cb2079_wheel_{sz_tag}_{tag}", dw["mesh"], slot, [0.0, 0.0, 0.0], 0.0, w_sc, pos_bits_ov=w_bits, quat_ov=w_ori, mesh_app=w_app)
+                        else:
+                            w_sc = [round(sc[0], 5), round(sc[1] * ws_mul, 5), round(sc[2] * ws_mul, 5)]
+                            add_mesh(f"cb2079_wheel_{sz_tag}_{tag}", "base\\vehicles\\cb2079\\wheels\\wheel_01_te37.mesh", slot, [0.0, 0.0, 0.0], 0.0, w_sc, pos_bits_ov=bits)
+                        if dt is not None:
+                            t_sc0 = dt.get("scale") or [1.0, 1.0, 1.0]
+                            t_sc = [round(float(t_sc0[0]), 5), round(float(t_sc0[1]) * ws_mul, 5), round(float(t_sc0[2]) * ws_mul, 5)]
+                            t_bits = [int(x) for x in (dt.get("bits") or [0, 0, 0])]
+                            t_ori = dt.get("ori")
+                            t_app = str(dt.get("app") or "default")
+                            add_mesh(f"cb2079_tire_{sz_tag}_{tag}", dt["mesh"], slot, [0.0, 0.0, 0.0], 0.0, t_sc, pos_bits_ov=t_bits, quat_ov=t_ori, mesh_app=t_app)
+                        else:
+                            t_sc = [round(sc[0], 5), round(sc[1] * ws_mul, 5), round(sc[2] * ws_mul, 5)]
+                            add_mesh(f"cb2079_tire_{sz_tag}_{tag}", "base\\vehicles\\cb2079\\wheels\\tire_01_ultrathin.mesh", slot, [0.0, 0.0, 0.0], 0.0, t_sc, pos_bits_ov=bits)
             else:
                 print(f"  [TIER-1w WHEEL-SIZE DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
+
+            # TIER-1tsw-sz (Path B): Per-sidewall budget-gated sm/lg custom tire sidewalls matching donor rim-ratio scale
+            if fit_wheels_no_spinners and has_tier1w:
+                tsw_sz_cost = 2 * len(wheel_corners)
+                for tm_tag, tm_mesh in TSW_MESHES:
+                    if (max_app + len(comps) + tsw_sz_cost) <= 230:
+                        for tag, slot, _axk, sc, bits in wheel_corners:
+                            for sz_tag, ws_mul in (("sm", 0.85), ("lg", 1.12)):
+                                t_sc = [round(sc[0], 5), round(sc[1] * ws_mul, 5), round(sc[2] * ws_mul, 5)]
+                                add_mesh(f"cb2079_tsw_{tm_tag}_{sz_tag}_{tag}", tm_mesh, slot, [0.0, 0.0, 0.0], 0.0, t_sc, pos_bits_ov=bits)
+
+            if is_heavy_multi_axle:
+                emit_tier1o_overlays()
 
         total_budget = max_app + len(comps)
         if total_budget > 230:
@@ -821,6 +876,9 @@ def cmd_allcars_verify(args):
         rail_scales = {}
         ghost_6w = 0
         spinner_style_ids = set()
+        has_t1b = False
+        has_t1w = False
+        tsw_sized = set()
         is_6w_f = bool((stem_6w.get(ent_stem) or {}).get("F", False))
         is_6w_r = bool((stem_6w.get(ent_stem) or {}).get("R", False))
 
@@ -856,6 +914,13 @@ def cmd_allcars_verify(args):
                 m_sp = re.match(r"^cb2079_spinner_(5|6|9|10|11|12)_std_fl$", cn)
                 if m_sp:
                     spinner_style_ids.add(int(m_sp.group(1)))
+                if cn == "cb2079_rim_1_std_fl":
+                    has_t1b = True
+                if cn == "cb2079_wheel_lg_fl":
+                    has_t1w = True
+                m_tsz = re.match(r"^cb2079_tsw_(thin|thick|knob)_lg_fl$", cn)
+                if m_tsz:
+                    tsw_sized.add(m_tsz.group(1))
                 if is_slotless:
                     pt = ch.get("parentTransform")
                     if isinstance(pt, dict) and isinstance(pt.get("Data"), dict):
@@ -881,6 +946,9 @@ def cmd_allcars_verify(args):
             "totalComps": total_comps,
             "ghost6wSpinners": ghost_6w,
             "spinnerStyles": len(spinner_style_ids),
+            "hasTier1b": has_t1b,
+            "hasTier1w": has_t1w,
+            "tswSizedTags": sorted(tsw_sized),
             "maxSpinnerAxialMismatchMm": sp_ax_mm,
             "maxSpinnerRadialMismatchMm": sp_rad_mm,
             "spinnerParityPairsChecked": sp_checked,
@@ -1014,14 +1082,29 @@ def get_crystalcoat_mat(mesh_json_path, slot_name, ensure_coat_layer_min=True):
     return mat
 
 
+def make_invisible_mat():
+    return {
+        "$type": "CMaterialInstance",
+        "audioTag": {"$type": "CName", "$storage": "string", "$value": "None"},
+        "baseMaterial": {"DepotPath": {"$type": "ResourcePath", "$storage": "string", "$value": "base\\fx\\_shaders\\invisible.mt"}, "Flags": "Default"},
+        "cookingPlatform": "PLATFORM_None",
+        "enableMask": 1,
+        "metadata": None,
+        "resourceVersion": 4,
+        "values": [],
+    }
+
+
 def patch_static_mesh_json(src_path, dst_path, app_name, slot_names, materials):
     if len(slot_names) != len(materials):
         raise RuntimeError(f"SlotNames ({len(slot_names)}) != Materials ({len(materials)}) for {dst_path}")
     mesh_obj = load_json(src_path)
     rc = mesh_obj["Data"]["RootChunk"]
     chunk_infos = rc["renderResourceBlob"]["Data"]["header"]["renderChunkInfos"]
-    if len(chunk_infos) != len(slot_names):
-        raise RuntimeError(f"Chunk count mismatch in '{src_path}': {len(chunk_infos)} vs expected {len(slot_names)}")
+    size_apps = (app_name, "sm", "lg")
+    is_multisize = (len(chunk_infos) == len(slot_names) * len(size_apps))
+    if not is_multisize and len(chunk_infos) != len(slot_names):
+        raise RuntimeError(f"Chunk count mismatch in '{src_path}': {len(chunk_infos)} vs expected {len(slot_names)} (or {len(slot_names) * len(size_apps)})")
 
     # CRITICAL PATCH 2.51 CRASH GUARD (prevents Cyberpunk2077.exe+0xDA3207 OOB crash!)
     rc["preloadLocalMaterialInstances"] = []
@@ -1029,7 +1112,7 @@ def patch_static_mesh_json(src_path, dst_path, app_name, slot_names, materials):
     rc["externalMaterials"] = []
 
     entries = []
-    chunk_mats = []
+    mat_list = [copy.deepcopy(m) for m in materials]
     for i, sname in enumerate(slot_names):
         entries.append({
             "$type": "CMeshMaterialEntry",
@@ -1037,15 +1120,49 @@ def patch_static_mesh_json(src_path, dst_path, app_name, slot_names, materials):
             "isLocalInstance": 1,
             "name": {"$type": "CName", "$storage": "string", "$value": sname},
         })
-        chunk_mats.append({"$type": "CName", "$storage": "string", "$value": sname})
 
-    rc["localMaterialBuffer"]["materials"] = [copy.deepcopy(m) for m in materials]
-    rc["materialEntries"] = entries
+    if is_multisize:
+        invis_name = "cb2079_invisible"
+        entries.append({
+            "$type": "CMeshMaterialEntry",
+            "index": len(mat_list),
+            "isLocalInstance": 1,
+            "name": {"$type": "CName", "$storage": "string", "$value": invis_name},
+        })
+        mat_list.append(make_invisible_mat())
+        rc["localMaterialBuffer"]["materials"] = mat_list
+        rc["materialEntries"] = entries
 
-    app0 = copy.deepcopy(rc["appearances"][0])
-    app0["Data"]["name"]["$value"] = app_name
-    app0["Data"]["chunkMaterials"] = chunk_mats
-    rc["appearances"] = [app0]
+        base_app = copy.deepcopy(rc["appearances"][0])
+        next_hid = find_max_handle_id(mesh_obj, 100) + 10
+        new_apps = []
+        k_slots = len(slot_names)
+        for a_idx, an in enumerate(size_apps):
+            ap = copy.deepcopy(base_app)
+            if a_idx > 0 and "HandleId" in ap:
+                next_hid += 1
+                ap["HandleId"] = str(next_hid)
+            ap["Data"]["name"]["$value"] = an
+            c_mats = []
+            for b_idx in range(len(size_apps)):
+                if b_idx == a_idx:
+                    for sname in slot_names:
+                        c_mats.append({"$type": "CName", "$storage": "string", "$value": sname})
+                else:
+                    for _ in range(k_slots):
+                        c_mats.append({"$type": "CName", "$storage": "string", "$value": invis_name})
+            ap["Data"]["chunkMaterials"] = c_mats
+            new_apps.append(ap)
+        rc["appearances"] = new_apps
+    else:
+        chunk_mats = [{"$type": "CName", "$storage": "string", "$value": sname} for sname in slot_names]
+        rc["localMaterialBuffer"]["materials"] = mat_list
+        rc["materialEntries"] = entries
+
+        app0 = copy.deepcopy(rc["appearances"][0])
+        app0["Data"]["name"]["$value"] = app_name
+        app0["Data"]["chunkMaterials"] = chunk_mats
+        rc["appearances"] = [app0]
 
     write_json(dst_path, mesh_obj, compact=True)
 
@@ -1305,10 +1422,10 @@ def build_beater_app_json(
             kept_comps.append(dc)
             kept_chunks.append(dch)
 
-    # Small & Large wheel/tire sets (preserving relative wheel-to-tire posX under mx scaling)
+    # Small & Large wheel/tire sets (pure radial YZ scaling around X -> 0.000 mm axial bead/lip drift!)
     corner_slot_map = {"fl": "wheel_front_left", "fr": "wheel_front_right", "bl": "wheel_back_left", "br": "wheel_back_right"}
     ws_idx = 0
-    for s_tag, mx, myz in (("sm", 0.95, 0.85), ("lg", 1.04, 1.12)):
+    for s_tag, mx, myz in (("sm", 1.00, 0.85), ("lg", 1.00, 1.12)):
         for ct in corner_tags:
             for pfx, cmap in (("wheel", captured_wheels), ("tire", captured_tires)):
                 if ct in cmap:
@@ -1434,6 +1551,23 @@ def build_beater_app_json(
             )
             kept_comps.append(lc)
             kept_chunks.append(lch)
+
+    # Path B budget-gated sm/lg custom sidewalls on beaters with <= 181 headroom (e.g., MaiMai & Galena)
+    tsw_sz_idx = 0
+    for tm_tag, tm_mesh in TSW_MESHES:
+        if (len(kept_comps) + 8) <= 181:
+            for sz_tag, ws_mul in (("sm", 0.85), ("lg", 1.12)):
+                for ct in corner_tags:
+                    tsw_sz_idx += 1
+                    c_sc = corner_wheel_scale[ct]
+                    sz_sc = [round(c_sc[0], 5), round(c_sc[1] * ws_mul, 5), round(c_sc[2] * ws_mul, 5)]
+                    tc, tch, next_hid = make_ent_mesh_pair(
+                        part_tpl_comp, part_tpl_chunk, f"cb2079_tsw_{tm_tag}_{sz_tag}_{ct}", tm_mesh, "default", corner_slot_map[ct],
+                        str(base_cruid + 950 + tsw_sz_idx), next_hid, is_enabled=0,
+                        scale_xyz=sz_sc, pos_bits_override=corner_wheel_bits[ct],
+                    )
+                    kept_comps.append(tc)
+                    kept_chunks.append(tch)
 
     rebuild_app_indices_and_write(app_obj, app_def, kept_comps, kept_chunks, vc_idx, disable_set, target_app_name, out_path)
 
@@ -2085,10 +2219,10 @@ def cmd_carmods_verify(args):
                             raise RuntimeError(f"LOD guard fail on {base_name}::{cn}")
                     if cn.startswith("cb2079_"):
                         rt_cnames.add(cn)
-                if not has_ecu or len(f_lgt) != 6 or len(f_dec) != 12 or len(f_sw) != 8 or len(f_st) != 8 or len(f_tsw) != 12 or len(f_rim) != 32 or len(f_sp) != 24:
+                if not has_ecu or len(f_lgt) != 6 or len(f_dec) != 12 or len(f_sw) != 8 or len(f_st) != 8 or len(f_tsw) < 12 or len(f_rim) != 32 or len(f_sp) != 24:
                     raise RuntimeError(
                         f"Beater app guard fail on {base_name}: ecu={has_ecu} lgt={len(f_lgt)}/6 dec={len(f_dec)}/12 "
-                        f"sw={len(f_sw)}/8 st={len(f_st)}/8 tsw={len(f_tsw)}/12 rim={len(f_rim)}/32 sp={len(f_sp)}/24"
+                        f"sw={len(f_sw)}/8 st={len(f_st)}/8 tsw={len(f_tsw)}/12+ rim={len(f_rim)}/32 sp={len(f_sp)}/24"
                     )
                 if len(comps) > 181:
                     raise RuntimeError(f"Combined beater budget guard fail on {base_name}: {len(comps)} > 181 (leaves < 49 for AllCars _patch.ent under <= 230!)")

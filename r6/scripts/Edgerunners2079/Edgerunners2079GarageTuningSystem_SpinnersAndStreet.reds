@@ -975,6 +975,12 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
         if slot >= 0 && slot <= 63 {
             let ok: Bool = sys.SetSlotWheelSizePreset(slot, wheelSize);
             if ok && IsDefined(veh) && !Equals(veh, sys.ResolveLiveVehicleForSlot(slot)) {
+                let stSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
+                let vcDirect: ref<VehicleComponent> = veh.GetVehicleComponent();
+                if IsDefined(stSys) && IsDefined(vcDirect) {
+                    vcDirect.Cb2079ApplyWheelAndSidewallEx(slot, stSys.GetSlotWheelSize(slot), stSys.GetSlotTireSidewall(slot), stSys.GetSlotRimStyle(slot), stSys.GetSlotSpinnerStyle(slot));
+                }
+                sys.ApplyDualStanceForVehicle(veh, slot);
                 sys.RepairFlatTiresOnVehicle(veh);
             }
             return ok;
@@ -1000,6 +1006,17 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
         if slot >= 0 && slot <= 63 {
             let ok: Bool = sys.SetSlotRimStyle(slot, rimStyle);
             if ok && IsDefined(veh) && !Equals(veh, sys.ResolveLiveVehicleForSlot(slot)) {
+                let stSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
+                let vcDirect: ref<VehicleComponent> = veh.GetVehicleComponent();
+                if IsDefined(stSys) && IsDefined(vcDirect) {
+                    let spNow: Int32 = stSys.GetSlotSpinnerStyle(slot);
+                    vcDirect.Cb2079ApplyWheelAndSidewallEx(slot, stSys.GetSlotWheelSize(slot), stSys.GetSlotTireSidewall(slot), stSys.GetSlotRimStyle(slot), spNow);
+                    if spNow > 0 && vcDirect.Cb2079HasSpinnerComponents() {
+                        sys.InvalidateSpinnerComponentCache();
+                        sys.EnsureSpinnerLoopForVehicle(veh);
+                    }
+                }
+                sys.ApplyDualStanceForVehicle(veh, slot);
                 sys.RepairFlatTiresOnVehicle(veh);
             }
             return ok;
@@ -1040,6 +1057,12 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
         if slot >= 0 && slot <= 63 {
             let ok: Bool = sys.SetSlotTireSidewallPreset(slot, sidewall);
             if ok && IsDefined(veh) && !Equals(veh, sys.ResolveLiveVehicleForSlot(slot)) {
+                let stSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
+                let vcDirect: ref<VehicleComponent> = veh.GetVehicleComponent();
+                if IsDefined(stSys) && IsDefined(vcDirect) {
+                    vcDirect.Cb2079ApplyWheelAndSidewallEx(slot, stSys.GetSlotWheelSize(slot), stSys.GetSlotTireSidewall(slot), stSys.GetSlotRimStyle(slot), stSys.GetSlotSpinnerStyle(slot));
+                }
+                sys.ApplyDualStanceForVehicle(veh, slot);
                 sys.RepairFlatTiresOnVehicle(veh);
             }
             return ok;

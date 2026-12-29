@@ -514,6 +514,8 @@ def _slim_chunk(ch):
         out["chunkMask"] = ch["chunkMask"]
     if "mesh" in ch:
         out["mesh"] = ch["mesh"]
+    if "meshAppearance" in ch:
+        out["meshAppearance"] = ch["meshAppearance"]
     if "visualScale" in ch:
         out["visualScale"] = ch["visualScale"]
     return out
@@ -1094,10 +1096,12 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
 
             ctag = SLOT_TO_CORNER.get(eff_slot_low)
             if ctag:
+                m_app = get_val(ch, "meshAppearance", "default") or "default"
                 if tag == "wheel" and ctag not in corner_wheel_info:
                     corner_wheel_info[ctag] = {
                         "comp": cn,
                         "mesh": m_norm,
+                        "app": m_app,
                         "glbKey": glb_key,
                         "bits": r_bits,
                         "pos": [round(r_pos[0], 6), round(r_pos[1], 6), round(r_pos[2], 6)],
@@ -1108,6 +1112,7 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
                     corner_tire_info[ctag] = {
                         "comp": cn,
                         "mesh": m_norm,
+                        "app": m_app,
                         "glbKey": glb_key,
                         "bits": r_bits,
                         "pos": [round(r_pos[0], 6), round(r_pos[1], 6), round(r_pos[2], 6)],

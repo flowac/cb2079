@@ -189,6 +189,27 @@ def finalize_tire_submesh(bm, name, mat, col, split_deg=42.0):
     return obj
 
 
+def make_multisize_submeshes(base_objs, col, size_scales=(("sm", 0.85), ("lg", 1.12))):
+    """
+    Build concentric pure-radial (1.0, syz, syz) clones of base_objs so a single .mesh
+    can carry 'default' (1.00x), 'sm' (0.85x), and 'lg' (1.12x) meshMeshAppearances
+    at +0 extra VehicleObject component cost and 0.000 mm axial X shift.
+    """
+    all_objs = list(base_objs)
+    for tag, syz in size_scales:
+        for src in base_objs:
+            me_copy = src.data.copy()
+            me_copy.name = f"{src.data.name}_{tag}"
+            for v in me_copy.vertices:
+                v.co.y *= syz
+                v.co.z *= syz
+            me_copy.update()
+            dup = bpy.data.objects.new(f"{src.name}_{tag}", me_copy)
+            col.objects.link(dup)
+            all_objs.append(dup)
+    return all_objs
+
+
 def export_submeshes_glb(sub_objs, out_path):
     """Export ordered submeshes as submesh_00_LOD_1..submesh_NN_LOD_1 with tangents."""
     orig = []
@@ -908,12 +929,13 @@ def main():
         col = bpy.data.collections.new(name)
         bpy.context.scene.collection.children.link(col)
         subs = fn(col, mat_tread, mat_side)
-        export_submeshes_glb(subs, os.path.join(glb_dir, f"{name}.glb"))
-        built_tires[name] = subs
 
-        # Verify outer radius matches target within +/-2.5 mm
+        # Verify outer radius matches target within +/-2.5 mm on base (1.00x) submeshes
         max_r = max(math.hypot(v.co.y, v.co.z) for o in subs for v in o.data.vertices)
         assert abs(max_r - r_sh) < 0.0025, f"{name}: outer radius {max_r:.4f} != {r_sh:.4f}"
+
+        export_submeshes_glb(subs, os.path.join(glb_dir, f"{name}.glb"))
+        built_tires[name] = subs
 
         # Build & export matched shadow cylinder
         sh_name = f"{name}_shadow"
