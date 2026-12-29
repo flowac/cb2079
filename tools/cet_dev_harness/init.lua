@@ -50,6 +50,10 @@ local rpc = {
     qaLastGameOptionsApplied = {},
     qaLastSweepPos = nil,
     qaSweepLastErr = nil,
+    qaPreventionDisabled = false,
+    qaPreventionWasDisabled = false,
+    qaClearedWantedCount = 0,
+    qaLastWantedClearClock = -999.0,
     splineRec = {
         active = false,
         routeName = "route_01",
@@ -418,6 +422,9 @@ local function buildLiveSnapshot()
     snap.qaClearedVehicles = rpc.qaClearedVehicles or 0
     snap.qaClearedPeds = rpc.qaClearedPeds or 0
     snap.qaProtectedCount = rpc.qaProtectedCount or 0
+    snap.qaPreventionDisabled = (rpc.qaPreventionDisabled == true)
+    snap.qaPreventionWasDisabled = (rpc.qaPreventionWasDisabled == true)
+    snap.qaClearedWantedCount = rpc.qaClearedWantedCount or 0
     if type(rpc.qaLastGameOptionsApplied) == "table" and #rpc.qaLastGameOptionsApplied > 0 then
         snap.qaGameOptionsApplied = rpc.qaLastGameOptionsApplied
     end
@@ -674,8 +681,59 @@ local function isProtectedQaVehicle(veh, vehKey, mountedKey, pss, garageTrackedK
     return (not okChk) or (protected == true)
 end
 
+local function resetQaSuppressionCounters()
+    rpc.qaProtectedEntities = {}; rpc.qaProtectedCount = 0; rpc.qaLastGameOptionsApplied = {}
+    rpc.qaTrafficWasSuppressed = false; rpc.qaTrafficSweeps = 0; rpc.qaClearedVehicles = 0; rpc.qaClearedPeds = 0
+    rpc.qaPreventionWasDisabled = false; rpc.qaClearedWantedCount = 0; rpc.qaLastWantedClearClock = -999.0; rpc.qaSweepLastErr = nil
+end
+
+local function setQaPreventionHold(disableHold)
+    if isPreGameNow() then
+        if not disableHold then rpc.qaPreventionDisabled = false end
+        return false
+    end
+    local ok, queued = pcall(function()
+        local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+        if not prevSys then return false end
+        local req = TogglePreventionSystem.new(); req.isActive = (not disableHold); req.sourceName = CName.new("cb2079_qa_suppress")
+        prevSys:QueueRequest(req); return true
+    end)
+    if disableHold then
+        if ok and queued then rpc.qaPreventionDisabled = true; rpc.qaPreventionWasDisabled = true end
+    else rpc.qaPreventionDisabled = false end
+    return (ok and queued == true)
+end
+
+local function clearQaWantedHeatIfActive(throttled)
+    if isPreGameNow() then return false end
+    local nowClk = os.clock()
+    if throttled and (nowClk - (rpc.qaLastWantedClearClock or -999.0)) < 1.0 then return false end
+    local prevSys, pursuitSys, heat, chasing, pursuitActive = nil, nil, 0, false, false
+    pcall(function()
+        prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+        if prevSys then heat = tonumber(prevSys:GetHeatStageAsInt()) or 0; chasing = (prevSys:IsChasingPlayer() == true) end
+    end)
+    pcall(function()
+        pursuitSys = getSystem("Edgerunners2079PursuitSystem")
+        if pursuitSys then pursuitActive = (pursuitSys:IsPursuitActive() == true) end
+    end)
+    if not (heat > 0 or chasing or pursuitActive) then return false end
+    rpc.qaLastWantedClearClock = nowClk
+    pcall(function()
+        if pursuitSys then pursuitSys:ClearWantedLevelForTest()
+        elseif prevSys then
+            local offR = TogglePreventionSystem.new(); offR.isActive = false; offR.sourceName = CName.new("cb2079_qa_heat_clear"); prevSys:QueueRequest(offR)
+            local onR = TogglePreventionSystem.new(); onR.isActive = true; onR.sourceName = CName.new("cb2079_qa_heat_clear"); prevSys:QueueRequest(onR)
+        end
+    end)
+    rpc.qaClearedWantedCount = (rpc.qaClearedWantedCount or 0) + 1
+    if rpc.qaTrafficSuppressed then setQaPreventionHold(true) end
+    return true
+end
+
 local function sweepQaAmbientTrafficAndCrowds()
     if isPreGameNow() or isInMenuNow() or rpc.inInitialLoading then return end
+    if rpc.qaTrafficSuppressed then clearQaWantedHeatIfActive(true); if not rpc.qaPreventionDisabled then setQaPreventionHold(true) end end
     local pl = Game.GetPlayer()
     if not pl then return end
     rpc.qaTrafficSweeps = (rpc.qaTrafficSweeps or 0) + 1
@@ -823,10 +881,10 @@ local function setTrafficSuppressedInternal(suppress)
             local pl, gms = Game.GetPlayer(), Game.GetGodModeSystem()
             if pl and gms then gms:AddGodMode(pl:GetEntityID(), gameGodModeType.Invulnerable, CName.new("cb2079_qa_suppress")) end
         end)
-        pcall(function()
-            local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
-            if prevSys then local req = TogglePreventionCrowdSpawns.new(); req.toggle = false; prevSys:QueueRequest(req) end
-        end)
+        if not isPreGameNow() then
+            clearQaWantedHeatIfActive(false); if not rpc.qaPreventionDisabled then setQaPreventionHold(true) end
+            pcall(function() local p = Game.GetScriptableSystemsContainer():Get("PreventionSystem"); if p then local r = TogglePreventionCrowdSpawns.new(); r.toggle = false; p:QueueRequest(r) end end)
+        end
         if (not wasActive) and GameOptions and GameOptions.Get and GameOptions.SetBool then
             rpc.qaSavedGameOptions = {}
             for _, cand in ipairs(QA_GAMEOPTION_CANDIDATES) do
@@ -841,19 +899,15 @@ local function setTrafficSuppressedInternal(suppress)
             end
         end
         sweepQaAmbientTrafficAndCrowds()
-    elseif wasActive then
-        pcall(function()
-            local pl, gms = Game.GetPlayer(), Game.GetGodModeSystem()
-            if pl and gms then gms:RemoveGodMode(pl:GetEntityID(), gameGodModeType.Invulnerable, CName.new("cb2079_qa_suppress")) end
-        end)
-        pcall(function()
-            local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
-            if prevSys then local req = TogglePreventionCrowdSpawns.new(); req.toggle = true; prevSys:QueueRequest(req) end
-        end)
+    elseif wasActive or rpc.qaPreventionDisabled then
+        if wasActive then pcall(function() local pl, gms = Game.GetPlayer(), Game.GetGodModeSystem(); if pl and gms then gms:RemoveGodMode(pl:GetEntityID(), gameGodModeType.Invulnerable, CName.new("cb2079_qa_suppress")) end end) end
+        if not isPreGameNow() then
+            clearQaWantedHeatIfActive(false); if rpc.qaPreventionDisabled then setQaPreventionHold(false) end
+            if wasActive then pcall(function() local p = Game.GetScriptableSystemsContainer():Get("PreventionSystem"); if p then local r = TogglePreventionCrowdSpawns.new(); r.toggle = true; p:QueueRequest(r) end end) end
+        end
+        rpc.qaPreventionDisabled = false
         if GameOptions and GameOptions.SetBool and type(rpc.qaSavedGameOptions) == "table" then
-            for _, saved in ipairs(rpc.qaSavedGameOptions) do
-                pcall(GameOptions.SetBool, saved.grp, saved.opt, saved.orig)
-            end
+            for _, saved in ipairs(rpc.qaSavedGameOptions) do pcall(GameOptions.SetBool, saved.grp, saved.opt, saved.orig) end
         end
         rpc.qaSavedGameOptions = {}
     end
@@ -876,7 +930,7 @@ local function cleanupActiveTaskState()
     if rpc.fppCameraDirty then
         pcall(resetFppCameraInternal)
     end
-    if rpc.qaTrafficSuppressed or (#(rpc.qaSavedGameOptions or {}) > 0) then
+    if rpc.qaTrafficSuppressed or rpc.qaPreventionDisabled or (#(rpc.qaSavedGameOptions or {}) > 0) then
         pcall(setTrafficSuppressedInternal, false)
     end
     rpc.qaProtectedEntities = {}
@@ -1407,14 +1461,7 @@ local function handleRpcCommand(cmd)
         end
         local scName = tostring(cmd.scenario or "")
         installExEntitySpawnerHook()
-        rpc.qaProtectedEntities = {}
-        rpc.qaProtectedCount = 0
-        rpc.qaLastGameOptionsApplied = {}
-        rpc.qaTrafficWasSuppressed = false
-        rpc.qaTrafficSweeps = 0
-        rpc.qaClearedVehicles = 0
-        rpc.qaClearedPeds = 0
-        rpc.qaSweepLastErr = nil
+        resetQaSuppressionCounters()
         local okBuild, steps, err = pcall(Scenarios.build, scName, makeHelpers(), cmd.params or {})
         if not okBuild then
             writeRpcResult(id, false, "scenarios.lua build error: " .. tostring(steps))
@@ -1698,9 +1745,14 @@ registerForEvent("onDraw", function()
             for _, scName in ipairs(Scenarios.catalog) do
                 if ImGui.Button("Run: " .. scName) then
                     if rpc.activeTask == nil then
+                        installExEntitySpawnerHook()
+                        resetQaSuppressionCounters()
                         local okB, steps = pcall(Scenarios.build, scName, makeHelpers(), {})
                         if okB and steps then
-                            startAsyncTask("imgui_" .. scName, scName, steps, 90.0)
+                            local started = startAsyncTask("imgui_" .. scName, scName, steps, 90.0)
+                            if started and shouldAutoSuppressTraffic(scName, nil) then
+                                pcall(setTrafficSuppressedInternal, true)
+                            end
                         end
                     end
                 end
