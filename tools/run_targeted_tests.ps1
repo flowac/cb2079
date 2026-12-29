@@ -106,6 +106,7 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('probe_fitment_transform_dump')
         [void]$scenarioSet.Add('probe_visual_fitment_audit')
         [void]$scenarioSet.Add('probe_spinner_lineup_maimai_type66')
+        [void]$scenarioSet.Add('probe_wheel_fitment_closeup')
     }
     if ($f -match 'StreetRaceSystem|DriftPhysicsSystem|AiDriftSystem|Edgerunners2079Requests') {
         [void]$scenarioSet.Add('burnout_street_race_and_ncpd_star')

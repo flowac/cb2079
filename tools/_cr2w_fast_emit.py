@@ -363,6 +363,7 @@ def cmd_allcars_emit(args):
     stem_max_app_audit = {}
     stem_6w_audit = {}
     stem_body_width = {}
+    stem_brake_deltas = {}
 
     for stem in sorted(chassis_manifest.keys()):
         cdata = chassis_manifest[stem]
@@ -406,6 +407,7 @@ def cmd_allcars_emit(args):
         lights_cfg = {k: [float(v) for v in fit_rec["lights"][k]] for k in ("L", "R", "F", "B", "Nos", "Purge")}
 
         axles = fit_rec["axles"]
+        corners_map = fit_rec.get("corners") or {}
         front_w_scale = [float(x) for x in axles["front"]["scale"]]
         rear_w_scale = [float(x) for x in axles["rear"]["scale"]]
         front_w_bits = [int(axles["front"]["posXBits"]), 0, 0]
@@ -416,6 +418,30 @@ def cmd_allcars_emit(args):
         rear_b_scale = [float(x) for x in rb_ax["scale"]] if rb_ax else rear_w_scale
         front_b_bits = [int(fb_ax["posXBits"]), 0, 0] if fb_ax else front_w_bits
         rear_b_bits = [int(rb_ax["posXBits"]), 0, 0] if rb_ax else rear_w_bits
+
+        def get_corner_rim_cfg(ctag, fb_sc, fb_bits):
+            cm = corners_map.get(ctag)
+            if cm and "rimScaleX" in cm and "rimScaleYZ" in cm and "rimPosXBits" in cm:
+                return (
+                    [float(cm["rimScaleX"]), float(cm["rimScaleYZ"]), float(cm["rimScaleYZ"])],
+                    [int(cm["rimPosXBits"]), 0, 0],
+                )
+            return fb_sc, fb_bits
+
+        def get_corner_qp_cfg(ctag, ax_key, fb_sc, fb_bits):
+            cm = corners_map.get(ctag)
+            if cm and "quartzPairScale" in cm and "quartzPairPosXBits" in cm:
+                return (
+                    [float(x) for x in cm["quartzPairScale"]],
+                    [int(cm["quartzPairPosXBits"]), 0, 0],
+                )
+            ax = axles.get(ax_key) or {}
+            if "quartzPairScale" in ax and "quartzPairPosXBits" in ax:
+                return (
+                    [float(x) for x in ax["quartzPairScale"]],
+                    [int(ax["quartzPairPosXBits"]), 0, 0],
+                )
+            return fb_sc, fb_bits
 
         is_beater = stem in BEATER_CUSTOM_APP_MAX
 
@@ -542,20 +568,20 @@ def cmd_allcars_emit(args):
                 print(f"  [TIER-1c LIGHTS DROP] {stem}: maxApp={max_app}, total={max_app + len(comps)} <= 230")
 
             wheel_corners = [
-                ("fl", "wheel_front_left", front_w_scale, front_w_bits),
-                ("fr", "wheel_front_right", front_w_scale, front_w_bits),
-                ("bl", "wheel_back_left", rear_w_scale, rear_w_bits),
-                ("br", "wheel_back_right", rear_w_scale, rear_w_bits),
+                ("fl", "wheel_front_left", "front", *get_corner_rim_cfg("fl", front_w_scale, front_w_bits)),
+                ("fr", "wheel_front_right", "front", *get_corner_rim_cfg("fr", front_w_scale, front_w_bits)),
+                ("bl", "wheel_back_left", "rear", *get_corner_rim_cfg("bl", rear_w_scale, rear_w_bits)),
+                ("br", "wheel_back_right", "rear", *get_corner_rim_cfg("br", rear_w_scale, rear_w_bits)),
             ]
             if is_6w_f:
                 wheel_corners += [
-                    ("flb", "wheel_front_left_b", front_b_scale, front_b_bits),
-                    ("frb", "wheel_front_right_b", front_b_scale, front_b_bits),
+                    ("flb", "wheel_front_left_b", "front_b", *get_corner_rim_cfg("flb", front_b_scale, front_b_bits)),
+                    ("frb", "wheel_front_right_b", "front_b", *get_corner_rim_cfg("frb", front_b_scale, front_b_bits)),
                 ]
             if is_6w_r:
                 wheel_corners += [
-                    ("blb", "wheel_back_left_b", rear_b_scale, rear_b_bits),
-                    ("brb", "wheel_back_right_b", rear_b_scale, rear_b_bits),
+                    ("blb", "wheel_back_left_b", "rear_b", *get_corner_rim_cfg("blb", rear_b_scale, rear_b_bits)),
+                    ("brb", "wheel_back_right_b", "rear_b", *get_corner_rim_cfg("brb", rear_b_scale, rear_b_bits)),
                 ]
 
             wheel_add_count = (len(RIM_MESHES) + len(TSW_MESHES)) * len(wheel_corners)
@@ -563,10 +589,10 @@ def cmd_allcars_emit(args):
 
             if fit_wheels_no_spinners:
                 for rm_id, rm_mesh in RIM_MESHES:
-                    for tag, slot, sc, bits in wheel_corners:
+                    for tag, slot, _axk, sc, bits in wheel_corners:
                         add_mesh(f"cb2079_rim_{rm_id}_std_{tag}", rm_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
                 for tm_tag, tm_mesh in TSW_MESHES:
-                    for tag, slot, sc, bits in wheel_corners:
+                    for tag, slot, _axk, sc, bits in wheel_corners:
                         add_mesh(f"cb2079_tsw_{tm_tag}_std_{tag}", tm_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
             else:
                 print(f"  [TIER-1b WHEELS DROP] {stem}: maxApp={max_app}, total={max_app + len(comps)} <= 230")
@@ -577,21 +603,23 @@ def cmd_allcars_emit(args):
                 b_deltas = fit_rec.get("brakeDeltas") or {}
                 if not b_deltas and stem == "v_sport2_quadra_type66__basic_01":
                     b_deltas = TYPE66_BASIC_BRAKE_DELTAS
+                if b_deltas:
+                    stem_brake_deltas[stem] = b_deltas
                 brake_corners = [
-                    ("fl", "brake_front_left", front_w_scale, front_w_bits, [0.080, 0.0, 0.0], 0.0),
-                    ("fr", "brake_front_right", front_w_scale, front_w_bits, [-0.080, 0.0, 0.0], 180.0),
-                    ("bl", "brake_back_left", rear_w_scale, rear_w_bits, [-0.001, 0.0, 0.0], 0.0),
-                    ("br", "brake_back_right", rear_w_scale, rear_w_bits, [0.001, 0.0, 0.0], 180.0),
+                    ("fl", "brake_front_left", *get_corner_rim_cfg("fl", front_w_scale, front_w_bits), [0.080, 0.0, 0.0], 0.0),
+                    ("fr", "brake_front_right", *get_corner_rim_cfg("fr", front_w_scale, front_w_bits), [-0.080, 0.0, 0.0], 180.0),
+                    ("bl", "brake_back_left", *get_corner_rim_cfg("bl", rear_w_scale, rear_w_bits), [-0.001, 0.0, 0.0], 0.0),
+                    ("br", "brake_back_right", *get_corner_rim_cfg("br", rear_w_scale, rear_w_bits), [0.001, 0.0, 0.0], 180.0),
                 ]
                 if has_brakes_fb:
                     brake_corners += [
-                        ("flb", "brake_front_left_b", front_b_scale, front_b_bits, [0.080, 0.0, 0.0], 0.0),
-                        ("frb", "brake_front_right_b", front_b_scale, front_b_bits, [-0.080, 0.0, 0.0], 180.0),
+                        ("flb", "brake_front_left_b", *get_corner_rim_cfg("flb", front_b_scale, front_b_bits), [0.080, 0.0, 0.0], 0.0),
+                        ("frb", "brake_front_right_b", *get_corner_rim_cfg("frb", front_b_scale, front_b_bits), [-0.080, 0.0, 0.0], 180.0),
                     ]
                 if has_brakes_rb:
                     brake_corners += [
-                        ("blb", "brake_back_left_b", rear_b_scale, rear_b_bits, [-0.001, 0.0, 0.0], 0.0),
-                        ("brb", "brake_back_right_b", rear_b_scale, rear_b_bits, [0.001, 0.0, 0.0], 180.0),
+                        ("blb", "brake_back_left_b", *get_corner_rim_cfg("blb", rear_b_scale, rear_b_bits), [-0.001, 0.0, 0.0], 0.0),
+                        ("brb", "brake_back_right_b", *get_corner_rim_cfg("brb", rear_b_scale, rear_b_bits), [0.001, 0.0, 0.0], 180.0),
                     ]
                 bc_n = len(brake_corners)
                 for sp_id, sp_mesh in SPINNER_MESHES:
@@ -622,7 +650,7 @@ def cmd_allcars_emit(args):
                 # Companion recessed DUB barrel (+4/+6/+8 comps) when TIER-1b dropped so OEM wheel faces never occlude spinners
                 if added_spinner_styles > 0 and not fit_wheels_no_spinners and (max_app + len(comps) + len(wheel_corners)) <= 230:
                     dub_barrel_mesh = "base\\vehicles\\cb2079\\wheels\\wheel_05_dub_barrel.mesh"
-                    for tag, slot, sc, bits in wheel_corners:
+                    for tag, slot, _axk, sc, bits in wheel_corners:
                         add_mesh(f"cb2079_rim_5_std_{tag}", dub_barrel_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
             else:
                 slotless_brake_patches.append(stem + "_patch.ent")
@@ -631,13 +659,14 @@ def cmd_allcars_emit(args):
             if (max_app + len(comps) + ws_add_count) <= 230:
                 ws_rim = "base\\vehicles\\cb2079\\wheels\\wheel_01_te37.mesh"
                 ws_tire = "base\\vehicles\\standard\\v_standard2_archer_quartz\\entities\\meshes\\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
-                for tag, slot, sc, bits in wheel_corners:
-                    sm_sc = [round(sc[0] * 0.85, 4), round(sc[1] * 0.85, 4), round(sc[2] * 0.85, 4)]
-                    lg_sc = [round(sc[0] * 1.12, 4), round(sc[1] * 1.12, 4), round(sc[2] * 1.12, 4)]
-                    add_mesh(f"cb2079_wheel_sm_{tag}", ws_rim, slot, [0.0, 0.0, 0.0], 0.0, sm_sc, pos_bits_ov=bits)
-                    add_mesh(f"cb2079_tire_sm_{tag}", ws_tire, slot, [0.0, 0.0, 0.0], 0.0, sm_sc, pos_bits_ov=bits)
-                    add_mesh(f"cb2079_wheel_lg_{tag}", ws_rim, slot, [0.0, 0.0, 0.0], 0.0, lg_sc, pos_bits_ov=bits)
-                    add_mesh(f"cb2079_tire_lg_{tag}", ws_tire, slot, [0.0, 0.0, 0.0], 0.0, lg_sc, pos_bits_ov=bits)
+                for tag, slot, axk, sc, bits in wheel_corners:
+                    qp_sc, qp_bits = get_corner_qp_cfg(tag, axk, sc, bits)
+                    sm_sc = [round(qp_sc[0] * 0.85, 4), round(qp_sc[1] * 0.85, 4), round(qp_sc[2] * 0.85, 4)]
+                    lg_sc = [round(qp_sc[0] * 1.12, 4), round(qp_sc[1] * 1.12, 4), round(qp_sc[2] * 1.12, 4)]
+                    add_mesh(f"cb2079_wheel_sm_{tag}", ws_rim, slot, [0.0, 0.0, 0.0], 0.0, sm_sc, pos_bits_ov=qp_bits)
+                    add_mesh(f"cb2079_tire_sm_{tag}", ws_tire, slot, [0.0, 0.0, 0.0], 0.0, sm_sc, pos_bits_ov=qp_bits)
+                    add_mesh(f"cb2079_wheel_lg_{tag}", ws_rim, slot, [0.0, 0.0, 0.0], 0.0, lg_sc, pos_bits_ov=qp_bits)
+                    add_mesh(f"cb2079_tire_lg_{tag}", ws_tire, slot, [0.0, 0.0, 0.0], 0.0, lg_sc, pos_bits_ov=qp_bits)
             else:
                 print(f"  [TIER-1w WHEEL-SIZE DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
 
@@ -690,10 +719,71 @@ def cmd_allcars_emit(args):
         "stemMaxAppAudit": stem_max_app_audit,
         "stem6wAudit": stem_6w_audit,
         "stemBodyWidth": stem_body_width,
+        "stemBrakeDeltas": stem_brake_deltas,
         "xlTargetsTotal": sum(len(v) for v in xl_map.values()),
     }
     write_json(args.meta_out, meta, compact=False)
     print(f"[PY allcars-emit] Emitted {len(built_patches)} patch .ent.json files ({meta['xlTargetsTotal']} XL targets).")
+
+
+def compute_spinner_parity_mm(chunks, brake_deltas):
+    """Measure true round-trip CR2W SE(3) axial & radial parity between cb2079_rim_5_std_* and cb2079_spinner_*_std_*."""
+    if not brake_deltas:
+        return 0.0, 0.0, 0
+    rim5_by_ct = {}
+    spinners_by_ct = {}
+    for ch in chunks:
+        if not isinstance(ch, dict):
+            continue
+        cn = str((ch.get("name") or {}).get("$value", ""))
+        m_r5 = re.match(r"^cb2079_rim_5_std_(fl|fr|bl|br|flb|frb|blb|brb)$", cn)
+        if m_r5:
+            ct = m_r5.group(1)
+            lp = ch["localTransform"]["Position"]
+            vs = ch["visualScale"]
+            rim5_by_ct[ct] = (
+                [int(lp["x"]["Bits"]) / 131072.0, int(lp["y"]["Bits"]) / 131072.0, int(lp["z"]["Bits"]) / 131072.0],
+                [float(vs["X"]), float(vs["Y"]), float(vs["Z"])],
+            )
+            continue
+        m_sp = re.match(r"^cb2079_spinner_(5|6|9|10|11|12)_std_(fl|fr|bl|br|flb|frb|blb|brb)$", cn)
+        if m_sp:
+            ct = m_sp.group(2)
+            lp = ch["localTransform"]["Position"]
+            vs = ch["visualScale"]
+            spinners_by_ct.setdefault(ct, []).append((
+                cn,
+                [int(lp["x"]["Bits"]) / 131072.0, int(lp["y"]["Bits"]) / 131072.0, int(lp["z"]["Bits"]) / 131072.0],
+                [float(vs["X"]), float(vs["Y"]), float(vs["Z"])],
+            ))
+    max_ax_mm = 0.0
+    max_rad_mm = 0.0
+    checked = 0
+    for ct, sp_list in spinners_by_ct.items():
+        if ct not in rim5_by_ct or ct not in brake_deltas:
+            continue
+        bd = brake_deltas[ct]
+        p_rim, sc_rim = rim5_by_ct[ct]
+        if "pureOri" in bd and "purePos" in bd:
+            qbw = [float(x) for x in bd["pureOri"]]
+            tbw = [float(x) for x in bd["purePos"]]
+            rp = rotate_vec_by_quat(qbw, p_rim)
+            exp_pos = [rp[0] + tbw[0], rp[1] + tbw[1], rp[2] + tbw[2]]
+        else:
+            exp_pos = [float(x) for x in bd["pos"]]
+        for _cn, p_sp, sc_sp in sp_list:
+            dx = abs(p_sp[0] - exp_pos[0]) * 1000.0
+            dyz = math.hypot(p_sp[1] - exp_pos[1], p_sp[2] - exp_pos[2]) * 1000.0
+            ax_sc_mm = abs(sc_sp[0] - sc_rim[0]) * 255.0
+            rad_sc_mm = max(abs(sc_sp[1] - sc_rim[1]), abs(sc_sp[2] - sc_rim[2])) * 241.0
+            ax_err = dx + ax_sc_mm
+            rad_err = max(dyz, rad_sc_mm)
+            if ax_err > max_ax_mm:
+                max_ax_mm = ax_err
+            if rad_err > max_rad_mm:
+                max_rad_mm = rad_err
+            checked += 1
+    return round(max_ax_mm, 4), round(max_rad_mm, 4), checked
 
 
 def cmd_allcars_verify(args):
@@ -703,6 +793,7 @@ def cmd_allcars_verify(args):
     stem_max_app = meta["stemMaxAppAudit"]
     stem_6w = meta["stem6wAudit"]
     stem_body_w = meta["stemBodyWidth"]
+    stem_brake_deltas = meta.get("stemBrakeDeltas") or {}
 
     rt_files = sorted(glob.glob(os.path.join(args.rt_json_dir, "*.ent.json")))
     if len(rt_files) != len(built_patches):
@@ -779,12 +870,20 @@ def cmd_allcars_verify(args):
         total_comps = max_app + len(comps)
         if total_comps > 230:
             raise RuntimeError(f"RT budget guard fail on {fname}: {total_comps} > 230")
+        sp_ax_mm, sp_rad_mm, sp_checked = compute_spinner_parity_mm(chunks[1:], stem_brake_deltas.get(ent_stem))
+        if sp_checked > 0 and (sp_ax_mm > 0.5 or sp_rad_mm > 0.5):
+            raise RuntimeError(
+                f"AllCars spinner SE(3) parity fail on {fname}: axial={sp_ax_mm:.3f}mm radial={sp_rad_mm:.3f}mm (limit <= 0.5mm)"
+            )
         allcars_audit[ent_stem] = {
             "maxAppComps": max_app,
             "patchComps": len(comps),
             "totalComps": total_comps,
             "ghost6wSpinners": ghost_6w,
             "spinnerStyles": len(spinner_style_ids),
+            "maxSpinnerAxialMismatchMm": sp_ax_mm,
+            "maxSpinnerRadialMismatchMm": sp_rad_mm,
+            "spinnerParityPairsChecked": sp_checked,
         }
 
         if ent_stem in stem_body_w:
@@ -1030,6 +1129,7 @@ def build_beater_app_json(
     brake_deltas,
     strip_comps,
     strip_non_body_shadows,
+    solved_corners=None,
 ):
     src_player = None
     for ap in full_app_obj["Data"]["RootChunk"]["appearances"]:
@@ -1205,7 +1305,7 @@ def build_beater_app_json(
             kept_comps.append(dc)
             kept_chunks.append(dch)
 
-    # Small & Large wheel/tire sets
+    # Small & Large wheel/tire sets (preserving relative wheel-to-tire posX under mx scaling)
     corner_slot_map = {"fl": "wheel_front_left", "fr": "wheel_front_right", "bl": "wheel_back_left", "br": "wheel_back_right"}
     ws_idx = 0
     for s_tag, mx, myz in (("sm", 0.95, 0.85), ("lg", 1.04, 1.12)):
@@ -1220,10 +1320,15 @@ def build_beater_app_json(
                     pt = sc_chunk.get("parentTransform")
                     if isinstance(pt, dict) and isinstance(pt.get("Data"), dict):
                         cand = (pt["Data"].get("slotName") or {}).get("$value", "")
-                        if cand:
+                        if cand and cand != "None":
                             src_slot = cand
                     lp = sc_comp["localTransform"]["Position"]
                     src_bits = [int(lp["x"]["Bits"]), int(lp["y"]["Bits"]), int(lp["z"]["Bits"])]
+                    if pfx == "wheel" and ct in captured_tires:
+                        t_lp = captured_tires[ct][0]["localTransform"]["Position"]
+                        t_x = int(t_lp["x"]["Bits"])
+                        w_x = src_bits[0]
+                        src_bits[0] = int(round(t_x + mx * (w_x - t_x)))
                     vs = sc_comp["visualScale"]
                     src_sc = [float(vs["X"]) * mx, float(vs["Y"]) * myz, float(vs["Z"]) * myz]
                     wc, wch, next_hid = make_ent_mesh_pair(
@@ -1235,12 +1340,19 @@ def build_beater_app_json(
                     kept_chunks.append(wch)
 
     corner_wheel_bits = {}
+    corner_wheel_scale = {}
     for ct in corner_tags:
-        if keep_stock_wheels and ct in captured_wheels:
+        if solved_corners and ct in solved_corners and "rimScaleX" in solved_corners[ct]:
+            sc_c = solved_corners[ct]
+            corner_wheel_scale[ct] = [float(sc_c["rimScaleX"]), float(sc_c["rimScaleYZ"]), float(sc_c["rimScaleYZ"])]
+            corner_wheel_bits[ct] = [int(sc_c["rimPosXBits"]), 0, 0]
+        elif keep_stock_wheels and ct in captured_wheels:
             lp = captured_wheels[ct][0]["localTransform"]["Position"]
             corner_wheel_bits[ct] = [int(lp["x"]["Bits"]), int(lp["y"]["Bits"]), int(lp["z"]["Bits"])]
+            corner_wheel_scale[ct] = list(wheel_scale)
         else:
             corner_wheel_bits[ct] = [int(wheel_pos_bits), 0, 0]
+            corner_wheel_scale[ct] = list(wheel_scale)
 
     # 12 Tire sidewalls (std)
     tsw_idx = 0
@@ -1250,7 +1362,7 @@ def build_beater_app_json(
             tc, tch, next_hid = make_ent_mesh_pair(
                 part_tpl_comp, part_tpl_chunk, f"cb2079_tsw_{tm_tag}_std_{ct}", tm_mesh, "default", corner_slot_map[ct],
                 str(base_cruid + 500 + tsw_idx), next_hid, is_enabled=0,
-                scale_xyz=wheel_scale, pos_bits_override=corner_wheel_bits[ct],
+                scale_xyz=corner_wheel_scale[ct], pos_bits_override=corner_wheel_bits[ct],
             )
             kept_comps.append(tc)
             kept_chunks.append(tch)
@@ -1263,12 +1375,12 @@ def build_beater_app_json(
             rc_c, rc_ch, next_hid = make_ent_mesh_pair(
                 part_tpl_comp, part_tpl_chunk, f"cb2079_rim_{rm_id}_std_{ct}", rm_mesh, "default", corner_slot_map[ct],
                 str(base_cruid + 600 + rc_idx), next_hid, is_enabled=0,
-                scale_xyz=wheel_scale, pos_bits_override=corner_wheel_bits[ct],
+                scale_xyz=corner_wheel_scale[ct], pos_bits_override=corner_wheel_bits[ct],
             )
             kept_comps.append(rc_c)
             kept_chunks.append(rc_ch)
 
-    # 8 Spinners (DUB 5 & Cyber 6 x std x 4 corners)
+    # 24 Spinners (6 styles x std x 4 corners)
     if brake_deltas or spinner_pos_bits:
         brake_slot_map = {"fl": "brake_front_left", "fr": "brake_front_right", "bl": "brake_back_left", "br": "brake_back_right"}
         sp_idx = 0
@@ -1297,7 +1409,7 @@ def build_beater_app_json(
                 spc, spch, next_hid = make_ent_mesh_pair(
                     part_tpl_comp, part_tpl_chunk, f"cb2079_spinner_{sp_id}_std_{ct}", sp_mesh, "default", brake_slot_map[ct],
                     str(base_cruid + 800 + sp_idx), next_hid, is_enabled=0, yaw_deg=sp_yaw,
-                    scale_xyz=wheel_scale, pos_bits_override=sp_bits_use, orient_dict_override=sp_orient_use,
+                    scale_xyz=corner_wheel_scale[ct], pos_bits_override=sp_bits_use, orient_dict_override=sp_orient_use,
                 )
                 kept_comps.append(spc)
                 kept_chunks.append(spch)
@@ -1780,8 +1892,11 @@ def cmd_carmods_emit(args):
         strip_non_body = True
         strip_comps = hella_strip_comps if bc["Key"] == "hella" else (hozuki_strip_comps if bc["Key"] == "hozuki" else [])
         b_deltas = None
+        solved_corners = None
         if fitment_data and beater_stem_map[bc["Key"]] in fitment_data.get("chassis", {}):
-            b_deltas = fitment_data["chassis"][beater_stem_map[bc["Key"]]].get("brakeDeltas")
+            bfit = fitment_data["chassis"][beater_stem_map[bc["Key"]]]
+            b_deltas = bfit.get("brakeDeltas")
+            solved_corners = bfit.get("corners")
 
         # Stock player app
         build_beater_app_json(
@@ -1789,7 +1904,7 @@ def cmd_carmods_emit(args):
             "", "", "", bc["WheelComps"], bc["TireComps"], [],
             bc["WheelScale"], bc["StockPosBits"], [], None, bc["EcuPlacement"], bc["StockEcuCruid"],
             [], bc["LightLayout"], shared_comp, shared_chunk, True, bc["SpinnerPosBits"], b_deltas,
-            strip_comps, strip_non_body,
+            strip_comps, strip_non_body, solved_corners=solved_corners,
         )
 
         # 5 custom apps per beater
@@ -1797,12 +1912,12 @@ def cmd_carmods_emit(args):
             p_bits = bc["WidePosBits"] if aspec.get("Wide") else bc["StockPosBits"]
             build_beater_app_json(
                 full_app, "player_01", aspec["Name"], os.path.join(deser_in_dir, aspec["Name"] + ".app.json"),
-                aspec["Wheel"], bc["SwapTireDepot"], bc["SwapTireShadowDepot"],
+                aspec["Wheel"], "", "",
                 bc["WheelComps"], bc["TireComps"], bc["TireShadowComps"],
                 bc["WheelScale"], p_bits, bc["DisableComps"], bc["CleanRearBumper"],
                 bc["EcuPlacement"], aspec["EcuCruid"], aspec.get("Parts", []), bc["LightLayout"],
                 shared_comp, shared_chunk, True, bc["SpinnerPosBits"], b_deltas,
-                strip_comps, strip_non_body,
+                strip_comps, strip_non_body, solved_corners=solved_corners,
             )
 
         counts = patch_vehicle_ent_json(
@@ -1854,6 +1969,13 @@ def cmd_carmods_verify(args):
     expected_depot = load_json(args.expected_depot)
     rt_json_dir = args.rt_json_dir
     rt_flat_dir = args.rt_flat_dir
+    fitment_data = load_json(args.fitment) if getattr(args, "fitment", "") and os.path.isfile(args.fitment) else None
+    beater_key_to_stem = {
+        "maimai": "v_standard2_makigai_maimai_01_basic_01",
+        "galena": "v_standard2_thorton_galena_01__basic_01",
+        "hella": "v_standard2_archer_hella__basic_01",
+        "hozuki": "v_standard2_mizutani_hozuki__basic_01",
+    }
 
     rt_cnames = set()
     beater_audit = {}
@@ -1972,8 +2094,20 @@ def cmd_carmods_verify(args):
                     raise RuntimeError(f"Combined beater budget guard fail on {base_name}: {len(comps)} > 181 (leaves < 49 for AllCars _patch.ent under <= 230!)")
                 for bkey in ("maimai", "galena", "hella", "hozuki"):
                     if base_name.startswith(f"cb2079_{bkey}_"):
-                        entry = beater_audit.setdefault(bkey, {"maxComps": 0, "maxSpinnerAxialMismatchMm": 0.0})
+                        bstem = beater_key_to_stem[bkey]
+                        b_deltas = (fitment_data.get("chassis", {}).get(bstem) or {}).get("brakeDeltas") if fitment_data else None
+                        sp_ax_mm, sp_rad_mm, sp_checked = compute_spinner_parity_mm(chunks, b_deltas)
+                        if b_deltas and sp_checked < 24:
+                            raise RuntimeError(f"Beater spinner parity check incomplete on {base_name}: checked={sp_checked}/24")
+                        if sp_ax_mm > 0.5 or sp_rad_mm > 0.5:
+                            raise RuntimeError(
+                                f"Beater spinner SE(3) parity fail on {base_name}: axial={sp_ax_mm:.3f}mm radial={sp_rad_mm:.3f}mm (limit <= 0.5mm)"
+                            )
+                        entry = beater_audit.setdefault(bkey, {"maxComps": 0, "maxSpinnerAxialMismatchMm": 0.0, "maxSpinnerRadialMismatchMm": 0.0, "spinnerParityPairsChecked": 0})
                         entry["maxComps"] = max(entry["maxComps"], len(comps))
+                        entry["maxSpinnerAxialMismatchMm"] = round(max(entry["maxSpinnerAxialMismatchMm"], sp_ax_mm), 4)
+                        entry["maxSpinnerRadialMismatchMm"] = round(max(entry["maxSpinnerRadialMismatchMm"], sp_rad_mm), 4)
+                        entry["spinnerParityPairsChecked"] = max(entry["spinnerParityPairsChecked"], sp_checked)
                 verified += 1
         elif ext == ".ent":
             ent_apps = ro["Data"]["RootChunk"].get("appearances") or []
@@ -2059,6 +2193,7 @@ def main():
     p_cv.add_argument("--expected-depot", required=True)
     p_cv.add_argument("--cnames-out", required=True)
     p_cv.add_argument("--audit-out", default="")
+    p_cv.add_argument("--fitment", default="")
     p_cv.set_defaults(func=cmd_carmods_verify)
 
     args = p.parse_args()

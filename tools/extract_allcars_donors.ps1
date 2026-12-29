@@ -339,16 +339,96 @@ function Round-Mat {
     return $out
 }
 
+function Build-ChunkParentMap {
+    param([object[]]$Chunks)
+    $map = @{}
+    foreach ($c in $Chunks) {
+        if ($null -eq $c) { continue }
+        $cn = if ($null -ne $c.PSObject.Properties["name"] -and $null -ne $c.name) { [string]$c.name.'$value' } else { "" }
+        if ([string]::IsNullOrWhiteSpace($cn)) { continue }
+        $bn = ""
+        $sn = ""
+        if ($null -ne $c.PSObject.Properties["parentTransform"] -and $null -ne $c.parentTransform -and $null -ne $c.parentTransform.PSObject.Properties["Data"] -and $null -ne $c.parentTransform.Data) {
+            if ($null -ne $c.parentTransform.Data.PSObject.Properties["bindName"] -and $null -ne $c.parentTransform.Data.bindName) {
+                $bn = [string]$c.parentTransform.Data.bindName.'$value'
+            }
+            if ($null -ne $c.parentTransform.Data.PSObject.Properties["slotName"] -and $null -ne $c.parentTransform.Data.slotName) {
+                $sn = [string]$c.parentTransform.Data.slotName.'$value'
+            }
+        }
+        $px = 0.0; $py = 0.0; $pz = 0.0
+        $qi = 0.0; $qj = 0.0; $qk = 0.0; $qr = 1.0
+        if ($null -ne $c.PSObject.Properties["localTransform"] -and $null -ne $c.localTransform) {
+            $px = [double]$c.localTransform.Position.x.Bits / 131072.0
+            $py = [double]$c.localTransform.Position.y.Bits / 131072.0
+            $pz = [double]$c.localTransform.Position.z.Bits / 131072.0
+            $qi = [double]$c.localTransform.Orientation.i
+            $qj = [double]$c.localTransform.Orientation.j
+            $qk = [double]$c.localTransform.Orientation.k
+            $qr = [double]$c.localTransform.Orientation.r
+        }
+        $rm = [Cb2079Se3Math]::FromTRS($px, $py, $pz, $qi, $qj, $qk, $qr, 1.0, 1.0, 1.0)
+        $map[$cn] = @{
+            BindName = $bn
+            SlotName = $sn
+            RigidMat = $rm
+        }
+    }
+    return $map
+}
+
+function Resolve-ChunkParentChain {
+    param(
+        [string]$CompName,
+        [hashtable]$CompMap,
+        [double[]]$LeafRigidMat,
+        [string]$InitBindName,
+        [string]$InitSlotName
+    )
+    $visited = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    [void]$visited.Add($CompName)
+    $effBind = $InitBindName
+    $effSlot = $InitSlotName
+    $accRigid = $LeafRigidMat
+    $hops = 0
+    while ($hops -lt 12) {
+        $slLow = $effSlot.ToLowerInvariant()
+        $bnLow = $effBind.ToLowerInvariant()
+        if ($bnLow -eq "vehicle_slots" -or $bnLow -eq "deformation_rig") { break }
+        if ($slLow -ne "" -and $slLow -ne "none") { break }
+        if ($bnLow -eq "" -or $bnLow -eq "none") { break }
+        if (-not $CompMap.ContainsKey($effBind)) { break }
+        if ($visited.Contains($effBind)) { break }
+        [void]$visited.Add($effBind)
+        $pInfo = $CompMap[$effBind]
+        $accRigid = [Cb2079Se3Math]::Mul($pInfo.RigidMat, $accRigid)
+        $effBind = $pInfo.BindName
+        $effSlot = $pInfo.SlotName
+        $hops++
+    }
+    $qAcc = [Cb2079Se3Math]::MatToQuatIJKR($accRigid)
+    return @{
+        EffectiveSlot = $effSlot
+        EffectiveBind = $effBind
+        RigidMat      = $accRigid
+        Pos           = @($accRigid[3], $accRigid[7], $accRigid[11])
+        Ori           = @($qAcc[0], $qAcc[1], $qAcc[2], $qAcc[3])
+        Hops          = $hops
+    }
+}
+
 function Classify-MeshComponent {
     param(
         [string]$CompName,
         [string]$MeshDepot,
         [string]$SlotName,
-        [double[]]$PosMeters
+        [double[]]$PosMeters,
+        [string]$BindName = ""
     )
     $cn = $CompName.ToLowerInvariant()
     $md = $MeshDepot.ToLowerInvariant()
     $sl = $SlotName.ToLowerInvariant()
+    $bn = $BindName.ToLowerInvariant()
     $file = [System.IO.Path]::GetFileNameWithoutExtension($md)
 
     $isSpare = ($cn -match '(spare|rack|cargo_wheel|trunk_wheel|roof_wheel|holder|carrier|backpack|decor)') -or ($file -match '(spare|rack|carrier)')
@@ -356,9 +436,10 @@ function Classify-MeshComponent {
     $isAxleSlot  = ($sl -match '^(swingarm|axle|suspension|hub|brake)_')
     $isWheelLikeName = ($cn -match '(^|_)(wheel|rim|hubcap|tire|tyre|sidewall|tread)(_|$|\d)') -or ($file -match '__(ext\d+_)?(wheel|rim|hubcap|tire|tyre|sidewall)')
     $isTireLike = ($cn -match '(tire|tyre|sidewall|_shadow|rubber|tread)') -or ($file -match '(tire|tyre|sidewall|_shadow|rubber|tread)')
+    $isWheelBound = ($bn -match '^(wheel|tire)_')
 
     if (-not $isSpare) {
-        if ($isWheelSlot) {
+        if ($isWheelSlot -or $isWheelBound) {
             if ($isTireLike) { return "tire" }
             return "wheel"
         }
@@ -366,7 +447,7 @@ function Classify-MeshComponent {
             if ($isTireLike) { return "tire" }
             return "wheel"
         }
-        if (($sl -eq "" -or $sl -eq "base") -and $isWheelLikeName) {
+        if (($sl -eq "" -or $sl -eq "none" -or $sl -eq "base") -and $isWheelLikeName) {
             # Spatial check: ignore spare tires mounted high on roof/hood/trunk (Z > 0.45m above Base)
             if ([Math]::Abs($PosMeters[2]) -lt 0.55) {
                 if ($isTireLike) { return "tire" }
@@ -376,11 +457,15 @@ function Classify-MeshComponent {
     }
 
     # Exclude non-exterior, shadows, interiors, lights, decals, debris, proxies, wipers, cabin clutter
-    if ($cn -match '(_shadow$|shadow_|^shadow|proxy|interior|int01|^int_|cockpit|seat|dash|steering|mirror_int|ui_|decal|sticker|logo|badge|emblem|license|plate|fx_|vfx|collider|collision|decoset|trash|bottle|ammo|fusebox|fuse_box|pipe_l|cloth|wreck|burnt|destroyed|damage_proxy|headlight_cone|light_cone|brake_caliper|caliper|disc|rotor|wiper|bobble_head|junk_fuelcell|braindance|monitor_arm|neo_milit|military_case|attachment_antenna|^w_club|^i1_00|^t0_00)') {
+    if ($cn -match '(_shadow$|shadow_|^shadow|proxy|interior|int01|^int_|cockpit|seat|dash|steering|mirror_int|ui_|decal|sticker|logo|badge|emblem|license|plate|fx_|vfx|collider|collision|decoset|trash|bottle|ammo|fusebox|fuse_box|pipe_l|cloth|wreck|burnt|destroyed|damage_proxy|headlight_cone|light_cone|wiper|bobble_head|junk_fuelcell|braindance|monitor_arm|neo_milit|military_case|attachment_antenna|^w_club|^i1_00|^t0_00)') {
         return "ignore"
     }
     if ($file -match '(_shadow$|proxy|int01|interior|cockpit|seat|steering|dashboard|decal|sticker|logo|badge|plate|fx_|vfx|collider|wreck|burnt|destroyed|wiper|bobble_head|baseball_bat|weyland_bag|fuelcell|braindance|monitor_arm|medical_device|military_case)') {
         return "ignore"
+    }
+
+    if ($cn -match '(brake_caliper|caliper|brake_disc|brake_rotor|(^|_)disc(_|\d|$)|(^|_)rotor(_|\d|$))' -or $file -match '(brake_caliper|caliper|brake_disc|brake_rotor)') {
+        return "caliper"
     }
 
     if ($cn -match '(glass|window|windshield|windscreen)' -or $file -match '(glass|window|windshield|windscreen)') {
@@ -688,26 +773,38 @@ foreach ($apRel in ($appJsonLookup.Keys | Sort-Object)) {
             if ($null -eq $ad -or $null -eq $ad.PSObject.Properties["compiledData"] -or $null -eq $ad.compiledData) { continue }
             $appChunks = @($ad.compiledData.Data.Chunks)
             if ($appChunks.Count -gt $maxC) { $maxC = $appChunks.Count }
+            $appCompMap = Build-ChunkParentMap -Chunks $appChunks
             foreach ($ch in $appChunks) {
                 $ct = [string]$ch.'$type'
                 if ($ct -notin @("entPhysicalMeshComponent", "entMeshComponent", "entSkinnedMeshComponent", "entMorphTargetSkinnedMeshComponent")) { continue }
                 $cn = [string]$ch.name.'$value'
                 if ([string]::IsNullOrWhiteSpace($cn) -or $cn -match '^cb2079_') { continue }
                 $slN = ""
+                $bnN = ""
                 if ($null -ne $ch.PSObject.Properties["parentTransform"] -and $null -ne $ch.parentTransform -and $null -ne $ch.parentTransform.PSObject.Properties["Data"] -and $null -ne $ch.parentTransform.Data) {
                     $slN = [string]$ch.parentTransform.Data.slotName.'$value'
+                    if ($null -ne $ch.parentTransform.Data.PSObject.Properties["bindName"] -and $null -ne $ch.parentTransform.Data.bindName) {
+                        $bnN = [string]$ch.parentTransform.Data.bindName.'$value'
+                    }
                 }
                 $mDep = ""
                 if ($null -ne $ch.PSObject.Properties["mesh"] -and $null -ne $ch.mesh) {
                     $mDep = [string]$ch.mesh.DepotPath.'$value'
                 }
                 $lx = 0.0; $ly = 0.0; $lz = 0.0
+                $qi = 0.0; $qj = 0.0; $qk = 0.0; $qr = 1.0
                 if ($null -ne $ch.PSObject.Properties["localTransform"] -and $null -ne $ch.localTransform) {
                     $lx = [double]$ch.localTransform.Position.x.Bits / 131072.0
                     $ly = [double]$ch.localTransform.Position.y.Bits / 131072.0
                     $lz = [double]$ch.localTransform.Position.z.Bits / 131072.0
+                    $qi = [double]$ch.localTransform.Orientation.i
+                    $qj = [double]$ch.localTransform.Orientation.j
+                    $qk = [double]$ch.localTransform.Orientation.k
+                    $qr = [double]$ch.localTransform.Orientation.r
                 }
-                $cls = Classify-MeshComponent -CompName $cn -MeshDepot $mDep -SlotName $slN -PosMeters @($lx, $ly, $lz)
+                $leafM = [Cb2079Se3Math]::FromTRS($lx, $ly, $lz, $qi, $qj, $qk, $qr, 1.0, 1.0, 1.0)
+                $resP = Resolve-ChunkParentChain -CompName $cn -CompMap $appCompMap -LeafRigidMat $leafM -InitBindName $bnN -InitSlotName $slN
+                $cls = Classify-MeshComponent -CompName $cn -MeshDepot $mDep -SlotName $resP.EffectiveSlot -PosMeters $resP.Pos -BindName $resP.EffectiveBind
                 if ($cls -eq "wheel") { [void]$scannedRimNames.Add($cn) }
                 elseif ($cls -eq "tire") { [void]$scannedTireNames.Add($cn) }
             }
@@ -743,7 +840,9 @@ foreach ($stem in $validStems) {
     $vehSlotsBindName = ""
     $entMeshes = New-Object System.Collections.ArrayList
 
-    foreach ($chk in @($rc.compiledData.Data.Chunks)) {
+    $entAllChunks = @($rc.compiledData.Data.Chunks)
+    $entCompMap = Build-ChunkParentMap -Chunks $entAllChunks
+    foreach ($chk in $entAllChunks) {
         $ct = [string]$chk.'$type'
         if ($ct -eq "entSlotComponent" -and [string]$chk.name.'$value' -eq "vehicle_slots") {
             if ($null -ne $chk.PSObject.Properties["parentTransform"] -and $null -ne $chk.parentTransform -and $null -ne $chk.parentTransform.PSObject.Properties["Data"] -and $null -ne $chk.parentTransform.Data) {
@@ -779,20 +878,31 @@ foreach ($stem in $validStems) {
             $cn = [string]$chk.name.'$value'
             if (-not [string]::IsNullOrWhiteSpace($cn) -and $cn -notmatch '^cb2079_') {
                 $slN = ""
+                $bnN = ""
                 if ($null -ne $chk.PSObject.Properties["parentTransform"] -and $null -ne $chk.parentTransform -and $null -ne $chk.parentTransform.PSObject.Properties["Data"] -and $null -ne $chk.parentTransform.Data) {
                     $slN = [string]$chk.parentTransform.Data.slotName.'$value'
+                    if ($null -ne $chk.parentTransform.Data.PSObject.Properties["bindName"] -and $null -ne $chk.parentTransform.Data.bindName) {
+                        $bnN = [string]$chk.parentTransform.Data.bindName.'$value'
+                    }
                 }
                 $mDep = ""
                 if ($null -ne $chk.PSObject.Properties["mesh"] -and $null -ne $chk.mesh) {
                     $mDep = [string]$chk.mesh.DepotPath.'$value'
                 }
                 $lx = 0.0; $ly = 0.0; $lz = 0.0
+                $qi = 0.0; $qj = 0.0; $qk = 0.0; $qr = 1.0
                 if ($null -ne $chk.PSObject.Properties["localTransform"] -and $null -ne $chk.localTransform) {
                     $lx = [double]$chk.localTransform.Position.x.Bits / 131072.0
                     $ly = [double]$chk.localTransform.Position.y.Bits / 131072.0
                     $lz = [double]$chk.localTransform.Position.z.Bits / 131072.0
+                    $qi = [double]$chk.localTransform.Orientation.i
+                    $qj = [double]$chk.localTransform.Orientation.j
+                    $qk = [double]$chk.localTransform.Orientation.k
+                    $qr = [double]$chk.localTransform.Orientation.r
                 }
-                $cls = Classify-MeshComponent -CompName $cn -MeshDepot $mDep -SlotName $slN -PosMeters @($lx, $ly, $lz)
+                $leafM = [Cb2079Se3Math]::FromTRS($lx, $ly, $lz, $qi, $qj, $qk, $qr, 1.0, 1.0, 1.0)
+                $resP = Resolve-ChunkParentChain -CompName $cn -CompMap $entCompMap -LeafRigidMat $leafM -InitBindName $bnN -InitSlotName $slN
+                $cls = Classify-MeshComponent -CompName $cn -MeshDepot $mDep -SlotName $resP.EffectiveSlot -PosMeters $resP.Pos -BindName $resP.EffectiveBind
                 if ($cls -eq "wheel") { [void]$scannedRimNames.Add($cn) }
                 elseif ($cls -eq "tire") { [void]$scannedTireNames.Add($cn) }
                 [void]$entMeshes.Add($chk)
@@ -818,10 +928,13 @@ foreach ($stem in $validStems) {
         [Cb2079Se3Math]::Identity()
     }
     $slotWorldMats = @{}
+    $slotValid = @{}
     foreach ($sn in $slotDefs.Keys) {
         $sd = $slotDefs[$sn]
+        $hasBone = (-not [string]::IsNullOrWhiteSpace($sd.Bone)) -and ($sd.Bone -ne "None") -and $rigData.WorldMats.ContainsKey($sd.Bone)
+        $slotValid[$sn] = $hasBone
         # Default missing bone to Base (not world 0,0,0) so unrigged slots NEVER drop by -Base.Z!
-        $bMat = if ($rigData.WorldMats.ContainsKey($sd.Bone)) { $rigData.WorldMats[$sd.Bone] } else { $baseBoneWorld }
+        $bMat = if ($hasBone) { $rigData.WorldMats[$sd.Bone] } else { $baseBoneWorld }
         $slotWorldMats[$sn] = [Cb2079Se3Math]::Mul($bMat, $sd.RelMat)
     }
     $baseSlotWorld = if ($slotWorldMats.ContainsKey("Base")) {
@@ -839,9 +952,10 @@ foreach ($stem in $validStems) {
     $is6wFront = ($slotDefs.ContainsKey("wheel_front_left_b") -and $slotDefs.ContainsKey("wheel_front_right_b") -and ($rigData.WorldMats.ContainsKey("wheel_front_left_b") -or $stem -match '(alvarado|hellhound|bratsk)'))
     $is6wRear  = ($slotDefs.ContainsKey("wheel_back_left_b") -and $slotDefs.ContainsKey("wheel_back_right_b") -and ($rigData.WorldMats.ContainsKey("wheel_back_left_b") -or $stem -match '(merrimac|behemoth)'))
 
-    $hasBrakes = ($slotDefs.ContainsKey("brake_front_left") -and $slotDefs.ContainsKey("brake_front_right") -and $slotDefs.ContainsKey("brake_back_left") -and $slotDefs.ContainsKey("brake_back_right"))
-    $hasBrakesFrontB = ($is6wFront -and $slotDefs.ContainsKey("brake_front_left_b") -and $slotDefs.ContainsKey("brake_front_right_b"))
-    $hasBrakesRearB  = ($is6wRear  -and $slotDefs.ContainsKey("brake_back_left_b")  -and $slotDefs.ContainsKey("brake_back_right_b"))
+    # Brake validity is strictly gated on $slotValid[BSlot] && ||purePos|| <= 0.25m (evaluated after corner info below)
+    $hasBrakes = $false
+    $hasBrakesFrontB = $false
+    $hasBrakesRearB  = $false
 
     # Select canonical appearance across all .apps referenced by this .ent
     $maxAppForStem = 0
@@ -942,6 +1056,8 @@ foreach ($stem in $validStems) {
         }
     }
 
+    $srcCompMap = Build-ChunkParentMap -Chunks @($sourceChunks)
+
     foreach ($ch in $sourceChunks) {
         $ct = [string]$ch.'$type'
         if ($ct -notin @("entPhysicalMeshComponent", "entMeshComponent", "entSkinnedMeshComponent", "entMorphTargetSkinnedMeshComponent")) { continue }
@@ -955,8 +1071,12 @@ foreach ($stem in $validStems) {
         $mNorm = $mDep.ToLowerInvariant()
 
         $slN = ""
+        $bnN = ""
         if ($null -ne $ch.PSObject.Properties["parentTransform"] -and $null -ne $ch.parentTransform -and $null -ne $ch.parentTransform.PSObject.Properties["Data"] -and $null -ne $ch.parentTransform.Data) {
             $slN = [string]$ch.parentTransform.Data.slotName.'$value'
+            if ($null -ne $ch.parentTransform.Data.PSObject.Properties["bindName"] -and $null -ne $ch.parentTransform.Data.bindName) {
+                $bnN = [string]$ch.parentTransform.Data.bindName.'$value'
+            }
         }
         $pxBits = 0; $pyBits = 0; $pzBits = 0
         $qi = 0.0; $qj = 0.0; $qk = 0.0; $qr = 1.0
@@ -976,26 +1096,41 @@ foreach ($stem in $validStems) {
             if ([double]$ch.visualScale.Z -ne 0.0) { $sz = [double]$ch.visualScale.Z }
         }
         $px = $pxBits / 131072.0; $py = $pyBits / 131072.0; $pz = $pzBits / 131072.0
-        $tag = Classify-MeshComponent -CompName $cn -MeshDepot $mNorm -SlotName $slN -PosMeters @($px, $py, $pz)
+        $leafRigidM = [Cb2079Se3Math]::FromTRS($px, $py, $pz, $qi, $qj, $qk, $qr, 1.0, 1.0, 1.0)
+        $resP = Resolve-ChunkParentChain -CompName $cn -CompMap $srcCompMap -LeafRigidMat $leafRigidM -InitBindName $bnN -InitSlotName $slN
+        $effSlot = $resP.EffectiveSlot
+        $effBind = $resP.EffectiveBind
+        $rPos = $resP.Pos
+        $rOri = $resP.Ori
+        $rBits = @(
+            [int][Math]::Round($rPos[0] * 131072.0),
+            [int][Math]::Round($rPos[1] * 131072.0),
+            [int][Math]::Round($rPos[2] * 131072.0)
+        )
+
+        $tag = Classify-MeshComponent -CompName $cn -MeshDepot $mNorm -SlotName $effSlot -PosMeters $rPos -BindName $effBind
         if ($tag -eq "ignore") { continue }
 
-        # Compute exact Base-local 4x4 matrix
-        $parentBaseM = if (-not [string]::IsNullOrWhiteSpace($slN) -and $slotBaseMats.ContainsKey($slN)) {
-            $slotBaseMats[$slN]
-        } elseif (-not [string]::IsNullOrWhiteSpace($slN) -and $rigData.BaseRelMats.ContainsKey($slN)) {
-            $rigData.BaseRelMats[$slN]
-        } elseif ([string]::IsNullOrWhiteSpace($slN)) {
+        # Compute exact Base-local 4x4 matrix (using composed slot-local SE(3) rigid transform * leaf visualScale)
+        # Note: slotName="None" on vehicle_slots/deformation_rig binds in Base-local space (Identity), NOT world root ($baseSlotInv)!
+        $effSlotEmpty = ([string]::IsNullOrWhiteSpace($effSlot) -or $effSlot -eq "None")
+        $parentBaseM = if (-not $effSlotEmpty -and $slotBaseMats.ContainsKey($effSlot)) {
+            $slotBaseMats[$effSlot]
+        } elseif (-not $effSlotEmpty -and $rigData.BaseRelMats.ContainsKey($effSlot)) {
+            $rigData.BaseRelMats[$effSlot]
+        } elseif ([string]::IsNullOrWhiteSpace($effSlot)) {
             $baseSlotInv
         } else {
             [Cb2079Se3Math]::Identity()
         }
-        $locM = [Cb2079Se3Math]::FromTRS($px, $py, $pz, $qi, $qj, $qk, $qr, $sx, $sy, $sz)
+        $scaleM = [Cb2079Se3Math]::FromTRS(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, $sx, $sy, $sz)
+        $locM = [Cb2079Se3Math]::Mul($resP.RigidMat, $scaleM)
         $compBaseM = [Cb2079Se3Math]::Mul($parentBaseM, $locM)
 
         $isLid = ($tag -eq "solid") -and (($cn -match '(^|_)(hood|trunk|frunk|bonnet)(_|\d|$)') -or ($mNorm -match '__ext\d+_(hood|trunk|frunk)_')) -and ($cn -notmatch 'body')
 
         $glbKey = (Get-ShortHash $mNorm) + "_" + [System.IO.Path]::GetFileNameWithoutExtension($mNorm)
-        if ($tag -in @("solid", "glass", "stock_spoiler", "wheel", "tire")) {
+        if ($tag -in @("solid", "glass", "stock_spoiler", "wheel", "tire", "caliper")) {
             [void]$neededExteriorMeshes.Add($mNorm)
         }
         if ($tag -eq "tire") {
@@ -1006,56 +1141,68 @@ foreach ($stem in $validStems) {
             name   = $cn
             tag    = $tag
             isLid  = $isLid
-            slot   = $slN
+            slot   = $effSlot
             mesh   = $mNorm
             glbKey = $glbKey
             mat    = (Round-Mat $compBaseM)
         })
 
-        if ($slotToCorner.ContainsKey($slN)) {
-            $ctag = $slotToCorner[$slN]
+        if ($slotToCorner.ContainsKey($effSlot)) {
+            $ctag = $slotToCorner[$effSlot]
             if ($tag -eq "wheel" -and -not $cornerWheelInfo.Contains($ctag)) {
                 $cornerWheelInfo[$ctag] = [ordered]@{
                     comp  = $cn
                     mesh  = $mNorm
-                    bits  = @($pxBits, $pyBits, $pzBits)
-                    pos   = @([Math]::Round($px, 6), [Math]::Round($py, 6), [Math]::Round($pz, 6))
-                    ori   = @([Math]::Round($qi, 6), [Math]::Round($qj, 6), [Math]::Round($qk, 6), [Math]::Round($qr, 6))
+                    glbKey = $glbKey
+                    bits  = $rBits
+                    pos   = @([Math]::Round($rPos[0], 6), [Math]::Round($rPos[1], 6), [Math]::Round($rPos[2], 6))
+                    ori   = @([Math]::Round($rOri[0], 6), [Math]::Round($rOri[1], 6), [Math]::Round($rOri[2], 6), [Math]::Round($rOri[3], 6))
                     scale = @([Math]::Round($sx, 5), [Math]::Round($sy, 5), [Math]::Round($sz, 5))
                 }
-            } elseif ($tag -eq "tire" -and $cn -notmatch '_shadow$' -and -not $cornerTireInfo.Contains($ctag)) {
+            } elseif ($tag -eq "tire" -and $cn -notmatch 'shadow' -and $mNorm -notmatch 'shadow' -and -not $cornerTireInfo.Contains($ctag)) {
                 $cornerTireInfo[$ctag] = [ordered]@{
                     comp  = $cn
                     mesh  = $mNorm
-                    bits  = @($pxBits, $pyBits, $pzBits)
-                    pos   = @([Math]::Round($px, 6), [Math]::Round($py, 6), [Math]::Round($pz, 6))
-                    ori   = @([Math]::Round($qi, 6), [Math]::Round($qj, 6), [Math]::Round($qk, 6), [Math]::Round($qr, 6))
+                    glbKey = $glbKey
+                    bits  = $rBits
+                    pos   = @([Math]::Round($rPos[0], 6), [Math]::Round($rPos[1], 6), [Math]::Round($rPos[2], 6))
+                    ori   = @([Math]::Round($rOri[0], 6), [Math]::Round($rOri[1], 6), [Math]::Round($rOri[2], 6), [Math]::Round($rOri[3], 6))
                     scale = @([Math]::Round($sx, 5), [Math]::Round($sy, 5), [Math]::Round($sz, 5))
                 }
             }
         }
     }
 
-    # Exact per-chassis SE(3) brake_* <- wheel_* transforms (for 0.0mm spinner concentricity!)
-    $brakeCornerSpecs = @(
-        @{ Tag = "fl"; WSlot = "wheel_front_left";  BSlot = "brake_front_left";  Active = $hasBrakes },
-        @{ Tag = "fr"; WSlot = "wheel_front_right"; BSlot = "brake_front_right"; Active = $hasBrakes },
-        @{ Tag = "bl"; WSlot = "wheel_back_left";   BSlot = "brake_back_left";   Active = $hasBrakes },
-        @{ Tag = "br"; WSlot = "wheel_back_right";  BSlot = "brake_back_right";  Active = $hasBrakes },
-        @{ Tag = "flb"; WSlot = "wheel_front_left_b";  BSlot = "brake_front_left_b";  Active = $hasBrakesFrontB },
-        @{ Tag = "frb"; WSlot = "wheel_front_right_b"; BSlot = "brake_front_right_b"; Active = $hasBrakesFrontB },
-        @{ Tag = "blb"; WSlot = "wheel_back_left_b";   BSlot = "brake_back_left_b";   Active = $hasBrakesRearB },
-        @{ Tag = "brb"; WSlot = "wheel_back_right_b";  BSlot = "brake_back_right_b";  Active = $hasBrakesRearB }
+    # Exact per-chassis SE(3) brake_* <- wheel_* transforms with strict $slotValid[BSlot] && ||purePos|| <= 0.25m guard
+    $brakeCornerAll = @(
+        @{ Tag = "fl";  WSlot = "wheel_front_left";    BSlot = "brake_front_left";    Group = "primary" },
+        @{ Tag = "fr";  WSlot = "wheel_front_right";   BSlot = "brake_front_right";   Group = "primary" },
+        @{ Tag = "bl";  WSlot = "wheel_back_left";     BSlot = "brake_back_left";     Group = "primary" },
+        @{ Tag = "br";  WSlot = "wheel_back_right";    BSlot = "brake_back_right";    Group = "primary" },
+        @{ Tag = "flb"; WSlot = "wheel_front_left_b";  BSlot = "brake_front_left_b";  Group = "front_b" },
+        @{ Tag = "frb"; WSlot = "wheel_front_right_b"; BSlot = "brake_front_right_b"; Group = "front_b" },
+        @{ Tag = "blb"; WSlot = "wheel_back_left_b";   BSlot = "brake_back_left_b";   Group = "rear_b"  },
+        @{ Tag = "brb"; WSlot = "wheel_back_right_b";  BSlot = "brake_back_right_b";  Group = "rear_b"  }
     )
-    $brakeDeltas = [ordered]@{}
-    foreach ($bcs in $brakeCornerSpecs) {
-        if (-not $bcs.Active) { continue }
-        if (-not ($slotWorldMats.ContainsKey($bcs.WSlot) -and $slotWorldMats.ContainsKey($bcs.BSlot))) { continue }
+    $candBrakeDeltas = @{}
+    $validGroupCount = @{ primary = 0; front_b = 0; rear_b = 0 }
+    foreach ($bcs in $brakeCornerAll) {
+        if ($bcs.Group -eq "front_b" -and -not $is6wFront) { continue }
+        if ($bcs.Group -eq "rear_b"  -and -not $is6wRear)  { continue }
+        if (-not ($slotDefs.ContainsKey($bcs.WSlot) -and $slotDefs.ContainsKey($bcs.BSlot))) { continue }
+        if (-not ($slotValid.ContainsKey($bcs.BSlot) -and $slotValid[$bcs.BSlot])) { continue }
+        if (-not ($slotValid.ContainsKey($bcs.WSlot) -and $slotValid[$bcs.WSlot])) { continue }
+
         $tWslot = $slotWorldMats[$bcs.WSlot]
         $tBslot = $slotWorldMats[$bcs.BSlot]
         $tBinv  = [Cb2079Se3Math]::InvAffine($tBslot)
+        $tPure  = [Cb2079Se3Math]::Mul($tBinv, $tWslot)
+        $pureNorm = [Math]::Sqrt($tPure[3]*$tPure[3] + $tPure[7]*$tPure[7] + $tPure[11]*$tPure[11])
+        if ($pureNorm -gt 0.25) {
+            continue
+        }
+        $qPure = [Cb2079Se3Math]::MatToQuatIJKR($tPure)
 
-        # Include vanilla wheel component's local Position + Orientation so spinner sits DEAD concentric with the barrel!
         $wPos = @(0.0, 0.0, 0.0)
         $wOri = @(0.0, 0.0, 0.0, 1.0)
         if ($cornerWheelInfo.Contains($bcs.Tag)) {
@@ -1071,11 +1218,7 @@ foreach ($stem in $validStems) {
         $tRel  = [Cb2079Se3Math]::Mul($tBinv, [Cb2079Se3Math]::Mul($tWslot, $tWloc))
         $qRel  = [Cb2079Se3Math]::MatToQuatIJKR($tRel)
 
-        # Also store pure zero-offset T_bslot^-1 * T_wslot for reference
-        $tPure = [Cb2079Se3Math]::Mul($tBinv, $tWslot)
-        $qPure = [Cb2079Se3Math]::MatToQuatIJKR($tPure)
-
-        $brakeDeltas[$bcs.Tag] = [ordered]@{
+        $candBrakeDeltas[$bcs.Tag] = [ordered]@{
             slot = $bcs.BSlot
             pos  = @([Math]::Round($tRel[3], 6), [Math]::Round($tRel[7], 6), [Math]::Round($tRel[11], 6))
             bits = @(
@@ -1087,19 +1230,42 @@ foreach ($stem in $validStems) {
             purePos = @([Math]::Round($tPure[3], 6), [Math]::Round($tPure[7], 6), [Math]::Round($tPure[11], 6))
             pureOri = @([Math]::Round($qPure[0], 6), [Math]::Round($qPure[1], 6), [Math]::Round($qPure[2], 6), [Math]::Round($qPure[3], 6))
         }
+        $validGroupCount[$bcs.Group] = $validGroupCount[$bcs.Group] + 1
     }
 
-    # Collect key Base-local bone/slot positions for quick solver reference
+    $hasBrakes       = ($validGroupCount["primary"] -eq 4)
+    $hasBrakesFrontB = ($hasBrakes -and $is6wFront -and ($validGroupCount["front_b"] -eq 2))
+    $hasBrakesRearB  = ($hasBrakes -and $is6wRear  -and ($validGroupCount["rear_b"]  -eq 2))
+
+    $brakeDeltas = [ordered]@{}
+    if ($hasBrakes) {
+        foreach ($tg in @("fl", "fr", "bl", "br")) { $brakeDeltas[$tg] = $candBrakeDeltas[$tg] }
+    }
+    if ($hasBrakesFrontB) {
+        foreach ($tg in @("flb", "frb")) { $brakeDeltas[$tg] = $candBrakeDeltas[$tg] }
+    }
+    if ($hasBrakesRearB) {
+        foreach ($tg in @("blb", "brb")) { $brakeDeltas[$tg] = $candBrakeDeltas[$tg] }
+    }
+
+    # Collect key Base-local bone/slot positions and full SE(3) wheel slot matrices
     $keySlots = [ordered]@{}
+    $wheelSlotMats = [ordered]@{}
     foreach ($ks in @("wheel_front_left", "wheel_front_right", "wheel_back_left", "wheel_back_right",
                       "wheel_front_left_b", "wheel_front_right_b", "wheel_back_left_b", "wheel_back_right_b",
                       "bumper_front_b", "bumper_back_b", "hood_a", "trunk_a")) {
         if ($slotBaseMats.ContainsKey($ks)) {
             $m = $slotBaseMats[$ks]
             $keySlots[$ks] = @([Math]::Round($m[3], 5), [Math]::Round($m[7], 5), [Math]::Round($m[11], 5))
+            if ($ks -match '^wheel_') {
+                $wheelSlotMats[$ks] = (Round-Mat $m)
+            }
         } elseif ($rigData.BaseRelMats.ContainsKey($ks)) {
             $m = $rigData.BaseRelMats[$ks]
             $keySlots[$ks] = @([Math]::Round($m[3], 5), [Math]::Round($m[7], 5), [Math]::Round($m[11], 5))
+            if ($ks -match '^wheel_') {
+                $wheelSlotMats[$ks] = (Round-Mat $m)
+            }
         }
     }
 
@@ -1120,6 +1286,7 @@ foreach ($stem in $validStems) {
         hasBrakesFrontB      = $hasBrakesFrontB
         hasBrakesRearB       = $hasBrakesRearB
         keySlots             = $keySlots
+        wheelSlotMats        = $wheelSlotMats
         wheels               = $cornerWheelInfo
         tires                = $cornerTireInfo
         brakeDeltas          = $brakeDeltas

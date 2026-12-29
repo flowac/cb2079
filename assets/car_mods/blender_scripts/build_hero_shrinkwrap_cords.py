@@ -648,18 +648,44 @@ def main():
     cord_mats = [mat_orange, mat_plug, mat_tape]
     wrap_mats = [mat_tape, mat_wire, mat_dead, mat_red, mat_green, mat_blue, mat_yellow, mat_over]
 
+    hero_key_to_stem = {
+        "panam": "panam_vehicle",
+        "judy": "judy_van",
+        "hella": "v_standard2_archer_hella__basic_01",
+        "maimai": "v_standard2_makigai_maimai_01_basic_01",
+        "galena": "v_standard2_thorton_galena_01__basic_01",
+        "hozuki": "v_standard2_mizutani_hozuki__basic_01",
+        "javelina": "v_sport2_quadra_type66_nomad__basic_01",
+        "rowley": "v_sport2_quadra_type66__basic_01",
+    }
+    donors_dir = os.environ.get("CB2079_FITMENT_DONORS_DIR") or os.path.join(tempfile.gettempdir(), "cb2079_fitment_donors")
+    donors_manifest_path = os.path.join(donors_dir, "donors_manifest.json")
+    donors_manifest = None
+    if os.path.isfile(donors_manifest_path):
+        with open(donors_manifest_path, "r", encoding="utf-8") as fh:
+            donors_manifest = json.load(fh)
+
     hero_manifest_path = os.path.join(hero_dir, "hero_manifest.json")
-    assert os.path.exists(hero_manifest_path), (
-        f"Missing full-exterior hero_manifest.json: {hero_manifest_path} (run tools/export_hero_bodies.ps1 first)"
+    hero_manifest = None
+    if os.path.isfile(hero_manifest_path):
+        with open(hero_manifest_path, "r", encoding="utf-8") as fh:
+            hero_manifest = json.load(fh)
+    assert donors_manifest is not None or hero_manifest is not None, (
+        f"Missing donors_manifest.json ({donors_manifest_path}) and hero_manifest.json ({hero_manifest_path})"
     )
-    with open(hero_manifest_path, "r", encoding="utf-8") as fh:
-        hero_manifest = json.load(fh)
-    hero_glb_dir = hero_manifest["glbDir"]
 
     render_panels = []
     for idx, (key, label, ctrl_fracs, sag_cm) in enumerate(HERO_SPECS):
-        assert key in hero_manifest["heroes"], f"Missing hero '{key}' in hero_manifest.json"
-        body_obj = import_and_join_full_exterior(hero_manifest["heroes"][key], hero_glb_dir, key, mat_body)
+        stem = hero_key_to_stem.get(key, "")
+        if donors_manifest is not None and stem in donors_manifest.get("chassis", {}):
+            ext_sg = [p for p in donors_manifest["chassis"][stem].get("exteriorParts", []) if p.get("tag") in ("solid", "glass")]
+            hero_entry = {"parts": ext_sg}
+            use_glb_dir = donors_manifest["glbDir"]
+        else:
+            assert hero_manifest is not None and key in hero_manifest["heroes"], f"Missing hero '{key}' in hero_manifest.json"
+            hero_entry = hero_manifest["heroes"][key]
+            use_glb_dir = hero_manifest["glbDir"]
+        body_obj = import_and_join_full_exterior(hero_entry, use_glb_dir, key, mat_body)
         cord_obj, wrap_obj = build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, seed=207910 + idx)
         export_glb_object(cord_obj, glb_dir)
         export_glb_object(wrap_obj, glb_dir)

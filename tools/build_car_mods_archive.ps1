@@ -636,8 +636,6 @@ try {
 
     # --- Build Config for Fast Python CR2W Emitter (all .mesh + 37 .app + 13 .ent) ---
     Write-Host "[4/6] Fast Python CR2W patching (uncached meshes + 24 beater + 1 police + 12 trophy .apps + 13 .ents)..."
-    $QuartzTireDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
-    $QuartzTireShadowDepot = "base\vehicles\standard\v_standard2_archer_quartz\entities\meshes\v_standard2_archer_quartz__ext01_tire_fl_01_shadow.mesh"
 
     $beaterConfigs = @(
         @{
@@ -645,7 +643,7 @@ try {
             EntOutName = "v_standard2_makigai_maimai_01_basic_01.ent"; EntStageDir = $StageEntBase; EntDepotPath = "base\vehicles\standard\v_standard2_makigai_maimai_01_basic_01.ent"
             EntPlayerApp = "makigai_maimai__basic_player_01"; StockAppName = "cb2079_maimai_stock"; StockEcuCruid = "920790000000001080"; AppDepotDir = "base\vehicles\cb2079\maimai"; AppStageDir = $StageMaiMai
             WheelComps = @("wheel_fl_02", "wheel_fr_02", "wheel_bl_02", "wheel_br_02"); TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a"); TireShadowComps = @()
-            SwapTireDepot = ""; SwapTireShadowDepot = ""; CleanRearBumper = $null; WheelScale = @(0.75, 0.66, 0.66); StockPosBits = 11796; WidePosBits = 6291
+            CleanRearBumper = $null; WheelScale = @(0.75, 0.66, 0.66); StockPosBits = 11796; WidePosBits = 6291
             SpinnerPosBits = @{ fl = @(16777, 0, 0); fr = @(-16777, 0, 0); bl = @(6160, 0, 0); br = @(-6160, 0, 0) }; DisableComps = @()
             EcuPlacement = @{ Pos = @(0.24, -1.04, 0.14); Yaw = 180.0 }
             LightLayout = @{ UnderglowL = @(-0.68,0.0,-0.34); UnderglowR = @(0.68,0.0,-0.34); UnderglowF = @(0.0,0.76,-0.36); UnderglowB = @(0.0,-0.72,-0.36); NosExhaust = @(0.0,-1.32,-0.24); NosPurge = @(0.0,0.78,0.42) }
@@ -662,7 +660,6 @@ try {
             EntOutName = "v_standard2_thorton_galena_01__basic_01.ent"; EntStageDir = $StageEntBase; EntDepotPath = "base\vehicles\standard\v_standard2_thorton_galena_01__basic_01.ent"
             EntPlayerApp = "thorton_galena__basic_player_01"; StockAppName = "cb2079_galena_stock"; StockEcuCruid = "920790000000002080"; AppDepotDir = "base\vehicles\cb2079\galena"; AppStageDir = $StageGalena
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_02_bl_a", "wheel_02_br"); TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_02_bl_a", "tire_01_br_a"); TireShadowComps = @("tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_02_bl_a_shadow", "tire_01_br_a_shadow")
-            SwapTireDepot = $QuartzTireDepot; SwapTireShadowDepot = $QuartzTireShadowDepot
             CleanRearBumper = @{ Comp = "bumper_b_01"; Mesh = "base\vehicles\standard\v_standard2_thorton_galena\entities\meshes\v_standard2_thorton_galena__ext01_bumper_b_01.mesh"; App = "urban_01" }
             WheelScale = @(0.88, 0.975, 0.975); StockPosBits = 0; WidePosBits = -6816
             SpinnerPosBits = @{ fl = @(3670, 0, 0); fr = @(-3670, 0, 0); bl = @(-6947, 0, 0); br = @(6947, 0, 0) }; DisableComps = @("trunk_spoiler", "trunk_spoiler_shadow")
@@ -681,7 +678,6 @@ try {
             EntOutName = "v_standard2_archer_hella__basic_01.ent"; EntStageDir = $StageEntBase; EntDepotPath = "base\vehicles\standard\v_standard2_archer_hella__basic_01.ent"
             EntPlayerApp = "archer_hella__basic_player_01"; StockAppName = "cb2079_hella_stock"; StockEcuCruid = "920790000000003080"; AppDepotDir = "base\vehicles\cb2079\hella"; AppStageDir = $StageHella
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a"); TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a"); TireShadowComps = @("tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_01_bl_a_shadow", "tire_01_br_a_shadow")
-            SwapTireDepot = $QuartzTireDepot; SwapTireShadowDepot = $QuartzTireShadowDepot
             CleanRearBumper = @{ Comp = "bumper_b_01"; Mesh = "base\vehicles\standard\v_standard2_archer_hella\entities\meshes\v_standard2_archer_hella__ext01_bumper_b_01.mesh"; App = "police_02" }
             WheelScale = @(0.94, 1.04, 1.04); StockPosBits = 0; WidePosBits = -1966
             SpinnerPosBits = @{ fl = @(2622, 0, 0); fr = @(-2622, 0, 0); bl = @(-7995, 0, 0); br = @(7995, 0, 0) }; DisableComps = @()
@@ -700,7 +696,7 @@ try {
             EntOutName = "v_standard2_mizutani_hozuki__basic_01.ent"; EntStageDir = $StageEntEp1; EntDepotPath = "ep1\vehicles\standard\v_standard2_mizutani_hozuki__basic_01.ent"
             EntPlayerApp = "mizutani_hozuki__basic_player_01"; StockAppName = "cb2079_hozuki_stock"; StockEcuCruid = "920790000000004080"; AppDepotDir = "base\vehicles\cb2079\hozuki"; AppStageDir = $StageHozuki
             WheelComps = @("wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a"); TireComps = @("tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a"); TireShadowComps = @("tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_01_bl_a_shadow", "tire_01_br_a_shadow")
-            SwapTireDepot = $QuartzTireDepot; SwapTireShadowDepot = $QuartzTireShadowDepot; CleanRearBumper = $null
+            CleanRearBumper = $null
             WheelScale = @(0.90, 1.02, 1.02); StockPosBits = 15073; WidePosBits = 7209
             SpinnerPosBits = @{ fl = @(17695, 0, 0); fr = @(-17695, 0, 0); bl = @(7078, 0, 0); br = @(-7078, 0, 0) }; DisableComps = @("spoiler_player_01", "wing_a", "wing_a_shadow")
             EcuPlacement = @{ Pos = @(-0.36, 1.54, 0.02); Yaw = -15.0 }
@@ -988,6 +984,7 @@ localization:
 
     $cnamesOutPath = Join-Path $OutArchiveDir "cb2079_carmods_cnames.txt"
     $packedAuditPath = Join-Path $RepoRoot "assets\car_mods\packed_components_audit.json"
+    $fitmentJsonPath = Join-Path $RepoRoot "assets\car_mods\chassis_fitment_98.json"
     Invoke-FastPy @(
         "carmods-verify",
         "--rt-json-dir", $RtJson,
@@ -995,7 +992,8 @@ localization:
         "--expected-counts", $expectedCountsPath,
         "--expected-depot", $expectedDepotPath,
         "--cnames-out", $cnamesOutPath,
-        "--audit-out", $packedAuditPath
+        "--audit-out", $packedAuditPath,
+        "--fitment", $fitmentJsonPath
     )
 
     $swTotal.Stop()

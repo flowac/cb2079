@@ -8,10 +8,10 @@ This document defines the 4-tier verification pyramid for *Cyberpunk 2079* vehic
 
 | Tier | Scope | Images / Vision Tokens | Typical Runtime | When to Run |
 | :--- | :--- | :---: | :---: | :--- |
-| **Tier 1 — Headless Numeric BVH Audit** | All 98 chassis + 4 beaters + 8 hero wraps/cords + 42 aero overlays: `< 58k` verts, `<= 230` comps, splitter ground `>= 18 mm`, 5x3 steer `{-35,-20,0,+20,+35}` x bump/droop `>= 6 mm`, Z-fighting (`< 0.5 mm` & `\|dot\| > 0.98`), hover `p10 <= 15 mm` + non-glass mount, 5 deg opening-panel hinge-arc swing (`json_rig/*.rig.json`), ECU/decal/spinner parity | **0** | `~1–8s` (8-shard / SHA-256 cached) | **Every edit** to any Blender script, solver, or fitment JSON |
-| **Tier 2 — Diff-Only Contact Sheets** | Headless Blender Workbench contact sheets (`assets/car_mods/samples/audit_sheet_*.png`, `< 2 MB` each) rendered **only** for cars/assets whose SHA-256 stamp changed **and** passed Tier 1 100% | **0** on unchanged cars; changed tiles only | `~0s` cached / `~3–10s` changed | After Tier 1 passes on changed geometry |
+| **Tier 1 — Headless Numeric BVH Audit** | All 98 chassis + 4 beaters + 8 hero wraps/cords + 42 aero overlays: `< 58k` verts, `<= 230` comps, splitter ground `>= 18 mm`, 5x3 steer `{-35,-20,0,+20,+35}` x bump/droop `>= 6 mm` (`stock`/`thin`/`thick`/`sm`), Z-fighting (`< 0.5 mm` & `\|dot\| > 0.98`), hover `p10 <= 15 mm` + non-glass mount, 5 deg opening-panel hinge-arc swing (`json_rig/*.rig.json`), **Gates W1–W4** (W1 custom rim/spinner vs stock tire bead/sidewall + 0 spinner BVH overlap; W2 stock rim vs `tsw_{thin,thick,knob}` `>= 8 mm` thin tread margin & `<= 6 mm` bead lip parity; W3 real 3D mesh-bottom `zPreview` parity `<= 5 mm`; W4 `brakeDeltas <= 0.25 m`, 0 spinner-caliper overlap, body-arch non-regression), real CR2W spinner SE(3) parity `<= 0.5 mm`, and 4-seed `--self-test-negative` (`SPLITTER_GROUND`, `HOVER_MOUNT`, `RIM_STOCK_TIRE_CLIP`, `BRAKE_DELTA_SANITY`) | **0** | `~1–8s` (8-shard / SHA-256 cached) | **Every edit** to any Blender script, solver, or fitment JSON |
+| **Tier 2 — Diff-Only Contact Sheets** | Headless Blender Workbench contact sheets (`assets/car_mods/samples/audit_sheet_*.png`, incl. 8-tile wheel close-up `audit_sheet_wheel_fitment.png`, `< 2 MB` each) rendered **only** for cars/assets whose SHA-256 stamp changed **and** passed Tier 1 100% | **0** on unchanged cars; changed tiles only | `~0s` cached / `~3–10s` changed | After Tier 1 passes on changed geometry |
 | **Tier 3 — Warm In-Game Numeric Transform Dump** | Live Patch 2.51 CET 1.39 warm session (`probe_fitment_transform_dump`, 8 representative chassis in 1 warm boot, 2s physics settle -> wheel hubs, resting ride height, attached-part transforms) compared via `tools/compare_fitment_truth.py` (`<= 2.0 mm` / `<= 0.5 deg`) -> writes `assets/car_mods/fitment_truth.json` | **0** | `~25–45s` warm batch | Whenever `.app`/`.ent` slots, wheel offsets, suspension tweaks, or fitment datums change |
-| **Tier 4 — Live In-Game Screenshots (Shader / Human Sign-Off)** | Cold `-LaunchGame -ExitAfterRun` visual showcase (`probe_visual_fitment_audit`, `car_mods_visual_showcase`, `neon_underglow_and_nos_purge`) | Explicit visual inspection | `~2–4 min` cold boot | **Strictly** for shader/PBR material checks, lighting/CrystalCoat QA, and final release sign-off |
+| **Tier 4 — Live In-Game Screenshots (Shader / Human Sign-Off)** | Cold `-LaunchGame -ExitAfterRun` visual showcase (`probe_wheel_fitment_closeup` at `>= 40%` wheel framing inspecting 360 deg rim-lip-vs-sidewall boundary, `probe_visual_fitment_audit`, `car_mods_visual_showcase`, `neon_underglow_and_nos_purge`) | Explicit visual inspection | `~2–4 min` cold boot | **Strictly** for shader/PBR material checks, lighting/CrystalCoat QA, and final release sign-off |
 
 ---
 
@@ -25,9 +25,15 @@ This document defines the 4-tier verification pyramid for *Cyberpunk 2079* vehic
   -Command @((Get-ChildItem 'C:\Program Files\Blender Foundation\Blender *\*\python\bin\python.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName, 'tools\run_blender_parallel.py', '--tier1-only')
 # (Never hardcode a Blender version path; resolve the newest bundled python.exe, matching run_blender_parallel.py's blender.exe glob.)
 
-# 2. Tier 1 Negative Self-Test (must exit non-zero naming SPLITTER_GROUND & HOVER_MOUNT)
+# 2. Tier 1 Negative Self-Test (must exit non-zero naming SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP & BRAKE_DELTA_SANITY)
 & .\tools\cp_lock.ps1 run -LockProfile blender_headless_cpu -Worktree "." -AcquireTimeoutSeconds 600 -MaxRunSeconds 300 `
-  -Command @('blender.exe', '--background', '--python-exit-code', '1', '--python', 'assets\car_mods\blender_scripts\audit_allcars_fitment.py', '--', '--self-test-negative')
+  -Command @((Get-ChildItem 'C:\Program Files\Blender Foundation\Blender *\blender.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName, '--background', '--python-exit-code', '1', '--python', 'assets\car_mods\blender_scripts\audit_allcars_fitment.py', '--', '--self-test-negative')
+
+# Stock-Rim-Lip/Bead Scaling Rule (Gates W1-W4):
+#   Measure actual 3D donor wheel/tire/caliper GLBs in wheel_* slot space (excluding *shadow* meshes);
+#   solve unified per-axle rimScaleYZ = R_target_lip / 0.2995 (shared by rims 1..8, spinners, and tsw_{thin,thick,knob}),
+#   per-corner axial (rimScaleX, rimPosXBits) against X_REF_OUT=-0.2760 / W_RIM_REF=0.3000,
+#   and r_tire_bottom = hub_z - min(v_base.z) for exact 3D mesh-bottom zPreview & axle-stand lift parity.
 
 # 3. 5-Call Directory-Batched Archive Builds + Python CR2W Round-Trip Parity
 & .\tools\cp_lock.ps1 run -LockProfile wkit_export_import -Worktree "." -AcquireTimeoutSeconds 600 -MaxRunSeconds 1200 `

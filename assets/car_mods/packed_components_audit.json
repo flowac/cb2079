@@ -5,704 +5,1006 @@
       "patchComps": 100,
       "totalComps": 224,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "panam_vehicle": {
       "maxAppComps": 93,
       "patchComps": 124,
       "totalComps": 217,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "q304_charon": {
       "maxAppComps": 116,
       "patchComps": 111,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 3
+      "spinnerStyles": 3,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 12
     },
     "v_mahir_mt28_coach_basic_01": {
       "maxAppComps": 90,
       "patchComps": 87,
       "totalComps": 177,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport1_herrera_outlaw_basic_01": {
       "maxAppComps": 87,
       "patchComps": 139,
       "totalComps": 226,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_sport1_herrera_outlaw_heist_01": {
       "maxAppComps": 111,
       "patchComps": 119,
       "totalComps": 230,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 5
+      "spinnerStyles": 5,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 20
     },
     "v_sport1_herrera_riptide_01": {
       "maxAppComps": 113,
       "patchComps": 115,
       "totalComps": 228,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 4
+      "spinnerStyles": 4,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 16
     },
     "v_sport1_quadra_sport_r7_01": {
       "maxAppComps": 116,
       "patchComps": 111,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 3
+      "spinnerStyles": 3,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 12
     },
     "v_sport1_quadra_turbo__basic_01": {
       "maxAppComps": 98,
       "patchComps": 115,
       "totalComps": 213,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport1_rayfield_aerondight__basic_01": {
       "maxAppComps": 92,
       "patchComps": 123,
       "totalComps": 215,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_sport1_rayfield_caliburn__basic_01": {
       "maxAppComps": 102,
       "patchComps": 115,
       "totalComps": 217,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport1_yaiba_semimaru__basic_01": {
       "maxAppComps": 92,
       "patchComps": 115,
       "totalComps": 207,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport2_mizutani_shion__basic_01": {
       "maxAppComps": 98,
       "patchComps": 115,
       "totalComps": 213,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport2_mizutani_shion__basic_courier_intro": {
       "maxAppComps": 98,
       "patchComps": 115,
       "totalComps": 213,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport2_mizutani_shion_nomad__basic_01": {
       "maxAppComps": 147,
       "patchComps": 83,
       "totalComps": 230,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_sport2_mizutani_shion_nomad__courier_01": {
       "maxAppComps": 136,
       "patchComps": 83,
       "totalComps": 219,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_sport2_porsche_911turbo__basic_01": {
       "maxAppComps": 88,
       "patchComps": 139,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_sport2_porsche_911turbo__cabrio_01": {
       "maxAppComps": 88,
       "patchComps": 139,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_sport2_quadra_type66__basic_01": {
       "maxAppComps": 93,
       "patchComps": 124,
       "totalComps": 217,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_sport2_quadra_type66_nomad__basic_01": {
       "maxAppComps": 132,
       "patchComps": 84,
       "totalComps": 216,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_sport2_villefort_alvarado__basic_01": {
       "maxAppComps": 102,
-      "patchComps": 125,
-      "totalComps": 227,
+      "patchComps": 121,
+      "totalComps": 223,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport2_villefort_alvarado__cabrio_01": {
       "maxAppComps": 102,
-      "patchComps": 125,
-      "totalComps": 227,
+      "patchComps": 121,
+      "totalComps": 223,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport2_villefort_alvarado__hearse_01": {
       "maxAppComps": 110,
-      "patchComps": 109,
-      "totalComps": 219,
+      "patchComps": 79,
+      "totalComps": 189,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_sport2_villefort_deleon_01": {
       "maxAppComps": 101,
       "patchComps": 123,
       "totalComps": 224,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard25_mahir_supron_01__basic_01": {
       "maxAppComps": 97,
       "patchComps": 123,
       "totalComps": 220,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard25_thorton_colby_pickup__basic_01": {
       "maxAppComps": 75,
       "patchComps": 139,
       "totalComps": 214,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard25_thorton_colby_pickup__kurtz_01": {
       "maxAppComps": 168,
       "patchComps": 59,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 1,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard25_thorton_colby_pickup__kurtz_cd_01": {
       "maxAppComps": 168,
       "patchComps": 59,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 1,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard25_thorton_colby_pickup__kurtz_cd_no_hull_01": {
       "maxAppComps": 168,
       "patchComps": 59,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 1,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard25_thorton_colby_pickup__kurtz_no_hull_01": {
       "maxAppComps": 168,
       "patchComps": 59,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 1,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard25_thorton_colby_pickup_nomad__basic_01_mq304": {
       "maxAppComps": 142,
       "patchComps": 83,
       "totalComps": 225,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard25_thorton_colby_pickup_nomad__basic_01": {
       "maxAppComps": 142,
       "patchComps": 83,
       "totalComps": 225,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard25_thorton_merrimac_01_basic_01": {
       "maxAppComps": 189,
       "patchComps": 41,
       "totalComps": 230,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard25_thorton_merrimac_01_player_01": {
       "maxAppComps": 160,
       "patchComps": 67,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 3
+      "spinnerStyles": 3,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard25_villefort_columbus_01__basic_01": {
       "maxAppComps": 124,
       "patchComps": 99,
       "totalComps": 223,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard25_villefort_columbus_scavengers_01": {
       "maxAppComps": 124,
       "patchComps": 99,
       "totalComps": 223,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard25_villefort_columbus_songbird_01": {
       "maxAppComps": 124,
       "patchComps": 99,
       "totalComps": 223,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard2_archer_bandit_01": {
       "maxAppComps": 82,
       "patchComps": 139,
       "totalComps": 221,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard2_archer_hella__basic_01": {
       "maxAppComps": 180,
       "patchComps": 49,
       "totalComps": 229,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard2_archer_hella__police_01": {
       "maxAppComps": 128,
       "patchComps": 99,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard2_archer_hella_ep1__basic_01": {
       "maxAppComps": 128,
       "patchComps": 99,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard2_archer_hella_ep1__kurtz_01": {
       "maxAppComps": 128,
       "patchComps": 99,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard2_archer_quartz__basic_01": {
       "maxAppComps": 89,
       "patchComps": 139,
       "totalComps": 228,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard2_archer_quartz_nomad__01": {
       "maxAppComps": 133,
       "patchComps": 83,
       "totalComps": 216,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard2_chevalier_thrax__basic_01": {
       "maxAppComps": 90,
       "patchComps": 139,
       "totalComps": 229,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard2_chevalier_thrax__dex": {
       "maxAppComps": 90,
       "patchComps": 139,
       "totalComps": 229,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard2_makigai_maimai_01_basic_01": {
       "maxAppComps": 173,
       "patchComps": 49,
       "totalComps": 222,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard2_mizutani_hozuki__basic_01": {
       "maxAppComps": 180,
       "patchComps": 49,
       "totalComps": 229,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard2_thorton_colby__basic_01": {
       "maxAppComps": 84,
       "patchComps": 139,
       "totalComps": 223,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard2_thorton_colby_ep1__basic_01": {
       "maxAppComps": 84,
       "patchComps": 139,
       "totalComps": 223,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard2_thorton_galena_01__basic_01": {
       "maxAppComps": 168,
       "patchComps": 49,
       "totalComps": 217,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard2_thorton_galena_nomad__01": {
       "maxAppComps": 123,
       "patchComps": 107,
       "totalComps": 230,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 2
+      "spinnerStyles": 2,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 8
     },
     "v_standard2_villefort_cortes_01__basic_01": {
       "maxAppComps": 124,
       "patchComps": 103,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 1,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 4
     },
     "v_standard2_villefort_cortes_01__police_01": {
       "maxAppComps": 124,
       "patchComps": 103,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 1,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 4
     },
     "v_standard2_villefort_cortes_02__delamain_01": {
       "maxAppComps": 124,
       "patchComps": 103,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 1,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 4
     },
     "v_standard2_villefort_cortes_02__delamain_02": {
       "maxAppComps": 124,
       "patchComps": 103,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 1
+      "spinnerStyles": 1,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 4
     },
     "v_standard3_chevalier_emperor_01__basic_01": {
       "maxAppComps": 146,
       "patchComps": 71,
       "totalComps": 217,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard3_chevalier_emperor_01__police_01": {
       "maxAppComps": 146,
       "patchComps": 71,
       "totalComps": 217,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard3_chevalier_emperor__nusa_01": {
       "maxAppComps": 106,
       "patchComps": 115,
       "totalComps": 221,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_standard3_mahir_supron_kurtz_basic_01": {
       "maxAppComps": 144,
       "patchComps": 83,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_mahir_supron_kurtz_basic_mq304": {
       "maxAppComps": 144,
       "patchComps": 83,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_mahir_supron_kurtz_basic_no_cd_01": {
       "maxAppComps": 144,
       "patchComps": 83,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_makigai_tanishi_basic_01": {
       "maxAppComps": 102,
       "patchComps": 123,
       "totalComps": 225,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_makigai_tanishi_hfs_01": {
       "maxAppComps": 102,
       "patchComps": 123,
       "totalComps": 225,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_makigai_tanishi_player_01": {
       "maxAppComps": 102,
       "patchComps": 123,
       "totalComps": 225,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_militech_hellhound__basic_01": {
       "maxAppComps": 136,
       "patchComps": 85,
       "totalComps": 221,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_thorton_mackinaw_01__basic_01": {
       "maxAppComps": 88,
       "patchComps": 139,
       "totalComps": 227,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_thorton_mackinaw__courier_01": {
       "maxAppComps": 109,
       "patchComps": 119,
       "totalComps": 228,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 5
+      "spinnerStyles": 5,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 20
     },
     "v_standard3_thorton_mackinaw_larimore_01": {
       "maxAppComps": 81,
       "patchComps": 139,
       "totalComps": 220,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_standard3_thorton_mackinaw_nomad_01__basic_01": {
       "maxAppComps": 93,
       "patchComps": 123,
       "totalComps": 216,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_utility4_chevalier_centurion__basic_01": {
       "maxAppComps": 137,
       "patchComps": 85,
       "totalComps": 222,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_utility4_chevalier_centurion__cargo_01": {
       "maxAppComps": 137,
       "patchComps": 85,
       "totalComps": 222,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_utility4_chevalier_centurion__flatbed_01": {
       "maxAppComps": 137,
       "patchComps": 85,
       "totalComps": 222,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_utility4_chevalier_legatus_basic_01": {
       "maxAppComps": 113,
       "patchComps": 109,
       "totalComps": 222,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_utility4_kaukaz_bratsk__basic_01": {
       "maxAppComps": 89,
       "patchComps": 121,
       "totalComps": 210,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk__basic_concrete_truck_01": {
       "maxAppComps": 89,
       "patchComps": 121,
       "totalComps": 210,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk__basic_container_truck_01": {
       "maxAppComps": 89,
       "patchComps": 121,
       "totalComps": 210,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk__basic_dump_truck_01": {
       "maxAppComps": 89,
       "patchComps": 121,
       "totalComps": 210,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk__basic_machine_truck_01": {
       "maxAppComps": 89,
       "patchComps": 121,
       "totalComps": 210,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk__basic_metalstud_truck_01": {
       "maxAppComps": 89,
       "patchComps": 121,
       "totalComps": 210,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk_barghest_container_truck_01": {
       "maxAppComps": 87,
       "patchComps": 121,
       "totalComps": 208,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk_corp_bud_01": {
       "maxAppComps": 99,
       "patchComps": 121,
       "totalComps": 220,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk_corp_bud_02": {
       "maxAppComps": 99,
       "patchComps": 121,
       "totalComps": 220,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk_corp_bud_03": {
       "maxAppComps": 99,
       "patchComps": 121,
       "totalComps": 220,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk_dogtown_container_truck_01": {
       "maxAppComps": 87,
       "patchComps": 121,
       "totalComps": 208,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_bratsk_extended__basic_01": {
       "maxAppComps": 92,
       "patchComps": 87,
       "totalComps": 179,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_zeya__barrels_01": {
       "maxAppComps": 84,
       "patchComps": 115,
       "totalComps": 199,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_zeya__basic_01": {
       "maxAppComps": 84,
       "patchComps": 115,
       "totalComps": 199,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_zeya__container_01": {
       "maxAppComps": 84,
       "patchComps": 115,
       "totalComps": 199,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_zeya__freight_01": {
       "maxAppComps": 84,
       "patchComps": 115,
       "totalComps": 199,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_zeya__full_01": {
       "maxAppComps": 84,
       "patchComps": 115,
       "totalComps": 199,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_kaukaz_zeya__kurtz_01": {
       "maxAppComps": 84,
       "patchComps": 115,
       "totalComps": 199,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utility4_militech_behemoth_basic_01": {
       "maxAppComps": 74,
       "patchComps": 145,
       "totalComps": 219,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_utility4_militech_behemoth_basic_flatbed": {
       "maxAppComps": 74,
       "patchComps": 145,
       "totalComps": 219,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_utility4_thorton_mackinaw_bmf_01": {
       "maxAppComps": 67,
       "patchComps": 139,
       "totalComps": 206,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 6
+      "spinnerStyles": 6,
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "v_utilty4_militech_behemoth_basic_01": {
       "maxAppComps": 109,
       "patchComps": 121,
       "totalComps": 230,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utilty4_militech_behemoth_netwatch_01": {
       "maxAppComps": 109,
       "patchComps": 121,
       "totalComps": 230,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     },
     "v_utilty4_militech_behemoth_police_01": {
       "maxAppComps": 109,
       "patchComps": 121,
       "totalComps": 230,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0
+      "spinnerStyles": 0,
+      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 0
     }
   },
   "beaters": {
     "maimai": {
       "maxComps": 172,
-      "maxSpinnerAxialMismatchMm": 0.0
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "galena": {
       "maxComps": 167,
-      "maxSpinnerAxialMismatchMm": 0.0
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "hella": {
       "maxComps": 179,
-      "maxSpinnerAxialMismatchMm": 0.0
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     },
     "hozuki": {
       "maxComps": 179,
-      "maxSpinnerAxialMismatchMm": 0.0
+      "maxSpinnerAxialMismatchMm": 0.0018,
+      "maxSpinnerRadialMismatchMm": 0.0,
+      "spinnerParityPairsChecked": 24
     }
   }
 }

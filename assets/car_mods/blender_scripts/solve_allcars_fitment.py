@@ -40,7 +40,24 @@ if SCRIPT_DIR not in sys.path:
 from _car_mod_common import clear_scene, collect_gltf_real_meshes, get_paths
 
 R_QUARTZ = 0.3569
-W_QUARTZ = 0.2560
+W_RIM_REF = 0.3000
+X_REF_OUT = -0.2760
+X_REF_IN = 0.0240
+R_LIP_REF = 0.2995
+R_BORE_REF = 0.2550
+R_SPINNER_MAX_REF = 0.2410
+QUARTZ_TIRE_DEPOT = "base\\vehicles\\standard\\v_standard2_archer_quartz\\entities\\meshes\\v_standard2_archer_quartz__ext01_tire_fl_01.mesh"
+
+CORNER_TO_SLOT = {
+    "fl": "wheel_front_left",
+    "fr": "wheel_front_right",
+    "bl": "wheel_back_left",
+    "br": "wheel_back_right",
+    "flb": "wheel_front_left_b",
+    "frb": "wheel_front_right_b",
+    "blb": "wheel_back_left_b",
+    "brb": "wheel_back_right_b",
+}
 
 BEATER_SLOT_BY_STEM = {
     "v_standard2_makigai_maimai_01_basic_01": 1,
@@ -362,7 +379,7 @@ def _build_lid_swing_samples(cdata, glb_dir, donors_dir):
     return out
 
 
-def solve_front_chin(bvh_solid, bvh_wheels, solid_verts, fl, fr, r_front, w_front, ground_z, body_w, sp2_ref=None):
+def solve_front_chin(bvh_solid, bvh_wheels, solid_verts, fl, fr, r_front, w_front, ground_z, body_w, sp2_ref=None, extra_front_envs=None):
     if bvh_solid is None or not solid_verts:
         return [0.0, round(fl.y + 0.65, 4), round(max(ground_z + 0.065, fl.z - 0.10), 4)], round(body_w * 0.92, 4)
     max_y = max(v.y for v in solid_verts)
@@ -415,15 +432,17 @@ def solve_front_chin(bvh_solid, bvh_wheels, solid_verts, fl, fr, r_front, w_fron
     front_w = clamp(front_w, body_w * 0.72, body_w * 1.04)
     f_sc_nom = clamp(front_w / 1.80, 0.72, 1.45)
 
-    # Precompute exact 5x3 steer (+-35 deg) x bump/droop (+-8 cm) front wheel envelope points using EXACT w_front!
-    half_w = 0.5 * w_front
+    # Precompute exact 5x3 steer (+-35 deg) x bump/droop (+-8 cm) front wheel envelope points across stock + thin/thick/sm!
+    all_envs = [(r_front, w_front)] + list(extra_front_envs or [])
     wheel_world_pts = []
     pts_local = []
-    for ai in range(0, 360, 30):
-        ar = math.radians(ai)
-        dy_w, dz_w = r_front * math.cos(ar), r_front * math.sin(ar)
-        for dx_w in (-half_w, 0.0, half_w):
-            pts_local.append(Vector((dx_w, dy_w, dz_w)))
+    for r_e, w_e in all_envs:
+        half_w = 0.5 * w_e
+        for ai in range(0, 360, 30):
+            ar = math.radians(ai)
+            dy_w, dz_w = r_e * math.cos(ar), r_e * math.sin(ar)
+            for dx_w in (-half_w, 0.0, half_w):
+                pts_local.append(Vector((dx_w, dy_w, dz_w)))
     for hub in (fl, fr):
         for steer_deg in (-35.0, -20.0, 0.0, 20.0, 35.0):
             rm = Euler((0.0, 0.0, math.radians(steer_deg)), "XYZ").to_matrix()
@@ -1099,6 +1118,8 @@ def write_chassis_metrics_reds(fitment_map, out_path):
         "    public let wheelbaseM: Float;",
         "    public let rFront: Float;",
         "    public let rRear: Float;",
+        "    public let rimScaleFront: Float;",
+        "    public let rimScaleRear: Float;",
         "    public let groundZ: Float;",
         "    public let frontScaleY: Float;",
         "    public let rearScaleY: Float;",
@@ -1124,12 +1145,14 @@ def write_chassis_metrics_reds(fitment_map, out_path):
         "}",
         "",
         "public abstract class Edgerunners2079ChassisMetrics {",
-        "    public static func MakeMetric(wb: Float, rf: Float, rr: Float, gz: Float, fsy: Float, rsy: Float, rsz: Float, ly: Float, lz: Float, wy: Float, wz: Float, tx: Float, ty: Float, tz: Float, heroCord: Bool) -> Cb2079ChassisMetric {",
+        "    public static func MakeMetric(wb: Float, rf: Float, rr: Float, rsf: Float, rsr: Float, gz: Float, fsy: Float, rsy: Float, rsz: Float, ly: Float, lz: Float, wy: Float, wz: Float, tx: Float, ty: Float, tz: Float, heroCord: Bool) -> Cb2079ChassisMetric {",
         "        let m: Cb2079ChassisMetric;",
         "        m.valid = true;",
         "        m.wheelbaseM = wb;",
         "        m.rFront = rf;",
         "        m.rRear = rr;",
+        "        m.rimScaleFront = rsf;",
+        "        m.rimScaleRear = rsr;",
         "        m.groundZ = gz;",
         "        m.frontScaleY = fsy;",
         "        m.rearScaleY = rsy;",
@@ -1151,6 +1174,8 @@ def write_chassis_metrics_reds(fitment_map, out_path):
         "        m.wheelbaseM = 2.65;",
         "        m.rFront = 0.355;",
         "        m.rRear = 0.355;",
+        "        m.rimScaleFront = m.rFront * 0.8378 / 0.2995;",
+        "        m.rimScaleRear = m.rRear * 0.8378 / 0.2995;",
         "        m.groundZ = -0.58;",
         "        m.frontScaleY = 1.0;",
         "        m.rearScaleY = 1.0;",
@@ -1192,9 +1217,11 @@ def write_chassis_metrics_reds(fitment_map, out_path):
             wp = cfg["wingSpoilerPos"]
             ta = cfg["tailAnchorPos"]
             hc = "true" if stem in hero_stems else "false"
+            rsf = float(cfg.get("rimScaleFront", cfg["rFront"] * 0.8378 / R_LIP_REF))
+            rsr = float(cfg.get("rimScaleRear", cfg["rRear"] * 0.8378 / R_LIP_REF))
             lines.append(
                 f'        if Equals(tpl, r"{esc_tgt}") {{ return Edgerunners2079ChassisMetrics.MakeMetric('
-                f'{cfg["wheelbaseM"]:.3f}, {cfg["rFront"]:.4f}, {cfg["rRear"]:.4f}, {cfg["groundZ"]:.4f}, '
+                f'{cfg["wheelbaseM"]:.3f}, {cfg["rFront"]:.4f}, {cfg["rRear"]:.4f}, {rsf:.4f}, {rsr:.4f}, {cfg["groundZ"]:.4f}, '
                 f'{fs[1]:.4f}, {rs[1]:.4f}, {rs[2]:.4f}, '
                 f'{lp[1]:.4f}, {lp[2]:.4f}, {wp[1]:.4f}, {wp[2]:.4f}, '
                 f'{ta[0]:.4f}, {ta[1]:.4f}, {ta[2]:.4f}, {hc}); }}'
@@ -1218,8 +1245,8 @@ def write_chassis_metrics_reds(fitment_map, out_path):
     lines.append("        if IsDefined(wds) {")
     lines.append("            let fp: wref<VehicleWheelDimensionsPreset_Record> = wds.FrontPreset();")
     lines.append("            let bp: wref<VehicleWheelDimensionsPreset_Record> = wds.BackPreset();")
-    lines.append("            if IsDefined(fp) && fp.TireRadius() > 0.15 { defM.rFront = fp.TireRadius(); }")
-    lines.append("            if IsDefined(bp) && bp.TireRadius() > 0.15 { defM.rRear = bp.TireRadius(); }")
+    lines.append("            if IsDefined(fp) && fp.TireRadius() > 0.15 { defM.rFront = fp.TireRadius(); defM.rimScaleFront = defM.rFront * 0.8378 / 0.2995; }")
+    lines.append("            if IsDefined(bp) && bp.TireRadius() > 0.15 { defM.rRear = bp.TireRadius(); defM.rimScaleRear = defM.rRear * 0.8378 / 0.2995; }")
     lines.append("        }")
     lines.append("        return defM;")
     lines.append("    }")
@@ -1326,42 +1353,235 @@ def solve_single_chassis(stem, cdata, glb_dir, tire_bboxes, manifest, donors_dir
     base_world_z = float(cdata.get("baseWorld", [0.0, 0.0, 0.35])[2])
     wheels_meta = cdata.get("wheels", {})
     tires_meta = cdata.get("tires", {})
+    wheel_slot_mats = cdata.get("wheelSlotMats", {})
+    caliper_parts = [p for p in ext_parts if p["tag"] == "caliper"]
+    quartz_min_x = float((tire_bboxes.get(QUARTZ_TIRE_DEPOT) or {}).get("minX", X_REF_OUT))
+    if quartz_min_x > -0.15 or quartz_min_x < -0.40:
+        quartz_min_x = X_REF_OUT
 
-    def axle_metrics(tags, hub_ref):
-        r_list = []
-        w_list = []
-        x_bits_list = []
-        for tg in tags:
-            ti = tires_meta.get(tg)
-            wi = wheels_meta.get(tg)
-            if ti is not None:
-                bb = tire_bboxes.get(ti["mesh"])
-                sc = ti["scale"]
-                if bb is not None and bb["radius"] > 0.12:
-                    r_list.append(bb["radius"] * 0.5 * (abs(sc[1]) + abs(sc[2])))
-                    w_list.append(bb["width"] * abs(sc[0]))
-                x_bits_list.append(int(ti["bits"][0]))
-            elif wi is not None:
-                x_bits_list.append(int(wi["bits"][0]))
-        hub_r = base_world_z + hub_ref.z
-        r_est = (sum(r_list) / len(r_list)) if r_list else (hub_r if 0.20 <= hub_r <= 0.65 else 0.355)
-        r_est = clamp(r_est, 0.21, 0.65)
-        w_est = (sum(w_list) / len(w_list)) if w_list else (r_est * 0.68)
-        w_est = clamp(w_est, 0.14, 0.52)
-        sc_yz = clamp(r_est / R_QUARTZ, 0.62, 1.55)
-        sc_x = clamp(w_est / W_QUARTZ, 0.68, 1.65)
-        pos_x_bits = int(round(sum(x_bits_list) / len(x_bits_list))) if x_bits_list else 0
+    def get_wheel_slot_mat(ctag, hub_fallback):
+        sname = CORNER_TO_SLOT[ctag]
+        if sname in wheel_slot_mats:
+            return mat_from_flat16(wheel_slot_mats[sname])
+        hp = Vector(key_slots.get(sname, list(hub_fallback)))
+        m = Matrix.Translation(hp)
+        if ctag in ("fr", "br", "frb", "brb"):
+            m = m @ Matrix.Rotation(math.pi, 4, "Z")
+        return m
+
+    def measure_corner_slot_geometry(ctag, hub_fallback):
+        sname = CORNER_TO_SLOT[ctag]
+        t_wslot = get_wheel_slot_mat(ctag, hub_fallback)
+        t_wslot_inv = t_wslot.inverted()
+
+        wi = wheels_meta.get(ctag)
+        ti = tires_meta.get(ctag)
+        w_comp_name = wi["comp"] if wi else ""
+        t_comp_name = ti["comp"] if ti else ""
+
+        rim_verts = []
+        tire_verts = []
+        tire_verts_base = []
+        for p in ext_parts:
+            ptag = p["tag"]
+            pslot = p.get("slot", "")
+            pname = p.get("name", "")
+            pmesh = p.get("mesh", "")
+            if ptag == "wheel" and (pslot == sname or (w_comp_name and pname == w_comp_name)):
+                vs, _ = load_glb_geometry(os.path.join(glb_dir, p["glbKey"] + ".glb"))
+                if vs:
+                    m_slot = t_wslot_inv @ mat_from_flat16(p["mat"])
+                    rim_verts.extend(m_slot @ v for v in vs)
+            elif ptag == "tire" and ("shadow" not in pname.lower()) and ("shadow" not in pmesh.lower()) and (pslot == sname or (t_comp_name and pname == t_comp_name)):
+                vs, _ = load_glb_geometry(os.path.join(glb_dir, p["glbKey"] + ".glb"))
+                if vs:
+                    mb = mat_from_flat16(p["mat"])
+                    m_slot = t_wslot_inv @ mb
+                    tire_verts.extend(m_slot @ v for v in vs)
+                    tire_verts_base.extend(mb @ v for v in vs)
+
+        # Fallback radius/width from CR2W tire_bboxes or rig hub height
+        hub_z = t_wslot.translation.z
+        hub_r = base_world_z + hub_z
+        fb_r_tire = hub_r if 0.20 <= hub_r <= 0.95 else 0.355
+        fb_w_tire = fb_r_tire * 0.68
+        fb_x_out = X_REF_OUT
+        fb_x_in = X_REF_IN
+        if ti is not None:
+            bb = tire_bboxes.get(ti["mesh"])
+            sc = ti["scale"]
+            px = float(ti["pos"][0])
+            if bb is not None and bb["radius"] > 0.12:
+                fb_r_tire = bb["radius"] * 0.5 * (abs(sc[1]) + abs(sc[2]))
+                fb_w_tire = bb["width"] * abs(sc[0])
+                fb_x_out = px + bb["minX"] * abs(sc[0])
+                fb_x_in = px + bb["maxX"] * abs(sc[0])
+
+        has_tire_mesh = len(tire_verts) >= 12
+        if has_tire_mesh:
+            t_rs = [math.hypot(v.y, v.z) for v in tire_verts]
+            r_tire = clamp(max(t_rs), 0.21, 0.95)
+            r_tire_bottom = clamp(hub_z - min(v.z for v in tire_verts_base), 0.21, 0.95)
+            bead_rs = [r for r in t_rs if r > 0.08]
+            r_bead = min(bead_rs) if bead_rs else (0.68 * r_tire)
+            t_xs = [v.x for v in tire_verts]
+            x_tire_out = min(t_xs)
+            x_tire_in = max(t_xs)
+            w_tire = max(0.10, x_tire_in - x_tire_out)
+            bead_xs = [v.x for v, r in zip(tire_verts, t_rs) if 0.08 < r <= (r_bead + 0.025)]
+            if bead_xs:
+                x_tire_bead_out = min(bead_xs)
+                x_tire_bead_in = max(bead_xs)
+            else:
+                x_tire_bead_out = x_tire_out
+                x_tire_bead_in = x_tire_in
+        else:
+            r_tire = clamp(fb_r_tire, 0.21, 0.95)
+            r_tire_bottom = r_tire
+            w_tire = clamp(fb_w_tire, 0.14, 0.65)
+            r_bead = 0.68 * r_tire
+            x_tire_out = fb_x_out
+            x_tire_in = fb_x_in
+            x_tire_bead_out = fb_x_out
+            x_tire_bead_in = fb_x_in
+
+        has_rim_mesh = len(rim_verts) >= 12
+        if has_rim_mesh:
+            r_rs = [math.hypot(v.y, v.z) for v in rim_verts]
+            r_rim = clamp(max(r_rs), 0.14, r_tire)
+            r_xs = [v.x for v in rim_verts]
+            x_rim_out = min(r_xs)
+            x_rim_in = max(r_xs)
+            lip_xs = [v.x for v, r in zip(rim_verts, r_rs) if r >= 0.82 * r_rim]
+            x_rim_lip_out = min(lip_xs) if lip_xs else x_rim_out
+        else:
+            r_rim = clamp(min(1.08 * r_bead, r_tire - 0.018), 0.14, r_tire - 0.018)
+            x_rim_out = x_tire_bead_out
+            x_rim_lip_out = x_tire_bead_out
+            x_rim_in = x_tire_bead_in
+
+        # Measure caliper housing radius near this corner (if caliper meshes exist)
+        r_caliper = 0.0
+        for cp in caliper_parts:
+            cvs, _ = load_glb_geometry(os.path.join(glb_dir, cp["glbKey"] + ".glb"))
+            if not cvs:
+                continue
+            m_cslot = t_wslot_inv @ mat_from_flat16(cp["mat"])
+            c_pts = [m_cslot @ v for v in cvs]
+            cx = sum(v.x for v in c_pts) / len(c_pts)
+            cy = sum(v.y for v in c_pts) / len(c_pts)
+            cz = sum(v.z for v in c_pts) / len(c_pts)
+            if math.sqrt(cx * cx + cy * cy + cz * cz) <= 0.45:
+                r_cmax = max(math.hypot(v.y, v.z) for v in c_pts)
+                if r_cmax > r_caliper:
+                    r_caliper = r_cmax
+
         return {
-            "radius": round(r_est, 4),
-            "width": round(w_est, 4),
-            "scale": [round(sc_x, 4), round(sc_yz, 4), round(sc_yz, 4)],
-            "posXBits": pos_x_bits,
+            "has_rim_mesh": has_rim_mesh,
+            "has_tire_mesh": has_tire_mesh,
+            "r_rim": r_rim,
+            "r_tire": r_tire,
+            "r_tire_bottom": r_tire_bottom,
+            "r_bead": r_bead,
+            "w_tire": w_tire,
+            "x_rim_out": x_rim_out,
+            "x_rim_in": x_rim_in,
+            "x_rim_lip_out": x_rim_lip_out,
+            "x_tire_out": x_tire_out,
+            "x_tire_in": x_tire_in,
+            "x_tire_bead_out": x_tire_bead_out,
+            "x_tire_bead_in": x_tire_bead_in,
+            "r_caliper": r_caliper,
         }
 
-    front_axle = axle_metrics(["fl", "fr"], fl)
-    rear_axle = axle_metrics(["bl", "br"], bl)
-    front_b_axle = axle_metrics(["flb", "frb"], Vector(key_slots.get("wheel_front_left_b", list(fl)))) if cdata.get("is6wFront") else None
-    rear_b_axle = axle_metrics(["blb", "brb"], Vector(key_slots.get("wheel_back_left_b", list(bl)))) if cdata.get("is6wRear") else None
+    corners_out = {}
+
+    def solve_axle_and_corners(axle_key, tags, hub_ref):
+        ms = {tg: measure_corner_slot_geometry(tg, hub_ref) for tg in tags}
+        rim_cands = [m["r_rim"] for m in ms.values() if m["has_rim_mesh"]]
+        r_bead_min = min(m["r_bead"] for m in ms.values())
+        r_tire_min = min(m["r_tire"] for m in ms.values())
+        r_tire_bottom_avg = sum(m["r_tire_bottom"] for m in ms.values()) / len(ms)
+        w_tire_avg = sum(m["w_tire"] for m in ms.values()) / len(ms)
+        r_caliper_max = max((m["r_caliper"] for m in ms.values()), default=0.0)
+
+        r_stock_rim_min = min(rim_cands) if rim_cands else (1.08 * r_bead_min)
+        r_target_lip = min(r_stock_rim_min, r_tire_min - 0.018)
+        if r_caliper_max > 0.05 and rim_cands:
+            r_lip_cal = (r_caliper_max + 0.005) * (R_LIP_REF / R_BORE_REF)
+            upper_lim = min(r_stock_rim_min + 0.002, r_tire_min - 0.018)
+            if r_lip_cal <= upper_lim:
+                r_target_lip = max(r_target_lip, r_lip_cal)
+
+        rim_scale_yz = clamp(r_target_lip / R_LIP_REF, 0.50, 1.85)
+
+        sc_x_list = []
+        pos_x_bits_list = []
+        qp_sc_x_list = []
+        qp_sc_yz_list = []
+        qp_bits_list = []
+
+        for tg in tags:
+            m = ms[tg]
+            lo_out = min(m["x_rim_out"], m["x_tire_out"])
+            hi_out = max(lo_out, m["x_tire_bead_out"] + 0.006)
+            x_target_out = clamp(m["x_rim_lip_out"], lo_out, hi_out)
+            x_target_in = max(m["x_rim_in"], m["x_tire_in"] - 0.025 * (m["w_tire"] / W_RIM_REF))
+            c_sc_x = clamp((x_target_in - x_target_out) / W_RIM_REF, 0.55, 1.55)
+            c_pos_x = x_target_out - c_sc_x * X_REF_OUT
+            c_pos_x_bits = int(round(c_pos_x * 131072.0))
+
+            qp_sc_yz = clamp(m["r_tire_bottom"] / R_QUARTZ, 0.62, 2.50)
+            qp_sc_x = clamp(m["w_tire"] / W_RIM_REF, 0.60, 1.85)
+            qp_pos_x = m["x_tire_out"] - qp_sc_x * quartz_min_x
+            qp_pos_x_bits = int(round(qp_pos_x * 131072.0))
+
+            sc_x_list.append(c_sc_x)
+            pos_x_bits_list.append(c_pos_x_bits)
+            qp_sc_x_list.append(qp_sc_x)
+            qp_sc_yz_list.append(qp_sc_yz)
+            qp_bits_list.append(qp_pos_x_bits)
+
+            corners_out[tg] = {
+                "axle": axle_key,
+                "rimScaleX": round(c_sc_x, 4),
+                "rimScaleYZ": round(rim_scale_yz, 4),
+                "scale": [round(c_sc_x, 4), round(rim_scale_yz, 4), round(rim_scale_yz, 4)],
+                "rimPosXBits": c_pos_x_bits,
+                "rimPosX": round(c_pos_x, 6),
+                "quartzPairScale": [round(qp_sc_x, 4), round(qp_sc_yz, 4), round(qp_sc_yz, 4)],
+                "quartzPairPosXBits": qp_pos_x_bits,
+                "stockRimRadius": round(m["r_rim"], 4),
+                "stockTireRadius": round(m["r_tire_bottom"], 4),
+                "stockTireBead": round(m["r_bead"], 4),
+                "stockRimOutX": round(m["x_rim_out"], 4),
+                "stockRimLipOutX": round(m["x_rim_lip_out"], 4),
+                "stockTireOutX": round(m["x_tire_out"], 4),
+                "stockTireBeadOutX": round(m["x_tire_bead_out"], 4),
+                "targetOutX": round(x_target_out, 4),
+                "caliperRadius": round(m["r_caliper"], 4),
+            }
+
+        avg_sc_x = sum(sc_x_list) / len(sc_x_list)
+        avg_bits = int(round(sum(pos_x_bits_list) / len(pos_x_bits_list)))
+        avg_qp_x = sum(qp_sc_x_list) / len(qp_sc_x_list)
+        avg_qp_yz = sum(qp_sc_yz_list) / len(qp_sc_yz_list)
+        avg_qp_bits = int(round(sum(qp_bits_list) / len(qp_bits_list)))
+        return {
+            "radius": round(r_tire_bottom_avg, 4),
+            "width": round(w_tire_avg, 4),
+            "rimRadius": round(r_target_lip, 4),
+            "rimScaleYZ": round(rim_scale_yz, 4),
+            "scale": [round(avg_sc_x, 4), round(rim_scale_yz, 4), round(rim_scale_yz, 4)],
+            "posXBits": avg_bits,
+            "quartzPairScale": [round(avg_qp_x, 4), round(avg_qp_yz, 4), round(avg_qp_yz, 4)],
+            "quartzPairPosXBits": avg_qp_bits,
+        }
+
+    front_axle = solve_axle_and_corners("front", ["fl", "fr"], fl)
+    rear_axle = solve_axle_and_corners("rear", ["bl", "br"], bl)
+    front_b_axle = solve_axle_and_corners("front_b", ["flb", "frb"], Vector(key_slots.get("wheel_front_left_b", list(fl)))) if cdata.get("is6wFront") else None
+    rear_b_axle = solve_axle_and_corners("rear_b", ["blb", "brb"], Vector(key_slots.get("wheel_back_left_b", list(bl)))) if cdata.get("is6wRear") else None
 
     front_y_ext = fl.y
     rear_y_ext = bl.y
@@ -1382,9 +1602,16 @@ def solve_single_chassis(stem, cdata, glb_dir, tire_bboxes, manifest, donors_dir
         body_w = clamp(half_track * 2.0 + 0.16, 1.20, 3.20)
 
     archetype = classify_archetype(stem, bvh_solid, bvh_glass, solid_verts, fl, bl, ground_z)
+    f_rim_sc_yz = float(front_axle["rimScaleYZ"])
+    f_rim_sc_x = float(front_axle["scale"][0])
+    extra_f_envs = [
+        (0.3140 * f_rim_sc_yz, 0.296 * f_rim_sc_x),
+        (0.3926 * f_rim_sc_yz, 0.354 * f_rim_sc_x),
+        (0.85 * front_axle["radius"], 0.85 * front_axle["width"]),
+    ]
     splitter_pos, front_chin_w = solve_front_chin(
         bvh_solid, bvh_wheels, solid_verts, fl, fr, front_axle["radius"], front_axle["width"], ground_z, body_w,
-        sp2_ref=(aero_refs or {}).get("sp2"),
+        sp2_ref=(aero_refs or {}).get("sp2"), extra_front_envs=extra_f_envs,
     )
     lip_pos, wing_pos, rear_deck_w = solve_rear_spoilers(
         stem, archetype, bvh_solid, bvh_glass, solid_verts, bl, ground_z, body_w,
@@ -1441,6 +1668,8 @@ def solve_single_chassis(stem, cdata, glb_dir, tire_bboxes, manifest, donors_dir
         "wheelbaseM": wheelbase_m,
         "rFront": front_axle["radius"],
         "rRear": rear_axle["radius"],
+        "rimScaleFront": front_axle["rimScaleYZ"],
+        "rimScaleRear": rear_axle["rimScaleYZ"],
         "groundZ": ground_z,
         "bodyWidthActual": round(body_w, 4),
         "frontChinWidth": front_chin_w,
@@ -1466,6 +1695,7 @@ def solve_single_chassis(stem, cdata, glb_dir, tire_bboxes, manifest, donors_dir
             "front_b": front_b_axle,
             "rear_b": rear_b_axle,
         },
+        "corners": corners_out,
         "brakeDeltas": cdata.get("brakeDeltas", {}),
     }
 

@@ -101,7 +101,8 @@ $DestructiveScenarios = @(
     'rg_street_race_burnout_and_rivals',
     'rg_pursuit_drive_spikes_knobby_and_db',
     'rg_cyberware_hop_reflex_cam_hp_coinstall',
-    'probe_spinner_lineup_maimai_type66'
+    'probe_spinner_lineup_maimai_type66',
+    'probe_wheel_fitment_closeup'
 )
 
 $BenignLogErrorPatterns = @(

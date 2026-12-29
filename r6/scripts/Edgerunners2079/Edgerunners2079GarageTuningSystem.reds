@@ -889,14 +889,40 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
             effRs = 5;
         }
     }
-    let kitStockWheelOn: Bool = effRs == 0 && ws == 0;
-    let kitSmWheelOn: Bool = effRs == 0 && ws == 1;
-    let kitLgWheelOn: Bool = effRs == 0 && ws == 2;
-    // Bead parity: custom rims (effRs >= 1) are unified 1.00x std diameter -> pair with 1.00x stock tire when sw == 0
-    // so tire bead never gaps or clips through the rim barrel regardless of ws!
-    let stockTireOn: Bool = (sw == 0) && (ws == 0 || effRs >= 1);
-    let smStockTireOn: Bool = (sw == 0) && (effRs == 0) && (ws == 1);
-    let lgStockTireOn: Bool = (sw == 0) && (effRs == 0) && (ws == 2);
+    // Component-existence fallbacks: high-component AllCars entities that budget-dropped TIER-1b/1w
+    // gracefully keep stock wheels/tires visible instead of hiding them.
+    if effRs >= 1 {
+        let rimCheckName: CName = StringToName("cb2079_rim_" + IntToString(effRs) + "_std_fl");
+        if !IsDefined(this.FindComponentByName(rimCheckName) as IPlacedComponent) {
+            effRs = 0;
+        }
+    }
+    let effSw: Int32 = sw;
+    if effSw >= 1 {
+        let swCheckTag: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
+        let tswCheckName: CName = StringToName("cb2079_tsw_" + swCheckTag + "_std_fl");
+        if !IsDefined(this.FindComponentByName(tswCheckName) as IPlacedComponent) {
+            effSw = 0;
+        }
+    }
+    let effWs: Int32 = ws;
+    if effWs == 1 {
+        if !IsDefined(this.FindComponentByName(n"cb2079_wheel_sm_fl") as IPlacedComponent) || !IsDefined(this.FindComponentByName(n"cb2079_tire_sm_fl") as IPlacedComponent) {
+            effWs = 0;
+        }
+    } else if effWs == 2 {
+        if !IsDefined(this.FindComponentByName(n"cb2079_wheel_lg_fl") as IPlacedComponent) || !IsDefined(this.FindComponentByName(n"cb2079_tire_lg_fl") as IPlacedComponent) {
+            effWs = 0;
+        }
+    }
+    let kitStockWheelOn: Bool = effRs == 0 && effWs == 0;
+    let kitSmWheelOn: Bool = effRs == 0 && effWs == 1;
+    let kitLgWheelOn: Bool = effRs == 0 && effWs == 2;
+    // Bead parity: custom rims (effRs >= 1) are unified 1.00x std diameter -> pair with 1.00x stock tire when effSw == 0
+    // so tire bead never gaps or clips through the rim barrel regardless of effWs!
+    let stockTireOn: Bool = (effSw == 0) && (effWs == 0 || effRs >= 1);
+    let smStockTireOn: Bool = (effSw == 0) && (effRs == 0) && (effWs == 1);
+    let lgStockTireOn: Bool = (effSw == 0) && (effRs == 0) && (effWs == 2);
     let count: Int32 = 0;
 
     // 1. Universal ground-truth stock rim & tire/shadow hiding across ALL 98 cars & 4 beaters (4w & 6w _b axles)
@@ -953,11 +979,11 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
         r += 1;
     }
 
-    // 4. Toggle orthogonal custom Tire Sidewalls (thin/thick/knob, unified std across all 96 cars & beaters)
+    // 4. Toggle orthogonal custom Tire Sidewalls (thin/thick/knob, unified std across all 98 cars & beaters)
     let sIdx: Int32 = 1;
     while sIdx <= 3 {
         let swTag: String = sIdx == 1 ? "thin" : (sIdx == 2 ? "thick" : "knob");
-        let onSw: Bool = (sw == sIdx);
+        let onSw: Bool = (effSw == sIdx);
         let pfxSw: String = "cb2079_tsw_" + swTag + "_std_";
         count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "fl"), onSw);
         count += this.Cb2079ToggleCompByName(StringToName(pfxSw + "fr"), onSw);
@@ -2354,22 +2380,74 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         lbOff.X += rLatDelta;
         rbOff.X -= rLatDelta;
 
-        // True Asymmetric Front vs Rear Ride Height (Carolina Squat & Drag Rake) using per-chassis wheelbaseM
-        // Dynamically guard extreme slam against per-axle wheel radius so fenders never bury tires into ground
+        // Exact visual tire outer radius from the ACTUALLY ENABLED tire mesh & axle-stand lift parity
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
+        let targetWs: Int32 = this.GetTuneWheelSize(veh, slot);
+        let targetSw: Int32 = this.GetTuneTireSidewall(veh, slot);
+        let targetRs: Int32 = this.GetTuneRimStyle(veh, slot);
+        let targetSp: Int32 = this.GetTuneSpinnerStyle(veh, slot);
+        let effRs: Int32 = targetRs;
+        if effRs == 0 && targetSp > 0 {
+            if targetSp == 2 && IsDefined(veh.FindComponentByName(n"cb2079_rim_6_std_fl") as IPlacedComponent) {
+                effRs = 6;
+            } else if IsDefined(veh.FindComponentByName(n"cb2079_rim_5_std_fl") as IPlacedComponent) {
+                effRs = 5;
+            }
+        }
+        if effRs >= 1 {
+            let rimCk: CName = StringToName("cb2079_rim_" + IntToString(effRs) + "_std_fl");
+            if !IsDefined(veh.FindComponentByName(rimCk) as IPlacedComponent) {
+                effRs = 0;
+            }
+        }
+        let hasCustomTsw: Bool = false;
+        if targetSw >= 1 && targetSw <= 3 {
+            let tswCkTag: String = targetSw == 1 ? "thin" : (targetSw == 2 ? "thick" : "knob");
+            hasCustomTsw = IsDefined(veh.FindComponentByName(StringToName("cb2079_tsw_" + tswCkTag + "_std_fl")) as IPlacedComponent);
+        }
+        let hasScaledKitWheels: Bool = false;
+        if targetWs == 1 {
+            hasScaledKitWheels = IsDefined(veh.FindComponentByName(n"cb2079_wheel_sm_fl") as IPlacedComponent) && IsDefined(veh.FindComponentByName(n"cb2079_tire_sm_fl") as IPlacedComponent);
+        } else if targetWs == 2 {
+            hasScaledKitWheels = IsDefined(veh.FindComponentByName(n"cb2079_wheel_lg_fl") as IPlacedComponent) && IsDefined(veh.FindComponentByName(n"cb2079_tire_lg_fl") as IPlacedComponent);
+        }
+        let rimScF: Float = metric.rimScaleFront > 0.10 ? metric.rimScaleFront : (rFrontM * 0.8378 / 0.2995);
+        let rimScR: Float = metric.rimScaleRear > 0.10 ? metric.rimScaleRear : (rRearM * 0.8378 / 0.2995);
+        let rVisFront: Float = rFrontM;
+        let rVisRear: Float = rRearM;
+        if hasCustomTsw {
+            let tswRefR: Float = targetSw == 1 ? 0.3140 : (targetSw == 2 ? 0.3926 : 0.4850);
+            rVisFront = tswRefR * rimScF;
+            rVisRear = tswRefR * rimScR;
+        } else if targetSw == 0 && effRs == 0 && hasScaledKitWheels {
+            let wsMul: Float = targetWs == 1 ? 0.85 : 1.12;
+            rVisFront = wsMul * rFrontM;
+            rVisRear = wsMul * rRearM;
+        }
+        let spawnedClass: Int32 = (slot >= 1 && slot <= 4 && IsDefined(stateSys)) ? stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) : 0;
+        let spawnedMul: Float = spawnedClass == 1 ? 0.85 : (spawnedClass == 2 ? 1.12 : (spawnedClass == 3 ? 1.32 : 1.0));
+        let deltaRFront: Float = rVisFront - spawnedMul * rFrontM;
+        let deltaRRear: Float = rVisRear - spawnedMul * rRearM;
+
+        // True Asymmetric Front vs Rear Ride Height + Axle-Stand Tire Growth Lift via deformation_rig:
+        // Positive tire growth lifts body + wheel_slots together (keeping wheels concentric in arches & tire bottom == 0.000m).
         let minFrontLift: Float = -MaxF(0.06, rFrontM * 0.48);
         let minRearLift: Float = -MaxF(0.06, rRearM * 0.48);
         let fLift: Float = ClampF(Cast<Float>(cFRide) * 0.010, minFrontLift, 0.50);
         let rLift: Float = ClampF(Cast<Float>(cRRide) * 0.010, minRearLift, 0.50);
+        let appliedBodyF: Float = ClampF(fLift + deltaRFront, minFrontLift, 0.65);
+        let appliedBodyR: Float = ClampF(rLift + deltaRRear, minRearLift, 0.65);
         let rig: wref<IPlacedComponent> = veh.FindComponentByName(n"deformation_rig") as IPlacedComponent;
         if IsDefined(rig) {
             let rigPos: Vector4;
             let rigRot: Quaternion;
-            if cFRide == 0 && cRRide == 0 {
+            if AbsF(appliedBodyF) < 0.0005 && AbsF(appliedBodyR) < 0.0005 {
                 rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = 0.0; rigPos.W = 1.0;
                 rigRot.i = 0.0; rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = 1.0;
             } else {
-                let avgLift: Float = (fLift + rLift) * 0.5;
-                let pitchRad: Float = ClampF(AtanF(fLift - rLift, wbM), -0.28, 0.28);
+                let avgLift: Float = (appliedBodyF + appliedBodyR) * 0.5;
+                let pitchRad: Float = ClampF(AtanF(appliedBodyF - appliedBodyR, wbM), -0.28, 0.28);
                 let halfP: Float = pitchRad * 0.5;
                 rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = avgLift; rigPos.W = 1.0;
                 rigRot.i = SinF(halfP); rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = CosF(halfP);
@@ -2377,37 +2455,14 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             rig.SetLocalTransform(rigPos, rigRot);
         }
 
-        // Compensate wheel bones in wheel_data so tires remain planted on asphalt while body lifts/pitches
-        let fRideZ: Float = -fLift + wheelieFrontZ;
-        let rRideZ: Float = -rLift + wheelieRearZ;
-        rfOff.Z += fRideZ;
-        lfOff.Z += fRideZ;
-        rbOff.Z += rRideZ;
-        lbOff.Z += rRideZ;
-
-        // Exact ground-contact vertical Z parity from the ACTUALLY ENABLED tire mesh (NEVER rimMul * swMul!)
-        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-        let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
-        let targetWs: Int32 = this.GetTuneWheelSize(veh, slot);
-        let targetSw: Int32 = this.GetTuneTireSidewall(veh, slot);
-        let targetRs: Int32 = this.GetTuneRimStyle(veh, slot);
-        let actualVisualTireMul: Float = 1.0;
-        if targetSw == 1 { actualVisualTireMul = 0.88; }
-        else if targetSw == 2 { actualVisualTireMul = 1.10; }
-        else if targetSw == 3 { actualVisualTireMul = 1.359; }
-        else if targetRs == 0 && targetWs == 1 { actualVisualTireMul = 0.85; }
-        else if targetRs == 0 && targetWs == 2 { actualVisualTireMul = 1.12; }
-        let spawnedClass: Int32 = (slot >= 1 && slot <= 4 && IsDefined(stateSys)) ? stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) : 0;
-        let spawnedMul: Float = spawnedClass == 1 ? 0.85 : (spawnedClass == 2 ? 1.12 : (spawnedClass == 3 ? 1.32 : 1.0));
-        let deltaMul: Float = actualVisualTireMul - spawnedMul;
-        if AbsF(deltaMul) > 0.005 {
-            let zPrevFront: Float = deltaMul * rFrontM;
-            let zPrevRear: Float = deltaMul * rRearM;
-            rfOff.Z += zPrevFront;
-            lfOff.Z += zPrevFront;
-            rbOff.Z += zPrevRear;
-            lbOff.Z += zPrevRear;
-        }
+        // Compensate wheel bones in wheel_data so world tire bottom == 0.000m across all lift/slam/sidewall modes
+        // (at fLift == 0 & deltaR >= 0, wheelOffZ == 0.000m so wheels stay concentric in arches!)
+        let wheelOffZF: Float = deltaRFront - appliedBodyF + wheelieFrontZ;
+        let wheelOffZR: Float = deltaRRear - appliedBodyR + wheelieRearZ;
+        rfOff.Z += wheelOffZF;
+        lfOff.Z += wheelOffZF;
+        rbOff.Z += wheelOffZR;
+        lbOff.Z += wheelOffZR;
         feat.rightFrontCamberOffset = rfOff;
         feat.leftFrontCamberOffset = lfOff;
         feat.rightBackCamberOffset = rbOff;

@@ -6,6 +6,12 @@ public abstract class Edgerunners2079StockWheelCatalog {
     public static func GetVanillaRimNames() -> array<CName> {
         let out: array<CName>;
         ArrayPush(out, n"body_wheel_covers_01");
+        ArrayPush(out, n"brennan_apollo__ext01_wheel_fl_01");
+        ArrayPush(out, n"brennan_apollo__ext01_wheel_fr_01");
+        ArrayPush(out, n"dekielek_bl_01");
+        ArrayPush(out, n"dekielek_br_01");
+        ArrayPush(out, n"dekielek_fl_01");
+        ArrayPush(out, n"dekielek_fr_01");
         ArrayPush(out, n"hozuki_wheel_01_fl_a");
         ArrayPush(out, n"hozuki_wheel_01_fr_a");
         ArrayPush(out, n"police__ext01_wheel_br_police_02");
@@ -25,17 +31,30 @@ public abstract class Edgerunners2079StockWheelCatalog {
         ArrayPush(out, n"police_wheel_01_fr_0a");
         ArrayPush(out, n"police_wheel_01_fr_a");
         ArrayPush(out, n"police_wheel_01_fr_b");
+        ArrayPush(out, n"stickers_wheel_kurtz_01");
         ArrayPush(out, n"v_sport1_herrera_riptide__ext01_wheel_b_b_01");
         ArrayPush(out, n"v_sport1_herrera_riptide__ext01_wheel_b_b_05");
         ArrayPush(out, n"v_sport1_herrera_riptide__ext01_wheel_f_a_01");
         ArrayPush(out, n"v_sport1_herrera_riptide__ext01_wheel_f_a_05");
+        ArrayPush(out, n"v_sport2_villefort_alvarado_hearse__ext01_wheel_cover_l_01");
+        ArrayPush(out, n"v_sport2_villefort_alvarado_hearse__ext01_wheel_cover_r_01");
+        ArrayPush(out, n"v_standard25_mahir_supron_kurtz__ext01_stickers_wheel_kurtz_01");
         ArrayPush(out, n"v_standard25_mahir_supron_kurtz__ext01_wheel_kurtz_02");
         ArrayPush(out, n"v_standard25_mahir_supron_kurtz__ext01_wheel_kurtz_03");
         ArrayPush(out, n"v_standard25_villefort_columbus__ext01_wheel_quadra66_b2_fl_01");
+        ArrayPush(out, n"v_standard2_archer_hella__ext01_wheel_fl_03");
         ArrayPush(out, n"v_standard2_chevalier_thrax__ext01_wheel_bl_01");
         ArrayPush(out, n"v_standard2_chevalier_thrax__ext01_wheel_br_01");
         ArrayPush(out, n"v_standard2_thorton_colby_kurtz_fl_wheel_cover_01");
         ArrayPush(out, n"v_standard2_thorton_colby_kurtz_fr_wheel_cover_01");
+        ArrayPush(out, n"v_standard3_makigai_tanishi__ext01_wheel_03");
+        ArrayPush(out, n"v_standard3_makigai_tanishi__ext01_wheel_mount_01");
+        ArrayPush(out, n"v_utility4_kaukaz_bratsk_missile__ext01_wheel_bl_01");
+        ArrayPush(out, n"v_utility4_kaukaz_bratsk_missile__ext01_wheel_br_01");
+        ArrayPush(out, n"v_utility4_kaukaz_bratsk_missile__ext01_wheel_fl_01");
+        ArrayPush(out, n"v_utility4_kaukaz_bratsk_missile__ext01_wheel_fl_02");
+        ArrayPush(out, n"v_utility4_kaukaz_bratsk_missile__ext01_wheel_fr_01");
+        ArrayPush(out, n"v_utility4_kaukaz_bratsk_missile__ext01_wheel_fr_02");
         ArrayPush(out, n"v_utility4_militech_behemoth__ext01_wheel_fl_04");
         ArrayPush(out, n"v_utility4_militech_behemoth__ext01_wheel_fl_04_b");
         ArrayPush(out, n"wheel_01_bl");
@@ -270,6 +289,7 @@ public abstract class Edgerunners2079StockWheelCatalog {
         ArrayPush(out, n"wheel_deathrace_01_fr");
         ArrayPush(out, n"wheel_deathrace_01_fr_a");
         ArrayPush(out, n"wheel_deathrace_01_fr_b");
+        ArrayPush(out, n"wheel_f_a_01");
         ArrayPush(out, n"wheel_fl");
         ArrayPush(out, n"wheel_fl_01");
         ArrayPush(out, n"wheel_fl_02");
@@ -298,6 +318,7 @@ public abstract class Edgerunners2079StockWheelCatalog {
         ArrayPush(out, n"wheel_fl_b_07");
         ArrayPush(out, n"wheel_fl_b_08");
         ArrayPush(out, n"wheel_fl_c_01");
+        ArrayPush(out, n"wheel_fl_graffiti");
         ArrayPush(out, n"wheel_fr");
         ArrayPush(out, n"wheel_fr_01");
         ArrayPush(out, n"wheel_fr_02");
@@ -391,6 +412,8 @@ public abstract class Edgerunners2079StockWheelCatalog {
         ArrayPush(out, n"wheel_riptide_fr");
         ArrayPush(out, n"wheel_riptide_fr_a");
         ArrayPush(out, n"wheel_riptide_fr_b");
+        ArrayPush(out, n"wheel_stickers_kurtz_fl_01");
+        ArrayPush(out, n"wheel_stickers_kurtz_fr_01");
         return out;
     }
 
@@ -555,7 +578,10 @@ public abstract class Edgerunners2079StockWheelCatalog {
         ArrayPush(out, n"tire_bl_03_b_shadow");
         ArrayPush(out, n"tire_bl_03_shadow");
         ArrayPush(out, n"tire_bl_a_01");
+        ArrayPush(out, n"tire_bl_a_01_shadow");
+        ArrayPush(out, n"tire_bl_a_shadow");
         ArrayPush(out, n"tire_bl_b_01");
+        ArrayPush(out, n"tire_bl_b_01_shadow");
         ArrayPush(out, n"tire_br_01");
         ArrayPush(out, n"tire_br_01_a");
         ArrayPush(out, n"tire_br_01_a_shadow");
@@ -576,7 +602,11 @@ public abstract class Edgerunners2079StockWheelCatalog {
         ArrayPush(out, n"tire_br_03_b_shadow");
         ArrayPush(out, n"tire_br_03_shadow");
         ArrayPush(out, n"tire_br_a_01");
+        ArrayPush(out, n"tire_br_a_01_shadow");
+        ArrayPush(out, n"tire_br_a_shadow");
         ArrayPush(out, n"tire_br_b_01");
+        ArrayPush(out, n"tire_br_b_01_shadow");
+        ArrayPush(out, n"tire_br_shadow");
         ArrayPush(out, n"tire_deathrace_01_bl_a");
         ArrayPush(out, n"tire_deathrace_01_br_a");
         ArrayPush(out, n"tire_deathrace_01_fl_a");
@@ -602,7 +632,21 @@ public abstract class Edgerunners2079StockWheelCatalog {
         ArrayPush(out, n"tire_fl_03_shadow");
         ArrayPush(out, n"tire_fl_05_a");
         ArrayPush(out, n"tire_fl_a_01");
+        ArrayPush(out, n"tire_fl_a_01_shadow");
+        ArrayPush(out, n"tire_fl_a_01_shadow0058");
+        ArrayPush(out, n"tire_fl_a_01_shadow0666");
+        ArrayPush(out, n"tire_fl_a_01_shadow1245");
+        ArrayPush(out, n"tire_fl_a_01_shadow5060");
+        ArrayPush(out, n"tire_fl_a_01_shadow5513");
+        ArrayPush(out, n"tire_fl_a_01_shadow6350");
+        ArrayPush(out, n"tire_fl_a_01_shadow6868");
+        ArrayPush(out, n"tire_fl_a_01_shadow7081");
+        ArrayPush(out, n"tire_fl_a_01_shadow7584");
+        ArrayPush(out, n"tire_fl_a_01_shadow8628");
+        ArrayPush(out, n"tire_fl_a_01_shadow8767");
+        ArrayPush(out, n"tire_fl_a_shadow");
         ArrayPush(out, n"tire_fl_b_01");
+        ArrayPush(out, n"tire_fl_b_01_shadow");
         ArrayPush(out, n"tire_flat_01_bl");
         ArrayPush(out, n"tire_flat_01_bl_a");
         ArrayPush(out, n"tire_flat_01_bl_b");
@@ -660,7 +704,23 @@ public abstract class Edgerunners2079StockWheelCatalog {
         ArrayPush(out, n"tire_fr_03_shadow");
         ArrayPush(out, n"tire_fr_05_a");
         ArrayPush(out, n"tire_fr_a_01");
+        ArrayPush(out, n"tire_fr_a_01_shadow");
+        ArrayPush(out, n"tire_fr_a_shadow");
         ArrayPush(out, n"tire_fr_b_01");
+        ArrayPush(out, n"tire_fr_b_01_shadow");
+        ArrayPush(out, n"trunk_tire_01");
+        ArrayPush(out, n"trunk_tire_01_shadow");
+        ArrayPush(out, n"v_standard2_thorton_colby_kurtz_fl_wheel_cover_01_shadow");
+        ArrayPush(out, n"v_standard2_thorton_colby_kurtz_fr_wheel_cover_01_shadow");
+        ArrayPush(out, n"v_standard3_makigai_tanishi__ext01_tire_01");
+        ArrayPush(out, n"v_standard3_militech_hellhound__ext01_tire_fl_a_012");
+        ArrayPush(out, n"v_standard3_militech_hellhound__ext01_tire_fl_a_0605");
+        ArrayPush(out, n"v_standard3_militech_hellhound__ext01_tire_fl_a_1587");
+        ArrayPush(out, n"v_standard3_militech_hellhound__ext01_tire_fl_a_5802");
+        ArrayPush(out, n"v_standard3_militech_hellhound__ext01_tire_fl_a_8554");
+        ArrayPush(out, n"v_standard3_militech_hellhound__ext01_tire_fl_a_8688");
+        ArrayPush(out, n"v_standard3_thorton_mackinaw_nomad__ext01_tire_fl_01");
+        ArrayPush(out, n"v_standard3_thorton_mackinaw_nomad__ext01_tire_fl_3214");
         return out;
     }
 }

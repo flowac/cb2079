@@ -63,6 +63,46 @@ ZFIGHT_DIST_M = 0.0005  # 0.5 mm
 ZFIGHT_DOT_MIN = 0.98
 HOVER_MOUNT_P10_MAX_MM = 15.0
 
+R_LIP_REF = 0.2995
+R_BORE_REF = 0.2550
+R_SPINNER_MAX_REF = 0.2410
+X_RIM_REF_OUT = -0.2760
+W_RIM_REF = 0.3000
+
+CORNER_TO_SLOT = {
+    "fl": "wheel_front_left",
+    "fr": "wheel_front_right",
+    "bl": "wheel_back_left",
+    "br": "wheel_back_right",
+    "flb": "wheel_front_left_b",
+    "frb": "wheel_front_right_b",
+    "blb": "wheel_back_left_b",
+    "brb": "wheel_back_right_b",
+}
+
+ALL_CUSTOM_RIMS = [
+    "wheel_01_te37",
+    "wheel_02_mesh",
+    "wheel_03_tuner10",
+    "wheel_04_turbofan",
+    "wheel_05_dub_barrel",
+    "wheel_06_cyber_barrel",
+    "wheel_07_steelie",
+]
+ALL_CUSTOM_SPINNERS = [
+    "wheel_05_dub_spinner",
+    "wheel_06_cyber_spinner",
+    "wheel_09_firestar_spinner",
+    "wheel_10_davin_rev_spinner",
+    "wheel_11_chopper_spinner",
+    "wheel_12_bellagio_spinner",
+]
+ALL_CUSTOM_TSWS = [
+    "tire_01_ultrathin",
+    "tire_02_thick",
+    "tire_03_knobby",
+]
+
 _GLB_TRIS_CACHE = {}
 
 HERO_STEMS = [
@@ -804,9 +844,11 @@ def render_contact_sheets_diff_only(manifest, fitment, aero_glbs, wheel_glbs, de
             _add_assembled_car_to_scene(cdata, glb_dir, mat_body, mat_glass, mat_wheel)
             fl_hub = cdata["keySlots"].get("wheel_front_left", [-0.8, 1.2, -0.3])
             bl_hub = cdata["keySlots"].get("wheel_back_left", [-0.8, -1.2, -0.3])
-            for hub, ax_key in ((fl_hub, "front"), (bl_hub, "rear")):
-                sc = cfg["axles"][ax_key]["scale"]
-                x_off = cfg["axles"][ax_key]["posXBits"] / 131072.0
+            corners_cfg = cfg.get("corners") or {}
+            for hub, ct, ax_key in ((fl_hub, "fl", "front"), (bl_hub, "bl", "rear")):
+                c_ent = corners_cfg.get(ct)
+                sc = c_ent["scale"] if c_ent else cfg["axles"][ax_key]["scale"]
+                x_off = (c_ent["rimPosXBits"] if c_ent else cfg["axles"][ax_key]["posXBits"]) / 131072.0
                 p_rim = [hub[0] + x_off, hub[1], hub[2]]
                 if "wheel_05_dub_barrel" in wheel_glbs:
                     vs_r, ts_r = wheel_glbs["wheel_05_dub_barrel"]
@@ -902,6 +944,112 @@ def render_contact_sheets_diff_only(manifest, fitment, aero_glbs, wheel_glbs, de
     if sheet4_dirty or not os.path.isfile(s4_out):
         _stitch_contact_sheet(tiles_ov, 3, 2, s4_out)
 
+    # 5. Wheel Fitment Close-Up Contact Sheet (8 tiles, 4x2 grid, < 2 MB)
+    wheel_fit_specs = [
+        ("jav_fl", "v_sport2_quadra_type66_nomad__basic_01", "fl", "wheel_05_dub_barrel", "wheel_05_dub_spinner", None),
+        ("jav_bl", "v_sport2_quadra_type66_nomad__basic_01", "bl", "wheel_05_dub_barrel", "wheel_05_dub_spinner", None),
+        ("maimai_fl", "v_standard2_makigai_maimai_01_basic_01", "fl", "wheel_05_dub_barrel", "wheel_05_dub_spinner", None),
+        ("galena_bl", "v_standard2_thorton_galena_01__basic_01", "bl", "wheel_06_cyber_barrel", "wheel_06_cyber_spinner", None),
+        ("hella_fl", "v_standard2_archer_hella__basic_01", "fl", "wheel_05_dub_barrel", "wheel_05_dub_spinner", None),
+        ("panam_fl", "panam_vehicle", "fl", "wheel_05_dub_barrel", "wheel_05_dub_spinner", None),
+        ("caliburn_thin", "v_sport1_rayfield_caliburn__basic_01", "fl", None, None, "tire_01_ultrathin"),
+        ("alvarado_fl", "v_sport2_villefort_alvarado__basic_01", "fl", "wheel_01_te37", None, None),
+    ]
+    wfit_glb_sig = glb_sig(["wheel_01_te37", "wheel_05_dub_barrel", "wheel_05_dub_spinner", "wheel_06_cyber_barrel", "wheel_06_cyber_spinner", "tire_01_ultrathin"])
+    tiles_wfit = []
+    sheet5_dirty = False
+    for idx, (lbl, stem, ct, rim_name, spin_name, tsw_name) in enumerate(wheel_fit_specs):
+        if stem not in chassis_map or stem not in fitment["chassis"]:
+            continue
+        tp = os.path.join(TILES_CACHE_DIR, f"wfit_{idx}_{lbl}.png")
+        sig = _sha256_str(json.dumps(fitment["chassis"][stem], sort_keys=True) + "|" + wfit_glb_sig + f"|{lbl}")
+        if tile_needs_render(f"wfit_{idx}", sig, tp):
+            clear_scene()
+            mat_body = _make_mat("Body", (0.50, 0.54, 0.60, 1.0), 0.35, 0.35)
+            mat_glass = _make_mat("Glass", (0.10, 0.16, 0.24, 1.0), 0.1, 0.1)
+            mat_tire = _make_mat("StockTire", (0.11, 0.11, 0.12, 1.0), 0.1, 0.80)
+            mat_srim = _make_mat("StockRim", (0.68, 0.72, 0.78, 1.0), 0.80, 0.25)
+            mat_crim = _make_mat("CustomRim", (0.88, 0.90, 0.95, 1.0), 0.92, 0.15)
+            mat_spin = _make_mat("Spinner", (1.0, 0.76, 0.10, 1.0), 0.95, 0.12)
+            mat_tsw = _make_mat("CustomTsw", (0.16, 0.18, 0.20, 1.0), 0.08, 0.72)
+            mat_cal = _make_mat("Caliper", (0.85, 0.12, 0.10, 1.0), 0.5, 0.35)
+
+            cdata = chassis_map[stem]
+            cfg = fitment["chassis"][stem]
+            sname = CORNER_TO_SLOT[ct]
+            # Add donor body, glass, calipers, plus either stock tire (when custom rim) or stock rim (when custom TSW)
+            for p in cdata.get("exteriorParts", []):
+                ptag = p["tag"]
+                pslot = p.get("slot", "")
+                pname_low = p.get("name", "").lower()
+                pmesh_low = p.get("mesh", "").lower()
+                if "shadow" in pname_low or "shadow" in pmesh_low:
+                    continue
+                if ptag == "wheel" and rim_name is not None and pslot == sname:
+                    continue
+                if ptag == "tire" and tsw_name is not None and pslot == sname:
+                    continue
+                vs, ts = load_glb_tris(os.path.join(glb_dir, p["glbKey"] + ".glb"))
+                if not vs or not ts:
+                    continue
+                mat_m = _part_matrix(p)
+                wvs = [mat_m @ v for v in vs]
+                if ptag == "solid":
+                    m_use = mat_body
+                elif ptag == "glass":
+                    m_use = mat_glass
+                elif ptag == "caliper":
+                    m_use = mat_cal
+                elif ptag == "wheel":
+                    m_use = mat_srim
+                else:
+                    m_use = mat_tire
+                _spawn_mesh_obj(p["name"], wvs, ts, m_use)
+
+            t_wslot = _get_wheel_slot_mat(cdata, ct)
+            cfit = (cfg.get("corners") or {}).get(ct)
+            if cfit:
+                sc = cfit["scale"]
+                rx = cfit["rimPosXBits"] / 131072.0
+            else:
+                axk = "front" if ct in ("fl", "fr") else "rear"
+                sc = cfg["axles"][axk]["scale"]
+                rx = cfg["axles"][axk]["posXBits"] / 131072.0
+
+            def _xform_slot_to_base(vs_loc):
+                out = []
+                for v in vs_loc:
+                    p_slot = Vector((v.x * sc[0] + rx, v.y * sc[1], v.z * sc[2]))
+                    out.append(t_wslot @ p_slot)
+                return out
+
+            if rim_name and rim_name in wheel_glbs:
+                vs_r, ts_r = wheel_glbs[rim_name]
+                _spawn_mesh_obj(f"custom_{rim_name}", _xform_slot_to_base(vs_r), ts_r, mat_crim)
+            if spin_name and spin_name in wheel_glbs and ct in (cfg.get("brakeDeltas") or {}):
+                vs_s, ts_s = wheel_glbs[spin_name]
+                _spawn_mesh_obj(f"custom_{spin_name}", _xform_slot_to_base(vs_s), ts_s, mat_spin)
+            if tsw_name and tsw_name in wheel_glbs:
+                vs_t, ts_t = wheel_glbs[tsw_name]
+                _spawn_mesh_obj(f"custom_{tsw_name}", _xform_slot_to_base(vs_t), ts_t, mat_tsw)
+
+            hub_w = t_wslot @ Vector((rx - 0.14 * sc[0], 0.0, 0.0))
+            r_vis = float(cfit["stockTireRadius"]) if cfit else float(cfg["rFront"])
+            cam_d = max(1.10, r_vis * 3.15)
+            # Outboard (-X) front-3/4 close-up framing so the wheel fills >= 55% of the tile
+            cam_pos = (hub_w.x - cam_d * 0.92, hub_w.y + cam_d * 0.42, hub_w.z + r_vis * 0.14)
+            cam_look = (hub_w.x + 0.04, hub_w.y, hub_w.z)
+            _render_tile(cam_pos, cam_look, tp, res_x=480, res_y=360, lens=52.0)
+            stamps[f"wfit_{idx}"] = sig
+            tiles_rendered += 1
+            sheet5_dirty = True
+        else:
+            tiles_skipped += 1
+        tiles_wfit.append(tp)
+    s5_out = os.path.join(SAMPLES_DIR, "audit_sheet_wheel_fitment.png")
+    if tiles_wfit and (sheet5_dirty or not os.path.isfile(s5_out)):
+        _stitch_contact_sheet(tiles_wfit, 4, 2, s5_out)
+
     os.makedirs(CACHE_DIR, exist_ok=True)
     with open(RENDER_STAMPS_PATH, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(stamps, fh, indent=2)
@@ -909,19 +1057,39 @@ def render_contact_sheets_diff_only(manifest, fitment, aero_glbs, wheel_glbs, de
     return tiles_rendered, tiles_skipped
 
 
+def _get_wheel_slot_mat(cdata, ctag):
+    sname = CORNER_TO_SLOT[ctag]
+    wm = (cdata.get("wheelSlotMats") or {}).get(sname)
+    if wm and len(wm) == 16:
+        return Matrix((
+            (wm[0], wm[1], wm[2], wm[3]),
+            (wm[4], wm[5], wm[6], wm[7]),
+            (wm[8], wm[9], wm[10], wm[11]),
+            (wm[12], wm[13], wm[14], wm[15]),
+        ))
+    hp = Vector((cdata.get("keySlots") or {}).get(sname, [-0.85, 1.35, -0.30]))
+    m = Matrix.Translation(hp)
+    if ctag in ("fr", "br", "frb", "brb"):
+        m = m @ Matrix.Rotation(math.pi, 4, "Z")
+    return m
+
+
 # ---------------------------------------------------------------------------
 # Per-Chassis Tier 1 Audit Function (Reusable by Shards, Daemon & Negative Self-Test)
 # ---------------------------------------------------------------------------
 
-def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_min_z_local, travel_table, truth_entry=None):
+def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_min_z_local, travel_table, truth_entry=None, wheel_glbs=None):
+    wheel_glbs = wheel_glbs or {}
     failures = []
     ext_parts = cdata.get("exteriorParts", [])
     solid_parts = [p for p in ext_parts if p["tag"] == "solid"]
     solid_nolids = [p for p in solid_parts if not p.get("isLid", False)]
     glass_parts = [p for p in ext_parts if p["tag"] == "glass"]
+    caliper_parts = [p for p in ext_parts if p["tag"] == "caliper"]
     bvh_solid, _ = build_bvh_from_parts(solid_parts, glb_dir)
     bvh_nolids, _ = build_bvh_from_parts(solid_nolids, glb_dir)
     bvh_glass, _ = build_bvh_from_parts(glass_parts, glb_dir)
+    bvh_caliper, _ = build_bvh_from_parts(caliper_parts, glb_dir) if caliper_parts else (None, [])
 
     if bvh_solid is None:
         return [f"EMPTY_EXTERIOR: {stem}"], {}
@@ -967,12 +1135,27 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
     sl3_bvh = bvh_from_verts_tris(sl3_w, sl3_ts)
     sl6_bvh = bvh_from_verts_tris(sl6_w, sl6_ts)
 
-    # 2b / 2g. 5x3 Steer {-35,-20,0,+20,+35} x Bump/Droop {-droop, 0, +bump} sweep (>= 6.0 mm)
+    # 2b / 2g / W4. 5x3 Steer {-35,-20,0,+20,+35} x Bump/Droop {-droop, 0, +bump} sweep (>= 6.0 mm)
+    # across stock, thin, thick, and sm front envelopes
     r_front = float(cfg["rFront"])
     w_front = float(cfg["axles"]["front"]["width"])
+    rim_sc_f = float(cfg.get("rimScaleFront", r_front * 0.8378 / R_LIP_REF))
+    f_rim_sc_x = float(cfg["axles"]["front"]["scale"][0])
     bump_m, droop_m = get_chassis_suspension_travel(stem, travel_table)
     sweep_targets = [("splitter_2", sp2_bvh)] if sp2_bvh is not None else []
-    steer_min_mm, steer_worst = check_steer_bump_sweep(fl_hub, fr_hub, r_front, w_front, bump_m, droop_m, sweep_targets)
+    env_specs = [
+        ("stock", r_front, w_front),
+        ("thin", 0.3140 * rim_sc_f, 0.296 * f_rim_sc_x),
+        ("thick", 0.3926 * rim_sc_f, 0.354 * f_rim_sc_x),
+        ("sm", 0.85 * r_front, 0.85 * w_front),
+    ]
+    steer_min_mm = 9999.0
+    steer_worst = None
+    for env_lbl, r_env, w_env in env_specs:
+        em_mm, em_w = check_steer_bump_sweep(fl_hub, fr_hub, r_env, w_env, bump_m, droop_m, sweep_targets)
+        if em_mm < steer_min_mm:
+            steer_min_mm = em_mm
+            steer_worst = (env_lbl, em_w)
     if steer_min_mm < STEER_BUMP_MIN_MM:
         failures.append(
             f"STEER_BUMP_CLIP: {stem} min={steer_min_mm:.1f}mm < {STEER_BUMP_MIN_MM:.0f}mm "
@@ -1018,34 +1201,341 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
     hinge_fails = check_opening_panel_hinge_swing(stem, cdata, glb_dir, bone_pos, bone_parent, fixed_bvhs)
     failures.extend(hinge_fails)
 
-    # 2d. Ghost 6w spinner guard
+    # 2d. Ghost 6w spinner guard & Gate W4 BRAKE_DELTA_SANITY (||purePos|| <= 0.25 m)
     b_deltas = cfg.get("brakeDeltas", {})
     if not cdata.get("is6wFront") and ("flb" in b_deltas or "frb" in b_deltas):
         failures.append(f"GHOST_SPINNER_6WF: {stem} has flb/frb brakeDelta on non-6wFront chassis!")
     if not cdata.get("is6wRear") and ("blb" in b_deltas or "brb" in b_deltas):
         failures.append(f"GHOST_SPINNER_6WR: {stem} has blb/brb brakeDelta on non-6wRear chassis!")
 
-    # 2e. Runtime zPreview parity check
-    r_f = float(cfg["rFront"])
-    for ws in (0, 1, 2):
-        for sw in (0, 1, 2, 3):
-            for rs in (0, 1, 5):
-                if sw == 1:
-                    actual_mul = 0.88
-                elif sw == 2:
-                    actual_mul = 1.10
-                elif sw == 3:
-                    actual_mul = 1.359
-                elif rs == 0 and ws == 1:
-                    actual_mul = 0.85
-                elif rs == 0 and ws == 2:
-                    actual_mul = 1.12
-                else:
-                    actual_mul = 1.00
-                dz_f = (actual_mul - 1.0) * r_f
-                bottom_err_mm = abs((r_f + dz_f) - (actual_mul * r_f)) * 1000.0
-                if bottom_err_mm > 5.0:
-                    failures.append(f"ZPREVIEW_ERR: {stem} ws={ws} sw={sw} rs={rs} err={bottom_err_mm:.2f}mm > 5mm")
+    max_brake_delta_m = 0.0
+    for bct, bd in b_deltas.items():
+        pp = bd.get("purePos") or bd.get("pos") or [0.0, 0.0, 0.0]
+        pnorm = math.sqrt(float(pp[0]) ** 2 + float(pp[1]) ** 2 + float(pp[2]) ** 2)
+        if pnorm > max_brake_delta_m:
+            max_brake_delta_m = pnorm
+        if pnorm > 0.25:
+            failures.append(f"BRAKE_DELTA_SANITY: {stem} corner={bct} ||purePos||={pnorm:.3f}m > 0.250m (purePos={pp})")
+
+    # Gates W1, W2, W3, W4 (Real 3D Wheel / Spinner / TSW / Caliper / Arch / zPreview BVH Audit)
+    corners_cfg = cfg.get("corners") or {}
+    active_corners = ["fl", "fr", "bl", "br"]
+    if cdata.get("is6wFront"):
+        active_corners += ["flb", "frb"]
+    if cdata.get("is6wRear"):
+        active_corners += ["blb", "brb"]
+
+    wheels_meta = cdata.get("wheels") or {}
+    tires_meta = cdata.get("tires") or {}
+    is_beater = stem in BEATER_SLOTS.values()
+    max_zprev_err_mm = 0.0
+    max_spinner_tire_ov = 0
+    max_spinner_cal_ov = 0
+    arch_ov_stock = 0
+    arch_ov_thin = 0
+    arch_ov_thick = 0
+    arch_ov_knob_rest = 0
+    arch_ov_knob_lift = 0
+    axle_stock_bottom_z = {}
+    axle_stock_tire_local = {}
+
+    for ct in active_corners:
+        cfit = corners_cfg.get(ct)
+        if not cfit:
+            continue
+        sname = CORNER_TO_SLOT[ct]
+        t_wslot = _get_wheel_slot_mat(cdata, ct)
+        t_wslot_inv = t_wslot.inverted()
+
+        wi = wheels_meta.get(ct)
+        ti = tires_meta.get(ct)
+        w_cname = wi["comp"] if wi else ""
+        t_cname = ti["comp"] if ti else ""
+
+        srim_vs_slot, srim_ts = [], []
+        stire_vs_slot, stire_ts = [], []
+        stire_vs_base = []
+        v_off_r = 0
+        v_off_t = 0
+        for p in ext_parts:
+            ptag = p["tag"]
+            pslot = p.get("slot", "")
+            pname = p.get("name", "")
+            if ptag == "wheel" and (pslot == sname or (w_cname and pname == w_cname)):
+                vs, ts = load_glb_tris(os.path.join(glb_dir, p["glbKey"] + ".glb"))
+                if vs and ts:
+                    ms = t_wslot_inv @ _part_matrix(p)
+                    srim_vs_slot.extend(ms @ v for v in vs)
+                    srim_ts.extend((t[0] + v_off_r, t[1] + v_off_r, t[2] + v_off_r) for t in ts)
+                    v_off_r = len(srim_vs_slot)
+            elif ptag == "tire" and ("shadow" not in pname.lower()) and ("shadow" not in p.get("mesh", "").lower()) and (pslot == sname or (t_cname and pname == t_cname)):
+                vs, ts = load_glb_tris(os.path.join(glb_dir, p["glbKey"] + ".glb"))
+                if vs and ts:
+                    mb = _part_matrix(p)
+                    ms = t_wslot_inv @ mb
+                    stire_vs_slot.extend(ms @ v for v in vs)
+                    stire_vs_base.extend(mb @ v for v in vs)
+                    stire_ts.extend((t[0] + v_off_t, t[1] + v_off_t, t[2] + v_off_t) for t in ts)
+                    v_off_t = len(stire_vs_slot)
+
+        rim_sc = [float(cfit["rimScaleX"]), float(cfit["rimScaleYZ"]), float(cfit["rimScaleYZ"])]
+        rim_pos_x = float(cfit["rimPosXBits"]) / 131072.0
+        target_out_x = float(cfit.get("targetOutX", rim_pos_x + X_RIM_REF_OUT * rim_sc[0]))
+
+        has_srim = len(srim_vs_slot) >= 12
+        has_stire = len(stire_vs_slot) >= 12
+        r_srim = max(math.hypot(v.y, v.z) for v in srim_vs_slot) if has_srim else float(cfit.get("stockRimRadius", 0.30))
+        x_srim_out = min(v.x for v in srim_vs_slot) if has_srim else float(cfit.get("stockRimOutX", target_out_x))
+
+        if has_stire:
+            st_rs = [math.hypot(v.y, v.z) for v in stire_vs_slot]
+            r_stire_out = max(st_rs)
+            bead_rs = [r for r in st_rs if r > 0.08]
+            r_stire_bead = min(bead_rs) if bead_rs else float(cfit.get("stockTireBead", 0.68 * r_stire_out))
+            x_stire_out = min(v.x for v in stire_vs_slot)
+            bead_xs = [v.x for v, r in zip(stire_vs_slot, st_rs) if 0.08 < r <= (r_stire_bead + 0.025)]
+            x_stire_bead_out = min(bead_xs) if bead_xs else x_stire_out
+            if ct in ("fl", "bl"):
+                axle_stock_bottom_z[ct] = min(v.z for v in stire_vs_base)
+                axle_stock_tire_local[ct] = (stire_vs_slot, stire_ts, t_wslot)
+        else:
+            r_stire_out = float(cfit.get("stockTireRadius", 0.355))
+            r_stire_bead = float(cfit.get("stockTireBead", 0.68 * r_stire_out))
+            x_stire_out = float(cfit.get("stockTireOutX", target_out_x))
+            x_stire_bead_out = float(cfit.get("stockTireBeadOutX", x_stire_out))
+
+        # Gate W1: Custom Rim & Spinner vs Stock Tire
+        if has_stire:
+            bvh_stire_full = bvh_from_verts_tris(stire_vs_slot, stire_ts)
+            # Outer sidewall/tread triangles whose ALL 3 vertices lie strictly outside the bead seat ring
+            outer_tris = []
+            for t in stire_ts:
+                v0, v1, v2 = stire_vs_slot[t[0]], stire_vs_slot[t[1]], stire_vs_slot[t[2]]
+                r0 = math.hypot(v0.y, v0.z)
+                r1 = math.hypot(v1.y, v1.z)
+                r2 = math.hypot(v2.y, v2.z)
+                r_min_tri = min(r0, r1, r2)
+                x_max_tri = max(v0.x, v1.x, v2.x)
+                if r_min_tri > (r_srim + 0.005) or (r_min_tri > (r_stire_bead + 0.005) and x_max_tri < (target_out_x - 0.005)):
+                    outer_tris.append(t)
+            bvh_stire_outer = BVHTree.FromPolygons(stire_vs_slot, outer_tris, all_triangles=True) if outer_tris else None
+
+            # Check lip radial + axial envelopes across all 7 custom rims
+            min_out_ref = min(x_srim_out, x_stire_out)
+            for rn in ALL_CUSTOM_RIMS:
+                if rn not in wheel_glbs:
+                    continue
+                rvs, rts = wheel_glbs[rn]
+                if not rvs or not rts:
+                    continue
+                tv = [Vector((v.x * rim_sc[0] + rim_pos_x, v.y * rim_sc[1], v.z * rim_sc[2])) for v in rvs]
+                r_lip_act = max(math.hypot(v.y, v.z) for v in tv)
+                if r_lip_act > (r_srim + 0.003):
+                    failures.append(
+                        f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} R_lip={r_lip_act:.4f} > R_stock_rim+3mm={r_srim + 0.003:.4f}"
+                    )
+                if rn == "wheel_05_dub_barrel":
+                    lip_xs = [v.x for v in tv if math.hypot(v.y, v.z) >= 0.82 * r_lip_act]
+                    x_lip_out = min(lip_xs) if lip_xs else min(v.x for v in tv)
+                    if abs(x_lip_out - target_out_x) > 0.006:
+                        failures.append(
+                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} |X_lip_out({x_lip_out:.4f}) - X_target({target_out_x:.4f})| > 6mm"
+                        )
+                    if x_lip_out < (min_out_ref - 0.005):
+                        failures.append(
+                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} outboard poke X_lip={x_lip_out:.4f} < min_ref-5mm={min_out_ref - 0.005:.4f}"
+                        )
+                    if x_lip_out > (x_stire_bead_out + 0.008):
+                        failures.append(
+                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} buried X_lip={x_lip_out:.4f} > bead_out+8mm={x_stire_bead_out + 0.008:.4f}"
+                        )
+                if bvh_stire_outer is not None and rn in ("wheel_01_te37", "wheel_05_dub_barrel", "wheel_07_steelie"):
+                    bvh_rim = bvh_from_verts_tris(tv, rts)
+                    ov_cnt = len(bvh_rim.overlap(bvh_stire_outer)) if bvh_rim else 0
+                    if ov_cnt > 0:
+                        failures.append(
+                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} BVH overlap with outer stock tire={ov_cnt} pairs"
+                        )
+
+            # Spinners vs stock tire across 0, 30, 60, 90 deg spin (exact 3D BVH + radial lip clearance)
+            if ct in b_deltas and bvh_stire_full is not None:
+                for sn in ALL_CUSTOM_SPINNERS:
+                    if sn not in wheel_glbs:
+                        continue
+                    svs, sts = wheel_glbs[sn]
+                    if not svs or not sts:
+                        continue
+                    r_sp_max = max(math.hypot(v.y * rim_sc[1], v.z * rim_sc[2]) for v in svs)
+                    if r_sp_max > (r_srim - 0.006):
+                        failures.append(
+                            f"SPINNER_STOCK_TIRE_CLIP: {stem} {ct} {sn} R_spinner={r_sp_max:.4f} > R_stock_rim-6mm={r_srim - 0.006:.4f}"
+                        )
+                    for ang_deg in (0.0, 30.0, 60.0, 90.0):
+                        q_spin = Quaternion((math.cos(math.radians(ang_deg) * 0.5), math.sin(math.radians(ang_deg) * 0.5), 0.0, 0.0))
+                        stv = []
+                        for v in svs:
+                            p_s = q_spin @ Vector((v.x * rim_sc[0], v.y * rim_sc[1], v.z * rim_sc[2]))
+                            stv.append(Vector((p_s.x + rim_pos_x, p_s.y, p_s.z)))
+                        bvh_sp = bvh_from_verts_tris(stv, sts)
+                        ov_sp = len(bvh_sp.overlap(bvh_stire_full)) if bvh_sp else 0
+                        if ov_sp > max_spinner_tire_ov:
+                            max_spinner_tire_ov = ov_sp
+                        if ov_sp > 0:
+                            failures.append(
+                                f"SPINNER_STOCK_TIRE_CLIP: {stem} {ct} {sn} ang={ang_deg:.0f}deg BVH overlap={ov_sp} pairs"
+                            )
+                            break
+
+        # Gate W4 caliper check: 0 spinner-to-caliper BVH overlap triangles
+        if ct in b_deltas and bvh_caliper is not None:
+            for sn in ("wheel_05_dub_spinner", "wheel_06_cyber_spinner", "wheel_11_chopper_spinner"):
+                if sn not in wheel_glbs:
+                    continue
+                svs, sts = wheel_glbs[sn]
+                if not svs or not sts:
+                    continue
+                for ang_deg in (0.0, 45.0):
+                    q_spin = Quaternion((math.cos(math.radians(ang_deg) * 0.5), math.sin(math.radians(ang_deg) * 0.5), 0.0, 0.0))
+                    stv_b = []
+                    for v in svs:
+                        p_s = q_spin @ Vector((v.x * rim_sc[0], v.y * rim_sc[1], v.z * rim_sc[2]))
+                        stv_b.append(t_wslot @ Vector((p_s.x + rim_pos_x, p_s.y, p_s.z)))
+                    bvh_sp_b = bvh_from_verts_tris(stv_b, sts)
+                    ov_cal = len(bvh_sp_b.overlap(bvh_caliper)) if bvh_sp_b else 0
+                    if ov_cal > max_spinner_cal_ov:
+                        max_spinner_cal_ov = ov_cal
+                    if ov_cal > 0:
+                        failures.append(
+                            f"SPINNER_CALIPER_CLIP: {stem} {ct} {sn} ang={ang_deg:.0f}deg BVH caliper overlap={ov_cal} pairs"
+                        )
+                        break
+
+        # Gate W2: Stock Rim vs Custom tsw_{thin,thick,knob}
+        if has_srim and "tire_01_ultrathin" in wheel_glbs:
+            thin_vs, _ = wheel_glbs["tire_01_ultrathin"]
+            if thin_vs:
+                thin_tv = [Vector((v.x * rim_sc[0] + rim_pos_x, v.y * rim_sc[1], v.z * rim_sc[2])) for v in thin_vs]
+                r_tsw_thin_out = max(math.hypot(v.y, v.z) for v in thin_tv)
+                if (r_tsw_thin_out - r_srim) < 0.008:
+                    failures.append(
+                        f"STOCK_RIM_TSW_POKE: {stem} {ct} R_tsw_thin({r_tsw_thin_out:.4f}) - R_srim({r_srim:.4f}) = {(r_tsw_thin_out - r_srim)*1000.0:.1f}mm < 8.0mm"
+                    )
+                r_tsw_lip = 0.2990 * rim_sc[1]
+                if abs(r_tsw_lip - r_srim) > 0.006:
+                    failures.append(
+                        f"STOCK_RIM_TSW_GAP: {stem} {ct} |R_tsw_lip({r_tsw_lip:.4f}) - R_srim({r_srim:.4f})| = {abs(r_tsw_lip - r_srim)*1000.0:.1f}mm > 6.0mm"
+                    )
+                x_tsw_bead_out = rim_pos_x + X_RIM_REF_OUT * rim_sc[0]
+                if abs(x_tsw_bead_out - target_out_x) > 0.006:
+                    failures.append(
+                        f"STOCK_RIM_TSW_AXIAL: {stem} {ct} |X_tsw_bead_out({x_tsw_bead_out:.4f}) - X_target({target_out_x:.4f})| = {abs(x_tsw_bead_out - target_out_x)*1000.0:.1f}mm > 6.0mm"
+                    )
+
+        # Gate W4 resting body-arch clearance on FL corner (exclude undercarriage axle/chassis shafts; check true fenders/bumpers)
+        if ct == "fl" and bvh_solid is not None:
+            arch_parts = [
+                p for p in solid_parts
+                if not re.search(r"(^|_)(chassis|chasis|suspension|underbody|undercarriage|axle)(_|\d|$)", p.get("name", ""), re.I)
+            ]
+            bvh_arch, _ = build_bvh_from_parts(arch_parts, glb_dir) if arch_parts else (bvh_solid, [])
+            if bvh_arch is None:
+                bvh_arch = bvh_solid
+            if has_stire:
+                bvh_st_b = bvh_from_verts_tris(stire_vs_base, stire_ts)
+                arch_ov_stock = len(bvh_st_b.overlap(bvh_arch)) if bvh_st_b else 0
+            for tsw_key, attr_name in (("tire_01_ultrathin", "thin"), ("tire_02_thick", "thick"), ("tire_03_knobby", "knob")):
+                if tsw_key not in wheel_glbs:
+                    continue
+                tvs, tts = wheel_glbs[tsw_key]
+                if not tvs or not tts:
+                    continue
+                # At resting axle-stand lift (fLift=0, deltaR>=0), wheelOffZ == 0 -> tire sits centered in wheel slot!
+                tb_vs = [t_wslot @ Vector((v.x * rim_sc[0] + rim_pos_x, v.y * rim_sc[1], v.z * rim_sc[2])) for v in tvs]
+                bvh_tb = bvh_from_verts_tris(tb_vs, tts)
+                ov_rest = len(bvh_tb.overlap(bvh_arch)) if bvh_tb else 0
+                if attr_name == "thin":
+                    arch_ov_thin = ov_rest
+                    # Normalize for mesh triangle-density ratio (tsw_thin has ~4x denser tessellation than vanilla tires)
+                    density_ratio = max(1.0, len(tts) / max(1.0, float(len(stire_ts)))) if has_stire else 1.0
+                    allowed_thin_ov = int(math.ceil(arch_ov_stock * density_ratio)) + 40
+                    if has_stire and ov_rest > allowed_thin_ov:
+                        failures.append(
+                            f"ARCH_THIN_REGRESSION: {stem} fl tsw_thin body-arch overlap={ov_rest} > allowed({allowed_thin_ov}, stock={arch_ov_stock})"
+                        )
+                elif attr_name == "thick":
+                    arch_ov_thick = ov_rest
+                elif attr_name == "knob":
+                    arch_ov_knob_rest = ov_rest
+                    # Check +20cm lift (wheel shifts -0.20m Z relative to body)
+                    tb_lift = [Vector((v.x, v.y, v.z - 0.20)) for v in tb_vs]
+                    bvh_tl = bvh_from_verts_tris(tb_lift, tts)
+                    arch_ov_knob_lift = len(bvh_tl.overlap(bvh_arch)) if bvh_tl else 0
+
+    # Gate W3: Real 3D Mesh-Bottom zPreview Parity (replaces tautological Gate 2e)
+    quartz_tire_glb = wheel_glbs.get("_quartz_tire")
+    for ct, r_key, rim_sc_key in (("fl", "rFront", "rimScaleFront"), ("bl", "rRear", "rimScaleRear")):
+        cfit = corners_cfg.get(ct)
+        if not cfit or ct not in axle_stock_bottom_z:
+            continue
+        axle_gz = axle_stock_bottom_z[ct]
+        r_ax = float(cfg[r_key])
+        rim_sc_ax = float(cfg.get(rim_sc_key, r_ax * 0.8378 / R_LIP_REF))
+        rim_sc_c = [float(cfit["rimScaleX"]), float(cfit["rimScaleYZ"]), float(cfit["rimScaleYZ"])]
+        rim_px_c = float(cfit["rimPosXBits"]) / 131072.0
+        qp_sc_c = [float(x) for x in cfit.get("quartzPairScale", rim_sc_c)]
+        qp_px_c = float(cfit.get("quartzPairPosXBits", cfit["rimPosXBits"])) / 131072.0
+        t_wslot = _get_wheel_slot_mat(cdata, ct)
+
+        def _min_z_base(vs_loc, sc_xyz, px_m):
+            return min((t_wslot @ Vector((v.x * sc_xyz[0] + px_m, v.y * sc_xyz[1], v.z * sc_xyz[2]))).z for v in vs_loc)
+
+        mode_min_z = {"stock": axle_gz}
+        for sw_i, tsw_k in ((1, "tire_01_ultrathin"), (2, "tire_02_thick"), (3, "tire_03_knobby")):
+            if tsw_k in wheel_glbs and wheel_glbs[tsw_k][0]:
+                mode_min_z[f"tsw_{sw_i}"] = _min_z_base(wheel_glbs[tsw_k][0], rim_sc_c, rim_px_c)
+        if is_beater and ct in axle_stock_tire_local:
+            st_vs_slot, _, _ = axle_stock_tire_local[ct]
+            # Beaters clone stock tire with visualScale * (0.95, 0.85, 0.85) / (1.04, 1.12, 1.12)
+            mode_min_z["ws_1"] = min((t_wslot @ Vector((v.x * 0.95, v.y * 0.85, v.z * 0.85))).z for v in st_vs_slot)
+            mode_min_z["ws_2"] = min((t_wslot @ Vector((v.x * 1.04, v.y * 1.12, v.z * 1.12))).z for v in st_vs_slot)
+        elif quartz_tire_glb and quartz_tire_glb[0]:
+            q_vs = quartz_tire_glb[0]
+            mode_min_z["ws_1"] = _min_z_base(q_vs, [qp_sc_c[0] * 0.85, qp_sc_c[1] * 0.85, qp_sc_c[2] * 0.85], qp_px_c)
+            mode_min_z["ws_2"] = _min_z_base(q_vs, [qp_sc_c[0] * 1.12, qp_sc_c[1] * 1.12, qp_sc_c[2] * 1.12], qp_px_c)
+
+        min_lift_ax = -max(0.06, r_ax * 0.48)
+        for ws in (0, 1, 2):
+            for sw in (0, 1, 2, 3):
+                for rs in (0, 1, 5):
+                    if sw in (1, 2, 3):
+                        mkey = f"tsw_{sw}"
+                        tsw_ref = 0.3140 if sw == 1 else (0.3926 if sw == 2 else 0.4850)
+                        r_vis = tsw_ref * rim_sc_ax
+                    elif rs == 0 and ws == 1:
+                        mkey = "ws_1"
+                        r_vis = 0.85 * r_ax
+                    elif rs == 0 and ws == 2:
+                        mkey = "ws_2"
+                        r_vis = 1.12 * r_ax
+                    else:
+                        mkey = "stock"
+                        r_vis = r_ax
+                    if mkey not in mode_min_z:
+                        continue
+                    delta_r = r_vis - r_ax
+                    if mkey == "stock" and abs(delta_r) > 1e-6:
+                        failures.append(f"ZPREVIEW_STOCK_SHIFT: {stem} {ct} ws={ws} sw={sw} rs={rs} deltaR={delta_r*1000.0:.2f}mm != 0")
+                    applied_body = max(min_lift_ax, min(0.65, delta_r))
+                    wheel_off_z = delta_r - applied_body
+                    eff_bottom_z = mode_min_z[mkey] + applied_body + wheel_off_z
+                    err_mm = abs(eff_bottom_z - axle_gz) * 1000.0
+                    if err_mm > max_zprev_err_mm:
+                        max_zprev_err_mm = err_mm
+                    if err_mm > 5.0:
+                        failures.append(
+                            f"ZPREVIEW_3D_ERR: {stem} {ct} mode={mkey} ws={ws} sw={sw} rs={rs} "
+                            f"effBot={eff_bottom_z:.4f} axleGZ={axle_gz:.4f} err={err_mm:.2f}mm > 5.0mm"
+                        )
 
     # 2f. ECU laptop deck proximity
     ecu_p = Vector(cfg["ecuPos"])
@@ -1064,14 +1554,25 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
         "zFightMaxFaces": zfight_max,
         "hingeViolations": len(hinge_fails),
         "ecuNearestNonLidMm": round(ecu_d, 2),
+        "maxBrakeDeltaM": round(max_brake_delta_m, 4),
+        "maxZPreview3dErrMm": round(max_zprev_err_mm, 2),
+        "maxSpinnerTireOverlap": max_spinner_tire_ov,
+        "maxSpinnerCaliperOverlap": max_spinner_cal_ov,
+        "archOvStock": arch_ov_stock,
+        "archOvThin": arch_ov_thin,
+        "archOvThick": arch_ov_thick,
+        "archOvKnobRest": arch_ov_knob_rest,
+        "archOvKnobLift20cm": arch_ov_knob_lift,
     }
     return failures, metrics
 
 
-def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_local, travel_table):
-    """Seed -3 cm ground-clipping splitter + +4 cm hovering spoiler and assert named gates fire non-zero."""
-    print("=== [SELF-TEST NEGATIVE] Seeding -3 cm ground splitter + +4 cm hovering spoiler ===")
-    stem = "v_standard2_archer_hella__basic_01"
+def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_local, travel_table, wheel_glbs):
+    """Seed SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP (W1), and BRAKE_DELTA_SANITY (W4) and assert all 4 fire non-zero."""
+    print("=== [SELF-TEST NEGATIVE] Seeding SPLITTER_GROUND + HOVER_MOUNT + RIM_STOCK_TIRE_CLIP (W1) + BRAKE_DELTA_SANITY (W4) ===")
+    stem = "v_sport2_quadra_type66_nomad__basic_01"
+    if stem not in manifest["chassis"]:
+        stem = "v_standard2_archer_hella__basic_01"
     if stem not in manifest["chassis"]:
         stem = sorted(manifest["chassis"].keys())[0]
     cdata = manifest["chassis"][stem]
@@ -1082,17 +1583,37 @@ def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_lo
     # Seed 2: +4 cm hover above deck
     cfg["wingSpoilerPos"][2] = float(cfg["wingSpoilerPos"][2]) + 0.040
     cfg["lipSpoilerPos"][2] = float(cfg["lipSpoilerPos"][2]) + 0.040
+    # Seed 3 (W1): Javelina-style radial + axial custom-rim-into-stock-tire clip
+    if "corners" in cfg and "fl" in cfg["corners"]:
+        cfg["corners"]["fl"]["rimScaleYZ"] = round(float(cfg["corners"]["fl"]["rimScaleYZ"]) * 1.28, 4)
+        cfg["corners"]["fl"]["rimScaleX"] = 1.65
+        cfg["corners"]["fl"]["scale"] = [1.65, cfg["corners"]["fl"]["rimScaleYZ"], cfg["corners"]["fl"]["rimScaleYZ"]]
+    # Seed 4 (W4): Alvarado-style 2.44 m brakeDeltas Base fallback
+    cfg.setdefault("brakeDeltas", {})["fl"] = {
+        "slot": "brake_front_left",
+        "pos": [-0.90, 2.22, -0.44],
+        "purePos": [-0.90, 2.22, -0.44],
+        "ori": [0.0, 0.0, 0.0, 1.0],
+        "pureOri": [0.0, 0.0, 0.0, 1.0],
+    }
 
-    fails, metrics = audit_single_chassis(stem, cdata, cfg, manifest["glbDir"], donors_dir, aero_glbs, sp_min_z_local, travel_table)
+    fails, metrics = audit_single_chassis(
+        stem, cdata, cfg, manifest["glbDir"], donors_dir, aero_glbs, sp_min_z_local, travel_table, wheel_glbs=wheel_glbs
+    )
     has_ground = any(f.startswith("SPLITTER_GROUND:") for f in fails)
     has_hover = any(f.startswith("HOVER_MOUNT:") for f in fails)
+    has_w1_rim = any(f.startswith("RIM_STOCK_TIRE_CLIP:") for f in fails)
+    has_w4_brake = any(f.startswith("BRAKE_DELTA_SANITY:") for f in fails)
     print(f"  Seeded violations ({len(fails)}):")
     for f in fails:
         print(f"    [FAIL] {f}")
-    if has_ground and has_hover:
-        print("[SELF_TEST_NEGATIVE_PASS] Named gates SPLITTER_GROUND and HOVER_MOUNT fired as expected (exiting non-zero=2).")
+    if has_ground and has_hover and has_w1_rim and has_w4_brake:
+        print("[SELF_TEST_NEGATIVE_PASS] Named gates SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP (W1), and BRAKE_DELTA_SANITY (W4) fired as expected (exiting non-zero=2).")
         sys.exit(2)
-    print(f"[SELF_TEST_NEGATIVE_BROKEN] Expected both SPLITTER_GROUND ({has_ground}) and HOVER_MOUNT ({has_hover})!")
+    print(
+        f"[SELF_TEST_NEGATIVE_BROKEN] Expected all 4 gates: SPLITTER_GROUND={has_ground}, "
+        f"HOVER_MOUNT={has_hover}, RIM_STOCK_TIRE_CLIP={has_w1_rim}, BRAKE_DELTA_SANITY={has_w4_brake}!"
+    )
     sys.exit(3)
 
 
@@ -1166,16 +1687,23 @@ def main():
     script_sig = _sha256_file(os.path.abspath(__file__))
 
     wheel_glbs = {}
-    for wn in [
-        "wheel_05_dub_barrel", "wheel_05_dub_spinner", "wheel_06_cyber_spinner",
-        "wheel_09_firestar_spinner", "wheel_10_davin_rev_spinner",
-        "wheel_11_chopper_spinner", "wheel_12_bellagio_spinner",
-        "tire_01_ultrathin", "tire_02_thick", "tire_03_knobby",
-    ]:
+    wheel_sig_parts = []
+    for wn in (ALL_CUSTOM_RIMS + ALL_CUSTOM_SPINNERS + ALL_CUSTOM_TSWS):
         gp = os.path.join(CUSTOM_GLB_DIR, wn + ".glb")
         if os.path.exists(gp):
             assert_gltf_vertex_budget(gp, 58000)
             wheel_glbs[wn] = load_glb_tris(gp)
+            st = os.stat(gp)
+            wheel_sig_parts.append(f"{wn}:{st.st_mtime_ns}:{st.st_size}")
+        else:
+            failures.append(f"MISSING_WHEEL_GLB: {gp}")
+    # Load vanilla Archer Quartz tire GLB for Gate W3 sm/lg 3D mesh-bottom parity
+    q_cands = sorted(glob.glob(os.path.join(glb_dir, "*v_standard2_archer_quartz__ext01_tire_fl_01.glb")))
+    if q_cands:
+        wheel_glbs["_quartz_tire"] = load_glb_tris(q_cands[0])
+        st = os.stat(q_cands[0])
+        wheel_sig_parts.append(f"_quartz_tire:{st.st_mtime_ns}:{st.st_size}")
+    wheel_sig = _sha256_str("|".join(wheel_sig_parts))
 
     decal_glbs = {}
     for dn in ["cb2079_decal_01_stripes", "cb2079_decal_02_number79", "cb2079_decal_03_cyber_emblem", "cb2079_decal_04_drift_slash"]:
@@ -1189,7 +1717,7 @@ def main():
     sp_min_z_local = min(v.z for v in aero_glbs["cb2079_splitter_2"][0])
 
     if args.self_test_negative:
-        run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_local, travel_table)
+        run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_local, travel_table, wheel_glbs)
 
     # Load per-chassis Tier 1 SHA-256 cache
     audit_cache = {}
@@ -1215,13 +1743,13 @@ def main():
                 failures.append(f"MISSING_FITMENT: {stem}")
                 continue
             truth_ent = (truth_db.get("chassis") or {}).get(stem) if truth_db else None
-            c_key = _sha256_str(f"{script_sig}|{aero_sig}|{stem}|{json.dumps(cfg, sort_keys=True)}|{json.dumps(truth_ent, sort_keys=True)}")
+            c_key = _sha256_str(f"{script_sig}|{aero_sig}|{wheel_sig}|{stem}|{json.dumps(cfg, sort_keys=True)}|{json.dumps(truth_ent, sort_keys=True)}")
             cached = audit_cache.get(stem)
             if not args.no_cache and cached and cached.get("key") == c_key and cached.get("ok"):
                 chassis_metrics[stem] = cached["metrics"]
                 cache_hits += 1
                 continue
-            c_fails, c_met = audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_min_z_local, travel_table, truth_ent)
+            c_fails, c_met = audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_min_z_local, travel_table, truth_ent, wheel_glbs=wheel_glbs)
             failures.extend(c_fails)
             chassis_metrics[stem] = c_met
             cache_misses += 1
@@ -1328,13 +1856,13 @@ def main():
                 failures.append(f"MISSING_FITMENT: {stem}")
                 continue
             truth_ent = (truth_db.get("chassis") or {}).get(stem) if truth_db else None
-            c_key = _sha256_str(f"{script_sig}|{aero_sig}|{stem}|{json.dumps(cfg, sort_keys=True)}|{json.dumps(truth_ent, sort_keys=True)}")
+            c_key = _sha256_str(f"{script_sig}|{aero_sig}|{wheel_sig}|{stem}|{json.dumps(cfg, sort_keys=True)}|{json.dumps(truth_ent, sort_keys=True)}")
             cached = audit_cache.get(stem)
             if not args.no_cache and cached and cached.get("key") == c_key and cached.get("ok"):
                 chassis_metrics[stem] = cached["metrics"]
                 cache_hits += 1
                 continue
-            c_fails, c_met = audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_min_z_local, travel_table, truth_ent)
+            c_fails, c_met = audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_min_z_local, travel_table, truth_ent, wheel_glbs=wheel_glbs)
             failures.extend(c_fails)
             chassis_metrics[stem] = c_met
             cache_misses += 1
@@ -1356,6 +1884,10 @@ def main():
                 failures.append(f"BUDGET_OVER_230: {stem} totalComps={info['totalComps']} > 230")
             if info.get("ghost6wSpinners", 0) > 0:
                 failures.append(f"PACKED_GHOST_SPINNER: {stem} has {info['ghost6wSpinners']} ghost _b spinners")
+            if info.get("maxSpinnerAxialMismatchMm", 0.0) > 0.5 or info.get("maxSpinnerRadialMismatchMm", 0.0) > 0.5:
+                failures.append(
+                    f"ALLCARS_SPINNER_PARITY: {stem} axial={info.get('maxSpinnerAxialMismatchMm', 0.0):.2f}mm radial={info.get('maxSpinnerRadialMismatchMm', 0.0):.2f}mm > 0.5mm"
+                )
         beater_stem_map = {
             "maimai": "v_standard2_makigai_maimai_01_basic_01",
             "galena": "v_standard2_thorton_galena_01__basic_01",
@@ -1371,8 +1903,10 @@ def main():
                 comb = int(binfo["maxComps"]) + int(allcars_aud[bst]["patchComps"])
                 if comb > 230:
                     failures.append(f"BEATER_COMBINED_OVER_230: {bname} app={binfo['maxComps']} + patch={allcars_aud[bst]['patchComps']} = {comb} > 230")
-            if binfo.get("maxSpinnerAxialMismatchMm", 0.0) > 0.5:
-                failures.append(f"BEATER_SPINNER_GAP: {bname} axial mismatch={binfo['maxSpinnerAxialMismatchMm']:.2f}mm > 0.5mm")
+            if binfo.get("maxSpinnerAxialMismatchMm", 0.0) > 0.5 or binfo.get("maxSpinnerRadialMismatchMm", 0.0) > 0.5:
+                failures.append(
+                    f"BEATER_SPINNER_GAP: {bname} axial={binfo.get('maxSpinnerAxialMismatchMm', 0.0):.2f}mm radial={binfo.get('maxSpinnerRadialMismatchMm', 0.0):.2f}mm > 0.5mm"
+                )
     else:
         print("=== [AUDIT 3/5] packed_components_audit.json not present yet (skipping) ===")
 

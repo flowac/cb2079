@@ -44,7 +44,8 @@ Scenarios.catalog = {
     "probe_visual_fitment_audit",
     "probe_fitment_xform_api_check",
     "probe_fitment_transform_dump",
-    "probe_spinner_lineup_maimai_type66"
+    "probe_spinner_lineup_maimai_type66",
+    "probe_wheel_fitment_closeup"
 }
 
 Scenarios.isDestructive = {
@@ -87,7 +88,8 @@ Scenarios.isDestructive = {
     probe_visual_fitment_audit = true,
     probe_fitment_xform_api_check = true,
     probe_fitment_transform_dump = true,
-    probe_spinner_lineup_maimai_type66 = true
+    probe_spinner_lineup_maimai_type66 = true,
+    probe_wheel_fitment_closeup = true
 }
 
 Scenarios.metadata = {
@@ -129,7 +131,8 @@ Scenarios.metadata = {
     probe_visual_fitment_audit = { desc = "Focused visual fitment audit: beater spinners/decals/zPreview, TIER-1o guardrail & CLK overlays, Type-66 fastback stacked wing, Panam pickup & Judy van hero wraps, 6w Alvarado spinners, and NoHood trunk-ECU laptop" },
     probe_fitment_xform_api_check = { desc = "Tier 3 Step 3a: 1-feature Patch 2.51 CET 1.39 transform/slot/raycast API feasibility probe on 1 settled vehicle (zero screenshots)" },
     probe_fitment_transform_dump = { desc = "Tier 3 Step 3b: Warm numeric transform dump across 8 representative chassis (wheel hubs, resting ride height, attached custom parts, zero screenshots)" },
-    probe_spinner_lineup_maimai_type66 = { desc = "Focused early-2000s spinner lineup probe on MaiMai (Slot 1) and Type-66 Javelina (Slot 15): real ECU Tab 1 action 41 across moderate & fat styles, 4-corner binding, 60Hz flywheel rad advance, and zoomed daylight close-up screenshots" }
+    probe_spinner_lineup_maimai_type66 = { desc = "Focused early-2000s spinner lineup probe on MaiMai (Slot 1) and Type-66 Javelina (Slot 15): real ECU Tab 1 action 41 across moderate & fat styles, 4-corner binding, 60Hz flywheel rad advance, and zoomed daylight close-up screenshots" },
+    probe_wheel_fitment_closeup = { desc = "Focused HUD-free zoomed wheel close-up probe (>=40% wheel framing) on Type-66 Javelina (FL & BL DUB spinner + stock knobby tire), MaiMai (FL DUB spinner), and Galena (BL Cyber spinner + stock & thick sidewall ground contact)" }
 }
 
 local function assertTrue(cond, msg)
@@ -11557,6 +11560,381 @@ function Scenarios.build(name, helpers, params)
                 return "done", "Cleaned up probe_spinner_lineup_maimai_type66"
             end
         })
+        return steps
+    end
+
+    if name == "probe_wheel_fitment_closeup" then
+        local function tryWorldPosFromComp(c)
+            if not c then return nil end
+            local ok, res = pcall(function()
+                if type(c.GetLocalToWorld) == "function" then
+                    local m = c:GetLocalToWorld()
+                    if m and m.GetTranslation then
+                        local t = m:GetTranslation()
+                        if t then return { x = t.x, y = t.y, z = t.z } end
+                    end
+                    if m and m.W then
+                        return { x = m.W.x, y = m.W.y, z = m.W.z }
+                    end
+                end
+                return nil
+            end)
+            if ok then return res end
+            return nil
+        end
+
+        local function setHudVisibleSafe(visible)
+            local changed = false
+            pcall(function()
+                local inkSys = Game.GetInkSystem()
+                if inkSys then
+                    local hudLayer = inkSys:GetLayer("inkHUDLayer")
+                    if hudLayer and hudLayer.GetVirtualWindow then
+                        local vw = hudLayer:GetVirtualWindow()
+                        if vw and vw.SetVisible then
+                            vw:SetVisible(visible)
+                            changed = true
+                        end
+                    end
+                end
+            end)
+            return changed
+        end
+
+        local function resetFppCameraSafe()
+            pcall(function()
+                local pl = Game.GetPlayer()
+                if not pl then return end
+                local cam = pl:GetFPPCameraComponent()
+                if cam then
+                    cam:SetLocalPosition(Vector4.new(0.0, 0.0, 0.0, 0.0))
+                    cam:SetLocalOrientation(Quaternion.new(0.0, 0.0, 0.0, 1.0))
+                    cam:SetFOV(80.0)
+                end
+            end)
+        end
+
+        local function aimWheelCloseUp(pl, v, compName, camDist, fwdBias, eyeDropZ, fovDeg)
+            local vp = v:GetWorldPosition()
+            local vr = v:GetWorldRight()
+            local vf = v:GetWorldForward()
+            local wc = v:FindComponentByName(CName.new(compName))
+            local wp = tryWorldPosFromComp(wc)
+            if not wp then
+                wp = { x = vp.x - vr.x * 0.85, y = vp.y - vr.y * 0.85, z = vp.z + 0.36 }
+            end
+            -- Position player outboard on driver-left (-vr) of target wheel hub, facing straight at hub
+            local cx = wp.x - vr.x * camDist + vf.x * fwdBias
+            local cy = wp.y - vr.y * camDist + vf.y * fwdBias
+            local cz = vp.z
+            local dx = wp.x - cx
+            local dy = wp.y - cy
+            local lookYaw = math.deg(math.atan2(dy, dx)) - 90.0
+            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(cx, cy, cz, 1.0), EulerAngles.new(0.0, 0.0, lookYaw))
+            local camOk = false
+            pcall(function()
+                local cam = pl:GetFPPCameraComponent()
+                if cam then
+                    -- Lower FPP eye from standing (~1.6m) down to wheel hub height + subtle pitch toward hub
+                    cam:SetLocalPosition(Vector4.new(0.0, 0.0, eyeDropZ, 0.0))
+                    local eyeZ = cz + 1.60 + eyeDropZ
+                    local hDist = math.max(0.25, math.sqrt(dx * dx + dy * dy))
+                    local pitchRad = math.atan2(wp.z - eyeZ, hDist)
+                    local hp = pitchRad * 0.5
+                    cam:SetLocalOrientation(Quaternion.new(math.sin(hp), 0.0, 0.0, math.cos(hp)))
+                    cam:SetFOV(fovDeg)
+                    camOk = true
+                end
+            end)
+            return wp, camOk
+        end
+
+        local function spawnDirectCar(pl, recStr, stagePos, stageYaw)
+            if stagePos then
+                Game.GetTeleportationFacility():Teleport(pl, stagePos, EulerAngles.new(0.0, 0.0, stageYaw or 0.0))
+            end
+            local pp = pl:GetWorldPosition()
+            local pf = pl:GetWorldForward()
+            local xf = WorldTransform.new()
+            WorldTransform.SetPosition(xf, Vector4.new(pp.x + pf.x * 5.0, pp.y + pf.y * 5.0, pp.z + 0.25, 1.0))
+            WorldTransform.SetOrientation(xf, pl:GetWorldOrientation())
+            if not exEntitySpawner or not exEntitySpawner.SpawnRecord then
+                return nil, "exEntitySpawner.SpawnRecord unavailable"
+            end
+            local ok, eid = pcall(function() return exEntitySpawner.SpawnRecord(recStr, xf) end)
+            if not ok or not eid then
+                return nil, "Failed spawning " .. tostring(recStr)
+            end
+            return eid, nil
+        end
+
+        local steps = {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "prepare_wheel_closeup_stage",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.wcPrep then
+                        ctx.data.wcPrep = true
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:ResetSlotCustomFacts(2)
+                        stateSys:ResetSlotCustomFacts(15)
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:SetShowcaseTime(13, 30)
+                        ctx.data.wcHudHidden = setHudVisibleSafe(false)
+                        ctx.data.wcPrepT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcPrepT) < 0.8 then return "wait" end
+                    local pp = pl:GetWorldPosition()
+                    ctx.data.wcStagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
+                    ctx.data.wcStageYaw = pl:GetWorldYaw()
+                    return "done", string.format("Daylight wheel close-up stage ready (hudHidden=%s)", tostring(ctx.data.wcHudHidden))
+                end
+            },
+            -- Part A: Type-66 Javelina (Slot 15) FL & BL DUB Spinner + Stock Off-Road Tire
+            {
+                name = "spawn_and_tune_javelina",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.wcJavEid then
+                        local eid, err = spawnDirectCar(pl, "Vehicle.v_sport2_quadra_type66_nomad_player", ctx.data.wcStagePos, ctx.data.wcStageYaw)
+                        if not eid then return "abort", err end
+                        ctx.data.wcJavEid = eid
+                        return "wait"
+                    end
+                    local v = Game.FindEntityByID(ctx.data.wcJavEid)
+                    if not v or not v:IsAttached() then return "wait" end
+                    ctx.data.wcJavVeh = v
+                    if not ctx.data.wcJavTuned then
+                        ctx.data.wcJavTuned = true
+                        garageSys:StageShowcaseVehicle(v, 15, -1, 5.2, 95.0)
+                        garageSys:SetEcuTargetVehicle(v)
+                        garageSys:SetSlotSpinnerStyle(15, 1) -- DUB spinner (auto-pairs cb2079_rim_5_std + keeps stock knobby tire)
+                        ctx.data.wcJavTuneT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcJavTuneT) < 1.2 then return "wait" end
+                    local rfl = v:FindComponentByName(CName.new("cb2079_rim_5_std_fl"))
+                    local sfl = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
+                    local sbl = v:FindComponentByName(CName.new("cb2079_spinner_5_std_bl"))
+                    if not rfl or not rfl:IsEnabled() or not sfl or not sfl:IsEnabled() or not sbl or not sbl:IsEnabled() then
+                        return "abort", "Javelina DUB rim_5/spinner_5 FL/BL not enabled"
+                    end
+                    return "done", string.format("Javelina DUB spinner active on stock knobby tire (bound=%d)", garageSys:GetBoundSpinnerCount())
+                end
+            },
+            {
+                name = "frame_javelina_fl_closeup",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.wcJavVeh
+                    if not pl or not v or not v:IsAttached() then return "abort", "Missing Javelina" end
+                    if not ctx.data.wcJavFlFramed then
+                        ctx.data.wcJavFlFramed = true
+                        local wp, camOk = aimWheelCloseUp(pl, v, "cb2079_rim_5_std_fl", 1.75, 0.35, -1.05, 48.0)
+                        ctx.data.wcJavFlMsg = string.format("Javelina FL hub=(%.2f,%.2f,%.2f) camOk=%s", wp.x, wp.y, wp.z, tostring(camOk))
+                        ctx.data.wcJavFlT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcJavFlT) < 0.6 then return "wait" end
+                    return "done", ctx.data.wcJavFlMsg
+                end
+            },
+            helpers.requestScreenshotStep(name, "wclip_01_javelina_fl_dub_closeup", { requireCapture = true }),
+            {
+                name = "frame_javelina_bl_closeup",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.wcJavVeh
+                    if not pl or not v or not v:IsAttached() then return "abort", "Missing Javelina" end
+                    if not ctx.data.wcJavBlFramed then
+                        ctx.data.wcJavBlFramed = true
+                        local wp, camOk = aimWheelCloseUp(pl, v, "cb2079_rim_5_std_bl", 1.75, -0.35, -1.05, 48.0)
+                        ctx.data.wcJavBlMsg = string.format("Javelina BL hub=(%.2f,%.2f,%.2f) camOk=%s", wp.x, wp.y, wp.z, tostring(camOk))
+                        ctx.data.wcJavBlT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcJavBlT) < 0.6 then return "wait" end
+                    return "done", ctx.data.wcJavBlMsg
+                end
+            },
+            helpers.requestScreenshotStep(name, "wclip_02_javelina_bl_dub_closeup", { requireCapture = true }),
+            -- Part B: MaiMai (Slot 1) FL DUB Spinner + Stock Tire
+            {
+                name = "spawn_and_tune_maimai",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.wcMmEid then
+                        if ctx.data.wcJavVeh and exEntitySpawner and exEntitySpawner.Despawn then
+                            pcall(function() exEntitySpawner.Despawn(ctx.data.wcJavVeh) end)
+                            ctx.data.wcJavVeh = nil
+                        end
+                        resetFppCameraSafe()
+                        local eid, err = spawnDirectCar(pl, "Vehicle.cb2079_maimai_t0", ctx.data.wcStagePos, ctx.data.wcStageYaw)
+                        if not eid then return "abort", err end
+                        ctx.data.wcMmEid = eid
+                        return "wait"
+                    end
+                    local v = Game.FindEntityByID(ctx.data.wcMmEid)
+                    if not v or not v:IsAttached() then return "wait" end
+                    ctx.data.wcMmVeh = v
+                    if not ctx.data.wcMmTuned then
+                        ctx.data.wcMmTuned = true
+                        garageSys:StageShowcaseVehicle(v, 1, 5, 4.8, 95.0)
+                        garageSys:SetEcuTargetVehicle(v)
+                        garageSys:SetSlotSpinnerStyle(1, 1)
+                        ctx.data.wcMmTuneT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcMmTuneT) < 1.2 then return "wait" end
+                    local sfl = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
+                    if not sfl or not sfl:IsEnabled() then
+                        return "abort", "MaiMai DUB spinner FL not enabled"
+                    end
+                    return "done", string.format("MaiMai DUB spinner active (bound=%d)", garageSys:GetBoundSpinnerCount())
+                end
+            },
+            {
+                name = "frame_maimai_fl_closeup",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.wcMmVeh
+                    if not pl or not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    if not ctx.data.wcMmFlFramed then
+                        ctx.data.wcMmFlFramed = true
+                        local wp, camOk = aimWheelCloseUp(pl, v, "cb2079_rim_5_std_fl", 1.35, 0.25, -1.22, 46.0)
+                        ctx.data.wcMmFlMsg = string.format("MaiMai FL hub=(%.2f,%.2f,%.2f) camOk=%s", wp.x, wp.y, wp.z, tostring(camOk))
+                        ctx.data.wcMmFlT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcMmFlT) < 0.6 then return "wait" end
+                    return "done", ctx.data.wcMmFlMsg
+                end
+            },
+            helpers.requestScreenshotStep(name, "wclip_03_maimai_fl_dub_closeup", { requireCapture = true }),
+            -- Part C: Galena (Slot 2) BL Cyber Spinner + Stock Tire & Thick Sidewall Ground Contact
+            {
+                name = "spawn_and_tune_galena",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.wcGalEid then
+                        if ctx.data.wcMmVeh and exEntitySpawner and exEntitySpawner.Despawn then
+                            pcall(function() exEntitySpawner.Despawn(ctx.data.wcMmVeh) end)
+                            ctx.data.wcMmVeh = nil
+                        end
+                        resetFppCameraSafe()
+                        local eid, err = spawnDirectCar(pl, "Vehicle.cb2079_galena_t0", ctx.data.wcStagePos, ctx.data.wcStageYaw)
+                        if not eid then return "abort", err end
+                        ctx.data.wcGalEid = eid
+                        return "wait"
+                    end
+                    local v = Game.FindEntityByID(ctx.data.wcGalEid)
+                    if not v or not v:IsAttached() then return "wait" end
+                    ctx.data.wcGalVeh = v
+                    if not ctx.data.wcGalTuned then
+                        ctx.data.wcGalTuned = true
+                        garageSys:StageShowcaseVehicle(v, 2, 5, 5.0, 95.0)
+                        garageSys:SetEcuTargetVehicle(v)
+                        garageSys:SetSlotSpinnerStyle(2, 2) -- Cyber spinner (auto-pairs cb2079_rim_6_std + stock tire)
+                        ctx.data.wcGalTuneT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcGalTuneT) < 1.2 then return "wait" end
+                    local sbl = v:FindComponentByName(CName.new("cb2079_spinner_6_std_bl"))
+                    if not sbl or not sbl:IsEnabled() then
+                        return "abort", "Galena Cyber spinner BL not enabled"
+                    end
+                    return "done", string.format("Galena BL Cyber spinner active on stock tire (bound=%d)", garageSys:GetBoundSpinnerCount())
+                end
+            },
+            {
+                name = "frame_galena_bl_stock_closeup",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.wcGalVeh
+                    if not pl or not v or not v:IsAttached() then return "abort", "Missing Galena" end
+                    if not ctx.data.wcGalBl1Framed then
+                        ctx.data.wcGalBl1Framed = true
+                        local wp, camOk = aimWheelCloseUp(pl, v, "cb2079_rim_6_std_bl", 1.65, -0.30, -1.12, 48.0)
+                        ctx.data.wcGalBl1Msg = string.format("Galena BL stock hub=(%.2f,%.2f,%.2f) camOk=%s", wp.x, wp.y, wp.z, tostring(camOk))
+                        ctx.data.wcGalBl1T = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcGalBl1T) < 0.6 then return "wait" end
+                    return "done", ctx.data.wcGalBl1Msg
+                end
+            },
+            helpers.requestScreenshotStep(name, "wclip_04_galena_bl_cyber_stock_closeup", { requireCapture = true }),
+            {
+                name = "apply_galena_thick_sidewall_and_frame",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.wcGalVeh
+                    if not garageSys or not pl or not v or not v:IsAttached() then return "abort", "Missing Galena" end
+                    if not ctx.data.wcGalSwApplied then
+                        ctx.data.wcGalSwApplied = true
+                        garageSys:SetTuneTireSidewall(v, 2, 2) -- Thick sidewall (axle-stand zPreview parity!)
+                        ctx.data.wcGalSwT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcGalSwT) < 0.9 then return "wait" end
+                    local tsw = v:FindComponentByName(CName.new("cb2079_tsw_thick_std_bl"))
+                    if not tsw or not tsw:IsEnabled() then
+                        return "abort", "Galena cb2079_tsw_thick_std_bl not enabled"
+                    end
+                    if not ctx.data.wcGalBl2Framed then
+                        ctx.data.wcGalBl2Framed = true
+                        local wp, camOk = aimWheelCloseUp(pl, v, "cb2079_rim_6_std_bl", 1.75, -0.32, -1.10, 48.0)
+                        ctx.data.wcGalBl2Msg = string.format("Galena BL thick hub=(%.2f,%.2f,%.2f) camOk=%s", wp.x, wp.y, wp.z, tostring(camOk))
+                        ctx.data.wcGalBl2T = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.wcGalBl2T) < 0.6 then return "wait" end
+                    return "done", ctx.data.wcGalBl2Msg
+                end
+            },
+            helpers.requestScreenshotStep(name, "wclip_05_galena_bl_cyber_thick_ground", { requireCapture = true }),
+            {
+                name = "cleanup_wheel_fitment_closeup",
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    resetFppCameraSafe()
+                    setHudVisibleSafe(true)
+                    for _, k in ipairs({"wcJavVeh", "wcMmVeh", "wcGalVeh"}) do
+                        if ctx.data[k] and exEntitySpawner and exEntitySpawner.Despawn then
+                            pcall(function() exEntitySpawner.Despawn(ctx.data[k]) end)
+                        end
+                        ctx.data[k] = nil
+                    end
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:ResetSlotCustomFacts(2)
+                        stateSys:ResetSlotCustomFacts(15)
+                    end
+                    return "done", "Cleaned up probe_wheel_fitment_closeup (HUD & FPP camera restored)"
+                end
+            }
+        }
         return steps
     end
 
