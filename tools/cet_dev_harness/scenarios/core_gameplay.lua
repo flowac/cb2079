@@ -260,8 +260,44 @@ return function(register, shared)
         return {
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
-                name = "prepare_pitstop_stage_and_spawn_maimai",
+                name = "prepare_pitstop_stage",
                 timeoutSec = 12.0,
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then
+                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    garageSys:PrepareShowcaseStage()
+                    stateSys:ResetSlotCustomFacts(1)
+                    stateSys:AwardMoney(5000)
+                    return "done", "Teleported to Pit-Stop showcase stage"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_post_stage_teleport", 2.5),
+            {
+                name = "settle_pitstop_stage",
+                timeoutSec = 18.0,
+                fn = function(ctx, _)
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() then
+                        ctx.data.pitstopSim0 = nil
+                        return "wait"
+                    end
+                    local simNow = helpers.getSimTimeSec()
+                    if simNow <= 0.0 then return "wait" end
+                    if not ctx.data.pitstopSim0 then
+                        ctx.data.pitstopSim0 = simNow
+                        return "wait"
+                    end
+                    if (simNow - ctx.data.pitstopSim0) < 1.0 then
+                        return "wait"
+                    end
+                    return "done", string.format("Post-teleport streaming settled (simDelta=%.2fs)", simNow - ctx.data.pitstopSim0)
+                end
+            },
+            {
+                name = "prepare_pitstop_stage_and_spawn_maimai",
+                timeoutSec = 18.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
@@ -270,16 +306,23 @@ return function(register, shared)
                     end
                     if not ctx.data.pitstopSpawned then
                         ctx.data.pitstopSpawned = true
-                        garageSys:PrepareShowcaseStage()
-                        stateSys:ResetSlotCustomFacts(1)
-                        stateSys:AwardMoney(5000)
                         if not garageSys:SpawnBeaterForShowcase(1) then
                             return "abort", "SpawnBeaterForShowcase(1) failed for Pit-Stop UI test"
                         end
                         return "wait"
                     end
-                    local v = garageSys:GetLastAttachedVehicle()
-                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                    if not ctx.data.pitstopRetried and ctx.stepElapsed >= 7.0 then
+                        ctx.data.pitstopRetried = true
+                        garageSys:SpawnBeaterForShowcase(1)
+                    end
+                    local v = garageSys:ResolveLiveVehicleForSlot(1)
+                    if not v or not v:IsAttached() then
+                        local la = garageSys:GetLastAttachedVehicle()
+                        if la and la:IsAttached() and stateSys:GetSlotForRecord(la:GetRecordID()) == 1 then
+                            v = la
+                        end
+                    end
+                    if v and v:IsAttached() and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
                         ctx.data.pitstopVeh = v
                         garageSys:StageShowcaseVehicle(v, 1, 0, 4.5, 140.0)
                         garageSys:SetEcuTargetVehicle(v)

@@ -8,6 +8,7 @@ component classification, StockWheelCatalog, completeness assertions, and donors
 """
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
 import math
@@ -499,6 +500,105 @@ def group_discovered_ents(discovered_ents, unbundle_dir, json_ent_dir):
     return by_stem
 
 
+def _slim_chunk(ch):
+    """Strip heavy non-fitment CR2W fields so parallel workers pass tiny payloads back to parent."""
+    out = {
+        "$type": ch.get("$type", ""),
+        "name": ch.get("name"),
+        "parentTransform": ch.get("parentTransform"),
+        "localTransform": ch.get("localTransform"),
+    }
+    if "isEnabled" in ch:
+        out["isEnabled"] = ch["isEnabled"]
+    if "chunkMask" in ch:
+        out["chunkMask"] = ch["chunkMask"]
+    if "mesh" in ch:
+        out["mesh"] = ch["mesh"]
+    if "visualScale" in ch:
+        out["visualScale"] = ch["visualScale"]
+    return out
+
+
+def _parse_single_app_worker(args):
+    ap_rel, jp = args
+    if not os.path.isfile(jp):
+        return ap_rel, None
+    try:
+        aj = load_json_fast(jp)
+        max_c = 0
+        rims = set()
+        tires = set()
+        apps_slim = []
+        for app_entry in (aj["Data"]["RootChunk"].get("appearances") or []):
+            ad = app_entry.get("Data")
+            if not isinstance(ad, dict):
+                continue
+            an = get_val(ad, "name", "")
+            app_chunks = ((ad.get("compiledData") or {}).get("Data") or {}).get("Chunks") or []
+            if len(app_chunks) > max_c:
+                max_c = len(app_chunks)
+            app_cmap = build_chunk_parent_map(app_chunks)
+            slim_chunks = []
+            for ch in app_chunks:
+                ct = str(ch.get("$type", ""))
+                cn = get_val(ch, "name", "")
+                if cn and cn.strip():
+                    slim_chunks.append(_slim_chunk(ch))
+                if ct not in MESH_COMP_TYPES:
+                    continue
+                if not cn or not cn.strip() or cn.lower().startswith("cb2079_"):
+                    continue
+                bn, sn = extract_parent_transform(ch)
+                m_obj = ch.get("mesh")
+                m_dep = get_val(m_obj, "DepotPath", "") if isinstance(m_obj, dict) else ""
+                px_b, py_b, pz_b, qi, qj, qk, qr = extract_local_trs_bits(ch)
+                leaf_m = se3_from_trs(px_b / 131072.0, py_b / 131072.0, pz_b / 131072.0, qi, qj, qk, qr, 1.0, 1.0, 1.0)
+                eff_slot, eff_bind, _, r_pos, _, _ = resolve_chunk_parent_chain(cn, app_cmap, leaf_m, bn, sn)
+                cls = classify_mesh_component(cn, m_dep, eff_slot, r_pos, eff_bind)
+                if cls == "wheel":
+                    rims.add(cn)
+                elif cls == "tire":
+                    tires.add(cn)
+            apps_slim.append({
+                "name": an,
+                "totalChunks": len(app_chunks),
+                "chunks": slim_chunks,
+            })
+        return ap_rel, {
+            "maxComps": max_c,
+            "rims": list(rims),
+            "tires": list(tires),
+            "appearances": apps_slim,
+        }
+    except Exception as exc:
+        print(f"WARNING: Failed scanning .app JSON '{ap_rel}': {exc}", file=sys.stderr)
+        return ap_rel, None
+
+
+def _parse_apps_parallel(needed_apps, json_app_dir):
+    work = []
+    for ap_rel in sorted(needed_apps):
+        ap_fn = os.path.basename(ap_rel.replace("/", "\\"))
+        jp = os.path.join(json_app_dir, f"{get_short_hash(ap_rel)}_{ap_fn}.json")
+        if os.path.isfile(jp):
+            work.append((ap_rel, jp))
+    out = {}
+    if not work:
+        return out
+    workers = min(8, os.cpu_count() or 4, len(work))
+    if workers > 1 and len(work) >= 4:
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            for ap_rel, res in ex.map(_parse_single_app_worker, work):
+                if res is not None:
+                    out[ap_rel] = res
+    else:
+        for item in work:
+            ap_rel, res = _parse_single_app_worker(item)
+            if res is not None:
+                out[ap_rel] = res
+    return out
+
+
 def scan_refs(cache_root, discovered_ents, out_json):
     unbundle_dir = os.path.join(cache_root, "unbundle")
     json_ent_dir = os.path.join(cache_root, "json_ent")
@@ -563,15 +663,7 @@ def scan_refs(cache_root, discovered_ents, out_json):
                 pass
 
     # If apps are cached, also scan needed exterior & tire meshes (for [5/5] unbundle/export)
-    app_parsed = {}
-    for ap_rel in sorted(needed_apps):
-        ap_fn = os.path.basename(ap_rel.replace("/", "\\"))
-        jp = os.path.join(json_app_dir, f"{get_short_hash(ap_rel)}_{ap_fn}.json")
-        if os.path.isfile(jp):
-            try:
-                app_parsed[ap_rel] = load_json_fast(jp)
-            except Exception:
-                pass
+    app_parsed = _parse_apps_parallel(needed_apps, json_app_dir)
 
     needed_ext_meshes = set()
     needed_tire_meshes = set()
@@ -600,9 +692,8 @@ def scan_refs(cache_root, discovered_ents, out_json):
                     continue
                 ent_app_target = get_val(ap, "appearanceName", "")
                 ent_app_key = get_val(ap, "name", "")
-                for entry in (aj["Data"]["RootChunk"].get("appearances") or []):
-                    ad = entry.get("Data") or {}
-                    an = get_val(ad, "name", "")
+                for ad in aj["appearances"]:
+                    an = ad["name"]
                     if ent_app_target and an.lower() != ent_app_target.lower():
                         continue
                     al = (an + " " + ent_app_key).lower()
@@ -623,7 +714,7 @@ def scan_refs(cache_root, discovered_ents, out_json):
 
             src_chunks = list(ent_meshes)
             if best_def is not None:
-                src_chunks.extend(((best_def.get("compiledData") or {}).get("Data") or {}).get("Chunks") or [])
+                src_chunks.extend(best_def["chunks"])
             src_cmap = build_chunk_parent_map(src_chunks)
             for ch in src_chunks:
                 if str(ch.get("$type", "")) not in MESH_COMP_TYPES:
@@ -725,48 +816,14 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
             except Exception:
                 pass
 
+    app_parsed = _parse_apps_parallel(needed_apps, json_app_dir)
     scanned_rim_names = set()
     scanned_tire_names = set()
-    app_parsed = {}
     app_max_comps = {}
-
-    for ap_rel in sorted(needed_apps):
-        ap_fn = os.path.basename(ap_rel.replace("/", "\\"))
-        jp = os.path.join(json_app_dir, f"{get_short_hash(ap_rel)}_{ap_fn}.json")
-        if not os.path.isfile(jp):
-            continue
-        try:
-            aj = load_json_fast(jp)
-            app_parsed[ap_rel] = aj
-            max_c = 0
-            for app_entry in (aj["Data"]["RootChunk"].get("appearances") or []):
-                ad = app_entry.get("Data")
-                if not isinstance(ad, dict):
-                    continue
-                app_chunks = ((ad.get("compiledData") or {}).get("Data") or {}).get("Chunks") or []
-                if len(app_chunks) > max_c:
-                    max_c = len(app_chunks)
-                app_cmap = build_chunk_parent_map(app_chunks)
-                for ch in app_chunks:
-                    if str(ch.get("$type", "")) not in MESH_COMP_TYPES:
-                        continue
-                    cn = get_val(ch, "name", "")
-                    if not cn or not cn.strip() or cn.lower().startswith("cb2079_"):
-                        continue
-                    bn, sn = extract_parent_transform(ch)
-                    m_obj = ch.get("mesh")
-                    m_dep = get_val(m_obj, "DepotPath", "") if isinstance(m_obj, dict) else ""
-                    px_b, py_b, pz_b, qi, qj, qk, qr = extract_local_trs_bits(ch)
-                    leaf_m = se3_from_trs(px_b / 131072.0, py_b / 131072.0, pz_b / 131072.0, qi, qj, qk, qr, 1.0, 1.0, 1.0)
-                    eff_slot, eff_bind, _, r_pos, _, _ = resolve_chunk_parent_chain(cn, app_cmap, leaf_m, bn, sn)
-                    cls = classify_mesh_component(cn, m_dep, eff_slot, r_pos, eff_bind)
-                    if cls == "wheel":
-                        scanned_rim_names.add(cn)
-                    elif cls == "tire":
-                        scanned_tire_names.add(cn)
-            app_max_comps[ap_rel] = max_c
-        except Exception as exc:
-            print(f"WARNING: Failed scanning .app JSON '{ap_rel}': {exc}", file=sys.stderr)
+    for ap_rel, info in app_parsed.items():
+        app_max_comps[ap_rel] = info["maxComps"]
+        scanned_rim_names.update(info["rims"])
+        scanned_tire_names.update(info["tires"])
 
     needed_tire_meshes = set()
     chassis_manifest = {}
@@ -896,9 +953,8 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
                 continue
             ent_app_target = get_val(ap, "appearanceName", "")
             ent_app_key = get_val(ap, "name", "")
-            for entry in (aj["Data"]["RootChunk"].get("appearances") or []):
-                ad = entry.get("Data") or {}
-                an = get_val(ad, "name", "")
+            for ad in aj["appearances"]:
+                an = ad["name"]
                 if ent_app_target and an.lower() != ent_app_target.lower():
                     continue
                 al = (an + " " + ent_app_key).lower()
@@ -925,13 +981,13 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
 
         source_chunks = list(ent_meshes)
         if best_app_def is not None:
-            source_chunks.extend(((best_app_def.get("compiledData") or {}).get("Data") or {}).get("Chunks") or [])
+            source_chunks.extend(best_app_def["chunks"])
 
         if stem in BEATER_STEMS and best_app_def is not None:
             b_shadows = []
             b_clutter = []
             b_wheels = {}
-            b_chunks = ((best_app_def.get("compiledData") or {}).get("Data") or {}).get("Chunks") or []
+            b_chunks = best_app_def["chunks"]
             for bc in b_chunks:
                 bcn = get_val(bc, "name", "")
                 bcn_low = bcn.lower()
@@ -952,7 +1008,7 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
                         }
             beater_player_details[stem] = {
                 "appearance": best_app_name,
-                "totalVanillaComps": len(b_chunks),
+                "totalVanillaComps": best_app_def["totalChunks"],
                 "nonBodyShadowCount": len(b_shadows),
                 "nonBodyShadows": b_shadows,
                 "clutterCandidates": b_clutter,

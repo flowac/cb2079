@@ -1247,28 +1247,45 @@ return function(register, shared)
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local pl = Game.GetPlayer()
                     if not garageSys or not stateSys or not pl then return "abort", "Missing systems" end
-                    if not ctx.data.wcPrep then
-                        ctx.data.wcPrep = true
-                        stateSys:ResetSlotCustomFacts(1)
-                        stateSys:ResetSlotCustomFacts(2)
-                        stateSys:ResetSlotCustomFacts(15)
-                        garageSys:PrepareShowcaseStage()
-                        garageSys:SetShowcaseTime(13, 30)
-                        local okHud, hudCnt, hudSysForced = helpers.setHudHidden(true)
-                        if okHud ~= true or (hudCnt or 0) <= 0 then
-                            return "abort", string.format("Failed to hide HUD for close-up capture (okHud=%s hudVarCount=%s hudSysForced=%s)", tostring(okHud), tostring(hudCnt), tostring(hudSysForced))
-                        end
-                        ctx.data.wcHudHidden = true
-                        ctx.data.wcHudVarCount = hudCnt
-                        ctx.data.wcHudSysForced = hudSysForced == true
-                        ctx.data.wcPrepT = ctx.stepElapsed
+                    stateSys:ResetSlotCustomFacts(1)
+                    stateSys:ResetSlotCustomFacts(2)
+                    stateSys:ResetSlotCustomFacts(15)
+                    garageSys:PrepareShowcaseStage()
+                    garageSys:SetShowcaseTime(13, 30)
+                    local okHud, hudCnt, hudSysForced = helpers.setHudHidden(true)
+                    if okHud ~= true or (hudCnt or 0) <= 0 then
+                        return "abort", string.format("Failed to hide HUD for close-up capture (okHud=%s hudVarCount=%s hudSysForced=%s)", tostring(okHud), tostring(hudCnt), tostring(hudSysForced))
+                    end
+                    ctx.data.wcHudHidden = true
+                    ctx.data.wcHudVarCount = hudCnt
+                    ctx.data.wcHudSysForced = hudSysForced == true
+                    return "done", string.format("Teleported to daylight showcase stage (wcHudHidden=%s hudVarCount=%d hudSysForced=%s)", tostring(ctx.data.wcHudHidden), tonumber(ctx.data.wcHudVarCount or 0), tostring(ctx.data.wcHudSysForced))
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_post_stage_teleport", 2.5),
+            {
+                name = "settle_stage_after_teleport",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    if not pl then return "wait" end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() then
+                        ctx.data.wcSettleSim0 = nil
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.wcPrepT) < 0.8 then return "wait" end
+                    local simNow = helpers.getSimTimeSec()
+                    if simNow <= 0.0 then return "wait" end
+                    if not ctx.data.wcSettleSim0 then
+                        ctx.data.wcSettleSim0 = simNow
+                        return "wait"
+                    end
+                    if (simNow - ctx.data.wcSettleSim0) < 1.2 then
+                        return "wait"
+                    end
                     local pp = pl:GetWorldPosition()
                     ctx.data.wcStagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
                     ctx.data.wcStageYaw = pl:GetWorldYaw()
-                    return "done", string.format("Daylight wheel close-up stage ready (wcHudHidden=%s hudVarCount=%d hudSysForced=%s)", tostring(ctx.data.wcHudHidden), tonumber(ctx.data.wcHudVarCount or 0), tostring(ctx.data.wcHudSysForced))
+                    return "done", string.format("Post-teleport streaming settled (simDelta=%.2fs pos=(%.1f,%.1f,%.1f))", simNow - ctx.data.wcSettleSim0, pp.x, pp.y, pp.z)
                 end
             },
             -- Part A: Type-66 Javelina (Slot 15) FL & BL DUB Spinner + Stock Off-Road Tire
@@ -1366,19 +1383,37 @@ return function(register, shared)
                     local v = Game.FindEntityByID(ctx.data.wcMmEid)
                     if not v or not v:IsAttached() then return "wait" end
                     ctx.data.wcMmVeh = v
+                    if not ctx.data.wcMmStaged then
+                        ctx.data.wcMmStaged = true
+                        garageSys:StageShowcaseVehicle(v, 1, 5, 4.8, 95.0)
+                        garageSys:SetEcuTargetVehicle(v)
+                        ctx.data.wcMmStageT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    -- Wait for async ScheduleAppearanceChange (kitIdx=5) to settle before applying spinner style
+                    local vc = v:GetVehicleComponent()
+                    local hasSpinnerComps = (vc ~= nil and vc:Cb2079HasSpinnerStyle(1))
+                    if (ctx.stepElapsed - ctx.data.wcMmStageT) < 1.2 or (not hasSpinnerComps and (ctx.stepElapsed - ctx.data.wcMmStageT) < 4.5) then
+                        return "wait"
+                    end
                     if not ctx.data.wcMmTuned then
                         ctx.data.wcMmTuned = true
-                        garageSys:StageShowcaseVehicle(v, 1, 5, 4.8, 95.0)
                         garageSys:SetEcuTargetVehicle(v)
                         garageSys:SetSlotSpinnerStyle(1, 1)
                         ctx.data.wcMmTuneT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.wcMmTuneT) < 1.2 then return "wait" end
                     local sfl = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
                     if not sfl or not sfl:IsEnabled() then
-                        return "abort", "MaiMai DUB spinner FL not enabled"
+                        local sinceTune = ctx.stepElapsed - ctx.data.wcMmTuneT
+                        if sinceTune >= 1.2 and not ctx.data.wcMmRetuned then
+                            ctx.data.wcMmRetuned = true
+                            garageSys:SetSlotSpinnerStyle(1, 1)
+                        end
+                        if sinceTune < 4.0 then return "wait" end
+                        return "abort", "MaiMai DUB spinner FL not enabled after appearance settle"
                     end
+                    if (ctx.stepElapsed - ctx.data.wcMmTuneT) < 0.8 then return "wait" end
                     return "done", string.format("MaiMai DUB spinner active (bound=%d)", garageSys:GetBoundSpinnerCount())
                 end
             },
@@ -1423,19 +1458,37 @@ return function(register, shared)
                     local v = Game.FindEntityByID(ctx.data.wcGalEid)
                     if not v or not v:IsAttached() then return "wait" end
                     ctx.data.wcGalVeh = v
+                    if not ctx.data.wcGalStaged then
+                        ctx.data.wcGalStaged = true
+                        garageSys:StageShowcaseVehicle(v, 2, 5, 5.0, 95.0)
+                        garageSys:SetEcuTargetVehicle(v)
+                        ctx.data.wcGalStageT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    -- Wait for async ScheduleAppearanceChange (kitIdx=5) to settle before applying spinner style
+                    local vc = v:GetVehicleComponent()
+                    local hasSpinnerComps = (vc ~= nil and vc:Cb2079HasSpinnerStyle(2))
+                    if (ctx.stepElapsed - ctx.data.wcGalStageT) < 1.2 or (not hasSpinnerComps and (ctx.stepElapsed - ctx.data.wcGalStageT) < 4.5) then
+                        return "wait"
+                    end
                     if not ctx.data.wcGalTuned then
                         ctx.data.wcGalTuned = true
-                        garageSys:StageShowcaseVehicle(v, 2, 5, 5.0, 95.0)
                         garageSys:SetEcuTargetVehicle(v)
                         garageSys:SetSlotSpinnerStyle(2, 2) -- Cyber spinner (auto-pairs cb2079_rim_6_std + stock tire)
                         ctx.data.wcGalTuneT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.wcGalTuneT) < 1.2 then return "wait" end
                     local sbl = v:FindComponentByName(CName.new("cb2079_spinner_6_std_bl"))
                     if not sbl or not sbl:IsEnabled() then
-                        return "abort", "Galena Cyber spinner BL not enabled"
+                        local sinceTune = ctx.stepElapsed - ctx.data.wcGalTuneT
+                        if sinceTune >= 1.2 and not ctx.data.wcGalRetuned then
+                            ctx.data.wcGalRetuned = true
+                            garageSys:SetSlotSpinnerStyle(2, 2)
+                        end
+                        if sinceTune < 4.0 then return "wait" end
+                        return "abort", "Galena Cyber spinner BL not enabled after appearance settle"
                     end
+                    if (ctx.stepElapsed - ctx.data.wcGalTuneT) < 0.8 then return "wait" end
                     return "done", string.format("Galena BL Cyber spinner active on stock tire (bound=%d)", garageSys:GetBoundSpinnerCount())
                 end
             },
