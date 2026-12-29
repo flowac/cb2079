@@ -71,12 +71,17 @@ foreach ($f in $changedFiles) {
     }
     if ($f -match 'MeleeWorldSystem|cb2079_zero_ammo') {
         [void]$scenarioSet.Add('zero_ammo_melee')
+        [void]$scenarioSet.Add('rg_cyberware_hop_reflex_cam_hp_coinstall')
     }
     if ($f -match 'DriftPhysicsSystem|HudSystem|cb2079_carbon_drift') {
         [void]$scenarioSet.Add('drift_nitrous_hud')
         [void]$scenarioSet.Add('perf_scaling_and_routes')
         [void]$scenarioSet.Add('neon_underglow_and_nos_purge')
         [void]$scenarioSet.Add('cyberware_barrier_hop_and_spike_reflex')
+        [void]$scenarioSet.Add('probe_nos_zero_bursts')
+        [void]$scenarioSet.Add('probe_nos_wheelie_20_30_camber')
+        [void]$scenarioSet.Add('rg_nos_real_keys_and_javelina_wheelie')
+        [void]$scenarioSet.Add('rg_cyberware_hop_reflex_cam_hp_coinstall')
     }
     if ($f -match 'AiDriftSystem|cb2079_carbon_drift|cb2079_beater_upgrades|Edgerunners2079Requests') {
         [void]$scenarioSet.Add('ai_rival_drift_prototype')
@@ -85,16 +90,23 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('beater_tuning_garage_ui')
         [void]$scenarioSet.Add('apartment_browser_modular_shop')
     }
-    if ($f -match 'GarageTuningSystem|HoodEcu|EcuLaptopUI|BrowserShopUI|Edgerunners2079_CarMods|build_car_mods_archive|build_decals_pack|build_tire_sidewalls_pack|cb2079_wheel_sizes') {
+    if ($f -match 'GarageTuningSystem|HoodEcu|EcuLaptopUI|BrowserShopUI|Edgerunners2079_CarMods|build_car_mods_archive|build_allcars_patch_archive|build_decals_pack|build_tire_sidewalls_pack|cb2079_wheel_sizes') {
         [void]$scenarioSet.Add('hood_ecu_laptop_tuning')
         [void]$scenarioSet.Add('car_mods_16_appearances_ecu_prop')
         [void]$scenarioSet.Add('car_mods_visual_showcase')
         [void]$scenarioSet.Add('neon_underglow_and_nos_purge')
         [void]$scenarioSet.Add('decals_and_wheel_size_ecu')
         [void]$scenarioSet.Add('wheel_offset_and_tire_sidewalls_ecu')
+        [void]$scenarioSet.Add('allcars_aero_dual_axle_street_ecu')
+        [void]$scenarioSet.Add('aero_styling_double_wing_e2e')
+        [void]$scenarioSet.Add('probe_traffic_wheel_size_and_rake')
+        [void]$scenarioSet.Add('fix10_real_play_e2e')
+        [void]$scenarioSet.Add('rg_ecu_guards_and_aero_ui')
+        [void]$scenarioSet.Add('rg_stolen_traffic_drive_and_spinner_20m')
     }
     if ($f -match 'StreetRaceSystem|DriftPhysicsSystem|AiDriftSystem|Edgerunners2079Requests') {
         [void]$scenarioSet.Add('burnout_street_race_and_ncpd_star')
+        [void]$scenarioSet.Add('rg_street_race_burnout_and_rivals')
     }
     if ($f -match 'LossAndPursuitSystem|StateSystem') {
         [void]$scenarioSet.Add('loss_submersion_busted_loaner')
@@ -103,9 +115,11 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('pursuit_hud_roadblock_spikes')
         [void]$scenarioSet.Add('police_db_and_chase_cam')
         [void]$scenarioSet.Add('cyberware_barrier_hop_and_spike_reflex')
+        [void]$scenarioSet.Add('rg_pursuit_drive_spikes_knobby_and_db')
     }
     if ($f -match 'StateSystem|BrowserShopUI|EcuLaptopUI|DriftPhysicsSystem|cb2079_carbon_drift') {
         [void]$scenarioSet.Add('police_db_and_chase_cam')
+        [void]$scenarioSet.Add('rg_cyberware_hop_reflex_cam_hp_coinstall')
     }
     if ($f -match 'BlacklistSystem') {
         [void]$scenarioSet.Add('blacklist_progression_pinkslip')

@@ -211,6 +211,8 @@ local function buildLiveSnapshot()
             snap.activeOwnedSlots = stateSys:CountActiveOwnedSlots()
             snap.activeVehSlot = stateSys:GetActivePlayerVehicleSlot()
             snap.sceneTier = stateSys:GetPlayerSceneTier()
+            snap.chaseCamAutoFollow = stateSys:IsChaseCamAutoFollow()
+            snap.meleeOnly = stateSys:IsMeleeOnlyEnabled()
         end)
     end
     if driftSys then
@@ -218,6 +220,11 @@ local function buildLiveSnapshot()
             snap.tickRunning = driftSys:IsTickLoopRunning()
             snap.tickCount = driftSys:GetTickCount()
             snap.nitrous = driftSys:GetNitrousCharge()
+            snap.nosPurgeActive = driftSys:IsNosPurgeActive()
+            snap.nosWheelieActive = driftSys:IsNosWheelieActive()
+            snap.nosWheeliePitch = driftSys:GetNosWheelieActualPitchDeg()
+            snap.slowMoActive = driftSys:IsDriveSlowMoActive()
+            snap.slowMoDilation = driftSys:GetDriveSlowMoDilationForTest()
         end)
     end
     if hudSys then
@@ -225,6 +232,7 @@ local function buildLiveSnapshot()
             snap.hudAttached = hudSys:IsOverlayAttached()
             snap.hudRootHops = hudSys:GetRootHops()
             snap.lastBanner = hudSys:GetLastBannerText()
+            snap.nosBarVisible = hudSys:IsNosBarVisible()
             snap.pursuitHudVisible = hudSys:IsPursuitHudVisible()
             snap.pursuitHudOpacity = hudSys:GetPursuitHudOpacity()
             snap.pursuitHeader = hudSys:GetPursuitHeaderText()
@@ -304,27 +312,50 @@ local function buildLiveSnapshot()
     if garageSys then
         pcall(function()
             snap.ecuHasTargetVeh = garageSys:HasEcuTargetVehicle()
+            snap.spinnerRunning = garageSys:IsSpinnerLoopRunning()
+            snap.spinnerOmega = garageSys:GetSpinnerOmega()
+            snap.spinnerDist = garageSys:GetSpinnerPlayerDist()
             local veh = garageSys:GetEcuTargetVehicle() or garageSys:GetActivePlayerVehicle() or garageSys:GetLastAttachedVehicle()
             if veh and veh:IsAttached() then
                 local vc = veh:GetVehicleComponent()
                 if vc then
                     snap.activeVehHoodOpen = (vc:Cb2079GetHoodDoorStateInt() == 1)
                 end
+                local slot = -1
                 if stateSys then
-                    local slot = stateSys:GetSlotForRecord(veh:GetRecordID())
+                    slot = stateSys:GetSlotForRecord(veh:GetRecordID())
+                    snap.targetVehSlot = slot
+                    snap.isTrafficCar = (slot < 0)
                     snap.wheelSizeRecord = stateSys:GetWheelSizeFromRecord(veh:GetRecordID())
-                    if slot >= 0 then
-                        snap.decalStock = stateSys:GetSlotStockDecalsEnabled(slot)
-                        if slot >= 1 and slot <= 4 then
-                            snap.decalStyle = stateSys:GetSlotDecalStyle(slot)
-                            snap.decalSize = stateSys:GetSlotDecalSize(slot)
-                            snap.decalZone = stateSys:GetSlotDecalZone(slot)
-                            snap.decalU = stateSys:GetSlotDecalU(slot)
-                            snap.decalV = stateSys:GetSlotDecalV(slot)
-                            snap.decalN = stateSys:GetSlotDecalN(slot)
-                            snap.decalRot = stateSys:GetSlotDecalRot(slot)
-                            snap.wheelSizeFact = stateSys:GetSlotWheelSize(slot)
-                        end
+                    snap.wheelSizeLive = garageSys:GetTuneWheelSize(veh, slot)
+                    snap.rimStyle = garageSys:GetTuneRimStyle(veh, slot)
+                    snap.tireSidewall = garageSys:GetTuneTireSidewall(veh, slot)
+                    snap.axlesUnlinked = garageSys:GetTuneAxlesUnlinked(veh, slot)
+                    snap.frontCamber = garageSys:GetTuneFrontCamber(veh, slot)
+                    snap.rearCamber = garageSys:GetTuneRearCamber(veh, slot)
+                    snap.frontOffset = garageSys:GetTuneFrontOffset(veh, slot)
+                    snap.rearOffset = garageSys:GetTuneRearOffset(veh, slot)
+                    snap.frontRideHeight = garageSys:GetTuneFrontRideHeight(veh, slot)
+                    snap.rearRideHeight = garageSys:GetTuneRearRideHeight(veh, slot)
+                    snap.frontSplitter = garageSys:GetTuneFrontSplitter(veh, slot)
+                    snap.rearSpoiler = garageSys:GetTuneRearSpoiler(veh, slot)
+                    snap.doubleWingStyle = garageSys:GetTuneDoubleWingStyle(veh, slot)
+                    snap.doubleWingHeight = garageSys:GetTuneDoubleWingHeightCm(veh, slot)
+                    snap.welded = garageSys:GetTuneFrontSplitterWelded(veh, slot) or garageSys:GetTuneRearSpoilerWelded(veh, slot)
+                    snap.xmas = garageSys:GetTuneFrontSplitterXmas(veh, slot) or garageSys:GetTuneRearSpoilerXmas(veh, slot)
+                    snap.evenMoreFestive = garageSys:GetTuneEvenMoreFestive(veh, slot)
+                    snap.decalStock = garageSys:GetTuneStockDecalsEnabled(veh, slot)
+                    if slot >= 1 and slot <= 4 then
+                        snap.decalStyle = stateSys:GetSlotDecalStyle(slot)
+                        snap.decalSize = stateSys:GetSlotDecalSize(slot)
+                        snap.decalZone = stateSys:GetSlotDecalZone(slot)
+                        snap.decalU = stateSys:GetSlotDecalU(slot)
+                        snap.decalV = stateSys:GetSlotDecalV(slot)
+                        snap.decalN = stateSys:GetSlotDecalN(slot)
+                        snap.decalRot = stateSys:GetSlotDecalRot(slot)
+                        snap.wheelSizeFact = stateSys:GetSlotWheelSize(slot)
+                    else
+                        snap.wheelSizeFact = snap.wheelSizeLive
                     end
                 end
             end
@@ -543,12 +574,104 @@ local function makeHelpers()
                         end
                         return "done", "key pulse ack key=" .. tostring(keyName) .. " ok=" .. tostring(ack.ok)
                     end
-                    if ctx.stepElapsed >= 8.0 then
+                    if ctx.stepElapsed >= (8.0 + (holdMs / 1000.0)) then
                         ctx.data._inReqSent = nil
                         if requireAck then
                             return "abort", "Physical key pulse timed out (no ack): " .. tostring(label or keyName)
                         end
                         return "done", "key pulse ack fallback"
+                    end
+                    return "wait"
+                end
+            }
+        end,
+        requestChordHoldStep = function(label, keysList, holdMs, opts)
+            local requireAck = true
+            local staggerMs = 0
+            if type(opts) == "table" then
+                if opts.requireAck == false then requireAck = false end
+                if opts.staggerMs then staggerMs = tonumber(opts.staggerMs) or 0 end
+            end
+            holdMs = tonumber(holdMs) or 300
+            return {
+                name = label or "chord_hold",
+                timeoutSec = 14.0 + (holdMs / 1000.0),
+                abortOnTimeout = requireAck,
+                fn = function(ctx, _)
+                    if not ctx.data._inReqSent then
+                        ctx.data._inReqSent = true
+                        ctx.data._inReqId = tostring(ctx.id) .. "_" .. tostring(label or "chord")
+                        os.remove(FILE_INPUT_ACK)
+                        writeJsonAtomic(FILE_INPUT_REQ, {
+                            id = ctx.data._inReqId,
+                            key = table.concat(keysList or {}, "+"),
+                            keys = keysList or {},
+                            holdMs = holdMs,
+                            staggerMs = staggerMs
+                        })
+                        return "wait"
+                    end
+                    local ack = readAndConsumeJsonFile(FILE_INPUT_ACK)
+                    if ack and tostring(ack.id) == ctx.data._inReqId then
+                        ctx.data._inReqSent = nil
+                        if requireAck and ack.ok ~= true then
+                            return "abort", "Physical chord hold failed: " .. tostring(label)
+                        end
+                        return "done", "chord hold ack keys=" .. table.concat(keysList or {}, "+") .. " ok=" .. tostring(ack.ok)
+                    end
+                    if ctx.stepElapsed >= (10.0 + (holdMs / 1000.0)) then
+                        ctx.data._inReqSent = nil
+                        if requireAck then
+                            return "abort", "Physical chord hold timed out (no ack): " .. tostring(label)
+                        end
+                        return "done", "chord hold ack fallback"
+                    end
+                    return "wait"
+                end
+            }
+        end,
+        requestMouseStep = function(label, mouseSpec, opts)
+            local requireAck = true
+            if type(opts) == "table" and opts.requireAck == false then requireAck = false end
+            local dx = type(mouseSpec) == "table" and (tonumber(mouseSpec.dx) or 0) or 0
+            local dy = type(mouseSpec) == "table" and (tonumber(mouseSpec.dy) or 0) or 0
+            local steps = type(mouseSpec) == "table" and (tonumber(mouseSpec.steps) or 1) or 1
+            local btn = type(mouseSpec) == "table" and tostring(mouseSpec.button or "") or ""
+            local holdMs = type(mouseSpec) == "table" and (tonumber(mouseSpec.holdMs) or 0) or 0
+            return {
+                name = label or "mouse_action",
+                timeoutSec = 12.0 + (holdMs / 1000.0),
+                abortOnTimeout = requireAck,
+                fn = function(ctx, _)
+                    if not ctx.data._inReqSent then
+                        ctx.data._inReqSent = true
+                        ctx.data._inReqId = tostring(ctx.id) .. "_" .. tostring(label or "mouse")
+                        os.remove(FILE_INPUT_ACK)
+                        writeJsonAtomic(FILE_INPUT_REQ, {
+                            id = ctx.data._inReqId,
+                            key = "MOUSE_" .. btn,
+                            mouseDx = dx,
+                            mouseDy = dy,
+                            mouseSteps = steps,
+                            mouseButton = btn,
+                            holdMs = holdMs
+                        })
+                        return "wait"
+                    end
+                    local ack = readAndConsumeJsonFile(FILE_INPUT_ACK)
+                    if ack and tostring(ack.id) == ctx.data._inReqId then
+                        ctx.data._inReqSent = nil
+                        if requireAck and ack.ok ~= true then
+                            return "abort", "Physical mouse action failed: " .. tostring(label)
+                        end
+                        return "done", "mouse ack ok=" .. tostring(ack.ok)
+                    end
+                    if ctx.stepElapsed >= (8.0 + (holdMs / 1000.0)) then
+                        ctx.data._inReqSent = nil
+                        if requireAck then
+                            return "abort", "Physical mouse action timed out (no ack): " .. tostring(label)
+                        end
+                        return "done", "mouse ack fallback"
                     end
                     return "wait"
                 end

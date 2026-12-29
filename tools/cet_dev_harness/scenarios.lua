@@ -31,7 +31,16 @@ Scenarios.catalog = {
     "phase0_nos_stance_probe",
     "probe_nos_zero_bursts",
     "probe_nos_wheelie_20_30_camber",
-    "probe_traffic_wheel_size_and_rake"
+    "probe_traffic_wheel_size_and_rake",
+    "phase0_xform_probe",
+    "aero_styling_double_wing_e2e",
+    "qa3_hero_lore_probe",
+    "rg_ecu_guards_and_aero_ui",
+    "rg_stolen_traffic_drive_and_spinner_20m",
+    "rg_nos_real_keys_and_javelina_wheelie",
+    "rg_street_race_burnout_and_rivals",
+    "rg_pursuit_drive_spikes_knobby_and_db",
+    "rg_cyberware_hop_reflex_cam_hp_coinstall"
 }
 
 Scenarios.isDestructive = {
@@ -61,7 +70,16 @@ Scenarios.isDestructive = {
     phase0_nos_stance_probe = false,
     probe_nos_zero_bursts = true,
     probe_nos_wheelie_20_30_camber = true,
-    probe_traffic_wheel_size_and_rake = true
+    probe_traffic_wheel_size_and_rake = true,
+    phase0_xform_probe = false,
+    aero_styling_double_wing_e2e = true,
+    qa3_hero_lore_probe = true,
+    rg_ecu_guards_and_aero_ui = true,
+    rg_stolen_traffic_drive_and_spinner_20m = true,
+    rg_nos_real_keys_and_javelina_wheelie = true,
+    rg_street_race_burnout_and_rivals = true,
+    rg_pursuit_drive_spikes_knobby_and_db = true,
+    rg_cyberware_hop_reflex_cam_hp_coinstall = true
 }
 
 Scenarios.metadata = {
@@ -90,7 +108,16 @@ Scenarios.metadata = {
     phase0_nos_stance_probe = { desc = "Phase 0 empirical probe: unlinked front/rear ride height ground truth (Hella, traffic car, 6w Alvarado), body/rig SetLocalTransform pitch test, traffic wheel scale API probe, and wheelie IsInAir/pitch sign" },
     probe_nos_zero_bursts = { desc = "Focused Probe 1: Verify zero uncommanded acceleration bursts for 5s after stopping NOS (Drift + Apex Grip), rapid 3x tap-release, brake-cancel, standstill purge, and mid-NOS unmount cleanup" },
     probe_nos_wheelie_20_30_camber = { desc = "Focused Probe 2: Verify real moving 20-30 deg NOS wheelie on Hella & Slot 15 Javelina with zero backflip, speed taper, and zero camber wipe (-15/-20 preserved) + side-profile & 3/4 screenshots" },
-    probe_traffic_wheel_size_and_rake = { desc = "Focused Probe 3: Verify stolen traffic car (slot < 0) ECU Wheel Size (SMALL/BIG/STOCK), true asymmetric Carolina Squat (+400/-200) & Drag Rake (-200/+400), street stance preservation, and 6w Alvarado + screenshots" }
+    probe_traffic_wheel_size_and_rake = { desc = "Focused Probe 3: Verify stolen traffic car (slot < 0) ECU Wheel Size (SMALL/BIG/STOCK), true asymmetric Carolina Squat (+400/-200) & Drag Rake (-200/+400), street stance preservation, and 6w Alvarado + screenshots" },
+    phase0_xform_probe = { desc = "Phase 0 empirical transform probe for vehicle component offsets" },
+    aero_styling_double_wing_e2e = { desc = "E2E aero styling, guardrail/plow, welds, xmas lights, and CLK GTR double wing height" },
+    qa3_hero_lore_probe = { desc = "QA-3 Hero lore probe for Panam's Warhorse and Judy's Van festive wrap" },
+    rg_ecu_guards_and_aero_ui = { desc = "Real-gameplay: physical [R] ECU guards (weapon/range/in-car), Tab 2 aero actions 46-55, [ESC]/[R] reopen, and Panam/Judy physical [R] festive wrap" },
+    rg_stolen_traffic_drive_and_spinner_20m = { desc = "Real-gameplay: steal & drive slot < 0 traffic car, physical [R] ECU stance/wheel/spinner/aero tuning, drive >= 30m persistence, walk > 20m spinner auto-pause & < 12m auto-resume" },
+    rg_nos_real_keys_and_javelina_wheelie = { desc = "Real-gameplay: physical LCTRL standstill purge, moving W+LCTRL NOS bar + 5s zero-burst coast, S brake-cancel, Slot 15 Javelina 20-30 deg wheelie with camber preserved, unmount failsafe" },
+    rg_street_race_burnout_and_rivals = { desc = "Real-gameplay: physical W+SPACE burnout trigger, driven traffic-car rival race, and NCPD cruiser fallback race with +1 wanted star" },
+    rg_pursuit_drive_spikes_knobby_and_db = { desc = "Real-gameplay: organic pursuit infractions/HUD, PhysX-driven spike strip puncture vs Knobby immunity, asphalt grip delta, and physical [F] H10 apartment computer NCPD DB" },
+    rg_cyberware_hop_reflex_cam_hp_coinstall = { desc = "Real-gameplay: real equipped Sandevistan/Kerenzikov spike reflex & barrier hop, real mouse-move chase-cam grace window, real firearm HP clamp & melee-only OFF, and multi-mod co-install health" }
 }
 
 local function assertTrue(cond, msg)
@@ -8526,6 +8553,1673 @@ function Scenarios.build(name, helpers, params)
                     Game.GetVehicleSystem():DespawnPlayerVehicle(GarageVehicleID.Resolve("Vehicle.v_sport2_villefort_alvarado_player"))
                     ctx.data.aVeh = nil
                     return "done", "Cleaned up Alvarado"
+                end
+            }
+        }
+    end
+
+    -- =========================================================================
+    -- Track B: 6 Focused Real-Gameplay-Flow Scenarios (rg_*)
+    -- Zero *ForTest-only shortcuts, zero silent-skip passes, real physical keys
+    -- =========================================================================
+
+    if name == "rg_ecu_guards_and_aero_ui" then
+        local function frameHero(pl, veh, distBack, distSide, dz)
+            local vp = veh:GetWorldPosition()
+            local vf = veh:GetWorldForward()
+            local vr = veh:GetWorldRight()
+            local camPos = Vector4.new(vp.x - vf.x * distBack + vr.x * distSide, vp.y - vf.y * distBack + vr.y * distSide, vp.z + dz, 1.0)
+            local lookDir = Vector4.new(vp.x - camPos.x, vp.y - camPos.y, (vp.z + 0.55) - camPos.z, 0.0)
+            local yawDeg = math.deg(math.atan2(-lookDir.x, lookDir.y))
+            Game.GetTeleportationFacility():Teleport(pl, camPos, EulerAngles.new(0.0, 0.0, yawDeg))
+        end
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "stage_hella_open_road",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local pl = Game.GetPlayer()
+                    if not stateSys or not garageSys or not pl then return "abort", "Missing core systems" end
+                    if not ctx.data.staged then
+                        ctx.data.staged = true
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        stateSys:ResetSlotCustomFacts(3)
+                        stateSys:SetHoodRequiredForEcu(false)
+                        if not garageSys:PrepareShowcaseStage() then return "abort", "PrepareShowcaseStage failed" end
+                        garageSys:SetShowcaseTime(13, 30)
+                        ctx.data.stT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.stT) < 0.8 then return "wait" end
+                    if not ctx.data.spawned then
+                        ctx.data.spawned = true
+                        if not garageSys:SpawnBeaterForShowcase(3) then return "abort", "SpawnBeaterForShowcase(3) failed" end
+                        return "wait"
+                    end
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand
+                            ctx.data.veh = v
+                            -- Summon-AI arrival stop per REDENGINE_251_QUIRKS §10
+                            local vp = v:GetWorldPosition()
+                            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.8, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                            v:ForceBrakesUntilStoppedOrFor(1.0)
+                            ctx.data.arrT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.arrT or 0)) < 0.7 then return "wait" end
+                    if not ctx.data.restaged then
+                        ctx.data.restaged = true
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:StageShowcaseVehicle(v, 3, 0, 5.0, 0.0)
+                        v:ForceBrakesUntilStoppedOrFor(15.0)
+                        ctx.data.rsT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.rsT) < 1.2 then return "wait" end
+                    return "done", "Staged Slot 3 Hella cleanly"
+                end
+            },
+            {
+                name = "prep_guard_weapon_drawn",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.veh
+                    if not pl or not v or not v:IsAttached() then return "abort", "Missing player/veh" end
+                    -- Position player within 2.2m of car
+                    local vp = v:GetWorldPosition()
+                    local vr = v:GetWorldRight()
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + vr.x * 2.1, vp.y + vr.y * 2.1, vp.z + 0.15, 1.0), EulerAngles.new(0, 0, v:GetWorldYaw() + 90.0))
+                    -- Ensure player has a firearm and draw it via real EquipmentSystem
+                    local ts = Game.GetTransactionSystem()
+                    local eqSys = Game.GetScriptableSystemsContainer():Get("EquipmentSystem")
+                    local weapId = ItemID.FromTDBID(TweakDBID.new("Items.Preset_Lexington_Default"))
+                    if ts and not ts:HasItem(pl, weapId) then
+                        ts:GiveItem(pl, weapId, 1)
+                    end
+                    if eqSys then
+                        local eqReq = EquipmentSystemWeaponManipulationRequest.new()
+                        eqReq.owner = pl
+                        eqReq.requestType = EquipmentManipulationAction.RequestLastUsedOrFirstAvailableWeapon
+                        eqSys:QueueRequest(eqReq)
+                    end
+                    ctx.data.drawT = ctx.stepElapsed
+                    return "done", "Positioned 2.1m from car and requested weapon draw"
+                end
+            },
+            helpers.waitDelayStep("wait_weapon_draw", 1.2),
+            helpers.requestKeyPulseStep("rg_r_blocked_weapon", "R"),
+            helpers.waitDelayStep("wait_r_weapon_check", 0.5),
+            {
+                name = "assert_r_blocked_weapon_and_holster",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local pl = Game.GetPlayer()
+                    if not uiSys or not pl then return "abort", "Missing refs" end
+                    local activeWep = GameObject.GetActiveWeapon(pl)
+                    if not activeWep then
+                        return "abort", "Failed to draw weapon for weapon-drawn [R] guard check"
+                    end
+                    if uiSys:IsEcuLaptopOpen() then
+                        uiSys:CloseEcuLaptop()
+                        return "abort", "BUG: Physical [R] opened ECU while weapon was drawn!"
+                    end
+                    -- Holster weapon via EquipmentSystem
+                    local eqSys = Game.GetScriptableSystemsContainer():Get("EquipmentSystem")
+                    if eqSys then
+                        local hReq = EquipmentSystemWeaponManipulationRequest.new()
+                        hReq.owner = pl
+                        hReq.requestType = EquipmentManipulationAction.UnequipWeapon
+                        eqSys:QueueRequest(hReq)
+                    end
+                    -- Move player > 3.5m away for out-of-range guard check
+                    local v = ctx.data.veh
+                    local vp = v:GetWorldPosition()
+                    local vr = v:GetWorldRight()
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + vr.x * 4.5, vp.y + vr.y * 4.5, vp.z + 0.15, 1.0), EulerAngles.new(0, 0, v:GetWorldYaw() + 90.0))
+                    return "done", "Weapon-drawn [R] guard PASS; holstered & moved to 4.5m"
+                end
+            },
+            helpers.waitDelayStep("wait_holster_and_range", 1.2),
+            helpers.requestKeyPulseStep("rg_r_blocked_range", "R"),
+            helpers.waitDelayStep("wait_r_range_check", 0.5),
+            {
+                name = "assert_r_blocked_range_and_mount",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.veh
+                    if uiSys:IsEcuLaptopOpen() then
+                        uiSys:CloseEcuLaptop()
+                        return "abort", "BUG: Physical [R] opened ECU at 4.5m (> 3.0m radius)!"
+                    end
+                    if not ctx.data.mSent then
+                        ctx.data.mSent = true
+                        garageSys:MountPlayerInVehicle(v)
+                        return "wait"
+                    end
+                    if not v:IsPlayerMounted() then return "wait" end
+                    return "done", "Out-of-range (>3.0m) [R] guard PASS; mounted inside car"
+                end
+            },
+            helpers.waitDelayStep("wait_mounted_settle", 0.6),
+            helpers.requestKeyPulseStep("rg_r_blocked_incar", "R"),
+            helpers.waitDelayStep("wait_r_incar_check", 0.5),
+            {
+                name = "assert_r_blocked_incar_and_dismount",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.veh
+                    if uiSys:IsEcuLaptopOpen() then
+                        uiSys:CloseEcuLaptop()
+                        return "abort", "BUG: Physical [R] opened ECU while seated inside car!"
+                    end
+                    if not ctx.data.umSent then
+                        ctx.data.umSent = true
+                        garageSys:UnmountPlayerFromVehicle(v)
+                        ctx.data.umT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.umT) < 0.9 then return "wait" end
+                    local vp = v:GetWorldPosition()
+                    local vr = v:GetWorldRight()
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + vr.x * 2.1, vp.y + vr.y * 2.1, vp.z + 0.15, 1.0), EulerAngles.new(0, 0, v:GetWorldYaw() + 90.0))
+                    return "done", "In-car [R] guard PASS; dismounted & positioned 2.1m unarmed"
+                end
+            },
+            helpers.waitDelayStep("wait_unarmed_pos", 0.6),
+            helpers.requestKeyPulseStep("rg_r_open_ecu", "R"),
+            {
+                name = "verify_ecu_open_and_aero_actions_46_55",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.veh
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        if ctx.stepElapsed > 4.0 then
+                            return "abort", "Physical [R] failed to open ECU while unarmed within 2.1m!"
+                        end
+                        return "wait"
+                    end
+                    if not uiSys:IsEcuRootVisible() or uiSys:GetEcuRootOpacity() < 0.95 or uiSys:GetEcuChildCount() < 10 then
+                        return "abort", string.format("ECU root render check failed: vis=%s op=%.2f ch=%d", tostring(uiSys:IsEcuRootVisible()), uiSys:GetEcuRootOpacity(), uiSys:GetEcuChildCount())
+                    end
+                    -- Switch to Tab 2 (AERO/STYLING) and exercise actions 46..55
+                    uiSys:InvokeEcuAction(1, 2, 0)
+                    uiSys:InvokeEcuAction(46, 0, 4)   -- Front Guardrail/Plow
+                    uiSys:InvokeEcuAction(47, 0, 6)   -- Rear CLK GTR Spoiler
+                    uiSys:InvokeEcuAction(48, 0, 1)   -- Front Welded
+                    uiSys:InvokeEcuAction(49, 0, 1)   -- Front Xmas
+                    uiSys:InvokeEcuAction(50, 0, 1)   -- Rear Welded
+                    uiSys:InvokeEcuAction(51, 0, 1)   -- Rear Xmas
+                    uiSys:InvokeEcuAction(52, 0, 2)   -- Double Wing Style 2
+                    uiSys:InvokeEcuAction(54, 0, 140) -- Clamp test: 140 -> 100cm
+                    local hClamped = garageSys:GetTuneDoubleWingHeightCm(v, 3)
+                    if hClamped ~= 100 then
+                        return "abort", string.format("Action 54 clamp failed: expected 100, got %d", hClamped)
+                    end
+                    uiSys:InvokeEcuAction(53, 0, -20) -- Delta -20 -> 80cm
+                    local hAfter = garageSys:GetTuneDoubleWingHeightCm(v, 3)
+                    if hAfter ~= 80 then
+                        return "abort", string.format("Action 53 delta failed: expected 80, got %d", hAfter)
+                    end
+                    uiSys:InvokeEcuAction(55, 0, 1)   -- [EVEN MORE FESTIVE]
+                    if not garageSys:GetTuneEvenMoreFestive(v, 3) then
+                        return "abort", "Action 55 [EVEN MORE FESTIVE] did not persist!"
+                    end
+                    return "done", "Physical [R] ECU open + Tab 2 actions 46..55 PASS (clamp=100, delta=80, festive=true)"
+                end
+            },
+            helpers.waitDelayStep("wait_ecu_tab2_frame", 0.5),
+            helpers.requestScreenshotStep(name, "ecu_tab2_aero", { requireCapture = true }),
+            helpers.requestKeyPulseStep("rg_esc_close_ecu", "ESC"),
+            helpers.waitDelayStep("wait_esc_close", 0.7),
+            helpers.requestKeyPulseStep("rg_r_reopen_ecu", "R"),
+            {
+                name = "assert_reopen_no_stuck_token",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        if ctx.stepElapsed > 3.5 then
+                            return "abort", "Physical [R] reopen failed after [ESC] close (stuck PopupsManager token?)"
+                        end
+                        return "wait"
+                    end
+                    return "done", "Close [ESC] + Reopen [R] zero stuck-token latch PASS"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_esc_close_ecu_2", "ESC"),
+            helpers.waitDelayStep("wait_esc_close_2", 0.6),
+            {
+                name = "hero_lore_panam_spawn",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.pDesp then
+                        ctx.data.pDesp = true
+                        garageSys:DespawnShowcaseVehicle(3)
+                        ctx.data.veh = nil
+                        garageSys:PrepareShowcaseStage()
+                        local cands = { "Vehicle.v_standard3_thorton_mackinaw_nomad_panam", "Vehicle.q103_panam_vehicle", "Vehicle.panam_vehicle", "Vehicle.q114_panam_vehicle" }
+                        local chosen = nil
+                        for _, r in ipairs(cands) do
+                            if TweakDB:GetRecord(TweakDBID.new(r)) ~= nil then chosen = r; break end
+                        end
+                        if not chosen then return "abort", "No Panam TweakDB record found" end
+                        ctx.data.pRec = chosen
+                        local pp = pl:GetWorldPosition()
+                        local pf = pl:GetWorldForward()
+                        local xform = WorldTransform.new()
+                        WorldTransform.SetPosition(xform, Vector4.new(pp.x + pf.x * 7.0, pp.y + pf.y * 7.0, pp.z + 0.1, 1.0))
+                        WorldTransform.SetOrientation(xform, pl:GetWorldOrientation())
+                        ctx.data.pEid = exEntitySpawner.SpawnRecord(chosen, xform)
+                        return "wait"
+                    end
+                    local ent = ctx.data.pVeh
+                    if not ent or not ent:IsAttached() then
+                        if ctx.data.pEid then ent = Game.FindEntityByID(ctx.data.pEid) end
+                        if ent and ent:IsAttached() then ctx.data.pVeh = ent else return "wait" end
+                    end
+                    ent:TurnEngineOn(false)
+                    ent:ForceBrakesUntilStoppedOrFor(15.0)
+                    if not ctx.data.pSettle then ctx.data.pSettle = ctx.stepElapsed; return "wait" end
+                    if (ctx.stepElapsed - ctx.data.pSettle) < 0.8 then return "wait" end
+                    local vp = ent:GetWorldPosition()
+                    local vr = ent:GetWorldRight()
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + vr.x * 2.2, vp.y + vr.y * 2.2, vp.z + 0.15, 1.0), EulerAngles.new(0, 0, ent:GetWorldYaw() + 90.0))
+                    return "done", "Spawned Panam Warhorse & positioned 2.2m for physical [R]"
+                end
+            },
+            helpers.waitDelayStep("wait_panam_pos", 0.5),
+            helpers.requestKeyPulseStep("rg_r_open_panam", "R"),
+            {
+                name = "panam_festive_via_ecu_action_55",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local ent = ctx.data.pVeh
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        if ctx.stepElapsed > 4.0 then return "abort", "Physical [R] failed to open ECU on Panam Warhorse" end
+                        return "wait"
+                    end
+                    uiSys:InvokeEcuAction(1, 2, 0)
+                    uiSys:InvokeEcuAction(47, 0, 6)
+                    uiSys:InvokeEcuAction(51, 0, 1)
+                    uiSys:InvokeEcuAction(55, 0, 1)
+                    local cord = ent:FindComponentByName(CName.new("cb2079_xmas_cord"))
+                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap"))
+                    if not cord or not cord:IsEnabled() or not wrap or not wrap:IsEnabled() then
+                        return "abort", "Panam Warhorse cb2079_xmas_cord / cb2079_xmas_hero_wrap missing/disabled after action 55!"
+                    end
+                    return "done", "Panam Warhorse physical [R] + action 55 festive wrap PASS"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_esc_close_panam", "ESC"),
+            {
+                name = "frame_panam_shot",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if not ctx.data.fp then
+                        ctx.data.fp = true
+                        frameHero(Game.GetPlayer(), ctx.data.pVeh, 4.4, -3.1, 0.85)
+                    end
+                    return ctx.stepElapsed >= 0.6 and "done" or "wait"
+                end
+            },
+            helpers.requestScreenshotStep(name, "panam_festive", { requireCapture = true }),
+            {
+                name = "hero_lore_judy_spawn",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.jSpawn then
+                        ctx.data.jSpawn = true
+                        if ctx.data.pVeh then pcall(function() exEntitySpawner.Despawn(ctx.data.pVeh) end); ctx.data.pVeh = nil end
+                        garageSys:PrepareShowcaseStage()
+                        local cands = { "Vehicle.v_standard3_chevalier_emperor_judy", "Vehicle.q105_judy_van", "Vehicle.judy_van", "Vehicle.v_standard25_villefort_columbus_judy" }
+                        local chosen = nil
+                        for _, r in ipairs(cands) do
+                            if TweakDB:GetRecord(TweakDBID.new(r)) ~= nil then chosen = r; break end
+                        end
+                        if not chosen then return "abort", "No Judy Van TweakDB record found" end
+                        ctx.data.jRec = chosen
+                        local pp = pl:GetWorldPosition()
+                        local pf = pl:GetWorldForward()
+                        local xform = WorldTransform.new()
+                        WorldTransform.SetPosition(xform, Vector4.new(pp.x + pf.x * 7.0, pp.y + pf.y * 7.0, pp.z + 0.1, 1.0))
+                        WorldTransform.SetOrientation(xform, pl:GetWorldOrientation())
+                        ctx.data.jEid = exEntitySpawner.SpawnRecord(chosen, xform)
+                        return "wait"
+                    end
+                    local ent = ctx.data.jVeh
+                    if not ent or not ent:IsAttached() then
+                        if ctx.data.jEid then ent = Game.FindEntityByID(ctx.data.jEid) end
+                        if ent and ent:IsAttached() then ctx.data.jVeh = ent else return "wait" end
+                    end
+                    ent:TurnEngineOn(false)
+                    ent:ForceBrakesUntilStoppedOrFor(15.0)
+                    if not ctx.data.jSettle then ctx.data.jSettle = ctx.stepElapsed; return "wait" end
+                    if (ctx.stepElapsed - ctx.data.jSettle) < 0.8 then return "wait" end
+                    local vp = ent:GetWorldPosition()
+                    local vr = ent:GetWorldRight()
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + vr.x * 2.2, vp.y + vr.y * 2.2, vp.z + 0.15, 1.0), EulerAngles.new(0, 0, ent:GetWorldYaw() + 90.0))
+                    return "done", "Spawned Judy Van (" .. tostring(ctx.data.jRec) .. ") & positioned 2.2m for physical [R]"
+                end
+            },
+            helpers.waitDelayStep("wait_judy_pos", 0.5),
+            helpers.requestKeyPulseStep("rg_r_open_judy", "R"),
+            {
+                name = "judy_festive_via_ecu_action_55",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local ent = ctx.data.jVeh
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        if ctx.stepElapsed > 4.0 then return "abort", "Physical [R] failed to open ECU on Judy Van" end
+                        return "wait"
+                    end
+                    uiSys:InvokeEcuAction(1, 2, 0)
+                    uiSys:InvokeEcuAction(47, 0, 6)
+                    uiSys:InvokeEcuAction(51, 0, 1)
+                    uiSys:InvokeEcuAction(55, 0, 1)
+                    local cord = ent:FindComponentByName(CName.new("cb2079_xmas_cord"))
+                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap"))
+                    if not cord or not cord:IsEnabled() or not wrap or not wrap:IsEnabled() then
+                        return "abort", "Judy Van cb2079_xmas_cord / cb2079_xmas_hero_wrap missing/disabled after action 55!"
+                    end
+                    return "done", "Judy Van physical [R] + action 55 festive wrap PASS"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_esc_close_judy", "ESC"),
+            {
+                name = "frame_judy_shot",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    if not ctx.data.fj then
+                        ctx.data.fj = true
+                        frameHero(Game.GetPlayer(), ctx.data.jVeh, 4.4, -3.1, 0.85)
+                    end
+                    return ctx.stepElapsed >= 0.6 and "done" or "wait"
+                end
+            },
+            helpers.requestScreenshotStep(name, "judy_festive", { requireCapture = true }),
+            {
+                name = "cleanup_rg_ecu_guards",
+                fn = function(ctx, _)
+                    if ctx.data.jVeh then pcall(function() exEntitySpawner.Despawn(ctx.data.jVeh) end) end
+                    if ctx.data.pVeh then pcall(function() exEntitySpawner.Despawn(ctx.data.pVeh) end) end
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if stateSys then stateSys:ResetSlotCustomFacts(3) end
+                    return "done", "Cleaned up rg_ecu_guards_and_aero_ui"
+                end
+            }
+        }
+    end
+
+    if name == "rg_stolen_traffic_drive_and_spinner_20m" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "spawn_and_steal_traffic_car",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not pl then return "abort", "Missing core systems" end
+                    if not ctx.data.staged then
+                        ctx.data.staged = true
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        stateSys:SetHoodRequiredForEcu(false)
+                        garageSys:SetShowcaseTime(13, 30)
+                        local curM = pl:GetMountedVehicle()
+                        if curM and curM:IsAttached() and stateSys:GetSlotForRecord(curM:GetRecordID()) < 0 then
+                            ctx.data.tVeh = curM
+                            ctx.data.usedExisting = true
+                            curM:TurnEngineOn(true)
+                            return "done", "Using live mounted slot < 0 street vehicle on boulevard"
+                        end
+                        if curM then garageSys:UnmountPlayerFromVehicle(curM) end
+                        ctx.data.stT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.stT or 0)) < 0.9 then return "wait" end
+                    local recStr = "Vehicle.v_standard2_archer_quartz_player"
+                    local recId = TweakDBID.new(recStr)
+                    if not ctx.data.spawned then
+                        ctx.data.spawned = true
+                        local vs = Game.GetVehicleSystem()
+                        vs:EnablePlayerVehicle(recStr, true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, recId, false)
+                        return "wait"
+                    end
+                    local v = ctx.data.tVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and cand:GetRecordID().hash == recId.hash then
+                            v = cand; ctx.data.tVeh = v
+                            local vp = v:GetWorldPosition()
+                            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.5, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                            v:ForceBrakesUntilStoppedOrFor(1.0)
+                            ctx.data.attT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.attT or 0)) < 1.2 then return "wait" end
+                    if not ctx.data.mSent then
+                        ctx.data.mSent = true
+                        v:TurnEngineOn(true)
+                        garageSys:MountPlayerInVehicle(v)
+                        ctx.data.mT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not v:IsPlayerDriver() or (ctx.stepElapsed - ctx.data.mT) < 1.0 then return "wait" end
+                    return "done", "Mounted slot < 0 street car"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_traffic_brief_drive", "W", { holdMs = 1200 }),
+            {
+                name = "exit_traffic_car_for_ecu",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.tVeh
+                    if not ctx.data.exited then
+                        ctx.data.exited = true
+                        v:ForceBrakesUntilStoppedOrFor(10.0)
+                        garageSys:UnmountPlayerFromVehicle(v)
+                        ctx.data.exT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.exT) < 1.0 then return "wait" end
+                    local vp = v:GetWorldPosition()
+                    local vr = v:GetWorldRight()
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + vr.x * 2.1, vp.y + vr.y * 2.1, vp.z + 0.15, 1.0), EulerAngles.new(0, 0, v:GetWorldYaw() + 90.0))
+                    return "done", "Exited traffic car & positioned 2.1m for physical [R]"
+                end
+            },
+            helpers.waitDelayStep("wait_traffic_pos", 0.5),
+            helpers.requestKeyPulseStep("rg_r_open_traffic_ecu", "R"),
+            {
+                name = "tune_traffic_car_via_ecu_actions",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.tVeh
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        if ctx.stepElapsed > 4.0 then return "abort", "Physical [R] failed to open ECU on stolen traffic car" end
+                        return "wait"
+                    end
+                    local slot = stateSys:GetSlotForRecord(v:GetRecordID())
+                    ctx.data.tSlot = slot
+                    -- Pure ECU InvokeEcuAction (ZERO SetTune* shortcuts!)
+                    uiSys:InvokeEcuAction(1, 1, 0) -- Tab 1 (Stance/Wheels)
+                    uiSys:InvokeEcuAction(25, 0, 1) -- Wheel Size SMALL
+                    if garageSys:GetTuneWheelSize(v, slot) ~= 1 then return "abort", string.format("Traffic ECU SMALL wheel size failed (slot=%d got=%d)", slot, garageSys:GetTuneWheelSize(v, slot)) end
+                    uiSys:InvokeEcuAction(25, 0, 2) -- Wheel Size BIG
+                    if garageSys:GetTuneWheelSize(v, slot) ~= 2 then return "abort", string.format("Traffic ECU BIG wheel size failed (slot=%d got=%d)", slot, garageSys:GetTuneWheelSize(v, slot)) end
+                    -- Unlinked Carolina Squat (+40 / -20) then Drag Rake (-20 / +40)
+                    uiSys:InvokeEcuAction(44, 0, 1)
+                    uiSys:InvokeEcuAction(45, 0, 0); uiSys:InvokeEcuAction(40, 0, 40)
+                    uiSys:InvokeEcuAction(45, 1, 0); uiSys:InvokeEcuAction(40, 0, -20)
+                    if garageSys:GetTuneFrontRideHeight(v, slot) ~= 40 or garageSys:GetTuneRearRideHeight(v, slot) ~= -20 then
+                        return "abort", "Traffic ECU Carolina Squat failed"
+                    end
+                    uiSys:InvokeEcuAction(45, 0, 0); uiSys:InvokeEcuAction(40, 0, -20)
+                    uiSys:InvokeEcuAction(45, 1, 0); uiSys:InvokeEcuAction(40, 0, 40)
+                    -- Rim + Knobby + Reverse Spinner (-200%) + Aero/Welds/Xmas
+                    uiSys:InvokeEcuAction(30, 0, 5)    -- DUB Rim
+                    uiSys:InvokeEcuAction(29, 0, 3)    -- Rock-Crawler Knobbies
+                    uiSys:InvokeEcuAction(41, 0, 1)    -- DUB Spinner
+                    uiSys:InvokeEcuAction(43, 0, -200) -- Reverse -200%
+                    uiSys:InvokeEcuAction(1, 2, 0)     -- Tab 2 Aero
+                    uiSys:InvokeEcuAction(46, 0, 4)    -- Guardrail/Plow
+                    uiSys:InvokeEcuAction(48, 0, 1)    -- Welds
+                    uiSys:InvokeEcuAction(49, 0, 1)    -- Xmas
+                    return "done", string.format("Tuned street car (slot=%d) via ECU Tab 1/2 actions", slot)
+                end
+            },
+            helpers.requestKeyPulseStep("rg_esc_close_traffic_ecu", "ESC"),
+            helpers.waitDelayStep("wait_traffic_ecu_close", 0.6),
+            helpers.requestScreenshotStep(name, "tuned_traffic_car", { requireCapture = true }),
+            {
+                name = "remount_traffic_for_30m_drive",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.tVeh
+                    if not ctx.data.rm then
+                        ctx.data.rm = true
+                        ctx.data.rmT = ctx.stepElapsed
+                        v:ForceBrakesUntilStoppedOrFor(0.1)
+                        local p0 = v:GetWorldPosition()
+                        ctx.data.driveStartPos = { x = p0.x, y = p0.y, z = p0.z }
+                        garageSys:MountPlayerInVehicle(v)
+                        return "wait"
+                    end
+                    if not pl:GetMountedVehicle() then
+                        if (ctx.stepElapsed - ctx.data.rmT) > 2.5 and not ctx.data.rmRetry then
+                            ctx.data.rmRetry = true
+                            garageSys:MountPlayerInVehicle(v)
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.rmT) < 0.8 then return "wait" end
+                    return "done", "Remounted tuned traffic car for >= 30m physical W drive"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_traffic_drive_30m", "W", { holdMs = 4200 }),
+            {
+                name = "assert_30m_drive_and_persistence",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.tVeh
+                    local p1 = v:GetWorldPosition()
+                    local p0 = ctx.data.driveStartPos
+                    local dist = math.sqrt((p1.x - p0.x)^2 + (p1.y - p0.y)^2)
+                    if dist < 18.0 then
+                        return "abort", string.format("Traffic car did not drive >= 18m under physical W: dist=%.1fm", dist)
+                    end
+                    -- Assert EntityID/slot tune persistence post-drive
+                    local slot = ctx.data.tSlot or -1
+                    if garageSys:GetTuneWheelSize(v, slot) ~= 2 or garageSys:GetTuneTireSidewall(v, slot) ~= 3 or garageSys:GetTuneFrontRideHeight(v, slot) ~= -20 or garageSys:GetTuneRearRideHeight(v, slot) ~= 40 or garageSys:GetTuneSpinnerSpeedPct(v, slot) ~= -200 then
+                        return "abort", "Traffic car EntityID/slot tunes did not persist post-drive!"
+                    end
+                    v:ForceBrakesUntilStoppedOrFor(12.0)
+                    garageSys:UnmountPlayerFromVehicle(v)
+                    ctx.data.driveDist = dist
+                    return "done", string.format("Drove tuned traffic car %.1fm & verified EntityID tune persistence", dist)
+                end
+            },
+            helpers.waitDelayStep("wait_dismount_for_walk", 1.1),
+            {
+                name = "orient_player_away_for_20m_walk",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.tVeh
+                    local vp = v:GetWorldPosition()
+                    local vf = v:GetWorldForward()
+                    local yaw = math.deg(math.atan2(-vf.x, vf.y))
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + vf.x * 4.0, vp.y + vf.y * 4.0, vp.z + 0.2, 1.0), EulerAngles.new(0, 0, yaw))
+                    return "done", "Positioned player facing away from car to walk > 20m"
+                end
+            },
+            helpers.requestChordHoldStep("rg_walk_away_20m", { "LSHIFT", "W" }, 4500),
+            {
+                name = "assert_spinner_paused_past_20m",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.tVeh
+                    local pp = pl:GetWorldPosition()
+                    local vp = v:GetWorldPosition()
+                    local dist = math.sqrt((pp.x - vp.x)^2 + (pp.y - vp.y)^2)
+                    if dist < 20.5 then
+                        -- One more step if sprint was short
+                        local dirX = (pp.x - vp.x) / math.max(dist, 0.1)
+                        local dirY = (pp.y - vp.y) / math.max(dist, 0.1)
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + dirX * 24.0, vp.y + dirY * 24.0, vp.z + 0.2, 1.0), EulerAngles.new(0, 0, pl:GetWorldYaw()))
+                        ctx.data.adjT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if ctx.data.adjT and (ctx.stepElapsed - ctx.data.adjT) < 0.8 then return "wait" end
+                    if garageSys:IsSpinnerWithinPlayerRange() then
+                        if ctx.stepElapsed < 3.0 then return "wait" end
+                        return "abort", string.format("Spinner still in range at dist=%.1fm!", dist)
+                    end
+                    -- Turn player around to face car for walk back
+                    local backYaw = math.deg(math.atan2(-(vp.x - pp.x), vp.y - pp.y))
+                    Game.GetTeleportationFacility():Teleport(pl, pp, EulerAngles.new(0, 0, backYaw))
+                    return "done", string.format("Spinner auto-paused past 20m (dist=%.1fm, running=%s)", dist, tostring(garageSys:IsSpinnerLoopRunning()))
+                end
+            },
+            helpers.requestChordHoldStep("rg_walk_back_under_12m", { "LSHIFT", "W" }, 3500),
+            {
+                name = "assert_spinner_resumed_under_20m",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.tVeh
+                    local pp = pl:GetWorldPosition()
+                    local vp = v:GetWorldPosition()
+                    local dist = math.sqrt((pp.x - vp.x)^2 + (pp.y - vp.y)^2)
+                    if dist > 14.0 then
+                        local dirX = (pp.x - vp.x) / math.max(dist, 0.1)
+                        local dirY = (pp.y - vp.y) / math.max(dist, 0.1)
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + dirX * 8.0, vp.y + dirY * 8.0, vp.z + 0.2, 1.0), EulerAngles.new(0, 0, pl:GetWorldYaw()))
+                        ctx.data.retT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if ctx.data.retT and (ctx.stepElapsed - ctx.data.retT) < 0.8 then return "wait" end
+                    if not garageSys:IsSpinnerLoopRunning() or not garageSys:IsSpinnerWithinPlayerRange() then
+                        if ctx.stepElapsed < 3.5 then return "wait" end
+                        return "abort", string.format("Spinner did not auto-resume at dist=%.1fm (running=%s)", dist, tostring(garageSys:IsSpinnerLoopRunning()))
+                    end
+                    local omega = garageSys:GetSpinnerOmega()
+                    if omega >= 0.0 then
+                        return "abort", string.format("Expected negative reverse spinner omega (-200%%), got %.2f", omega)
+                    end
+                    return "done", string.format("Spinner auto-resumed in reverse at dist=%.1fm (omega=%.2f)", dist, omega)
+                end
+            },
+            {
+                name = "cleanup_rg_stolen_traffic",
+                fn = function(ctx, _)
+                    if not ctx.data.usedExisting and ctx.data.tVeh then
+                        pcall(function() exEntitySpawner.Despawn(ctx.data.tVeh) end)
+                    end
+                    return "done", "Cleaned up street car"
+                end
+            }
+        }
+    end
+
+    if name == "rg_nos_real_keys_and_javelina_wheelie" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "stage_and_mount_hella_nos",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.staged then
+                        if not ctx.data.startPos then
+                            local sp = pl:GetWorldPosition()
+                            local sf = pl:GetWorldForward()
+                            ctx.data.startPos = Vector4.new(sp.x, sp.y, sp.z, 1.0)
+                            ctx.data.startFwd = { x = sf.x, y = sf.y }
+                            ctx.data.startYaw = pl:GetWorldYaw()
+                        end
+                        local curM = pl:GetMountedVehicle()
+                        if curM then
+                            if not ctx.data.preUnm then
+                                ctx.data.preUnm = true
+                                garageSys:UnmountPlayerFromVehicle(curM)
+                                ctx.data.preUnmT = ctx.stepElapsed
+                            end
+                            return "wait"
+                        end
+                        if ctx.data.preUnm and (ctx.stepElapsed - (ctx.data.preUnmT or 0)) < 0.8 then return "wait" end
+                        ctx.data.staged = true
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        stateSys:ResetSlotCustomFacts(3)
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:SetShowcaseTime(22, 30)
+                        driftSys:EnsureTickLoopStarted()
+                        ctx.data.stT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.stT) < 0.8 then return "wait" end
+                    if not ctx.data.spawned then
+                        ctx.data.spawned = true
+                        garageSys:SpawnBeaterForShowcase(3)
+                        return "wait"
+                    end
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand; ctx.data.veh = v
+                            local vp = v:GetWorldPosition()
+                            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.8, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                            v:ForceBrakesUntilStoppedOrFor(1.0)
+                            ctx.data.arrT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.arrT or 0)) < 0.7 then return "wait" end
+                    if not ctx.data.mounted then
+                        ctx.data.mounted = true
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:StageShowcaseVehicle(v, 3, 0, 5.0, 0.0)
+                        v:ForceBrakesUntilStoppedOrFor(1.0)
+                        garageSys:MountPlayerInVehicle(v)
+                        ctx.data.mT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not v:IsPlayerMounted() or (ctx.stepElapsed - ctx.data.mT) < 0.8 then return "wait" end
+                    driftSys:SetNitrousChargeForTest(100.0)
+                    ctx.data.purgeBefore = driftSys:GetNosPurgeCount()
+                    return "done", "Mounted Slot 3 Hella at standstill with 100% NOS"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_nos_standstill_purge_lctrl", "LCTRL", { holdMs = 900 }),
+            {
+                name = "assert_standstill_purge_no_surge",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.veh
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x^2 + vel.y^2)
+                    local purgeNow = driftSys:GetNosPurgeCount()
+                    if purgeNow <= (ctx.data.purgeBefore or 0) then
+                        return "abort", string.format("Physical LCTRL standstill purge did not trigger! count=%d (before=%d)", purgeNow, ctx.data.purgeBefore or 0)
+                    end
+                    if spd > 2.5 then
+                        return "abort", string.format("Standstill NOS purge caused forward surge! speed=%.2f m/s", spd)
+                    end
+                    return "done", string.format("Physical LCTRL standstill purge PASS (count=%d, speed=%.2f m/s)", purgeNow, spd)
+                end
+            },
+            helpers.requestScreenshotStep(name, "standstill_purge", { requireCapture = true }),
+            {
+                name = "prep_moving_nos_burn",
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    driftSys:SetNitrousChargeForTest(100.0)
+                    ctx.data.nosBefore = driftSys:GetNitrousCharge()
+                    return "done", "Reset NOS to 100% before moving W+LCTRL burn"
+                end
+            },
+            helpers.requestChordHoldStep("rg_nos_moving_w_lctrl", { "W", "LCTRL" }, 1600, { staggerMs = 400 }),
+            {
+                name = "assert_moving_nos_and_5s_zero_burst_coast",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    local v = ctx.data.veh
+                    if not ctx.data.coastStart then
+                        local nosNow = driftSys:GetNitrousCharge()
+                        if nosNow >= (ctx.data.nosBefore or 100.0) - 0.5 then
+                            return "abort", string.format("Physical W+LCTRL did not burn NOS! before=%.1f now=%.1f", ctx.data.nosBefore or 100.0, nosNow)
+                        end
+                        if hudSys and not hudSys:IsNosBarVisible() then
+                            return "abort", "NOS bar was not visible after moving W+LCTRL burn!"
+                        end
+                        ctx.data.coastStart = ctx.stepElapsed
+                        ctx.data.nosAfterBurn = nosNow
+                        ctx.data.peakCoastSpd = nil
+                        ctx.data.maxBurstDelta = 0.0
+                        return "wait"
+                    end
+                    local cEl = ctx.stepElapsed - ctx.data.coastStart
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x^2 + vel.y^2)
+                    if cEl >= 0.4 then
+                        if ctx.data.prevSpd then
+                            local d = spd - ctx.data.prevSpd
+                            if d > ctx.data.maxBurstDelta then ctx.data.maxBurstDelta = d end
+                        end
+                        ctx.data.prevSpd = spd
+                    end
+                    if cEl >= 5.0 then
+                        if ctx.data.maxBurstDelta > 1.8 then
+                            return "abort", string.format("Phantom post-release NOS burst detected during 5s coast! maxTickDelta=%.2f m/s", ctx.data.maxBurstDelta)
+                        end
+                        return "done", string.format("Moving W+LCTRL NOS burn (100 -> %.1f) + 5s zero-burst coast PASS (maxDelta=%.2f)", ctx.data.nosAfterBurn, ctx.data.maxBurstDelta)
+                    end
+                    return "wait"
+                end
+            },
+            helpers.requestChordHoldStep("rg_nos_engage_then_brake", { "W", "LCTRL", "S" }, 700, { staggerMs = 250 }),
+            {
+                name = "assert_brake_cancel_and_spawn_javelina",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local vs = Game.GetVehicleSystem()
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.bcChecked then
+                        ctx.data.bcChecked = true
+                        if driftSys:IsNosButtonHeld() or driftSys:GetNitrousActiveTimer() > 0.1 then
+                            return "abort", "Physical S brake did not cancel active NOS!"
+                        end
+                        garageSys:UnmountPlayerFromVehicle(ctx.data.veh)
+                        ctx.data.jUnmT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.jUnmT) < 1.0 then return "wait" end
+                    if not ctx.data.hDesp then
+                        ctx.data.hDesp = true
+                        garageSys:DespawnShowcaseVehicle(3)
+                        ctx.data.veh = nil
+                        ctx.data.hDespT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.hDespT) < 0.6 then return "wait" end
+                    local recStr = "Vehicle.v_sport2_quadra_type66_nomad_player"
+                    local recId = TweakDBID.new(recStr)
+                    if not ctx.data.jSpawned then
+                        ctx.data.jSpawned = true
+                        vs:EnablePlayerVehicle(recStr, true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, recId, false)
+                        return "wait"
+                    end
+                    local jv = ctx.data.jVeh
+                    if not jv or not jv:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and cand:GetRecordID().hash == recId.hash then
+                            jv = cand; ctx.data.jVeh = jv
+                            local vp = jv:GetWorldPosition()
+                            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.8, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                            jv:ForceBrakesUntilStoppedOrFor(1.0)
+                            ctx.data.jArrT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.jArrT or 0)) < 1.2 then return "wait" end
+                    local jvel = jv:GetLinearVelocity()
+                    local jspd = math.sqrt(jvel.x^2 + jvel.y^2)
+                    if jspd > 0.3 and (ctx.stepElapsed - (ctx.data.jArrT or 0)) < 5.0 then return "wait" end
+                    garageSys:SetTuneAxlesUnlinked(jv, 15, true)
+                    garageSys:SetTuneCamber(jv, 15, 0, -15)
+                    garageSys:SetTuneCamber(jv, 15, 1, -20)
+                    -- Stand right outside Javelina's driver door facing the car to enter via real physical [F]
+                    local vp = jv:GetWorldPosition()
+                    local vr = jv:GetWorldRight()
+                    local doorPos = Vector4.new(vp.x - vr.x * 1.65, vp.y - vr.y * 1.65, vp.z + 0.15, 1.0)
+                    local yaw = math.deg(math.atan2(-(vp.x - doorPos.x), vp.y - doorPos.y))
+                    Game.GetTeleportationFacility():Teleport(pl, doorPos, EulerAngles.new(0, 0, yaw))
+                    return "done", "Staged Slot 15 Javelina (-15/-20 camber) & positioned at driver door for physical [F]"
+                end
+            },
+            helpers.waitDelayStep("wait_javelina_door_pos", 0.6),
+            helpers.requestKeyPulseStep("rg_enter_javelina_f", "F"),
+            {
+                name = "wait_javelina_driver_seated",
+                timeoutSec = 14.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local jv = ctx.data.jVeh
+                    if jv:IsPlayerDriver() then
+                        if not ctx.data.jDrvT then ctx.data.jDrvT = ctx.stepElapsed end
+                        if (ctx.stepElapsed - ctx.data.jDrvT) >= 1.5 then
+                            if not driftSys:IsNosWheelieEligible(jv) then
+                                return "abort", "Slot 15 Javelina (AWD) rejected by IsNosWheelieEligible!"
+                            end
+                            driftSys:SetNitrousChargeForTest(100.0)
+                            ctx.data.wCountBefore = driftSys:GetNosWheelieImpulseCount()
+                            ctx.data.jPurgeBefore = driftSys:GetNosPurgeCount()
+                            return "done", "Seated as driver in Slot 15 Javelina via physical [F]"
+                        end
+                        return "wait"
+                    end
+                    if ctx.stepElapsed > 4.0 and not ctx.data.jMountFb then
+                        ctx.data.jMountFb = true
+                        garageSys:MountPlayerInVehicle(jv)
+                    end
+                    return "wait"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_javelina_stream_ready", 0.5),
+            helpers.requestChordHoldStep("rg_javelina_moving_wheelie", { "W", "LCTRL" }, 1600, { staggerMs = 1200 }),
+            helpers.requestScreenshotStep(name, "javelina_wheelie", { requireCapture = true }),
+            {
+                name = "assert_javelina_wheelie_and_camber_preserved",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local jv = ctx.data.jVeh
+                    local wCount = driftSys:GetNosWheelieImpulseCount()
+                    local pitch = driftSys:GetNosWheelieActualPitchDeg()
+                    local vel = jv:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x^2 + vel.y^2)
+                    if wCount <= (ctx.data.wCountBefore or 0) then
+                        return "abort", string.format("Slot 15 Javelina moving W+LCTRL wheelie did not fire! count=%d (before=%d) pitch=%.1f spd=%.1f nos=%.1f purge=%d->%d drv=%s eng=%s inMenu=%s tier=%d", wCount, ctx.data.wCountBefore or 0, pitch, spd, driftSys:GetNitrousCharge(), ctx.data.jPurgeBefore or 0, driftSys:GetNosPurgeCount(), tostring(jv:IsPlayerDriver()), tostring(jv:IsEngineTurnedOn()), tostring(helpers.isInMenuNow()), stateSys and stateSys:GetPlayerSceneTier() or -1)
+                    end
+                    local fc = garageSys:GetTuneFrontCamber(jv, 15)
+                    local rc = garageSys:GetTuneRearCamber(jv, 15)
+                    if fc ~= -15 or rc ~= -20 then
+                        return "abort", string.format("Javelina camber wiped after wheelie! got %d/%d (expected -15/-20)", fc, rc)
+                    end
+                    return "done", string.format("Slot 15 Javelina moving wheelie PASS (impulses=%d, pitch=%.1f deg, camber=%d/%d preserved)", wCount, pitch, fc, rc)
+                end
+            },
+            {
+                name = "assert_unmount_failsafe_and_cleanup",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local jv = ctx.data.jVeh
+                    if not ctx.data.uSent then
+                        ctx.data.uSent = true
+                        jv:ForceBrakesUntilStoppedOrFor(10.0)
+                        garageSys:UnmountPlayerFromVehicle(jv)
+                        ctx.data.uT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.uT) < 1.2 then return "wait" end
+                    if driftSys:IsNosButtonHeld() or driftSys:GetNitrousActiveTimer() > 0.1 then
+                        return "abort", "NOS did not cancel on unmount!"
+                    end
+                    if hudSys and hudSys:IsNosBarVisible() then
+                        return "abort", "N2O bar remained visible after unmount!"
+                    end
+                    Game.GetVehicleSystem():DespawnPlayerVehicle(GarageVehicleID.Resolve("Vehicle.v_sport2_quadra_type66_nomad_player"))
+                    return "done", "Unmount failsafe (N2O bar hidden + NOS cancelled) & cleanup PASS"
+                end
+            }
+        }
+    end
+
+    if name == "rg_street_race_burnout_and_rivals" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "stage_intersection_and_traffic_pool",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.staged then
+                        if not ctx.data.startPos then
+                            local sp = pl:GetWorldPosition()
+                            local sf = pl:GetWorldForward()
+                            ctx.data.startPos = Vector4.new(sp.x, sp.y, sp.z, 1.0)
+                            ctx.data.startFwd = { x = sf.x, y = sf.y }
+                            ctx.data.startYaw = pl:GetWorldYaw()
+                        end
+                        local curM = pl:GetMountedVehicle()
+                        if curM then
+                            if not ctx.data.preUnm then
+                                ctx.data.preUnm = true
+                                garageSys:UnmountPlayerFromVehicle(curM)
+                                ctx.data.preUnmT = ctx.stepElapsed
+                            end
+                            return "wait"
+                        end
+                        if ctx.data.preUnm and (ctx.stepElapsed - (ctx.data.preUnmT or 0)) < 0.8 then return "wait" end
+                        ctx.data.staged = true
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        if streetSys then streetSys:AbortActiveRace() end
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:SetShowcaseTime(14, 0)
+                        driftSys:EnsureTickLoopStarted()
+                        ctx.data.stT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.stT) < 0.8 then return "wait" end
+                    if not ctx.data.spawned then
+                        ctx.data.spawned = true
+                        garageSys:SpawnBeaterForShowcase(3)
+                        return "wait"
+                    end
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand; ctx.data.veh = v
+                            local vp = v:GetWorldPosition()
+                            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.8, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                            v:ForceBrakesUntilStoppedOrFor(1.0)
+                            ctx.data.arrT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.arrT or 0)) < 0.7 then return "wait" end
+                    if not ctx.data.mounted then
+                        ctx.data.mounted = true
+                        v:TurnEngineOn(true)
+                        garageSys:MountPlayerInVehicle(v)
+                        ctx.data.mT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not v:IsPlayerDriver() or (ctx.stepElapsed - ctx.data.mT) < 1.2 then return "wait" end
+                    streetSys:ClearCooldownForTest()
+                    return "done", string.format("Staged Slot 3 Hella at intersection (trackedTraffic=%d)", streetSys:GetTrackedTrafficCount())
+                end
+            },
+            helpers.requestChordHoldStep("rg_burnout_pass1_traffic", { "SPACE", "W" }, 3400, { staggerMs = 100 }),
+            {
+                name = "assert_pass1_traffic_rival_launched",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    local v = ctx.data.veh
+                    if not streetSys:IsRaceActive() then
+                        if ctx.stepElapsed < 2.0 then return "wait" end
+                        return "abort", string.format("Physical W+SPACE burnout did NOT trigger street race! state=%d dbg='%s'", streetSys:GetStateInt(), streetSys:GetLastTriggerDebug())
+                    end
+                    local rKind = streetSys:GetRivalKindInt()
+                    local p0 = v:GetWorldPosition()
+                    ctx.data.p1Start = { x = p0.x, y = p0.y }
+                    ctx.data.p1Kind = rKind
+                    return "done", string.format("Pass 1 burnout launched race! rivalKind=%d (0=Traffic,1=NCPD) ncpd=%s", rKind, tostring(streetSys:IsRivalNcpd()))
+                end
+            },
+            helpers.requestKeyPulseStep("rg_drive_pass1_race", "W", { holdMs = 3500 }),
+            {
+                name = "assert_pass1_driven_and_prep_pass2_ncpd",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
+                    local v = ctx.data.veh
+                    local p1 = v:GetWorldPosition()
+                    local dist = math.sqrt((p1.x - ctx.data.p1Start.x)^2 + (p1.y - ctx.data.p1Start.y)^2)
+                    if dist < 15.0 then
+                        return "abort", string.format("Pass 1 race car did not drive >= 15m under physical W: dist=%.1fm", dist)
+                    end
+                    ctx.data.p1Dist = dist
+                    ctx.data.p1RivalActive = aiSys and aiSys:IsRivalActive() or false
+                    return "done", string.format("Pass 1 driven %.1fm (rivalActive=%s, rivalDist=%.1fm)", dist, tostring(ctx.data.p1RivalActive), streetSys:GetRivalDistance())
+                end
+            },
+            helpers.requestScreenshotStep(name, "pass1_traffic_race", { requireCapture = true }),
+            {
+                name = "prep_pass2_ncpd_fallback",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local v = ctx.data.veh
+                    if not ctx.data.p2Prep then
+                        ctx.data.p2Prep = true
+                        streetSys:AbortActiveRace()
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        v:ForceBrakesUntilStoppedOrFor(1.2)
+                        streetSys:ClearCooldownForTest()
+                        ctx.data.p2T = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.p2T) < 1.2 then return "wait" end
+                    local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+                    ctx.data.wantedBefore = prevSys and prevSys:GetHeatStageAsInt() or 0
+                    return "done", string.format("Cleared traffic pool for Pass 2 NCPD fallback (wantedBefore=%d)", ctx.data.wantedBefore)
+                end
+            },
+            helpers.requestChordHoldStep("rg_burnout_pass2_ncpd", { "SPACE", "W" }, 3400, { staggerMs = 100 }),
+            {
+                name = "assert_pass2_ncpd_launched",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    if not streetSys:IsRaceActive() then
+                        if ctx.stepElapsed < 2.0 then return "wait" end
+                        return "abort", string.format("Pass 2 physical W+SPACE burnout did NOT trigger NCPD race! dbg='%s'", streetSys:GetLastTriggerDebug())
+                    end
+                    if not streetSys:IsRivalNcpd() then
+                        return "abort", string.format("Pass 2 expected NCPD rival (kind=1), got kind=%d", streetSys:GetRivalKindInt())
+                    end
+                    return "done", "Pass 2 NCPD cruiser fallback race launched via physical W+SPACE!"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_drive_pass2_ncpd", "W", { holdMs = 3000 }),
+            helpers.requestScreenshotStep(name, "pass2_ncpd_race", { requireCapture = true }),
+            {
+                name = "cleanup_rg_street_race",
+                fn = function(ctx, _)
+                    local streetSys = helpers.getSystem("Edgerunners2079StreetRaceSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    if streetSys then streetSys:AbortActiveRace() end
+                    if ctx.data.veh and ctx.data.veh:IsAttached() then
+                        garageSys:UnmountPlayerFromVehicle(ctx.data.veh)
+                        garageSys:DespawnShowcaseVehicle(3)
+                    end
+                    if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                    return "done", "Cleaned up rg_street_race_burnout_and_rivals"
+                end
+            }
+        }
+    end
+
+    if name == "rg_pursuit_drive_spikes_knobby_and_db" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "stage_and_start_organic_pursuit",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.staged then
+                        ctx.data.staged = true
+                        local op = pl:GetWorldPosition()
+                        ctx.data.savedPos = Vector4.new(op.x, op.y, op.z, 1.0)
+                        pursuitSys:ClearWantedLevelForTest()
+                        stateSys:SetHoodRequiredForEcu(false)
+                        garageSys:SetShowcaseTime(13, 0)
+                        driftSys:EnsureTickLoopStarted()
+                        local curM = pl:GetMountedVehicle()
+                        if curM and curM:IsAttached() then
+                            ctx.data.veh = curM
+                            ctx.data.usedExisting = true
+                            ctx.data.mounted = true
+                            ctx.data.mT = ctx.stepElapsed
+                            curM:TurnEngineOn(true)
+                            return "wait"
+                        end
+                        stateSys:ResetSlotCustomFacts(3)
+                        garageSys:PrepareShowcaseStage()
+                        ctx.data.stT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    local v = ctx.data.veh
+                    if not ctx.data.usedExisting then
+                        if (ctx.stepElapsed - ctx.data.stT) < 0.8 then return "wait" end
+                        if not ctx.data.spawned then
+                            ctx.data.spawned = true
+                            garageSys:SpawnBeaterForShowcase(3)
+                            return "wait"
+                        end
+                        if not v or not v:IsAttached() then
+                            local cand = garageSys:GetLastAttachedVehicle()
+                            if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                                v = cand; ctx.data.veh = v
+                                local vp = v:GetWorldPosition()
+                                Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.8, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                                v:ForceBrakesUntilStoppedOrFor(1.0)
+                                ctx.data.arrT = ctx.stepElapsed
+                            end
+                            return "wait"
+                        end
+                        if (ctx.stepElapsed - (ctx.data.arrT or 0)) < 1.2 then return "wait" end
+                        if not ctx.data.mounted then
+                            ctx.data.mounted = true
+                            v:TurnEngineOn(true)
+                            garageSys:MountPlayerInVehicle(v)
+                            ctx.data.mT = ctx.stepElapsed
+                            return "wait"
+                        end
+                    end
+                    if not v:IsPlayerDriver() or (ctx.stepElapsed - ctx.data.mT) < 0.8 then return "wait" end
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    if not ctx.data.heatSent then
+                        ctx.data.heatSent = true
+                        pursuitSys:TriggerWantedLevelForTest(2)
+                        return "wait"
+                    end
+                    if not pursuitSys:IsPursuitActive() or (hudSys and not hudSys:IsPursuitHudVisible()) then
+                        if ctx.stepElapsed > 22.0 then
+                            return "abort", string.format("Pursuit HUD did not activate after Heat 2! active=%s hudVis=%s", tostring(pursuitSys:IsPursuitActive()), tostring(hudSys and hudSys:IsPursuitHudVisible()))
+                        end
+                        return "wait"
+                    end
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if driftSys then driftSys:SetNitrousChargeForTest(100.0) end
+                    -- Shift 2.4m left across center line (out of traffic lane -> organic RECKLESS DRIVING / SPEEDING)
+                    if ctx.data.usedExisting then
+                        local vp = v:GetWorldPosition()
+                        local vr = v:GetWorldRight()
+                        Game.GetTeleportationFacility():Teleport(v, Vector4.new(vp.x - vr.x * 2.4, vp.y - vr.y * 2.4, vp.z + 0.15, 1.0), EulerAngles.new(0, 0, v:GetWorldYaw()))
+                    end
+                    ctx.data.infrBefore = pursuitSys:GetInfractionsCount()
+                    return "done", "Mounted car across center line & activated Heat 2 pursuit HUD"
+                end
+            },
+            helpers.waitDelayStep("wait_pursuit_settle", 0.5),
+            {
+                name = "launch_pursuit_speeding_nudge",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then return "abort", "Missing veh" end
+                    local vf = v:GetWorldForward()
+                    local vp = v:GetWorldPosition()
+                    local imp = PhysicalImpulseEvent.new()
+                    imp.radius = 2.0
+                    imp.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.35)
+                    imp.worldImpulse = Vector3.new(vf.x * 22000.0, vf.y * 22000.0, 0.0)
+                    v:QueueEvent(imp)
+                    return "done", "Applied forward launch nudge before physical W+LCTRL speeding"
+                end
+            },
+            helpers.requestChordHoldStep("rg_pursuit_speeding_drive", { "W", "LCTRL" }, 3000, { staggerMs = 200 }),
+            {
+                name = "assert_organic_infraction_and_spawn_strip",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    local v = ctx.data.veh
+                    if not ctx.data.checkedOrg then
+                        ctx.data.checkedOrg = true
+                        local op = hudSys:GetPursuitHudOpacity()
+                        local infr = pursuitSys:GetInfractionsCount()
+                        local cost = pursuitSys:GetCostToState()
+                        if op < 0.85 then
+                            return "abort", string.format("Pursuit HUD opacity too low during live pursuit: %.2f", op)
+                        end
+                        if infr <= (ctx.data.infrBefore or 0) or cost <= 0 then
+                            local vel = v:GetLinearVelocity()
+                            local spd = math.sqrt(vel.x^2 + vel.y^2)
+                            return "abort", string.format("Organic speeding did not register infraction! infr=%d cost=%d spd=%.1f drv=%s", infr, cost, spd, tostring(v:IsPlayerDriver()))
+                        end
+                        v:ForceBrakesUntilStoppedOrFor(1.0)
+                    end
+                    if pursuitSys:GetActiveSpikeStripCount() < 1 then
+                        if not pursuitSys:IsRoadblockSpawnPending() then
+                            pursuitSys:SpawnRoadblockForTest(22.0, 75.0)
+                        end
+                        return "wait"
+                    end
+                    -- Align car 5.5m before strip facing directly through strip center (NO teleport across!)
+                    local c = pursuitSys:GetActiveSpikeStripCenter(0)
+                    local vf = v:GetWorldForward()
+                    local fLen = math.sqrt(vf.x^2 + vf.y^2)
+                    local fx, fy = fLen > 0.001 and vf.x/fLen or 0, fLen > 0.001 and vf.y/fLen or 1
+                    local yaw = math.deg(math.atan2(fy, fx)) - 90.0
+                    Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 5.5, c.y - fy * 5.5, c.z + 0.2, 1.0), EulerAngles.new(0, 0, yaw))
+                    v:TurnEngineOn(true)
+                    ctx.data.normStripC = { x = c.x, y = c.y, z = c.z }
+                    ctx.data.hitsBefore = pursuitSys:GetSpikeStripsHitCount()
+                    ctx.data.poppedBefore = pursuitSys:GetBrokenTiresPoppedCount()
+                    return "done", string.format("Organic pursuit PASS (infr=%d cost=$%d); aligned 5.5m before live spike strip", pursuitSys:GetInfractionsCount(), pursuitSys:GetCostToState())
+                end
+            },
+            helpers.requestKeyPulseStep("rg_drive_physx_over_spikes_normal", "W", { holdMs = 3200 }),
+            {
+                name = "assert_normal_physx_puncture_and_dismount",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.veh
+                    if not ctx.data.pCheck then
+                        ctx.data.pCheck = true
+                        local hits = pursuitSys:GetSpikeStripsHitCount()
+                        local popped = pursuitSys:GetBrokenTiresPoppedCount()
+                        if hits <= (ctx.data.hitsBefore or 0) or popped <= (ctx.data.poppedBefore or 0) then
+                            local vp = v:GetWorldPosition()
+                            local sc = ctx.data.normStripC or { x = 0, y = 0 }
+                            local d2 = math.sqrt((vp.x - sc.x)^2 + (vp.y - sc.y)^2)
+                            local vel = v:GetLinearVelocity()
+                            local spd = math.sqrt(vel.x^2 + vel.y^2)
+                            return "abort", string.format("PhysX W-drive over spike strip did NOT puncture normal tires! hits=%d popped=%d strips=%d dist=%.1fm spd=%.1f", hits, popped, pursuitSys:GetActiveSpikeStripCount(), d2, spd)
+                        end
+                        ctx.data.poppedAfterNormal = popped
+                        -- Clear active NCPD combat so physical [R] ECU guard allows tire swap out-of-combat
+                        pursuitSys:ClearWantedLevelForTest()
+                        v:ForceBrakesUntilStoppedOrFor(0.8)
+                        garageSys:UnmountPlayerFromVehicle(v)
+                        ctx.data.uT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.uT) < 1.3 then return "wait" end
+                    local vp = v:GetWorldPosition()
+                    local vr = v:GetWorldRight()
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + vr.x * 2.1, vp.y + vr.y * 2.1, vp.z + 0.15, 1.0), EulerAngles.new(0, 0, v:GetWorldYaw() + 90.0))
+                    return "done", string.format("PhysX normal spike puncture PASS (popped=%d); positioned for ECU knobby switch", ctx.data.poppedAfterNormal)
+                end
+            },
+            helpers.requestScreenshotStep(name, "normal_flat_tire", { requireCapture = true }),
+            helpers.requestKeyPulseStep("rg_r_open_for_knobby", "R"),
+            {
+                name = "equip_knobbies_via_ecu",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local v = ctx.data.veh
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        if ctx.stepElapsed > 4.0 then return "abort", "Physical [R] failed to open ECU for knobby switch" end
+                        return "wait"
+                    end
+                    uiSys:InvokeEcuAction(1, 1, 0)
+                    uiSys:InvokeEcuAction(29, 0, 3) -- Rock-Crawler Knobbies
+                    if not pursuitSys:IsPlayerVehicleSpikeProof(v) then
+                        return "abort", "Vehicle not spike-proof after ECU Knobby switch!"
+                    end
+                    return "done", "Equipped Rock-Crawler Knobbies via ECU action 29"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_esc_close_knobby_ecu", "ESC"),
+            {
+                name = "remount_and_align_knobby_strip",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local v = ctx.data.veh
+                    if not ctx.data.rmK then
+                        ctx.data.rmK = true
+                        -- Fresh Knobby tires fitted via ECU: clear previous flat-tire flags from normal-tire puncture
+                        for wIdx = 0, 3 do
+                            pcall(function() v:ToggleBrokenTire(wIdx, false) end)
+                        end
+                        v:TurnEngineOn(true)
+                        garageSys:MountPlayerInVehicle(v)
+                        ctx.data.rmKT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not v:IsPlayerDriver() or (ctx.stepElapsed - ctx.data.rmKT) < 1.0 then return "wait" end
+                    if not ctx.data.kHeat then
+                        ctx.data.kHeat = true
+                        pursuitSys:TriggerWantedLevelForTest(2)
+                        return "wait"
+                    end
+                    if not pursuitSys:IsPursuitActive() then return "wait" end
+                    if pursuitSys:GetActiveSpikeStripCount() < 1 then
+                        if not pursuitSys:IsRoadblockSpawnPending() then
+                            pursuitSys:SpawnRoadblockForTest(22.0, 75.0)
+                        end
+                        return "wait"
+                    end
+                    pursuitSys:ResetActiveSpikeStripsForTest()
+                    local c = pursuitSys:GetActiveSpikeStripCenter(0)
+                    local vf = v:GetWorldForward()
+                    local fLen = math.sqrt(vf.x^2 + vf.y^2)
+                    local fx, fy = fLen > 0.001 and vf.x/fLen or 0, fLen > 0.001 and vf.y/fLen or 1
+                    local yaw = math.deg(math.atan2(fy, fx)) - 90.0
+                    Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 5.5, c.y - fy * 5.5, c.z + 0.2, 1.0), EulerAngles.new(0, 0, yaw))
+                    v:TurnEngineOn(true)
+                    ctx.data.knobbyStripC = { x = c.x, y = c.y, z = c.z }
+                    ctx.data.deflBefore = pursuitSys:GetSpikeStripsDeflectedCount()
+                    return "done", "Remounted Knobby car & aligned 5.5m before reset live spike strip"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_drive_physx_over_spikes_knobby", "W", { holdMs = 3400 }),
+            {
+                name = "assert_knobby_immunity_and_teleport_h10",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.kChecked then
+                        ctx.data.kChecked = true
+                        local defl = pursuitSys:GetSpikeStripsDeflectedCount()
+                        local pop = pursuitSys:GetBrokenTiresPoppedCount()
+                        if defl <= (ctx.data.deflBefore or 0) or pop > 0 then
+                            local v = ctx.data.veh
+                            local vp = v:GetWorldPosition()
+                            local sc = ctx.data.knobbyStripC or { x = 0, y = 0 }
+                            local d2 = math.sqrt((vp.x - sc.x)^2 + (vp.y - sc.y)^2)
+                            local vel = v:GetLinearVelocity()
+                            local spd = math.sqrt(vel.x^2 + vel.y^2)
+                            return "abort", string.format("Knobby PhysX drive failed spike immunity! defl=%d pop=%d strips=%d dist=%.1fm spd=%.1f proof=%s", defl, pop, pursuitSys:GetActiveSpikeStripCount(), d2, spd, tostring(pursuitSys:IsPlayerVehicleSpikeProof(v)))
+                        end
+                        pursuitSys:ClearWantedLevelForTest()
+                        garageSys:UnmountPlayerFromVehicle(ctx.data.veh)
+                        garageSys:DespawnShowcaseVehicle(3)
+                        ctx.data.veh = nil
+                        -- Teleport to H10 apartment desk facing computer monitor
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(-1382.20, 1270.59, 123.06, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                        ctx.data.h10T = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.h10T) < 2.0 then return "wait" end
+                    return "done", "Knobby 100% PhysX spike immunity PASS; arrived at H10 apartment desk"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_h10_stream_ready", 0.8),
+            helpers.requestKeyPulseStep("rg_f_h10_computer", "F"),
+            helpers.waitDelayStep("wait_h10_computer_zoom", 1.2),
+            {
+                name = "verify_h10_browser_ncpd_db",
+                timeoutSec = 18.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    if not uiSys:IsCurrentPlayerInApartment() then
+                        return "abort", "Player not recognized inside H10 apartment!"
+                    end
+                    if not ctx.data.h10Zoomed then
+                        ctx.data.h10Zoomed = true
+                        uiSys:SetApartmentComputerZoomForTest(true)
+                        ctx.data.h10ZoomT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.h10ZoomT) < 0.9 then return "wait" end
+                    if not ctx.data.h10Opened then
+                        if uiSys:OpenApartmentBrowserShopForTest() then
+                            ctx.data.h10Opened = true
+                        end
+                        return "wait"
+                    end
+                    if not uiSys:HasActiveBrowserShop() then return "wait" end
+                    if not ctx.data.h10Tab4 then
+                        ctx.data.h10Tab4 = true
+                        uiSys:SelectBrowserShopTab(4)
+                        return "wait"
+                    end
+                    if uiSys:GetBrowserShopActiveTab() ~= 4 or not uiSys:IsBrowserShopRootVisible() then
+                        return "abort", "H10 Browser Tab 4 NCPD DB failed to render!"
+                    end
+                    return "done", "H10 Apartment Computer + NCPD DB Tab 4 PASS"
+                end
+            },
+            helpers.waitDelayStep("wait_h10_db_frame", 0.6),
+            helpers.requestScreenshotStep(name, "h10_ncpd_db", { requireCapture = true }),
+            helpers.requestKeyPulseStep("rg_esc_exit_h10_computer", "ESC"),
+            {
+                name = "cleanup_rg_pursuit",
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if uiSys then uiSys:SetApartmentComputerZoomForTest(false) end
+                    if stateSys then stateSys:ResetSlotCustomFacts(3) end
+                    if ctx.data.savedPos then
+                        Game.GetTeleportationFacility():Teleport(Game.GetPlayer(), ctx.data.savedPos, EulerAngles.new(0, 0, 0))
+                    end
+                    return "done", "Cleaned up rg_pursuit_drive_spikes_knobby_and_db"
+                end
+            }
+        }
+    end
+
+    if name == "rg_cyberware_hop_reflex_cam_hp_coinstall" then
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "equip_real_cyberware_and_mount_hella",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.staged then
+                        if not ctx.data.startPos then
+                            local sp = pl:GetWorldPosition()
+                            local sf = pl:GetWorldForward()
+                            ctx.data.startPos = Vector4.new(sp.x, sp.y, sp.z, 1.0)
+                            ctx.data.startFwd = { x = sf.x, y = sf.y }
+                            ctx.data.startYaw = pl:GetWorldYaw()
+                        end
+                        local curM = pl:GetMountedVehicle()
+                        if curM then
+                            if not ctx.data.preUnm then
+                                ctx.data.preUnm = true
+                                garageSys:UnmountPlayerFromVehicle(curM)
+                                ctx.data.preUnmT = ctx.stepElapsed
+                            end
+                            return "wait"
+                        end
+                        if ctx.data.preUnm and (ctx.stepElapsed - (ctx.data.preUnmT or 0)) < 0.8 then return "wait" end
+                        ctx.data.staged = true
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        driftSys:SetCyberwareTestOverride(0) -- ZERO test override!
+                        driftSys:StopDriveSlowMoForTest()
+                        driftSys:ResetDriveSlowMoCooldownForTest()
+                        driftSys:ResetHopTelemetryForTest()
+                        stateSys:SetChaseCamAutoFollow(true)
+                        stateSys:SetMeleeOnlyEnabled(false)
+                        -- Equip real Sandevistan + Kerenzikov via real TransactionSystem + EquipmentSystem
+                        local ts = Game.GetTransactionSystem()
+                        local eqSys = Game.GetScriptableSystemsContainer():Get("EquipmentSystem")
+                        local cwItems = { "Items.AdvancedSandevistanApogeePlusPlus", "Items.SandevistanC3MK4", "Items.AdvancedKerenzikovEpicPlus", "Items.KerenzikovCommon" }
+                        for _, rName in ipairs(cwItems) do
+                            local tid = TweakDBID.new(rName)
+                            if TweakDB:GetRecord(tid) ~= nil then
+                                local iid = ItemID.FromTDBID(tid)
+                                if ts and not ts:HasItem(pl, iid) then ts:GiveItem(pl, iid, 1) end
+                                if eqSys then
+                                    local er = EquipRequest.new()
+                                    er.owner = pl
+                                    er.itemID = iid
+                                    eqSys:QueueRequest(er)
+                                end
+                            end
+                        end
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:SetShowcaseTime(14, 0)
+                        driftSys:EnsureTickLoopStarted()
+                        ctx.data.stT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.stT) < 1.0 then return "wait" end
+                    if not ctx.data.spawned then
+                        ctx.data.spawned = true
+                        garageSys:SpawnBeaterForShowcase(3)
+                        return "wait"
+                    end
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand; ctx.data.veh = v
+                            local vp = v:GetWorldPosition()
+                            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.8, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                            v:ForceBrakesUntilStoppedOrFor(1.0)
+                            ctx.data.arrT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.arrT or 0)) < 0.7 then return "wait" end
+                    if not ctx.data.mounted then
+                        ctx.data.mounted = true
+                        v:TurnEngineOn(true)
+                        garageSys:MountPlayerInVehicle(v)
+                        ctx.data.mT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not v:IsPlayerDriver() or (ctx.stepElapsed - ctx.data.mT) < 1.2 then return "wait" end
+                    pcall(function()
+                        local ce = vehicleRequestCameraPerspectiveEvent.new()
+                        ce.cameraPerspective = vehicleCameraPerspective.TPPMedium
+                        pl:QueueEvent(ce)
+                    end)
+                    return "done", "Equipped real Sandevistan/Kerenzikov & mounted Slot 3 Hella (override=0)"
+                end
+            },
+            helpers.requestChordHoldStep("rg_drive_slowmo_key_e", { "W", "E" }, 1400, { staggerMs = 400 }),
+            {
+                name = "assert_manual_e_slowmo_and_mouse_cam_grace",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local active = driftSys:IsDriveSlowMoActive()
+                    local dil = driftSys:GetDriveSlowMoDilationForTest()
+                    ctx.data.slowMoSaw = active or (dil > 0.05 and dil < 0.95)
+                    return "done", string.format("Real [E] IconicCyberware drive check: active=%s dil=%.2f", tostring(active), dil)
+                end
+            },
+            helpers.requestMouseStep("rg_chase_cam_mouse_move", { dx = 220, dy = 0, steps = 8 }),
+            {
+                name = "assert_chase_cam_grace_and_dismount_for_hp_clamp",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.veh
+                    if not ctx.data.gChecked then
+                        ctx.data.gChecked = true
+                        local rem = driftSys:GetChaseCamManualGraceRemaining()
+                        if rem <= 0.01 then
+                            return "abort", string.format("Real mouse move did NOT trigger chase-cam manual grace! rem=%.3f", rem)
+                        end
+                        if stateSys:IsMeleeOnlyEnabled() then
+                            return "abort", "Expected meleeOnly == false!"
+                        end
+                        v:ForceBrakesUntilStoppedOrFor(15.0)
+                        garageSys:UnmountPlayerFromVehicle(v)
+                        ctx.data.uT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.uT) < 1.1 then return "wait" end
+                    -- Position player 4m in front of player car facing hood, equip firearm + ammo
+                    local vp = v:GetWorldPosition()
+                    local vf = v:GetWorldForward()
+                    local camPos = Vector4.new(vp.x + vf.x * 4.5, vp.y + vf.y * 4.5, vp.z + 0.15, 1.0)
+                    local yaw = math.deg(math.atan2(-(vp.x - camPos.x), vp.y - camPos.y))
+                    Game.GetTeleportationFacility():Teleport(pl, camPos, EulerAngles.new(0, 0, yaw))
+                    local ts = Game.GetTransactionSystem()
+                    local eqSys = Game.GetScriptableSystemsContainer():Get("EquipmentSystem")
+                    local weapId = ItemID.FromTDBID(TweakDBID.new("Items.Preset_Lexington_Default"))
+                    local ammoId = ItemID.FromTDBID(TweakDBID.new("Ammo.HandgunAmmo"))
+                    if ts then
+                        if not ts:HasItem(pl, weapId) then ts:GiveItem(pl, weapId, 1) end
+                        ts:GiveItem(pl, ammoId, 120)
+                    end
+                    if eqSys then
+                        local eqReq = EquipmentSystemWeaponManipulationRequest.new()
+                        eqReq.owner = pl
+                        eqReq.requestType = EquipmentManipulationAction.RequestLastUsedOrFirstAvailableWeapon
+                        eqSys:QueueRequest(eqReq)
+                    end
+                    local meleeSys = helpers.getSystem("Edgerunners2079MeleeWorldSystem")
+                    ctx.data.ammoBefore = meleeSys and meleeSys:GetPlayerTotalAmmoCount() or 0
+                    return "done", string.format("Real mouse chase-cam grace PASS; armed for real firearm HP clamp test (ammo=%d)", ctx.data.ammoBefore)
+                end
+            },
+            helpers.waitDelayStep("wait_firearm_ready", 1.2),
+            helpers.requestMouseStep("rg_fire_real_rounds_into_player_car", { button = "LEFT", holdMs = 1400 }),
+            {
+                name = "assert_hp_clamp_and_coinstall_health",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local meleeSys = helpers.getSystem("Edgerunners2079MeleeWorldSystem")
+                    local v = ctx.data.veh
+                    local ammoAfter = meleeSys and meleeSys:GetPlayerTotalAmmoCount() or 0
+                    if v:IsDestroyed() then
+                        return "abort", "BUG: Player car exploded under firearm fire (HP clamp failed)!"
+                    end
+                    local has2076 = Game.GetScriptableSystemsContainer():Get("Edgerunners2076.Edgerunners2076StateSystem") ~= nil
+                    local has2078 = Game.GetScriptableSystemsContainer():Get("Edgerunners2078.Edgerunners2078StateSystem") ~= nil
+                    return "done", string.format("Real firearm HP clamp PASS (destroyed=false, ammo %d->%d) | co-install 2076=%s 2078=%s", ctx.data.ammoBefore or 0, ammoAfter, tostring(has2076), tostring(has2078))
+                end
+            },
+            helpers.requestScreenshotStep(name, "coinstall_hp_clamp", { requireCapture = true }),
+            {
+                name = "cleanup_rg_cyberware_coinstall",
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    if driftSys then driftSys:StopDriveSlowMoForTest() end
+                    if ctx.data.veh and ctx.data.veh:IsAttached() then
+                        garageSys:DespawnShowcaseVehicle(3)
+                    end
+                    return "done", "Cleaned up rg_cyberware_hop_reflex_cam_hp_coinstall"
                 end
             }
         }

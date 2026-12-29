@@ -73,10 +73,25 @@ $DestructiveScenarios = @(
     'car_mods_visual_showcase',
     'neon_underglow_and_nos_purge',
     'decals_and_wheel_size_ecu',
+    'wheel_offset_and_tire_sidewalls_ecu',
     'burnout_street_race_and_ncpd_star',
     'pursuit_hud_roadblock_spikes',
     'police_db_and_chase_cam',
-    'cyberware_barrier_hop_and_spike_reflex'
+    'cyberware_barrier_hop_and_spike_reflex',
+    'car_overhaul_e2e',
+    'fix10_real_play_e2e',
+    'allcars_aero_dual_axle_street_ecu',
+    'probe_nos_zero_bursts',
+    'probe_nos_wheelie_20_30_camber',
+    'probe_traffic_wheel_size_and_rake',
+    'aero_styling_double_wing_e2e',
+    'qa3_hero_lore_probe',
+    'rg_ecu_guards_and_aero_ui',
+    'rg_stolen_traffic_drive_and_spinner_20m',
+    'rg_nos_real_keys_and_javelina_wheelie',
+    'rg_street_race_burnout_and_rivals',
+    'rg_pursuit_drive_spikes_knobby_and_db',
+    'rg_cyberware_hop_reflex_cam_hp_coinstall'
 )
 
 $BenignLogErrorPatterns = @(
@@ -541,7 +556,7 @@ function Invoke-CetRpc {
                 })
             } catch {}
         }
-        # Handle Lua physical key-pulse handshake if requested
+        # Handle Lua physical key-pulse / chord-hold / mouse handshake if requested
         if ([System.IO.File]::Exists($inReqPath)) {
             try {
                 $inReq = Get-Content -Path $inReqPath -Raw | ConvertFrom-Json
@@ -552,44 +567,179 @@ function Invoke-CetRpc {
                 $scanVal = [int](Get-JsonProp $inReq 'scan' 0)
                 $isExt = [bool](Get-JsonProp $inReq 'isExtended' $false)
                 $holdMs = [int](Get-JsonProp $inReq 'holdMs' 0)
-                if ($vkVal -le 0 -and -not [string]::IsNullOrWhiteSpace($keyName)) {
-                    switch ($keyName.ToUpperInvariant()) {
-                        'R'      { $vkVal = 0x52; $scanVal = 0x13; $isExt = $false }
-                        'W'      { $vkVal = 0x57; $scanVal = 0x11; $isExt = $false }
-                        'S'      { $vkVal = 0x53; $scanVal = 0x1F; $isExt = $false }
-                        'LSHIFT' { $vkVal = 0xA0; $scanVal = 0x2A; $isExt = $false }
-                        'ESC'    { $vkVal = 0x1B; $scanVal = 0x01; $isExt = $false }
-                        'ESCAPE' { $vkVal = 0x1B; $scanVal = 0x01; $isExt = $false }
-                        'SPACE'  { $vkVal = 0x20; $scanVal = 0x39; $isExt = $false }
+                $staggerMs = [int](Get-JsonProp $inReq 'staggerMs' 0)
+                $keysArr = Get-JsonProp $inReq 'keys' $null
+                $mouseDx = [int](Get-JsonProp $inReq 'mouseDx' 0)
+                $mouseDy = [int](Get-JsonProp $inReq 'mouseDy' 0)
+                $mouseSteps = [int](Get-JsonProp $inReq 'mouseSteps' 1)
+                $mouseBtn = [string](Get-JsonProp $inReq 'mouseButton' '')
+
+                $resolveKeySpec = {
+                    param([string]$kName)
+                    switch ($kName.ToUpperInvariant()) {
+                        'R'      { return @{ vk = 0x52; scan = 0x13; ext = $false } }
+                        'W'      { return @{ vk = 0x57; scan = 0x11; ext = $false } }
+                        'S'      { return @{ vk = 0x53; scan = 0x1F; ext = $false } }
+                        'A'      { return @{ vk = 0x41; scan = 0x1E; ext = $false } }
+                        'D'      { return @{ vk = 0x44; scan = 0x20; ext = $false } }
+                        'E'      { return @{ vk = 0x45; scan = 0x12; ext = $false } }
+                        'F'      { return @{ vk = 0x46; scan = 0x21; ext = $false } }
+                        'Q'      { return @{ vk = 0x51; scan = 0x10; ext = $false } }
+                        '1'      { return @{ vk = 0x31; scan = 0x02; ext = $false } }
+                        'LSHIFT' { return @{ vk = 0xA0; scan = 0x2A; ext = $false } }
+                        'LCTRL'  { return @{ vk = 0xA2; scan = 0x1D; ext = $false } }
+                        'CAPS'   { return @{ vk = 0x14; scan = 0x3A; ext = $false } }
+                        'ESC'    { return @{ vk = 0x1B; scan = 0x01; ext = $false } }
+                        'ESCAPE' { return @{ vk = 0x1B; scan = 0x01; ext = $false } }
+                        'SPACE'  { return @{ vk = 0x20; scan = 0x39; ext = $false } }
+                        default  { return $null }
                     }
                 }
-                if ($vkVal -gt 0 -and $null -ne $GameProc -and -not $GameProc.HasExited) {
-                    $GameProc.Refresh()
-                    $inHwnd = $GameProc.MainWindowHandle
-                    if ($holdMs -gt 0) {
-                        if (-not ('Cb2079KeyHold' -as [type])) {
-                            Add-Type -TypeDefinition @"
+
+                if (-not ('Cb2079SendInputV2' -as [type])) {
+                    Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
-public static class Cb2079KeyHold {
+public static class Cb2079SendInputV2 {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct INPUT {
+        public uint type;
+        public INPUTUNION u;
+    }
+    [StructLayout(LayoutKind.Explicit)]
+    public struct INPUTUNION {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MOUSEINPUT {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-    [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-    public static bool Hold(IntPtr hwnd, byte vk, byte scan, int holdMs) {
-        if (hwnd == IntPtr.Zero) return false;
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    private static void SendKeyScan(ushort scan, bool isExt, bool keyUp) {
+        INPUT[] arr = new INPUT[1];
+        arr[0].type = 1; // INPUT_KEYBOARD
+        arr[0].u.ki.wVk = 0;
+        arr[0].u.ki.wScan = scan;
+        uint flags = 0x0008; // KEYEVENTF_SCANCODE
+        if (isExt) flags |= 0x0001; // KEYEVENTF_EXTENDEDKEY
+        if (keyUp) flags |= 0x0002; // KEYEVENTF_KEYUP
+        arr[0].u.ki.dwFlags = flags;
+        SendInput(1, arr, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    public static bool HoldChord(IntPtr hwnd, ushort[] scans, bool[] isExts, int holdMs, int staggerMs) {
+        if (hwnd == IntPtr.Zero || scans == null || scans.Length == 0) return false;
+        ShowWindow(hwnd, 9);
         SetForegroundWindow(hwnd);
-        Thread.Sleep(25);
-        keybd_event(vk, scan, 0, UIntPtr.Zero);
-        Thread.Sleep(Math.Max(50, Math.Min(holdMs, 6000)));
-        keybd_event(vk, scan, 2, UIntPtr.Zero);
+        Thread.Sleep(30);
+        int clampedHold = Math.Max(40, Math.Min(holdMs, 8000));
+        int clampedStagger = Math.Max(0, Math.Min(staggerMs, 2000));
+        for (int i = 0; i < scans.Length; i++) {
+            bool ext = (isExts != null && i < isExts.Length) ? isExts[i] : false;
+            SendKeyScan(scans[i], ext, false);
+            if (clampedStagger > 0 && i + 1 < scans.Length) {
+                Thread.Sleep(clampedStagger);
+            }
+        }
+        Thread.Sleep(clampedHold);
+        for (int i = scans.Length - 1; i >= 0; i--) {
+            bool ext = (isExts != null && i < isExts.Length) ? isExts[i] : false;
+            SendKeyScan(scans[i], ext, true);
+        }
+        return true;
+    }
+
+    public static bool MouseAction(IntPtr hwnd, int dx, int dy, int steps, string button, int holdMs) {
+        if (hwnd == IntPtr.Zero) return false;
+        ShowWindow(hwnd, 9);
+        SetForegroundWindow(hwnd);
+        Thread.Sleep(30);
+        int nSteps = Math.Max(1, Math.Min(steps, 60));
+        if (dx != 0 || dy != 0) {
+            int stepDx = dx / nSteps;
+            int stepDy = dy / nSteps;
+            int remDx = dx - (stepDx * nSteps);
+            int remDy = dy - (stepDy * nSteps);
+            for (int i = 0; i < nSteps; i++) {
+                INPUT[] mv = new INPUT[1];
+                mv[0].type = 0; // INPUT_MOUSE
+                mv[0].u.mi.dx = stepDx + (i == nSteps - 1 ? remDx : 0);
+                mv[0].u.mi.dy = stepDy + (i == nSteps - 1 ? remDy : 0);
+                mv[0].u.mi.dwFlags = 0x0001; // MOUSEEVENTF_MOVE
+                SendInput(1, mv, Marshal.SizeOf(typeof(INPUT)));
+                if (nSteps > 1) Thread.Sleep(16);
+            }
+        }
+        if (!string.IsNullOrEmpty(button)) {
+            string b = button.ToUpperInvariant();
+            uint downFlag = (b == "RIGHT") ? 0x0008u : 0x0002u;
+            uint upFlag = (b == "RIGHT") ? 0x0010u : 0x0004u;
+            INPUT[] dn = new INPUT[1];
+            dn[0].type = 0;
+            dn[0].u.mi.dwFlags = downFlag;
+            SendInput(1, dn, Marshal.SizeOf(typeof(INPUT)));
+            Thread.Sleep(Math.Max(50, Math.Min(holdMs > 0 ? holdMs : 80, 6000)));
+            INPUT[] up = new INPUT[1];
+            up[0].type = 0;
+            up[0].u.mi.dwFlags = upFlag;
+            SendInput(1, up, Marshal.SizeOf(typeof(INPUT)));
+        }
         return true;
     }
 }
 "@
+                }
+
+                if ($null -ne $GameProc -and -not $GameProc.HasExited) {
+                    $GameProc.Refresh()
+                    $inHwnd = $GameProc.MainWindowHandle
+                    if (($mouseDx -ne 0) -or ($mouseDy -ne 0) -or (-not [string]::IsNullOrWhiteSpace($mouseBtn))) {
+                        $inOk = [Cb2079SendInputV2]::MouseAction($inHwnd, $mouseDx, $mouseDy, $mouseSteps, $mouseBtn, $holdMs)
+                    } elseif ($null -ne $keysArr -and @($keysArr).Count -gt 0) {
+                        $scanList = New-Object System.Collections.Generic.List[uint16]
+                        $extList  = New-Object System.Collections.Generic.List[bool]
+                        foreach ($kItem in @($keysArr)) {
+                            $resolved = & $resolveKeySpec ([string]$kItem)
+                            if ($null -ne $resolved) {
+                                $scanList.Add([uint16]$resolved.scan) | Out-Null
+                                $extList.Add([bool]$resolved.ext) | Out-Null
+                            }
                         }
-                        $inOk = [Cb2079KeyHold]::Hold($inHwnd, [byte]$vkVal, [byte]$scanVal, $holdMs)
+                        if ($scanList.Count -gt 0) {
+                            $inOk = [Cb2079SendInputV2]::HoldChord($inHwnd, $scanList.ToArray(), $extList.ToArray(), $holdMs, $staggerMs)
+                        }
                     } else {
-                        $inOk = Send-CpKeyPulse -Hwnd $inHwnd -Vk ([uint16]$vkVal) -Scan ([uint16]$scanVal) -IsExtended $isExt -TryActivate $true
+                        if ($vkVal -le 0 -and -not [string]::IsNullOrWhiteSpace($keyName)) {
+                            $resolved = & $resolveKeySpec $keyName
+                            if ($null -ne $resolved) {
+                                $vkVal = [int]$resolved.vk
+                                $scanVal = [int]$resolved.scan
+                                $isExt = [bool]$resolved.ext
+                            }
+                        }
+                        if ($scanVal -gt 0 -and $holdMs -gt 0) {
+                            $inOk = [Cb2079SendInputV2]::HoldChord($inHwnd, [uint16[]]@([uint16]$scanVal), [bool[]]@($isExt), $holdMs, 0)
+                        } elseif ($vkVal -gt 0) {
+                            $inOk = Send-CpKeyPulse -Hwnd $inHwnd -Vk ([uint16]$vkVal) -Scan ([uint16]$scanVal) -IsExtended $isExt -TryActivate $true
+                        }
                     }
                     if (-not $inOk) {
                         Write-Host ("[GITL-KEY-FAIL] key={0} vk={1} scan={2} holdMs={3} hwnd={4} hasExited={5}" -f $keyName, $vkVal, $scanVal, $holdMs, $inHwnd, $GameProc.HasExited)
