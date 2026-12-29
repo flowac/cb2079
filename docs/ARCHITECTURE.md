@@ -9,6 +9,44 @@ Zero-extra-dependency runtime stack: `RED4ext 1.32.0+`, `REDscript 1.0.5+`, `Twe
 - **UIInteractions Hub ID Range**: `207901..207999`
 - **TweakXL Prefix**: `Vehicle.cb2079_*`, `Cb2079.*`
 
+### 1.1 Module & File Routing Map
+
+#### REDscript Modules (`r6/scripts/Edgerunners2079/`, 21 files)
+- `Edgerunners2079Requests.reds` — **Global-namespace (no `module`)** `ScriptableSystemRequest` subclasses marshaling worker-thread hooks onto the main thread.
+- `Edgerunners2079StateSystem.reds` — Authoritative `Cb2079Facts`, `Cb2079QuestExemptions`, slot `0..15` persistence, dynamic street pool, and Police DB read/write API.
+- `Edgerunners2079ChassisMetrics.reds` — **Solver-emitted** (`solve_allcars_fitment.py`) 98-chassis BVH fitment metrics & 4-beater decal panel frames.
+- `Edgerunners2079StockWheelCatalog.reds` — **Solver-emitted** (`solve_allcars_fitment.py`) vanilla 4/6-wheel rim, tire, and shadow component CName catalog.
+- `Edgerunners2079DriftPhysicsSystem.reds` — Unified driving tick, Carbon Drift/Grip handling, hold-to-use NOS/purge/wheelie, chase-cam assist, cyberware slow-mo, barrier/car hop, and knobby asphalt feel.
+- `Edgerunners2079GarageTuningSystem.reds` — Core garage tuning system, modular/visual application orchestrator, and shared tuning structs/callbacks.
+- `Edgerunners2079GarageTuningSystem_SpinnersAndStreet.reds` — 60Hz free-spinning spinner flywheel controller (20m pause/wake) & street-car (`slot < 0`) tuning cache.
+- `Edgerunners2079GarageTuningSystem_StanceAndShop.reds` — Camber, dual-axle ride-height/rake stance application, spinner style, and shop/ECU setters.
+- `Edgerunners2079GarageTuningSystem_VehicleComp.reds` — `VehicleComponent` helpers for spinner lookup, underglow, NOS exhaust/purge lights, and festive glow lights.
+- `Edgerunners2079EcuLaptopUI.reds` — Engine-Bay ECU tuning laptop modal (`PopupsManager` & null-UserData guards), aero/stance/wheel/decal tabs, and Tab 3 Rap Sheet.
+- `Edgerunners2079HoodEcu.reds` — Open-hood/trunk ECU prompts, `[R]` reload intercept, hood alarm suppression, and `cb2079_ecu_laptop` prop toggle.
+- `Edgerunners2079BrowserShopUI.reds` — Apartment Browser (`NETdir://2079garage.nc`) modular shop UI and Tab 4 `[NCPD DB]` violations view.
+- `Edgerunners2079GarageUI.reds` — `UIInteractions` Pit-Stop / Garage `DialogChoiceHubs` (`207901..207905`) and garage command dispatcher.
+- `Edgerunners2079HudHooks.reds` — Global-namespace HUD controller wraps (`BaseSubtitlesGameController` / HUD root capture & tracker hook).
+- `Edgerunners2079HudSystem.reds` — Full-screen HUD telemetry overlays (drift/NOS bar, `[R]` ECU pill, pursuit HUD mounting).
+- `Edgerunners2079PursuitSystem.reds` — NFS MW pursuit HUD state, infraction/cost/bounty ledger, Heat 2+ roadblocks, 3D spike strip puncture, and knobby immunity.
+- `Edgerunners2079LossAndPursuitSystem.reds` — Non-lethal `cb2079_hp_clamp` guard, 5.0s BUSTED sequence, 5 precinct drops, loaner reclaim, and safe police queries.
+- `Edgerunners2079BlacklistSystem.reds` — 10-rung Blacklist ladder (`#10 Rozar` -> `#1 Yorinobu`), race launch, checkpoints, and pink-slip trophy awards.
+- `Edgerunners2079StreetRaceSystem.reds` — Intersection burnout trigger, same-direction traffic takeover vs NCPD cruiser fallback, Drag/Sprint finish, and `+1` wanted star.
+- `Edgerunners2079AiDriftSystem.reds` — Approach C AI drift rival spawning, `cb2079_ai_rival` attitude isolation, and 40ms rear-axle drift impulse controller.
+- `Edgerunners2079MeleeWorldSystem.reds` — Opt-in melee-only world runtime (`cb2079_melee_only`: ammo strip, ranged lockout, NPC melee conversion).
+
+#### Dev-Only CET Harness (`tools/cet_dev_harness/`, 14 files)
+- `init.lua`, `scenarios.lua` — CET 1.39 File-RPC v2 runner (`-WarmServe`/`-WarmSend`), input/screenshot helpers, 45-scenario catalog, and completeness validator.
+- Core & gameplay suites: `scenarios/core_gameplay.lua` (systems/melee/drift/garage/loss/blacklist/browser), `scenarios/ecu_and_appearances.lua` (hood ECU, 16 appearances, AI drift), `scenarios/pursuit_and_cyberware.lua` (pursuit/spikes/DB/chase-cam/cyberware hop), `scenarios/street_and_sidewalls.lua` (burnout street race, wheel offset/sidewalls).
+- Visual, aero & E2E suites: `scenarios/e2e_and_allcars_aero.lua` (full car overhaul & all-cars aero E2E), `scenarios/aero_and_hero_probes.lua` (double-wing & hero lore probes), `scenarios/visual_showcase_and_decals.lua` (showcase, underglow/purge, decals/wheel-size).
+- Fitment, stance & wheel probes: `scenarios/fitment_probes.lua` (visual fitment, Tier 3 transform dump, spinner lineup, wheel close-up), `scenarios/nos_and_stance_probes.lua` (NOS/wheelie/camber/traffic rake), `scenarios/wheel_combo_probes.lua` (ENT size, ECU presets, wheelie sweep, garbage-truck combos).
+- Real-gameplay (`rg_*`) regression suites: `scenarios/rg_ecu_and_driving.lua` (ECU guards, traffic drive/spinner 20m, real-key NOS/wheelie), `scenarios/rg_race_pursuit_cyberware.lua` (burnout race, pursuit/spikes/knobby, cyberware/co-install).
+
+#### Fitment Pipeline, Blender Builders & Tooling (`assets/car_mods/blender_scripts/`, `tools/`)
+- **Core fitment pipeline**: `_car_mod_common.py` (shared bpy/BVH/export helpers), `solve_allcars_fitment.py` (98-chassis solver + `.reds` emitters + `--diagnose`), `audit_allcars_fitment.py` (Tier 1 BVH gates, `--self-test-negative`, triage & Tier 2 sheets), `tools/run_blender_parallel.py` (8-shard parallel build/solve/audit), `tools/blender_fitment_daemon.py` (warm 1-car IPC daemon), `tools/compare_fitment_truth.py` (Tier 3 live transform comparator).
+- **Part & kit builders (`assets/car_mods/blender_scripts/`)**: `build_wheels_pack.py`, `build_spinner_wheels.py`, `build_tire_sidewalls_pack.py`, `build_aero_pack.py`, `build_aero_styling_pack.py`, `build_guardrail_plow_pack.py`, `build_decals_pack.py`, `build_ecu_laptop.py`, `build_spike_strip.py`, `build_hero_shrinkwrap_cords.py`, `weld_pbr_helper.py`, and beater kit builders (`build_{maimai,galena,hella,hozuki}_kits.py`).
+- **Archive & CR2W builders (`tools/`)**: `_assemble_donors_manifest.py`, `_cr2w_fast_emit.py`, `extract_allcars_donors.ps1`, `export_hero_bodies.ps1`, `build_car_mods_archive.ps1`, `build_allcars_patch_archive.ps1`, `build_loc_archive.ps1`.
+- **Verifiers, runners & `cp-devkit` shims (`tools/`)**: `verify_2079.ps1` (Checks 0–3), `run_live_tests.ps1` (GITL runner), `run_targeted_tests.ps1` (changed-file router), `toggle_melee_only.ps1` (optional zero-ammo YAML toggle), plus thin shims `cp_lock.ps1`, `deploy_to_gamedir.ps1`, and `init_vanilla_cache.ps1`.
+
 ## 2. Explicit Slot Registry (`Slots 0..15`)
 
 | Slot | Role | Vanilla Base Record | Tier / Trophy TweakXL Record(s) | Permanent Loss Rule |

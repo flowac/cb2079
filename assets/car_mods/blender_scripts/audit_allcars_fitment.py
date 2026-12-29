@@ -36,17 +36,31 @@ import sys
 import tempfile
 import time
 
-import bpy
-from mathutils import Euler, Matrix, Quaternion, Vector
-from mathutils.bvhtree import BVHTree
+try:
+    import bpy
+    from mathutils import Euler, Matrix, Quaternion, Vector
+    from mathutils.bvhtree import BVHTree
+    _HAS_BLENDER = True
+except ImportError:
+    bpy = None
+    Euler = Matrix = Quaternion = Vector = BVHTree = None
+    _HAS_BLENDER = False
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from _car_mod_common import assert_gltf_vertex_budget, clear_scene, collect_gltf_real_meshes, get_paths
-
-REPO_ROOT, WORK_DIR, DONORS_GLB_LEGACY, CR2W_DIR_LEGACY, CUSTOM_GLB_DIR, BLEND_DIR, SAMPLES_DIR = get_paths()
+if _HAS_BLENDER:
+    from _car_mod_common import assert_gltf_vertex_budget, clear_scene, collect_gltf_real_meshes, get_paths
+    REPO_ROOT, WORK_DIR, DONORS_GLB_LEGACY, CR2W_DIR_LEGACY, CUSTOM_GLB_DIR, BLEND_DIR, SAMPLES_DIR = get_paths()
+else:
+    REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", ".."))
+    WORK_DIR = os.environ.get("CB2079_WORK_DIR") or os.path.join(tempfile.gettempdir(), "cb2079_blender_work")
+    DONORS_GLB_LEGACY = os.path.join(WORK_DIR, "donors", "glb")
+    CR2W_DIR_LEGACY = os.path.join(WORK_DIR, "cr2w")
+    CUSTOM_GLB_DIR = os.path.join(WORK_DIR, "glb")
+    BLEND_DIR = os.path.join(WORK_DIR, "blend")
+    SAMPLES_DIR = os.path.join(REPO_ROOT, "assets", "car_mods", "samples")
 FITMENT_JSON = os.path.join(REPO_ROOT, "assets", "car_mods", "chassis_fitment_98.json")
 TRUTH_JSON = os.path.join(REPO_ROOT, "assets", "car_mods", "fitment_truth.json")
 PACKED_AUDIT_JSON = os.path.join(REPO_ROOT, "assets", "car_mods", "packed_components_audit.json")
@@ -1227,7 +1241,10 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
         if pnorm > max_brake_delta_m:
             max_brake_delta_m = pnorm
         if pnorm > 0.25:
-            failures.append(f"BRAKE_DELTA_SANITY: {stem} corner={bct} ||purePos||={pnorm:.3f}m > 0.250m (purePos={pp})")
+            excess_mm = (pnorm - 0.25) * 1000.0
+            failures.append(
+                f"BRAKE_DELTA_SANITY: {stem} corner={bct} ||purePos||={pnorm:.3f}m > 0.250m (excess={excess_mm:.1f}mm, purePos={pp})"
+            )
 
     # Gates W1, W2, W3, W4 (Real 3D Wheel / Spinner / TSW / Caliper / Arch / zPreview BVH Audit)
     corners_cfg = cfg.get("corners") or {}
@@ -1343,23 +1360,27 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
                 tv = [Vector((v.x * rim_sc[0] + rim_pos_x, v.y * rim_sc[1], v.z * rim_sc[2])) for v in rvs]
                 r_lip_act = max(math.hypot(v.y, v.z) for v in tv)
                 if r_lip_act > (r_srim + 0.003):
+                    excess_mm = (r_lip_act - (r_srim + 0.003)) * 1000.0
                     failures.append(
-                        f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} R_lip={r_lip_act:.4f} > R_stock_rim+3mm={r_srim + 0.003:.4f}"
+                        f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} R_lip={r_lip_act:.4f} > R_stock_rim+3mm={r_srim + 0.003:.4f} (excess={excess_mm:.1f}mm)"
                     )
                 if rn == "wheel_05_dub_barrel":
                     lip_xs = [v.x for v in tv if math.hypot(v.y, v.z) >= 0.82 * r_lip_act]
                     x_lip_out = min(lip_xs) if lip_xs else min(v.x for v in tv)
                     if abs(x_lip_out - target_out_x) > 0.006:
+                        diff_mm = abs(x_lip_out - target_out_x) * 1000.0
                         failures.append(
-                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} |X_lip_out({x_lip_out:.4f}) - X_target({target_out_x:.4f})| > 6mm"
+                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} |X_lip_out({x_lip_out:.4f}) - X_target({target_out_x:.4f})| diff={diff_mm:.1f}mm > 6.0mm (excess={diff_mm - 6.0:.1f}mm)"
                         )
                     if x_lip_out < (min_out_ref - 0.005):
+                        excess_mm = ((min_out_ref - 0.005) - x_lip_out) * 1000.0
                         failures.append(
-                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} outboard poke X_lip={x_lip_out:.4f} < min_ref-5mm={min_out_ref - 0.005:.4f}"
+                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} outboard poke X_lip={x_lip_out:.4f} < min_ref-5mm={min_out_ref - 0.005:.4f} (excess={excess_mm:.1f}mm)"
                         )
                     if x_lip_out > (x_stire_bead_out + 0.008):
+                        excess_mm = (x_lip_out - (x_stire_bead_out + 0.008)) * 1000.0
                         failures.append(
-                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} buried X_lip={x_lip_out:.4f} > bead_out+8mm={x_stire_bead_out + 0.008:.4f}"
+                            f"RIM_STOCK_TIRE_CLIP: {stem} {ct} {rn} buried X_lip={x_lip_out:.4f} > bead_out+8mm={x_stire_bead_out + 0.008:.4f} (excess={excess_mm:.1f}mm)"
                         )
                 if bvh_stire_outer is not None and rn in ("wheel_01_te37", "wheel_05_dub_barrel", "wheel_07_steelie"):
                     bvh_rim = bvh_from_verts_tris(tv, rts)
@@ -1379,8 +1400,9 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
                         continue
                     r_sp_max = max(math.hypot(v.y * rim_sc[1], v.z * rim_sc[2]) for v in svs)
                     if r_sp_max > (r_srim - 0.006):
+                        excess_mm = (r_sp_max - (r_srim - 0.006)) * 1000.0
                         failures.append(
-                            f"SPINNER_STOCK_TIRE_CLIP: {stem} {ct} {sn} R_spinner={r_sp_max:.4f} > R_stock_rim-6mm={r_srim - 0.006:.4f}"
+                            f"SPINNER_STOCK_TIRE_CLIP: {stem} {ct} {sn} R_spinner={r_sp_max:.4f} > R_stock_rim-6mm={r_srim - 0.006:.4f} (excess={excess_mm:.1f}mm)"
                         )
                     for ang_deg in (0.0, 30.0, 60.0, 90.0):
                         q_spin = Quaternion((math.cos(math.radians(ang_deg) * 0.5), math.sin(math.radians(ang_deg) * 0.5), 0.0, 0.0))
@@ -1456,7 +1478,7 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
                     min_st_margin = min(0.008, max(0.002, (r_stire_out - r_srim) * 0.80))
                     if (r_st_c - r_rim_c) < min_st_margin:
                         failures.append(
-                            f"COMBO_TIRE_INSIDE_RIM: {stem} {ct} ws={ws_c} sw=0 R_tire({r_st_c:.4f}) - R_rim({r_rim_c:.4f}) = {(r_st_c - r_rim_c)*1000.0:.1f}mm"
+                            f"COMBO_TIRE_INSIDE_RIM: {stem} {ct} ws={ws_c} sw=0 R_tire({r_st_c:.4f}) - R_rim({r_rim_c:.4f}) = {(r_st_c - r_rim_c)*1000.0:.1f}mm < {min_st_margin*1000.0:.1f}mm"
                         )
                 # sw in 1..3: donor-cloned rim (ws_mul_c) + Path B matched tsw_{thin,thick,knob}_{std,sm,lg}
                 for sw_c, tsw_k in ((1, "tire_01_ultrathin"), (2, "tire_02_thick"), (3, "tire_03_knobby")):
@@ -1476,8 +1498,9 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
                             f"COMBO_BEAD_GAP: {stem} {ct} ws={ws_c} sw={sw_c} |R_tsw_lip({r_t_lip:.4f}) - R_rim({r_rim_c:.4f})| = {abs(r_t_lip - r_rim_c)*1000.0:.1f}mm > {max_bead_gap*1000.0:.1f}mm"
                         )
                     if abs(x_tsw_bead_out - target_out_x) > 0.006:
+                        diff_mm = abs(x_tsw_bead_out - target_out_x) * 1000.0
                         failures.append(
-                            f"COMBO_AXIAL_GAP: {stem} {ct} ws={ws_c} sw={sw_c} |X_tsw({x_tsw_bead_out:.4f}) - X_target({target_out_x:.4f})| > 6.0mm"
+                            f"COMBO_AXIAL_GAP: {stem} {ct} ws={ws_c} sw={sw_c} |X_tsw({x_tsw_bead_out:.4f}) - X_target({target_out_x:.4f})| diff={diff_mm:.1f}mm > 6.0mm (excess={diff_mm - 6.0:.1f}mm)"
                         )
 
             # WHEEL_SIZE_MONOTONIC: sm (0.85x) < std (1.00x) < lg (1.12x) for donor rim & active tires
@@ -1613,7 +1636,7 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
     if bvh_nolids is not None:
         ecu_d = bvh_nolids.find_nearest(ecu_p)[3] * 1000.0
         if ecu_d > 180.0:
-            failures.append(f"ECU_FLOAT: {stem} ecuPos={tuple(round(v, 3) for v in ecu_p)} nearest non-lid={ecu_d:.1f}mm")
+            failures.append(f"ECU_FLOAT: {stem} ecuPos={tuple(round(v, 3) for v in ecu_p)} nearest non-lid={ecu_d:.1f}mm > 180.0mm")
 
     metrics = {
         "splitterClearMm": round(sp_clear_mm, 2),
@@ -1635,6 +1658,262 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
         "archOvKnobLift20cm": arch_ov_knob_lift,
     }
     return failures, metrics
+
+
+# ---------------------------------------------------------------------------
+# Pure-Python Failure Triage & Fleet Margin Summary (Importable Without bpy)
+# ---------------------------------------------------------------------------
+
+_RE_EXCESS_MM = re.compile(r"\bexcess\s*=\s*(-?\d+(?:\.\d+)?)\s*mm\b", re.I)
+_RE_GLASS_MOUNT = re.compile(r"glass_p10=(-?\d+(?:\.\d+)?)mm\s+vs\s+solid_p10=(-?\d+(?:\.\d+)?)mm", re.I)
+_RE_SPINNER_PARITY = re.compile(r"axial=(-?\d+(?:\.\d+)?)mm\s+radial=(-?\d+(?:\.\d+)?)mm\s*>\s*(-?\d+(?:\.\d+)?)mm", re.I)
+_RE_MM_GT = re.compile(r"(-?\d+(?:\.\d+)?)\s*mm\s*>\s*(-?\d+(?:\.\d+)?)\s*mm", re.I)
+_RE_MM_LT = re.compile(r"(-?\d+(?:\.\d+)?)\s*mm\s*<\s*(-?\d+(?:\.\d+)?)\s*mm", re.I)
+_RE_MM_NE_ZERO = re.compile(r"(-?\d+(?:\.\d+)?)\s*mm\s*!=\s*0(?:\.0+)?", re.I)
+_RE_ABS_M_GT_MM = re.compile(r"\|\s*[A-Za-z0-9_]+\((-?\d+(?:\.\d+)?)\)\s*-\s*[A-Za-z0-9_]+\((-?\d+(?:\.\d+)?)\)\s*\|\s*>\s*(-?\d+(?:\.\d+)?)\s*mm", re.I)
+_RE_M_GT_M = re.compile(r"(-?\d+(?:\.\d+)?)\s*m\s*>\s*(-?\d+(?:\.\d+)?)\s*m\b", re.I)
+_RE_EQ_M_GT_EQ_M = re.compile(r"=\s*(-?\d+(?:\.\d+)?)\s*>\s*[^=]+=\s*(-?\d+(?:\.\d+)?)")
+_RE_EQ_M_LT_EQ_M = re.compile(r"=\s*(-?\d+(?:\.\d+)?)\s*<\s*[^=]+=\s*(-?\d+(?:\.\d+)?)")
+_RE_ECU_NEAREST = re.compile(r"nearest non-lid=(-?\d+(?:\.\d+)?)mm", re.I)
+_RE_COMBO_EQ_MM = re.compile(r"=\s*(-?\d+(?:\.\d+)?)mm\b", re.I)
+_RE_OV_PAIRS = re.compile(r"overlap=(\d+)\s*pairs", re.I)
+_RE_COPLANAR = re.compile(r"coplanar_faces=(\d+)/(\d+)", re.I)
+_RE_ARCH_OV = re.compile(r"overlap=(\d+)\s*>\s*allowed\((\d+)", re.I)
+_RE_COMP_BUDGET = re.compile(r"(?:totalComps|maxComps|=\s*)(\d+)\s*>\s*(\d+)", re.I)
+_RE_GHOST_CNT = re.compile(r"has\s+(\d+)\s+ghost", re.I)
+
+
+def parse_failure_triage_item(msg):
+    """Extract {gate, stem, severityMm, countScore, message} deterministically from a Tier 1 failure string."""
+    if ":" in msg:
+        gate, rest = msg.split(":", 1)
+        gate = gate.strip()
+        rest = rest.strip()
+    else:
+        gate = "UNKNOWN"
+        rest = msg.strip()
+
+    tokens = rest.split()
+    stem = ""
+    if gate == "DECAL_FLOAT" and len(tokens) >= 2 and tokens[0].startswith("slot="):
+        stem = tokens[1]
+    elif gate == "OVERLAY_FLOAT" and len(tokens) >= 3 and tokens[1] == "on":
+        stem = f"{tokens[0]}@{tokens[2]}"
+    elif gate in ("MISSING_GLB", "MISSING_WHEEL_GLB", "MISSING_DECAL_GLB", "HERO_MISSING", "HERO_EMPTY") and tokens:
+        stem = os.path.basename(tokens[0])
+    elif tokens:
+        stem = tokens[0]
+
+    severity_mm = None
+    count_score = None
+
+    # Discrete-only gates stay severityMm=None even if they mention "<0.5mm" in explanatory text
+    if gate in (
+        "Z_FIGHTING",
+        "BUDGET_OVER_230",
+        "BEATER_BUDGET_OVER_230",
+        "BEATER_COMBINED_OVER_230",
+        "PACKED_GHOST_SPINNER",
+        "GHOST_SPINNER_6WF",
+        "GHOST_SPINNER_6WR",
+        "WHEEL_SIZE_MONOTONIC",
+        "ARCH_THIN_REGRESSION",
+        "SPINNER_CALIPER_CLIP",
+        "HINGE_SWING_CLIP",
+        "TRUCK_WHEEL_BUDGET_REGRESSION",
+        "TRUCK_TSW_SIZED_REGRESSION",
+        "MISSING_GLB",
+        "MISSING_WHEEL_GLB",
+        "MISSING_DECAL_GLB",
+        "MISSING_FITMENT",
+        "EMPTY_EXTERIOR",
+        "HERO_MISSING",
+        "HERO_EMPTY",
+    ):
+        pass
+    elif _RE_OV_PAIRS.search(rest):
+        # BVH overlap pair-count variants of RIM_STOCK_TIRE_CLIP / SPINNER_STOCK_TIRE_CLIP
+        pass
+    else:
+        m = _RE_EXCESS_MM.search(rest)
+        if m:
+            severity_mm = max(0.0, float(m.group(1)))
+        elif gate == "GLASS_MOUNT" and _RE_GLASS_MOUNT.search(rest):
+            mg = _RE_GLASS_MOUNT.search(rest)
+            severity_mm = max(0.0, float(mg.group(2)) - (float(mg.group(1)) + 12.0))
+        elif _RE_SPINNER_PARITY.search(rest):
+            ms = _RE_SPINNER_PARITY.search(rest)
+            severity_mm = max(0.0, max(float(ms.group(1)), float(ms.group(2))) - float(ms.group(3)))
+        elif _RE_MM_GT.search(rest):
+            mg = _RE_MM_GT.search(rest)
+            severity_mm = max(0.0, float(mg.group(1)) - float(mg.group(2)))
+        elif _RE_MM_LT.search(rest):
+            ml = _RE_MM_LT.search(rest)
+            severity_mm = max(0.0, float(ml.group(2)) - float(ml.group(1)))
+        elif _RE_MM_NE_ZERO.search(rest):
+            mn = _RE_MM_NE_ZERO.search(rest)
+            severity_mm = abs(float(mn.group(1)))
+        elif _RE_ABS_M_GT_MM.search(rest):
+            ma = _RE_ABS_M_GT_MM.search(rest)
+            severity_mm = max(0.0, abs(float(ma.group(1)) - float(ma.group(2))) * 1000.0 - float(ma.group(3)))
+        elif _RE_M_GT_M.search(rest):
+            mm = _RE_M_GT_M.search(rest)
+            severity_mm = max(0.0, (float(mm.group(1)) - float(mm.group(2))) * 1000.0)
+        elif _RE_EQ_M_GT_EQ_M.search(rest):
+            me = _RE_EQ_M_GT_EQ_M.search(rest)
+            severity_mm = max(0.0, (float(me.group(1)) - float(me.group(2))) * 1000.0)
+        elif _RE_EQ_M_LT_EQ_M.search(rest):
+            me = _RE_EQ_M_LT_EQ_M.search(rest)
+            severity_mm = max(0.0, (float(me.group(2)) - float(me.group(1))) * 1000.0)
+        elif gate == "ECU_FLOAT" and _RE_ECU_NEAREST.search(rest):
+            me = _RE_ECU_NEAREST.search(rest)
+            severity_mm = max(0.0, float(me.group(1)) - 180.0)
+        elif gate == "COMBO_TIRE_INSIDE_RIM" and _RE_COMBO_EQ_MM.search(rest):
+            mc = _RE_COMBO_EQ_MM.search(rest)
+            severity_mm = max(0.0, 8.0 - float(mc.group(1)))
+
+    if severity_mm is not None:
+        severity_mm = round(float(severity_mm), 2)
+    else:
+        mo = _RE_OV_PAIRS.search(rest)
+        mc = _RE_COPLANAR.search(rest)
+        ma = _RE_ARCH_OV.search(rest)
+        mb = _RE_COMP_BUDGET.search(rest)
+        mg = _RE_GHOST_CNT.search(rest)
+        if mo:
+            count_score = float(int(mo.group(1)))
+        elif mc:
+            count_score = float(int(mc.group(1)))
+        elif ma:
+            count_score = float(max(1, int(ma.group(1)) - int(ma.group(2))))
+        elif mb:
+            count_score = float(max(1, int(mb.group(1)) - int(mb.group(2))))
+        elif mg:
+            count_score = float(int(mg.group(1)))
+        else:
+            count_score = 1.0
+
+    return {
+        "gate": gate,
+        "stem": stem,
+        "severityMm": severity_mm,
+        "countScore": count_score,
+        "message": msg,
+    }
+
+
+def build_failure_triage(failures, top_n=10):
+    """Aggregate gateCounts (desc count, then gate) and topOutliers (desc severityMm, then countScore)."""
+    parsed = [parse_failure_triage_item(f) for f in failures]
+    raw_counts = {}
+    for item in parsed:
+        g = item["gate"]
+        raw_counts[g] = raw_counts.get(g, 0) + 1
+    gate_counts = {g: raw_counts[g] for g in sorted(raw_counts.keys(), key=lambda k: (-raw_counts[k], k))}
+    sorted_items = sorted(
+        parsed,
+        key=lambda it: (
+            0 if it["severityMm"] is not None else 1,
+            -(it["severityMm"] if it["severityMm"] is not None else 0.0),
+            -(it["countScore"] if it["countScore"] is not None else 0.0),
+            it["gate"],
+            it["message"],
+        ),
+    )
+    return gate_counts, sorted_items[:top_n]
+
+
+def format_fail_triage_lines(failures, gate_counts, top_outliers, latest_path):
+    """Format a compact <= 22-line FAIL triage report (header + wrapped gate counts + top-10 worst outliers)."""
+    try:
+        disp_path = os.path.relpath(latest_path, REPO_ROOT).replace("\\", "/")
+    except Exception:
+        disp_path = latest_path
+    lines = [
+        f"[AUDIT_FAIL] {len(failures)} violation(s) across {len(gate_counts)} gate(s) (see {disp_path})"
+    ]
+    if gate_counts:
+        gate_tokens = [f"{g}={c}" for g, c in gate_counts.items()]
+        gate_lines = []
+        max_gate_lines = 4
+        max_width = 112
+        idx = 0
+        while idx < len(gate_tokens) and len(gate_lines) < max_gate_lines:
+            prefix = "  Gates: " if not gate_lines else "         "
+            cur = prefix
+            while idx < len(gate_tokens):
+                tok = gate_tokens[idx]
+                sep = ", " if cur != prefix else ""
+                is_last_line = (len(gate_lines) == max_gate_lines - 1)
+                remaining_after = len(gate_tokens) - (idx + 1)
+                reserve = len(f", (+{remaining_after} more gates)") if (is_last_line and remaining_after > 0) else 0
+                if cur != prefix and (len(cur) + len(sep) + len(tok) + reserve) > max_width:
+                    break
+                cur += sep + tok
+                idx += 1
+            gate_lines.append(cur)
+        if idx < len(gate_tokens):
+            gate_lines[-1] += f", (+{len(gate_tokens) - idx} more gates)"
+        lines.extend(gate_lines)
+
+    if top_outliers:
+        lines.append(f"  Top {len(top_outliers)} worst outliers:")
+        for rank, item in enumerate(top_outliers[:10], 1):
+            if item["severityMm"] is not None:
+                sev_str = f"+{item['severityMm']:.1f}mm"
+            elif item["countScore"] is not None:
+                sev_str = f"cnt={int(round(item['countScore']))}"
+            else:
+                sev_str = "flag"
+            msg_body = item["message"]
+            prefix_cut = item["gate"] + ":"
+            if msg_body.startswith(prefix_cut):
+                msg_body = msg_body[len(prefix_cut):].strip()
+            if len(msg_body) > 96:
+                msg_body = msg_body[:93] + "..."
+            lines.append(f"  #{rank:2d} | {sev_str:>8s} | {item['gate']:<24s} | {msg_body}")
+    return lines[:22]
+
+
+def format_pass_summary_lines(chassis_metrics, pose_source, elapsed, cache_hits, cache_misses):
+    """Format a compact 3-5 line [AUDIT_PASS] tightest-margin fleet summary."""
+    def _min_metric(key):
+        best_v, best_s = None, "n/a"
+        for st, met in sorted(chassis_metrics.items()):
+            if key in met and met[key] is not None:
+                v = float(met[key])
+                if best_v is None or v < best_v:
+                    best_v, best_s = v, st
+        return (0.0 if best_v is None else best_v), best_s
+
+    def _max_metric(key):
+        best_v, best_s = None, "n/a"
+        for st, met in sorted(chassis_metrics.items()):
+            if key in met and met[key] is not None:
+                v = float(met[key])
+                if best_v is None or v > best_v:
+                    best_v, best_s = v, st
+        return (0.0 if best_v is None else best_v), best_s
+
+    sp_v, sp_s = _min_metric("splitterClearMm")
+    sb_v, sb_s = _min_metric("steerBumpMinMm")
+    lip_v, lip_s = _max_metric("lipP10SolidMm")
+    wing_v, wing_s = _max_metric("wingP10SolidMm")
+    zp_v, zp_s = _max_metric("maxZPreview3dErrMm")
+    bd_v, bd_s = _max_metric("maxBrakeDeltaM")
+    sp_tire_ov = max((int(m.get("maxSpinnerTireOverlap", 0)) for m in chassis_metrics.values()), default=0)
+    sp_cal_ov = max((int(m.get("maxSpinnerCaliperOverlap", 0)) for m in chassis_metrics.values()), default=0)
+    arch_thin = max((int(m.get("archOvThin", 0)) for m in chassis_metrics.values()), default=0)
+    arch_stock = max((int(m.get("archOvStock", 0)) for m in chassis_metrics.values()), default=0)
+    zf_max = max((int(m.get("zFightMaxFaces", 0)) for m in chassis_metrics.values()), default=0)
+    hinge_tot = sum(int(m.get("hingeViolations", 0)) for m in chassis_metrics.values())
+
+    return [
+        f"[AUDIT_PASS] {len(chassis_metrics)} chassis + 4 beaters + 8 hero wraps + decals + overlays passed 100% Tier 1 BVH gates (cache hits={cache_hits}, misses={cache_misses}, poseSource={pose_source}, elapsed={elapsed}s)",
+        f"  Tightest mins : splitterClear={sp_v:.1f}mm ({sp_s}, >=18mm) | steerBump={sb_v:.1f}mm ({sb_s}, >=6mm)",
+        f"  Highest maxes : lipP10={lip_v:.1f}mm ({lip_s}) | wingP10={wing_v:.1f}mm ({wing_s}) | zPreviewErr={zp_v:.2f}mm ({zp_s}) | brakeDelta={bd_v:.3f}m ({bd_s})",
+        f"  Overlap guard : maxSpinnerTireOv={sp_tire_ov} | maxSpinnerCaliperOv={sp_cal_ov} | maxArchThinOv={arch_thin} (stockMax={arch_stock}) | maxZFight={zf_max} | hingeViol={hinge_tot}",
+    ]
 
 
 def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_local, travel_table, wheel_glbs):
@@ -2059,12 +2338,15 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     ts_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     elapsed = round(time.perf_counter() - t0, 2)
+    gate_counts, top_outliers = build_failure_triage(failures, top_n=10)
     report = {
         "timestampUtc": datetime.now(timezone.utc).isoformat(),
         "poseSource": pose_source,
         "chassisAudited": len(chassis_metrics),
         "ok": (len(failures) == 0),
         "failureCount": len(failures),
+        "gateCounts": gate_counts,
+        "topOutliers": top_outliers,
         "cacheHits": cache_hits,
         "cacheMisses": cache_misses,
         "tier2TilesRendered": tiles_rendered,
@@ -2081,14 +2363,12 @@ def main():
     print(f"[REPORT] {report_path} (poseSource={pose_source}, elapsed={elapsed}s)")
 
     if failures:
-        print(f"\n[AUDIT_FAIL] {len(failures)} violation(s) detected:")
-        for f in failures[:60]:
-            print(f"[FAIL] {f}")
-        if len(failures) > 60:
-            print(f"  ... and {len(failures) - 60} more (see {report_path})")
+        for line in format_fail_triage_lines(failures, gate_counts, top_outliers, latest_path):
+            print(line)
         sys.exit(1)
 
-    print(f"\n[AUDIT_PASS] ALL {len(chassis_metrics)} chassis + 4 beaters + 8 hero wraps + decals + overlays passed 100% Tier 1 BVH gates (poseSource={pose_source}, elapsed={elapsed}s)!")
+    for line in format_pass_summary_lines(chassis_metrics, pose_source, elapsed, cache_hits, cache_misses):
+        print(line)
 
 
 if __name__ == "__main__":

@@ -28,16 +28,23 @@ import math
 import os
 import sys
 import tempfile
-import bpy
-from mathutils import Vector, Matrix, Euler, Quaternion
-from mathutils.bvhtree import BVHTree
+try:
+    import bpy
+    from mathutils import Vector, Matrix, Euler, Quaternion
+    from mathutils.bvhtree import BVHTree
+    _HAS_BLENDER = True
+except ImportError:
+    bpy = None
+    Vector = Matrix = Euler = Quaternion = BVHTree = None
+    _HAS_BLENDER = False
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "..", ".."))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from _car_mod_common import clear_scene, collect_gltf_real_meshes, get_paths
+if _HAS_BLENDER:
+    from _car_mod_common import clear_scene, collect_gltf_real_meshes, get_paths
 
 R_QUARTZ = 0.3569
 W_RIM_REF = 0.3000
@@ -1767,7 +1774,7 @@ def _classify_w_gates(failures):
     for f in failures:
         if any(f.startswith(p) for p in ("RIM_STOCK_TIRE_", "SPINNER_STOCK_TIRE_", "RIM_WIDTH_", "W1_")):
             w1_fail.append(f)
-        elif any(f.startswith(p) for p in ("STOCK_RIM_TSW_", "TSW_", "W2_")):
+        elif any(f.startswith(p) for p in ("STOCK_RIM_TSW_", "TSW_", "COMBO_", "WHEEL_SIZE_MONOTONIC", "W2_")):
             w2_fail.append(f)
         elif any(f.startswith(p) for p in ("ZPREVIEW_", "W3_")):
             w3_fail.append(f)

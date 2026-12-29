@@ -102,7 +102,7 @@ WAVE_C = [
 ]
 
 
-def _run_blender_job(blender_exe, script_path, script_args, env_overrides):
+def _run_blender_job(blender_exe, script_path, script_args, env_overrides, tail_lines=20):
     t0 = time.perf_counter()
     env = os.environ.copy()
     env.update(env_overrides)
@@ -112,13 +112,21 @@ def _run_blender_job(blender_exe, script_path, script_args, env_overrides):
         cmd.extend(script_args)
     proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True)
     dt = time.perf_counter() - t0
+    out_lines = proc.stdout.splitlines()
+    err_lines = proc.stderr.splitlines()
+    if tail_lines is not None and tail_lines > 0:
+        out_tail = "\n".join(out_lines[-tail_lines:])
+        err_tail = "\n".join(err_lines[-tail_lines:])
+    else:
+        out_tail = "\n".join(out_lines)
+        err_tail = "\n".join(err_lines)
     return {
         "script": os.path.basename(script_path),
         "args": script_args,
         "returncode": proc.returncode,
         "elapsed": dt,
-        "stdout_tail": "\n".join(proc.stdout.splitlines()[-20:]),
-        "stderr_tail": "\n".join(proc.stderr.splitlines()[-20:]),
+        "stdout_tail": out_tail,
+        "stderr_tail": err_tail,
     }
 
 
@@ -264,6 +272,7 @@ def run_sharded_audit(blender_exe, workers, tier1_only, force_render, no_cache, 
             common_flags.append("--no-cache")
         if ignore_truth:
             common_flags.append("--ignore-truth")
+        failed_shards = []
         with ProcessPoolExecutor(max_workers=workers) as pool:
             futs = {}
             for k in range(1, workers + 1):
@@ -274,22 +283,40 @@ def run_sharded_audit(blender_exe, workers, tier1_only, force_render, no_cache, 
                 k = futs[fut]
                 res = fut.result()
                 if res["returncode"] != 0:
-                    print(res["stdout_tail"])
-                    print(res["stderr_tail"])
-                    raise RuntimeError(f"audit shard {k}/{workers} failed (exit={res['returncode']})")
-                print(f"  [OK] audit shard {k}/{workers} ({res['elapsed']:.2f}s)")
+                    failed_shards.append((k, res))
+                    print(f"  [SHARD_CRASH] audit shard {k}/{workers} exited {res['returncode']} ({res['elapsed']:.2f}s)")
+                else:
+                    print(f"  [OK] audit shard {k}/{workers} ({res['elapsed']:.2f}s)")
 
-        merge_args = ["--merge-shards", shard_dir] + common_flags
-        if tier1_only:
-            merge_args.append("--tier1-only")
-        if force_render:
-            merge_args.append("--force-render")
-        res_m = _run_blender_job(blender_exe, audit_script, merge_args, {})
-        if res_m["stdout_tail"]:
-            print(res_m["stdout_tail"])
-        if res_m["returncode"] != 0:
-            if res_m["stderr_tail"]:
+        shard_jsons = sorted(glob.glob(os.path.join(shard_dir, "*.json")))
+        res_m = None
+        if shard_jsons:
+            merge_args = ["--merge-shards", shard_dir] + common_flags
+            if tier1_only:
+                merge_args.append("--tier1-only")
+            if force_render:
+                merge_args.append("--force-render")
+            res_m = _run_blender_job(blender_exe, audit_script, merge_args, {}, tail_lines=80)
+            if res_m["stdout_tail"]:
+                print(res_m["stdout_tail"])
+            if res_m["returncode"] != 0 and res_m["stderr_tail"]:
                 print(res_m["stderr_tail"])
+
+        if failed_shards:
+            for k, res in sorted(failed_shards, key=lambda item: item[0]):
+                print(f"[SHARD_CRASH] Missing/failed shard {k}/{workers} (exit={res['returncode']}, {res['elapsed']:.2f}s):")
+                if res.get("stderr_tail"):
+                    print(res["stderr_tail"])
+                elif res.get("stdout_tail"):
+                    print(res["stdout_tail"])
+
+        if failed_shards:
+            failed_ids = [f"{k}/{workers}" for k, _ in sorted(failed_shards, key=lambda item: item[0])]
+            merge_note = "merge skipped (0 shard JSONs)" if res_m is None else f"merge exit={res_m['returncode']}"
+            raise RuntimeError(f"audit shard(s) crashed: {failed_ids} ({merge_note})")
+        if res_m is None:
+            raise RuntimeError("audit produced no shard JSON files")
+        if res_m["returncode"] != 0:
             raise RuntimeError(f"audit merge failed (exit={res_m['returncode']})")
         print(f"[WAVE AUDIT] Completed {workers}-shard audit + merge in {time.perf_counter() - t0:.2f}s.")
     finally:
