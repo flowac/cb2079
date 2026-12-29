@@ -126,6 +126,7 @@ To make widebody overfenders, painted ducktails, and painted skirts recolor auto
 
 ### Mandatory Automated `±30 deg` Steer x `+10 cm` Bump Clearance Audit
 Before exporting any widebody kit, run an automated BVH minimum-distance check in `bpy` across all 6 worst-case front-wheel states `(steer in [-30°, 0°, +30°]) x (suspension_bump in [0 cm, +10 cm])` at the final widebody wheel track offset (`+42 mm`):
+- **Scope:** Per-kit authoring/export gate only. Every fitment change must ALSO pass the per-chassis Tier 1 regression sweep in `docs/TEST_MATRIX.md` (`{-35,-20,0,+20,+35} deg` steer x bump/droop, `>= 6 mm`).
 - **Target Gate:** Minimum signed/unsigned clearance `>= 10 mm` across all 6 states (MaiMai Touge Widebody `v3` achieves `14.5 mm` worst-case at `-30 deg / +10 cm` bump and `18.9 mm` straight at `+10 cm` bump).
 - **Mandatory Visual QA PNGs (`< 2 MB` each, inspected directly via `read_file`):**
   - Follow the 4-tier Numeric-First Fitment QA policy in [TEST_MATRIX.md](./TEST_MATRIX.md): run Tier 1 headless numeric BVH gates (0 images) + Tier 2 diff-only contact sheets on every edit, Tier 3 warm in-game numeric transform dumps (`<= 2 mm / <= 0.5 deg`) for fitment calibration, and reserve Tier 4 live screenshots strictly for shader/lighting/human sign-off.

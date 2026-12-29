@@ -22,7 +22,8 @@ This document defines the 4-tier verification pyramid for *Cyberpunk 2079* vehic
 ```powershell
 # 1. Parallel Blender build + 8-shard solve + 8-shard Tier 1 numeric audit (0 images)
 & .\tools\cp_lock.ps1 run -LockProfile blender_headless_cpu -Worktree "." -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 `
-  -Command @('C:\Program Files\Blender Foundation\Blender 4.2\4.2\python\bin\python.exe', 'tools\run_blender_parallel.py', '--tier1-only')
+  -Command @((Get-ChildItem 'C:\Program Files\Blender Foundation\Blender *\*\python\bin\python.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName, 'tools\run_blender_parallel.py', '--tier1-only')
+# (Never hardcode a Blender version path; resolve the newest bundled python.exe, matching run_blender_parallel.py's blender.exe glob.)
 
 # 2. Tier 1 Negative Self-Test (must exit non-zero naming SPLITTER_GROUND & HOVER_MOUNT)
 & .\tools\cp_lock.ps1 run -LockProfile blender_headless_cpu -Worktree "." -AcquireTimeoutSeconds 600 -MaxRunSeconds 300 `
@@ -38,6 +39,22 @@ This document defines the 4-tier verification pyramid for *Cyberpunk 2079* vehic
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\verify_2079.ps1 -RunNegativeCompileTest
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_live_tests.ps1 -SelfTest
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_targeted_tests.ps1 -DryRun -Files assets/car_mods/blender_scripts/audit_allcars_fitment.py,tools/build_car_mods_archive.ps1
+```
+
+### Inner-Loop 1-Car Audit Daemon (~0.5 s warm vs ~4-6 s cold Blender)
+
+Use during author<->verify iterations on a single chassis/part; always finish with the full 8-shard Tier 1 run above before PASS.
+
+```powershell
+# Start ONE background daemon inside a blender_headless_cpu lease (WaitMsBeforeAsync 500; auto-exits after --idle-ttl seconds idle)
+& .\tools\cp_lock.ps1 run -LockProfile blender_headless_cpu -Worktree "." -AcquireTimeoutSeconds 600 -MaxRunSeconds 1800 `
+  -Command @('blender.exe', '--background', '--python', 'tools\blender_fitment_daemon.py', '--', '--serve', '--idle-ttl', '300')
+
+# Then from any shell (Blender's bundled python.exe):
+python.exe tools\blender_fitment_daemon.py --send ping
+python.exe tools\blender_fitment_daemon.py --send audit --stems v_standard2_archer_hella__basic_01
+python.exe tools\blender_fitment_daemon.py --send solve --stems v_standard2_archer_hella__basic_01
+python.exe tools\blender_fitment_daemon.py --send shutdown
 ```
 
 ### Tier 3 Warm In-Game Transform Dump & Truth Calibration
