@@ -9759,6 +9759,13 @@ function Scenarios.build(name, helpers, params)
                         end
                     end
                     if not v:IsPlayerDriver() or (ctx.stepElapsed - ctx.data.mT) < 0.8 then return "wait" end
+                    if not ctx.data.normInit then
+                        ctx.data.normInit = true
+                        local curSlot = stateSys:GetSlotForRecord(v:GetRecordID())
+                        ctx.data.vehSlot = curSlot
+                        garageSys:SetTuneTireSidewall(v, curSlot, 0)
+                        garageSys:RepairFlatTiresOnVehicle(v)
+                    end
                     local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
                     if not ctx.data.heatSent then
                         ctx.data.heatSent = true
@@ -9830,20 +9837,24 @@ function Scenarios.build(name, helpers, params)
                         return "wait"
                     end
                     -- Align car 5.5m before strip facing directly through strip center (NO teleport across!)
+                    if pursuitSys:IsPlayerVehicleSpikeProof(v) then
+                        return "abort", string.format("Vehicle unexpectedly spike-proof before normal strip! slot=%d", ctx.data.vehSlot or -99)
+                    end
                     local c = pursuitSys:GetActiveSpikeStripCenter(0)
                     local vf = v:GetWorldForward()
                     local fLen = math.sqrt(vf.x^2 + vf.y^2)
                     local fx, fy = fLen > 0.001 and vf.x/fLen or 0, fLen > 0.001 and vf.y/fLen or 1
                     local yaw = math.deg(math.atan2(fy, fx)) - 90.0
-                    Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 5.5, c.y - fy * 5.5, c.z + 0.2, 1.0), EulerAngles.new(0, 0, yaw))
+                    Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 4.0, c.y - fy * 4.0, c.z + 0.2, 1.0), EulerAngles.new(0, 0, yaw))
                     v:TurnEngineOn(true)
                     ctx.data.normStripC = { x = c.x, y = c.y, z = c.z }
                     ctx.data.hitsBefore = pursuitSys:GetSpikeStripsHitCount()
                     ctx.data.poppedBefore = pursuitSys:GetBrokenTiresPoppedCount()
-                    return "done", string.format("Organic pursuit PASS (infr=%d cost=$%d); aligned 5.5m before live spike strip", pursuitSys:GetInfractionsCount(), pursuitSys:GetCostToState())
+                    return "done", string.format("Organic pursuit PASS (infr=%d cost=$%d slot=%d); aligned 4.0m before live spike strip", pursuitSys:GetInfractionsCount(), pursuitSys:GetCostToState(), ctx.data.vehSlot or -99)
                 end
             },
-            helpers.requestKeyPulseStep("rg_drive_physx_over_spikes_normal", "W", { holdMs = 3200 }),
+            helpers.waitDelayStep("wait_normal_strip_brake_clear", 0.4),
+            helpers.requestKeyPulseStep("rg_drive_physx_over_spikes_normal", "W", { holdMs = 3600 }),
             {
                 name = "assert_normal_physx_puncture_and_dismount",
                 timeoutSec = 10.0,
@@ -9862,7 +9873,7 @@ function Scenarios.build(name, helpers, params)
                             local d2 = math.sqrt((vp.x - sc.x)^2 + (vp.y - sc.y)^2)
                             local vel = v:GetLinearVelocity()
                             local spd = math.sqrt(vel.x^2 + vel.y^2)
-                            return "abort", string.format("PhysX W-drive over spike strip did NOT puncture normal tires! hits=%d popped=%d strips=%d dist=%.1fm spd=%.1f", hits, popped, pursuitSys:GetActiveSpikeStripCount(), d2, spd)
+                            return "abort", string.format("PhysX W-drive over spike strip did NOT puncture normal tires! hits=%d popped=%d flat=%s flatIdx=%d dbg=[%s] defl=%d proof=%s slot=%d strips=%d dist=%.1fm spd=%.1f", hits, popped, tostring(pursuitSys:DoesVehicleHaveFlatTire(v)), v:GetFlatTireIndex(), tostring(pursuitSys:GetLastTireToggleDebug()), pursuitSys:GetSpikeStripsDeflectedCount(), tostring(pursuitSys:IsPlayerVehicleSpikeProof(v)), ctx.data.vehSlot or -99, pursuitSys:GetActiveSpikeStripCount(), d2, spd)
                         end
                         ctx.data.poppedAfterNormal = popped
                         -- Clear active NCPD combat so physical [R] ECU guard allows tire swap out-of-combat
@@ -9886,18 +9897,24 @@ function Scenarios.build(name, helpers, params)
                 timeoutSec = 10.0,
                 fn = function(ctx, _)
                     local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
                     local v = ctx.data.veh
                     if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
                         if ctx.stepElapsed > 4.0 then return "abort", "Physical [R] failed to open ECU for knobby switch" end
                         return "wait"
                     end
+                    local repBefore = garageSys:GetTotalFlatTiresRepairedCount()
                     uiSys:InvokeEcuAction(1, 1, 0)
                     uiSys:InvokeEcuAction(29, 0, 3) -- Rock-Crawler Knobbies
+                    local repAfter = garageSys:GetTotalFlatTiresRepairedCount()
                     if not pursuitSys:IsPlayerVehicleSpikeProof(v) then
                         return "abort", "Vehicle not spike-proof after ECU Knobby switch!"
                     end
-                    return "done", "Equipped Rock-Crawler Knobbies via ECU action 29"
+                    if pursuitSys:DoesVehicleHaveFlatTire(v) or repAfter <= repBefore then
+                        return "abort", string.format("ECU tire install (action 29) did NOT clear flat tire natively in REDscript! flat=%s repBefore=%d repAfter=%d", tostring(pursuitSys:DoesVehicleHaveFlatTire(v)), repBefore, repAfter)
+                    end
+                    return "done", string.format("Equipped Rock-Crawler Knobbies via ECU action 29 (native REDscript repaired %d wheel(s))", repAfter - repBefore)
                 end
             },
             helpers.requestKeyPulseStep("rg_esc_close_knobby_ecu", "ESC"),
@@ -9910,10 +9927,6 @@ function Scenarios.build(name, helpers, params)
                     local v = ctx.data.veh
                     if not ctx.data.rmK then
                         ctx.data.rmK = true
-                        -- Fresh Knobby tires fitted via ECU: clear previous flat-tire flags from normal-tire puncture
-                        for wIdx = 0, 3 do
-                            pcall(function() v:ToggleBrokenTire(wIdx, false) end)
-                        end
                         v:TurnEngineOn(true)
                         garageSys:MountPlayerInVehicle(v)
                         ctx.data.rmKT = ctx.stepElapsed
@@ -9938,45 +9951,202 @@ function Scenarios.build(name, helpers, params)
                     local fLen = math.sqrt(vf.x^2 + vf.y^2)
                     local fx, fy = fLen > 0.001 and vf.x/fLen or 0, fLen > 0.001 and vf.y/fLen or 1
                     local yaw = math.deg(math.atan2(fy, fx)) - 90.0
-                    Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 5.5, c.y - fy * 5.5, c.z + 0.2, 1.0), EulerAngles.new(0, 0, yaw))
+                    Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 4.0, c.y - fy * 4.0, c.z + 0.2, 1.0), EulerAngles.new(0, 0, yaw))
                     v:TurnEngineOn(true)
                     ctx.data.knobbyStripC = { x = c.x, y = c.y, z = c.z }
                     ctx.data.deflBefore = pursuitSys:GetSpikeStripsDeflectedCount()
-                    return "done", "Remounted Knobby car & aligned 5.5m before reset live spike strip"
+                    return "done", "Remounted Knobby car & aligned 4.0m before reset live spike strip"
                 end
             },
-            helpers.requestKeyPulseStep("rg_drive_physx_over_spikes_knobby", "W", { holdMs = 3400 }),
+            helpers.requestKeyPulseStep("rg_drive_physx_over_spikes_knobby", "W", { holdMs = 3600 }),
             {
-                name = "assert_knobby_immunity_and_teleport_h10",
+                name = "assert_knobby_and_align_fullrepair_puncture",
                 timeoutSec = 15.0,
                 fn = function(ctx, _)
                     local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    local pl = Game.GetPlayer()
-                    if not ctx.data.kChecked then
-                        ctx.data.kChecked = true
-                        local defl = pursuitSys:GetSpikeStripsDeflectedCount()
-                        local pop = pursuitSys:GetBrokenTiresPoppedCount()
-                        if defl <= (ctx.data.deflBefore or 0) or pop > 0 then
-                            local v = ctx.data.veh
-                            local vp = v:GetWorldPosition()
-                            local sc = ctx.data.knobbyStripC or { x = 0, y = 0 }
-                            local d2 = math.sqrt((vp.x - sc.x)^2 + (vp.y - sc.y)^2)
-                            local vel = v:GetLinearVelocity()
-                            local spd = math.sqrt(vel.x^2 + vel.y^2)
-                            return "abort", string.format("Knobby PhysX drive failed spike immunity! defl=%d pop=%d strips=%d dist=%.1fm spd=%.1f proof=%s", defl, pop, pursuitSys:GetActiveSpikeStripCount(), d2, spd, tostring(pursuitSys:IsPlayerVehicleSpikeProof(v)))
+                    local v = ctx.data.veh
+                    local defl = pursuitSys:GetSpikeStripsDeflectedCount()
+                    local pop = pursuitSys:GetBrokenTiresPoppedCount()
+                    if defl <= (ctx.data.deflBefore or 0) or pop > 0 or pursuitSys:DoesVehicleHaveFlatTire(v) then
+                        local vp = v:GetWorldPosition()
+                        local sc = ctx.data.knobbyStripC or { x = 0, y = 0 }
+                        local d2 = math.sqrt((vp.x - sc.x)^2 + (vp.y - sc.y)^2)
+                        local vel = v:GetLinearVelocity()
+                        local spd = math.sqrt(vel.x^2 + vel.y^2)
+                        return "abort", string.format("Knobby PhysX drive failed spike immunity! defl=%d pop=%d flat=%s strips=%d dist=%.1fm spd=%.1f proof=%s", defl, pop, tostring(pursuitSys:DoesVehicleHaveFlatTire(v)), pursuitSys:GetActiveSpikeStripCount(), d2, spd, tostring(pursuitSys:IsPlayerVehicleSpikeProof(v)))
+                    end
+                    -- Switch back to stock sidewall (0) and re-align before live spike strip to test FullRepairVehicle flat-tire clearing
+                    local curSlot = ctx.data.vehSlot
+                    if curSlot == nil then
+                        local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                        curSlot = stateSys:GetSlotForRecord(v:GetRecordID())
+                    end
+                    garageSys:SetTuneTireSidewall(v, curSlot, 0)
+                    if pursuitSys:IsPlayerVehicleSpikeProof(v) then
+                        return "abort", string.format("Vehicle remained spike-proof after switching sidewall back to 0! slot=%d", curSlot)
+                    end
+                    pursuitSys:ResetActiveSpikeStripsForTest()
+                    local c = pursuitSys:GetActiveSpikeStripCenter(0)
+                    local vf = v:GetWorldForward()
+                    local fLen = math.sqrt(vf.x^2 + vf.y^2)
+                    local fx, fy = fLen > 0.001 and vf.x/fLen or 0, fLen > 0.001 and vf.y/fLen or 1
+                    local yaw = math.deg(math.atan2(fy, fx)) - 90.0
+                    Game.GetTeleportationFacility():Teleport(v, Vector4.new(c.x - fx * 4.0, c.y - fy * 4.0, c.z + 0.2, 1.0), EulerAngles.new(0, 0, yaw))
+                    v:TurnEngineOn(true)
+                    ctx.data.frStripC = { x = c.x, y = c.y, z = c.z }
+                    ctx.data.poppedBeforeFr = pursuitSys:GetBrokenTiresPoppedCount()
+                    return "done", "Knobby 100% PhysX spike immunity PASS; aligned 4.0m for FullRepairVehicle flat-tire test"
+                end
+            },
+            helpers.requestKeyPulseStep("rg_drive_physx_over_spikes_for_fullrepair", "W", { holdMs = 3600 }),
+            {
+                name = "assert_fullrepair_clears_flats_and_unmount",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.veh
+                    if not ctx.data.frDone then
+                        ctx.data.frDone = true
+                        local popNow = pursuitSys:GetBrokenTiresPoppedCount()
+                        if popNow <= (ctx.data.poppedBeforeFr or 0) then
+                            return "abort", string.format("Re-puncture over live spike strip did NOT puncture a tire before FullRepairVehicle! popBefore=%d popNow=%d", ctx.data.poppedBeforeFr or 0, popNow)
+                        end
+                        local repBefore = garageSys:GetTotalFlatTiresRepairedCount()
+                        local repOk = garageSys:FullRepairVehicle(v)
+                        local repAfter = garageSys:GetTotalFlatTiresRepairedCount()
+                        if not repOk or pursuitSys:DoesVehicleHaveFlatTire(v) or repAfter <= repBefore then
+                            return "abort", string.format("FullRepairVehicle failed to clear flat tires! repOk=%s flatAfter=%s repDelta=%d", tostring(repOk), tostring(pursuitSys:DoesVehicleHaveFlatTire(v)), repAfter - repBefore)
                         end
                         pursuitSys:ClearWantedLevelForTest()
-                        garageSys:UnmountPlayerFromVehicle(ctx.data.veh)
-                        garageSys:DespawnShowcaseVehicle(3)
+                        garageSys:UnmountPlayerFromVehicle(v)
+                        if not ctx.data.usedExisting then
+                            garageSys:DespawnShowcaseVehicle(3)
+                        end
                         ctx.data.veh = nil
-                        -- Teleport to H10 apartment desk facing computer monitor
-                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(-1382.20, 1270.59, 123.06, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
-                        ctx.data.h10T = ctx.stepElapsed
+                        ctx.data.frU = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.h10T) < 2.0 then return "wait" end
-                    return "done", "Knobby 100% PhysX spike immunity PASS; arrived at H10 apartment desk"
+                    if (ctx.stepElapsed - ctx.data.frU) < 1.0 then return "wait" end
+                    return "done", "FullRepairVehicle flat-tire clear PASS; unmounted for non-1..4 knobby spike-proof checks"
+                end
+            },
+            {
+                name = "verify_non_1_4_knobby_spikeproof_and_teleport_h10",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local lossSys = helpers.getSystem("Edgerunners2079LossAndPursuitSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.nkCases then
+                        local streetRec = nil
+                        for _, r in ipairs({
+                            "Vehicle.v_standard2_chevalier_thrax_poor",
+                            "Vehicle.v_sport2_quadra_type66_poor",
+                            "Vehicle.v_standard2_villefort_cortes_poor"
+                        }) do
+                            if TweakDB:GetRecord(TweakDBID.new(r)) ~= nil then streetRec = r; break end
+                        end
+                        if not streetRec then
+                            return "abort", "No non-player traffic TweakDB record found for street knobby check"
+                        end
+                        ctx.data.nkCases = {
+                            { label = "slot0_loaner", rec = "Vehicle.cb2079_loaner_maimai", expectSlot = 0, isStreet = false },
+                            { label = "slot15_javelina", rec = "Vehicle.v_sport2_quadra_type66_nomad_player", expectSlot = 15, isStreet = false },
+                            { label = "street_traffic", rec = streetRec, expectSlot = -1, isStreet = true }
+                        }
+                        ctx.data.nkIdx = 1
+                    end
+                    if ctx.data.nkH10T then
+                        if (ctx.stepElapsed - ctx.data.nkH10T) < 2.0 then return "wait" end
+                        return "done", "Non-1..4 Knobby spike-proof (Slot 0, Slot 15 Javelina, street slot<0 + Immortal safety) PASS; arrived at H10 desk"
+                    end
+                    local idx = ctx.data.nkIdx
+                    local cur = ctx.data.nkCases[idx]
+                    if not cur then
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(-1382.20, 1270.59, 123.06, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                        ctx.data.nkH10T = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if not cur.eid then
+                        if not exEntitySpawner or not exEntitySpawner.SpawnRecord then
+                            return "abort", "exEntitySpawner.SpawnRecord unavailable for " .. cur.label
+                        end
+                        local pp = pl:GetWorldPosition()
+                        local pf = pl:GetWorldForward()
+                        local xform = WorldTransform.new()
+                        WorldTransform.SetPosition(xform, Vector4.new(pp.x + pf.x * 7.0, pp.y + pf.y * 7.0, pp.z + 0.25, 1.0))
+                        WorldTransform.SetOrientation(xform, pl:GetWorldOrientation())
+                        local ok, eid = pcall(function() return exEntitySpawner.SpawnRecord(cur.rec, xform) end)
+                        if not ok or not eid then
+                            return "abort", "exEntitySpawner.SpawnRecord failed for " .. cur.label .. " (" .. tostring(cur.rec) .. ")"
+                        end
+                        cur.eid = eid
+                        return "wait"
+                    end
+                    local tv = Game.FindEntityByID(cur.eid)
+                    if not tv or not tv:IsAttached() then
+                        return "wait"
+                    end
+                    local gotSlot = stateSys:GetSlotForRecord(tv:GetRecordID())
+                    local function despawnCur()
+                        if exEntitySpawner and exEntitySpawner.Despawn then
+                            pcall(function() exEntitySpawner.Despawn(tv) end)
+                        end
+                    end
+                    if cur.isStreet then
+                        if gotSlot >= 0 then
+                            despawnCur()
+                            return "abort", string.format("Street traffic test vehicle %s mapped to slot %d (expected < 0)", tostring(cur.rec), gotSlot)
+                        end
+                        local clampBefore = lossSys:HasVehicleHpClamp(tv)
+                        if clampBefore then
+                            despawnCur()
+                            return "abort", "Fresh non-player street vehicle unexpectedly had Immortal HP clamp before test!"
+                        end
+                        garageSys:SetTuneTireSidewall(tv, gotSlot, 3)
+                        local proofOn = pursuitSys:IsPlayerVehicleSpikeProof(tv)
+                        local clampAfterSwap = lossSys:HasVehicleHpClamp(tv)
+                        garageSys:SetTuneTireSidewall(tv, gotSlot, 0)
+                        local proofOff = pursuitSys:IsPlayerVehicleSpikeProof(tv)
+                        -- Verify RepairFlatTiresOnVehicle clears a flat on an unclamped street car without adding Immortal
+                        local popOk, popRet = pcall(function() return tv:ToggleBrokenTire(0, true) end)
+                        local repBefore = garageSys:GetTotalFlatTiresRepairedCount()
+                        garageSys:FullRepairVehicle(tv)
+                        local repAfter = garageSys:GetTotalFlatTiresRepairedCount()
+                        local flatAfter = pursuitSys:DoesVehicleHaveFlatTire(tv)
+                        local clampAfterRepair = lossSys:HasVehicleHpClamp(tv)
+                        despawnCur()
+                        if not proofOn or proofOff then
+                            return "abort", string.format("Street car (slot=%d) knobby spike-proof mismatch: proofOn=%s proofOff=%s", gotSlot, tostring(proofOn), tostring(proofOff))
+                        end
+                        if clampAfterSwap or clampAfterRepair then
+                            return "abort", string.format("Unclamped street car gained Immortal HP clamp! afterSwap=%s afterRepair=%s", tostring(clampAfterSwap), tostring(clampAfterRepair))
+                        end
+                        if not popOk or not popRet or repAfter <= repBefore or flatAfter then
+                            return "abort", string.format("Street car FullRepairVehicle flat-tire check failed: popOk=%s popRet=%s repDelta=%d flatAfter=%s", tostring(popOk), tostring(popRet), repAfter - repBefore, tostring(flatAfter))
+                        end
+                    else
+                        if gotSlot ~= cur.expectSlot then
+                            despawnCur()
+                            return "abort", string.format("%s mapped to slot %d (expected %d)", cur.label, gotSlot, cur.expectSlot)
+                        end
+                        local origSw = stateSys:GetSlotTireSidewall(gotSlot)
+                        garageSys:SetTuneTireSidewall(tv, gotSlot, 3)
+                        local proofOn = pursuitSys:IsPlayerVehicleSpikeProof(tv)
+                        garageSys:SetTuneTireSidewall(tv, gotSlot, 0)
+                        local proofOff = pursuitSys:IsPlayerVehicleSpikeProof(tv)
+                        stateSys:SetSlotTireSidewall(gotSlot, origSw)
+                        despawnCur()
+                        if not proofOn or proofOff then
+                            return "abort", string.format("%s (slot=%d) knobby spike-proof mismatch: proofOn=%s proofOff=%s", cur.label, gotSlot, tostring(proofOn), tostring(proofOff))
+                        end
+                    end
+                    ctx.data.nkIdx = idx + 1
+                    return "wait"
                 end
             },
             helpers.waitGameplayReadyStep("wait_h10_stream_ready", 0.8),

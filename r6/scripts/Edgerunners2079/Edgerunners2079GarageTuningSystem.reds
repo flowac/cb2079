@@ -872,6 +872,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     private let m_streetTuneRev: Int32;
     private let m_appSwapVehicle: wref<VehicleObject>;
     private let m_appSwapGuardUntilSim: Float;
+    private let m_totalFlatTiresRepaired: Int32;
 
     // 60 Hz free-spinning flywheel spinner state (with cached component refs & reusable callback; supports 4w & 6w)
     private let m_spinnerVehicle: wref<VehicleObject>;
@@ -1633,6 +1634,62 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return ok;
     }
 
+    public func GetTotalFlatTiresRepairedCount() -> Int32 {
+        return this.m_totalFlatTiresRepaired;
+    }
+
+    public func RepairFlatTiresOnVehicle(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return false;
+        }
+        let wheeled: ref<WheeledObject> = veh as WheeledObject;
+        if !IsDefined(wheeled) {
+            return false;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let vehId: EntityID = veh.GetEntityID();
+        let gms: ref<GodModeSystem> = GameInstance.GetGodModeSystem(gi);
+        let hadClampImm: Bool = false;
+        if IsDefined(gms) {
+            let sources: array<CName> = gms.GetGodModeSources(vehId, gameGodModeType.Immortal);
+            if ArrayContains(sources, n"cb2079_hp_clamp") {
+                hadClampImm = true;
+                gms.RemoveGodMode(vehId, gameGodModeType.Immortal, n"cb2079_hp_clamp");
+            }
+        }
+        let repairedCount: Int32 = 0;
+        let wIdx: Uint32 = 0u;
+        while wIdx < 4u {
+            if wheeled.ToggleBrokenTire(wIdx, false) {
+                repairedCount += 1;
+            }
+            wIdx += 1u;
+        }
+        let drain: Int32 = 0;
+        while drain < 4 {
+            let rem: Int32 = wheeled.GetFlatTireIndex();
+            if rem < 0 || rem > 7 {
+                break;
+            }
+            if wheeled.ToggleBrokenTire(Cast<Uint32>(rem), false) {
+                repairedCount += 1;
+            }
+            let nextRem: Int32 = wheeled.GetFlatTireIndex();
+            if nextRem == rem {
+                break;
+            }
+            drain += 1;
+        }
+        if hadClampImm && IsDefined(gms) {
+            gms.AddGodMode(vehId, gameGodModeType.Immortal, n"cb2079_hp_clamp");
+        }
+        if repairedCount > 0 {
+            this.m_totalFlatTiresRepaired += repairedCount;
+            return true;
+        }
+        return false;
+    }
+
     public func FullRepairVehicle(veh: ref<VehicleObject>) -> Bool {
         if !IsDefined(veh) || !veh.IsAttached() {
             return false;
@@ -1640,6 +1697,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let gi: GameInstance = this.GetGameInstance();
         veh.DestructionResetGrid();
         veh.DestructionResetGlass();
+        this.RepairFlatTiresOnVehicle(veh);
         let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
         if IsDefined(sps) {
             sps.RequestSettingStatPoolMaxValue(Cast<StatsObjectID>(veh.GetEntityID()), gamedataStatPoolType.Health, veh);
@@ -2787,6 +2845,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 this.InvalidateSpinnerComponentCache();
             }
             this.ApplyDualStanceForVehicle(liveVeh, slot);
+            this.RepairFlatTiresOnVehicle(liveVeh);
         }
         if slot >= 1 && slot <= 4 {
             let curTier: Int32 = stateSys.GetSlotTier(slot);
@@ -2818,6 +2877,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 this.InvalidateSpinnerComponentCache();
             }
             this.ApplyDualStanceForVehicle(liveVeh, slot);
+            this.RepairFlatTiresOnVehicle(liveVeh);
         }
         if slot >= 1 && slot <= 4 {
             let curTier: Int32 = stateSys.GetSlotTier(slot);
@@ -2857,6 +2917,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 this.StopSpinnerTickLoop();
             }
             this.ApplyDualStanceForVehicle(liveVeh, slot);
+            this.RepairFlatTiresOnVehicle(liveVeh);
         }
         let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
         if IsDefined(hudSys) {
@@ -3837,7 +3898,11 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func SetTuneWheelSize(veh: ref<VehicleObject>, slot: Int32, wheelSize: Int32) -> Bool {
         if slot >= 0 && slot <= 63 {
-            return this.SetSlotWheelSizePreset(slot, wheelSize);
+            let ok: Bool = this.SetSlotWheelSizePreset(slot, wheelSize);
+            if ok && IsDefined(veh) && !Equals(veh, this.ResolveLiveVehicleForSlot(slot)) {
+                this.RepairFlatTiresOnVehicle(veh);
+            }
+            return ok;
         }
         if !IsDefined(veh) { return false; }
         let clamped: Int32 = Clamp(wheelSize, 0, 2);
@@ -3852,12 +3917,17 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             }
         }
         this.ApplyDualStanceForVehicle(veh, -1);
+        this.RepairFlatTiresOnVehicle(veh);
         return true;
     }
 
     public func SetTuneRimStyle(veh: ref<VehicleObject>, slot: Int32, rimStyle: Int32) -> Bool {
         if slot >= 0 && slot <= 63 {
-            return this.SetSlotRimStyle(slot, rimStyle);
+            let ok: Bool = this.SetSlotRimStyle(slot, rimStyle);
+            if ok && IsDefined(veh) && !Equals(veh, this.ResolveLiveVehicleForSlot(slot)) {
+                this.RepairFlatTiresOnVehicle(veh);
+            }
+            return ok;
         }
         if !IsDefined(veh) { return false; }
         let clamped: Int32 = Clamp(rimStyle, 0, 8);
@@ -3878,6 +3948,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             }
         }
         this.ApplyDualStanceForVehicle(veh, -1);
+        this.RepairFlatTiresOnVehicle(veh);
         return true;
     }
 
@@ -3892,7 +3963,11 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func SetTuneTireSidewall(veh: ref<VehicleObject>, slot: Int32, sidewall: Int32) -> Bool {
         if slot >= 0 && slot <= 63 {
-            return this.SetSlotTireSidewallPreset(slot, sidewall);
+            let ok: Bool = this.SetSlotTireSidewallPreset(slot, sidewall);
+            if ok && IsDefined(veh) && !Equals(veh, this.ResolveLiveVehicleForSlot(slot)) {
+                this.RepairFlatTiresOnVehicle(veh);
+            }
+            return ok;
         }
         if !IsDefined(veh) { return false; }
         let clamped: Int32 = Clamp(sidewall, 0, 3);
@@ -3910,6 +3985,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             }
         }
         this.ApplyDualStanceForVehicle(veh, -1);
+        this.RepairFlatTiresOnVehicle(veh);
         return true;
     }
 

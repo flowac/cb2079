@@ -339,16 +339,17 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         if !IsDefined(veh) {
             return false;
         }
-        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) {
-            return false;
-        }
         let recId: TweakDBID = veh.GetRecordID();
-        if stateSys.GetPhysicsRadiusClassFromRecord(recId) == 3 {
-            return true;
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        let slot: Int32 = -1;
+        if IsDefined(stateSys) {
+            if stateSys.GetPhysicsRadiusClassFromRecord(recId) == 3 {
+                return true;
+            }
+            slot = stateSys.GetSlotForRecord(recId);
         }
-        let slot: Int32 = stateSys.GetSlotForRecord(recId);
-        if slot >= 1 && slot <= 4 && stateSys.GetSlotTireSidewall(slot) == 3 {
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+        if IsDefined(garageSys) && garageSys.GetTuneTireSidewall(veh, slot) == 3 {
             return true;
         }
         return false;
