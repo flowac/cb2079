@@ -43,7 +43,8 @@ Scenarios.catalog = {
     "rg_cyberware_hop_reflex_cam_hp_coinstall",
     "probe_visual_fitment_audit",
     "probe_fitment_xform_api_check",
-    "probe_fitment_transform_dump"
+    "probe_fitment_transform_dump",
+    "probe_spinner_lineup_maimai_type66"
 }
 
 Scenarios.isDestructive = {
@@ -85,7 +86,8 @@ Scenarios.isDestructive = {
     rg_cyberware_hop_reflex_cam_hp_coinstall = true,
     probe_visual_fitment_audit = true,
     probe_fitment_xform_api_check = true,
-    probe_fitment_transform_dump = true
+    probe_fitment_transform_dump = true,
+    probe_spinner_lineup_maimai_type66 = true
 }
 
 Scenarios.metadata = {
@@ -126,7 +128,8 @@ Scenarios.metadata = {
     rg_cyberware_hop_reflex_cam_hp_coinstall = { desc = "Real-gameplay: real equipped Sandevistan/Kerenzikov spike reflex & barrier hop, real mouse-move chase-cam grace window, real firearm HP clamp & melee-only OFF, and multi-mod co-install health" },
     probe_visual_fitment_audit = { desc = "Focused visual fitment audit: beater spinners/decals/zPreview, TIER-1o guardrail & CLK overlays, Type-66 fastback stacked wing, Panam pickup & Judy van hero wraps, 6w Alvarado spinners, and NoHood trunk-ECU laptop" },
     probe_fitment_xform_api_check = { desc = "Tier 3 Step 3a: 1-feature Patch 2.51 CET 1.39 transform/slot/raycast API feasibility probe on 1 settled vehicle (zero screenshots)" },
-    probe_fitment_transform_dump = { desc = "Tier 3 Step 3b: Warm numeric transform dump across 8 representative chassis (wheel hubs, resting ride height, attached custom parts, zero screenshots)" }
+    probe_fitment_transform_dump = { desc = "Tier 3 Step 3b: Warm numeric transform dump across 8 representative chassis (wheel hubs, resting ride height, attached custom parts, zero screenshots)" },
+    probe_spinner_lineup_maimai_type66 = { desc = "Focused early-2000s spinner lineup probe on MaiMai (Slot 1) and Type-66 Javelina (Slot 15): real ECU Tab 1 action 41 across moderate & fat styles, 4-corner binding, 60Hz flywheel rad advance, and zoomed daylight close-up screenshots" }
 }
 
 local function assertTrue(cond, msg)
@@ -11213,6 +11216,345 @@ function Scenarios.build(name, helpers, params)
                 for _ in pairs(ctx.data.fitmentDump.chassis) do cnt = cnt + 1 end
                 if cnt < 8 then return "abort", "Expected >= 8 dumped chassis, got " .. tostring(cnt) end
                 return "done", string.format("Tier 3 numeric transform dump complete: %d chassis (0 screenshots)", cnt)
+            end
+        })
+        return steps
+    end
+
+    if name == "probe_spinner_lineup_maimai_type66" then
+        local function applyAndVerifySpinnerViaEcu(steps, tag, vehKey, slotNum, styleIdx, compId, prevCompId, captureEcuShot, wheelShot)
+            table.insert(steps, {
+                name = "ecu_select_" .. tag,
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data[vehKey]
+                    if not uiSys or not garageSys or not v or not v:IsAttached() then
+                        return "abort", "Missing systems or attached vehicle for " .. tag
+                    end
+                    local stKey = "sp_ecu_" .. tag
+                    local st = ctx.data[stKey]
+                    if not st then
+                        st = { opened = false, acted = false }
+                        ctx.data[stKey] = st
+                        if uiSys:IsEcuLaptopOpen() then uiSys:CloseEcuLaptop() end
+                        st.openRet = uiSys:OpenEcuLaptopForVehicle(v)
+                        st.opened = true
+                        return "wait"
+                    end
+                    if not uiSys:IsEcuLaptopOpen() or not uiSys:HasActiveEcuController() then
+                        if ctx.stepElapsed > 6.0 then
+                            return "abort", string.format("ECU failed to mount for %s (openRet=%s isOpen=%s hasCtrl=%s)",
+                                tag, tostring(st.openRet), tostring(uiSys:IsEcuLaptopOpen()), tostring(uiSys:HasActiveEcuController()))
+                        end
+                        return "wait"
+                    end
+                    if not st.acted then
+                        if not uiSys:IsEcuRootVisible() or uiSys:GetEcuRootOpacity() < 0.95 then
+                            return "abort", string.format("ECU root not visible for %s (vis=%s op=%.2f)",
+                                tag, tostring(uiSys:IsEcuRootVisible()), uiSys:GetEcuRootOpacity())
+                        end
+                        uiSys:InvokeEcuAction(1, 1, 0) -- Tab 1 STANCE & WHEELS
+                        uiSys:InvokeEcuAction(41, slotNum, styleIdx) -- Real ECU action 41 SetSpinnerStyle
+                        st.acted = true
+                        st.actT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - st.actT) < 0.45 then
+                        return "wait"
+                    end
+                    return "done", string.format("ECU Tab 1 action 41 applied style=%d (comp=%d) on %s", styleIdx, compId, tag)
+                end
+            })
+            if captureEcuShot then
+                table.insert(steps, helpers.requestScreenshotStep(name, captureEcuShot, { requireCapture = true }))
+            end
+            table.insert(steps, {
+                name = "close_ecu_and_verify_" .. tag,
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data[vehKey]
+                    if not uiSys or not garageSys or not v or not v:IsAttached() then
+                        return "abort", "Missing systems or vehicle during verify " .. tag
+                    end
+                    local stKey = "sp_ver_" .. tag
+                    local st = ctx.data[stKey]
+                    if not st then
+                        if uiSys:IsEcuLaptopOpen() then uiSys:CloseEcuLaptop() end
+                        st = { startT = ctx.stepElapsed, rad0 = garageSys:GetSpinnerCumulativeRad() }
+                        ctx.data[stKey] = st
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - st.startT) < 0.85 then
+                        return "wait"
+                    end
+                    local flComp = v:FindComponentByName(CName.new("cb2079_spinner_" .. tostring(compId) .. "_std_fl"))
+                    if not flComp or not flComp:IsEnabled() then
+                        return "abort", string.format("Expected cb2079_spinner_%d_std_fl IsEnabled=true on %s", compId, tag)
+                    end
+                    if prevCompId then
+                        local prevComp = v:FindComponentByName(CName.new("cb2079_spinner_" .. tostring(prevCompId) .. "_std_fl"))
+                        if prevComp and prevComp:IsEnabled() then
+                            return "abort", string.format("Previous spinner cb2079_spinner_%d_std_fl still enabled on %s", prevCompId, tag)
+                        end
+                    end
+                    local bound = garageSys:GetBoundSpinnerCount()
+                    if bound ~= 4 then
+                        return "abort", string.format("Expected GetBoundSpinnerCount()==4 on %s, got %d", tag, bound)
+                    end
+                    local rad1 = garageSys:GetSpinnerCumulativeRad()
+                    local dRad = rad1 - st.rad0
+                    if dRad < 0.5 then
+                        return "abort", string.format("Expected advancing GetSpinnerCumulativeRad() on %s, delta=%.3f (rad0=%.2f rad1=%.2f)", tag, dRad, st.rad0, rad1)
+                    end
+                    return "done", string.format("%s PASS: comp_%d=ON bound=%d dRad=+%.2f omega=%.2f", tag, compId, bound, dRad, garageSys:GetSpinnerOmega())
+                end
+            })
+            table.insert(steps, helpers.requestScreenshotStep(name, wheelShot, { requireCapture = true }))
+        end
+
+        local steps = {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "prepare_spinner_lineup_stage",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.spPrep then
+                        ctx.data.spPrep = true
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:ResetSlotCustomFacts(15)
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:SetShowcaseTime(13, 30)
+                        ctx.data.spPrepT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.spPrepT) < 0.8 then return "wait" end
+                    local pp = pl:GetWorldPosition()
+                    ctx.data.spStagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
+                    ctx.data.spStageYaw = pl:GetWorldYaw()
+                    return "done", "Daylight showcase stage ready for MaiMai & Type-66 Javelina spinner lineup"
+                end
+            },
+            -- Part A: Slot 1 MaiMai (0.66x compact)
+            {
+                name = "spawn_maimai",
+                timeoutSec = 22.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    if not ctx.data.mmSpawned then
+                        ctx.data.mmSpawned = true
+                        if not garageSys:SpawnBeaterForShowcase(1) then
+                            return "abort", "SpawnBeaterForShowcase(1) failed"
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.mmRetried and ctx.stepElapsed >= 7.0 then
+                        ctx.data.mmRetried = true
+                        garageSys:SpawnBeaterForShowcase(1)
+                    end
+                    local cand = garageSys:ResolveLiveVehicleForSlot(1)
+                    if not cand or not cand:IsAttached() then
+                        local la = garageSys:GetLastAttachedVehicle()
+                        if la and la:IsAttached() and stateSys:GetSlotForRecord(la:GetRecordID()) == 1 then
+                            cand = la
+                        end
+                    end
+                    if cand and cand:IsAttached() then
+                        ctx.data.mmVeh = cand
+                        return "done", "Slot 1 MaiMai attached"
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "park_ai_maimai",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.mmVeh
+                    if not pl or not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    if not ctx.data.mmParkTp then
+                        ctx.data.mmParkTp = true
+                        local vPos = v:GetWorldPosition()
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vPos.x + 3.2, vPos.y, vPos.z + 0.3, 1.0), EulerAngles.new(0.0, 0.0, ctx.data.spStageYaw or 0.0))
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(15.0)
+                        return "wait"
+                    end
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    if ctx.stepElapsed >= 1.0 then
+                        return "done", "Slot 1 MaiMai summon AI parked cleanly (1.0s settle at 3.2m)"
+                    end
+                    return "wait"
+                end
+            },
+            {
+                name = "return_stage_maimai",
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.mmVeh
+                    if not pl or not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    Game.GetTeleportationFacility():Teleport(pl, ctx.data.spStagePos, EulerAngles.new(0.0, 0.0, ctx.data.spStageYaw or 0.0))
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    return "done", "Player returned to stage for MaiMai"
+                end
+            },
+            helpers.waitDelayStep("wait_maimai_return", 0.3),
+            {
+                name = "pose_maimai_closeup",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.mmVeh
+                    if not garageSys or not pl or not v or not v:IsAttached() then return "abort", "Missing MaiMai" end
+                    if not ctx.data.mmPosed then
+                        ctx.data.mmPosed = true
+                        if not garageSys:StageShowcaseVehicle(v, 1, 5, 4.5, 122.0) then
+                            return "abort", "StageShowcaseVehicle failed for MaiMai"
+                        end
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 1.2 then return "wait" end
+                    local d = Vector4.Distance(pl:GetWorldPosition(), v:GetWorldPosition())
+                    if d > 8.5 and not ctx.data.mmReposed then
+                        ctx.data.mmReposed = true
+                        garageSys:StageShowcaseVehicle(v, 1, 5, 4.5, 122.0)
+                        return "wait"
+                    end
+                    if ctx.data.mmReposed and ctx.stepElapsed < 2.2 then return "wait" end
+                    d = Vector4.Distance(pl:GetWorldPosition(), v:GetWorldPosition())
+                    if d > 8.5 then
+                        return "abort", string.format("MaiMai drifted from showcase stage (dist=%.2fm > 8.5m)", d)
+                    end
+                    local vc = v:GetVehicleComponent()
+                    if not vc then return "abort", "Missing VehicleComponent on MaiMai" end
+                    for s = 1, 6 do
+                        if not vc:Cb2079HasSpinnerStyle(s) then
+                            return "abort", "MaiMai missing spinner style " .. tostring(s)
+                        end
+                    end
+                    return "done", string.format("MaiMai posed in frame (dist=%.2fm) with 6/6 spinner styles present", d)
+                end
+            }
+        }
+
+        applyAndVerifySpinnerViaEcu(steps, "maimai_firestar", "mmVeh", 1, 3, 9, nil, "spinner_01_maimai_ecu_tab1", "spinner_02_maimai_firestar_closeup")
+        applyAndVerifySpinnerViaEcu(steps, "maimai_bellagio", "mmVeh", 1, 6, 12, 9, nil, "spinner_03_maimai_bellagio_closeup")
+
+        -- Part B: Slot 15 Type-66 Javelina (1.18x muscle, spawned directly via exEntitySpawner so zero summon-AI drift!)
+        table.insert(steps, {
+            name = "despawn_maimai_and_spawn_javelina",
+            timeoutSec = 18.0,
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                local pl = Game.GetPlayer()
+                if not garageSys or not stateSys or not pl then return "abort", "Missing systems" end
+                if not ctx.data.javSpawned then
+                    ctx.data.javSpawned = true
+                    garageSys:DespawnShowcaseVehicle(1)
+                    ctx.data.mmVeh = nil
+                    if ctx.data.spStagePos then
+                        Game.GetTeleportationFacility():Teleport(pl, ctx.data.spStagePos, EulerAngles.new(0.0, 0.0, ctx.data.spStageYaw or 0.0))
+                    end
+                    local pp = pl:GetWorldPosition()
+                    local pf = pl:GetWorldForward()
+                    local xf = WorldTransform.new()
+                    WorldTransform.SetPosition(xf, Vector4.new(pp.x + pf.x * 5.2, pp.y + pf.y * 5.2, pp.z + 0.25, 1.0))
+                    WorldTransform.SetOrientation(xf, pl:GetWorldOrientation())
+                    if not exEntitySpawner or not exEntitySpawner.SpawnRecord then
+                        return "abort", "exEntitySpawner.SpawnRecord unavailable"
+                    end
+                    local ok, eid = pcall(function() return exEntitySpawner.SpawnRecord("Vehicle.v_sport2_quadra_type66_nomad_player", xf) end)
+                    if not ok or not eid then
+                        return "abort", "Failed spawning Type-66 Javelina via exEntitySpawner"
+                    end
+                    ctx.data.javEid = eid
+                    return "wait"
+                end
+                local v = Game.FindEntityByID(ctx.data.javEid)
+                if v and v:IsAttached() then
+                    ctx.data.javVeh = v
+                    garageSys:SetEcuTargetVehicle(v)
+                    return "done", "Slot 15 Type-66 Javelina attached (direct spawn, zero summon AI)"
+                end
+                return "wait"
+            end
+        })
+        table.insert(steps, {
+            name = "pose_javelina_closeup",
+            timeoutSec = 8.0,
+            fn = function(ctx, _)
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local pl = Game.GetPlayer()
+                local v = ctx.data.javVeh
+                if not garageSys or not pl or not v or not v:IsAttached() then return "abort", "Missing Javelina" end
+                if not ctx.data.javPosed then
+                    ctx.data.javPosed = true
+                    if not garageSys:StageShowcaseVehicle(v, 15, -1, 5.0, 122.0) then
+                        return "abort", "StageShowcaseVehicle failed for Javelina"
+                    end
+                    garageSys:SetEcuTargetVehicle(v)
+                    return "wait"
+                end
+                if ctx.stepElapsed < 1.2 then return "wait" end
+                local pp = pl:GetWorldPosition()
+                local pf = pl:GetWorldForward()
+                local vp = v:GetWorldPosition()
+                local d = Vector4.Distance(pp, vp)
+                local dx, dy = vp.x - pp.x, vp.y - pp.y
+                local dotFwd = (dx * pf.x + dy * pf.y) / math.max(0.01, math.sqrt(dx * dx + dy * dy))
+                if d > 8.5 or dotFwd < 0.65 then
+                    return "abort", string.format("Type-66 Javelina out of camera view (dist=%.2fm dotFwd=%.2f)", d, dotFwd)
+                end
+                local vc = v:GetVehicleComponent()
+                if not vc or not vc:Cb2079HasSpinnerComponents() then
+                    return "abort", "Type-66 Javelina missing spinner components!"
+                end
+                for s = 1, 6 do
+                    if not vc:Cb2079HasSpinnerStyle(s) then
+                        return "abort", "Type-66 Javelina missing spinner style " .. tostring(s)
+                    end
+                end
+                return "done", string.format("Type-66 Javelina posed in frame (dist=%.2fm dotFwd=%.2f) with 6/6 spinner styles present", d, dotFwd)
+            end
+        })
+
+        applyAndVerifySpinnerViaEcu(steps, "javelina_davin", "javVeh", 15, 4, 10, nil, "spinner_04_javelina_ecu_tab1", "spinner_05_javelina_davin_closeup")
+        applyAndVerifySpinnerViaEcu(steps, "javelina_chopper", "javVeh", 15, 5, 11, 10, nil, "spinner_06_javelina_chopper_closeup")
+
+        table.insert(steps, {
+            name = "cleanup_spinner_lineup_probe",
+            fn = function(ctx, _)
+                local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                if uiSys and uiSys:IsEcuLaptopOpen() then uiSys:CloseEcuLaptop() end
+                if garageSys then
+                    garageSys:DespawnShowcaseVehicle(1)
+                end
+                if ctx.data.javVeh and exEntitySpawner and exEntitySpawner.Despawn then
+                    pcall(function() exEntitySpawner.Despawn(ctx.data.javVeh) end)
+                end
+                if stateSys then
+                    stateSys:ResetSlotCustomFacts(1)
+                    stateSys:ResetSlotCustomFacts(15)
+                end
+                ctx.data.mmVeh = nil
+                ctx.data.javVeh = nil
+                return "done", "Cleaned up probe_spinner_lineup_maimai_type66"
             end
         })
         return steps

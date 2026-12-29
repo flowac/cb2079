@@ -77,7 +77,14 @@ All 4 beaters, 4 reusable wheels, and the toggleable engine-bay ECU laptop prop 
   - `base\vehicles\cb2079\props\cb2079_ecu_laptop.mesh` (`assets/car_mods/blender_scripts/build_ecu_laptop.py`, QA: `assets/car_mods/samples/ecu_laptop_render.png`)
 - **Reusable Wheel & Two-Piece Spinner Pack** (`build_wheels_pack.py` & `build_spinner_wheels.py`, QA: `wheels_pack_render.png`, `spinner_wheels_render.png`, `spinner_fitment_check.png`):
   - One-piece rims: `wheel_01_te37.mesh`, `wheel_02_mesh.mesh`, `wheel_03_tuner10.mesh`, `wheel_04_turbofan.mesh`
-  - Two-piece free-spinning rims (`cb2079_spinner_{fl,fr,bl,br}` on `brake_*` slots, `0.002 mm` concentricity): `wheel_05_dub_{barrel,spinner}.mesh`, `wheel_06_cyber_{barrel,spinner}.mesh`
+  - Two-piece free-spinning rims (`cb2079_spinner_{5,6,9,10,11,12}_std_{fl,fr,bl,br}` on `brake_*` slots, `0.002 mm` concentricity, 6 early-2000s sleek/moderate/fat styles):
+    - Barrels: `wheel_05_dub_barrel.mesh`, `wheel_06_cyber_barrel.mesh`
+    - Style 1 (`5`, Sleek): `wheel_05_dub_spinner.mesh` (**DUB CHROME**, 5-blade asymmetrical chrome turbine, `17.5 mm` tip chord)
+    - Style 2 (`6`, Sleek): `wheel_06_cyber_spinner.mesh` (**CYBER TRI-BLADE**, 3-blade titanium/carbon + magenta ring, `19.4 mm` tip chord)
+    - Style 3 (`9`, Moderate): `wheel_09_firestar_spinner.mesh` (**LEXANI FIRESTAR**, sculpted 5-star chrome + gloss-black diamond reliefs, `46 -> 40 mm` chord)
+    - Style 4 (`10`, Moderate-Heavy): `wheel_10_davin_rev_spinner.mesh` (**DAVIN REVOLUTION**, 6-spoke planetary chrome + carbon inlay channels, `48 -> 43 mm` chord)
+    - Style 5 (`11`, Fat): `wheel_11_chopper_spinner.mesh` (**DUB CHOPPER**, fat 3-blade pitched heavy chrome propeller + gunmetal vent pockets, `88 -> 114 mm` chord)
+    - Style 6 (`12`, Fat): `wheel_12_bellagio_spinner.mesh` (**DUB BELLAGIO**, fat 5-spoke wide-paddle chrome slab + oversized `R=0.096` center dish, `84 -> 79 mm` chord)
 - **Reusable Tire Sidewall & Off-Road Knobby Pack** (`build_tire_sidewalls_pack.py`, QA: `tire_sidewalls_pack_render.png`):
   - 3 custom profiles + 3 matched low-poly shadow cylinders (anchored to exact `0.267 m` Quartz bead, `cb2079_tsw_{thin,thick,knob}_{fl,fr,bl,br}` & `cb2079_tswsh_*` across all 24 `.app`s): `tire_01_ultrathin{,_shadow}.mesh` (`0.88x`), `tire_02_thick{,_shadow}.mesh` (`1.10x`), `tire_03_knobby{,_shadow}.mesh` (`1.24x` with 28-pitch 3D mud lugs & sidewall biters).
 - **Slot 1 — Makigai MaiMai P126** (`build_maimai_kits.py`, QA: `maimai_touge_widebody_{turnaround,clearance}.png`, worst steer/bump clearance `14.5 mm`):

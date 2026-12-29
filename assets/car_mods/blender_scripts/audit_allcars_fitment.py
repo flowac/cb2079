@@ -1166,7 +1166,12 @@ def main():
     script_sig = _sha256_file(os.path.abspath(__file__))
 
     wheel_glbs = {}
-    for wn in ["wheel_05_dub_barrel", "wheel_05_dub_spinner", "wheel_06_cyber_spinner", "tire_01_ultrathin", "tire_02_thick", "tire_03_knobby"]:
+    for wn in [
+        "wheel_05_dub_barrel", "wheel_05_dub_spinner", "wheel_06_cyber_spinner",
+        "wheel_09_firestar_spinner", "wheel_10_davin_rev_spinner",
+        "wheel_11_chopper_spinner", "wheel_12_bellagio_spinner",
+        "tire_01_ultrathin", "tire_02_thick", "tire_03_knobby",
+    ]:
         gp = os.path.join(CUSTOM_GLB_DIR, wn + ".glb")
         if os.path.exists(gp):
             assert_gltf_vertex_budget(gp, 58000)
@@ -1351,9 +1356,21 @@ def main():
                 failures.append(f"BUDGET_OVER_230: {stem} totalComps={info['totalComps']} > 230")
             if info.get("ghost6wSpinners", 0) > 0:
                 failures.append(f"PACKED_GHOST_SPINNER: {stem} has {info['ghost6wSpinners']} ghost _b spinners")
+        beater_stem_map = {
+            "maimai": "v_standard2_makigai_maimai_01_basic_01",
+            "galena": "v_standard2_thorton_galena_01__basic_01",
+            "hella": "v_standard2_archer_hella__basic_01",
+            "hozuki": "v_standard2_mizutani_hozuki__basic_01",
+        }
+        allcars_aud = packed_audit.get("allCars", {})
         for bname, binfo in packed_audit.get("beaters", {}).items():
             if binfo["maxComps"] > 230:
                 failures.append(f"BEATER_BUDGET_OVER_230: {bname} maxComps={binfo['maxComps']} > 230")
+            bst = beater_stem_map.get(bname)
+            if bst and bst in allcars_aud:
+                comb = int(binfo["maxComps"]) + int(allcars_aud[bst]["patchComps"])
+                if comb > 230:
+                    failures.append(f"BEATER_COMBINED_OVER_230: {bname} app={binfo['maxComps']} + patch={allcars_aud[bst]['patchComps']} = {comb} > 230")
             if binfo.get("maxSpinnerAxialMismatchMm", 0.0) > 0.5:
                 failures.append(f"BEATER_SPINNER_GAP: {bname} axial mismatch={binfo['maxSpinnerAxialMismatchMm']:.2f}mm > 0.5mm")
     else:

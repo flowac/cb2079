@@ -211,6 +211,10 @@ try {
         @{ Name = "wheel_05_dub_spinner";                    Tpl = $TplWheel;      OutDir = $StageWheels },
         @{ Name = "wheel_06_cyber_barrel";                   Tpl = $TplWheel;      OutDir = $StageWheels },
         @{ Name = "wheel_06_cyber_spinner";                  Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_09_firestar_spinner";               Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_10_davin_rev_spinner";              Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_11_chopper_spinner";                Tpl = $TplWheel;      OutDir = $StageWheels },
+        @{ Name = "wheel_12_bellagio_spinner";               Tpl = $TplWheel;      OutDir = $StageWheels },
         @{ Name = "cb2079_maimai_spoiler_02_gt_wing";        Tpl = $TplStaticPart; OutDir = $StageMaiMai },
         @{ Name = "cb2079_maimai_spoiler_01_ducktail";       Tpl = $TplStaticPart; OutDir = $StageMaiMai },
         @{ Name = "cb2079_maimai_aero_02_touge_widebody";    Tpl = $TplStaticPart; OutDir = $StageMaiMai },
@@ -890,6 +894,10 @@ resource:
       - base\vehicles\cb2079\wheels\wheel_05_dub_spinner.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_barrel.mesh
       - base\vehicles\cb2079\wheels\wheel_06_cyber_spinner.mesh
+      - base\vehicles\cb2079\wheels\wheel_09_firestar_spinner.mesh
+      - base\vehicles\cb2079\wheels\wheel_10_davin_rev_spinner.mesh
+      - base\vehicles\cb2079\wheels\wheel_11_chopper_spinner.mesh
+      - base\vehicles\cb2079\wheels\wheel_12_bellagio_spinner.mesh
       - base\vehicles\cb2079\wheels\wheel_07_steelie.mesh
       - base\vehicles\cb2079\wheels\wheel_07_steelie_raw.mesh
       - base\vehicles\cb2079\wheels\tire_01_ultrathin.mesh

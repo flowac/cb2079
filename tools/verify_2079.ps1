@@ -731,7 +731,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_drv_slowmo'
     )
     foreach ($fName in $usedFacts) {
-        if ($fName -match '^cb2079_(spinner_[56]_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-7]|spoiler_[1-9]|stack_sleeve|stack_wing_[1-5]|weld_(front|plow|rail_f|rail_r|rear_lip|rear_wing|rear_clk)|xmas_(front|plow|rail_f|rail_r|lip|wing|clk)_[ab]|xmas_tail_[1-3]|xmas_(cord|light|hero_wrap))$') {
+        if ($fName -match '^cb2079_(spinner_(5|6|9|10|11|12)_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-7]|spoiler_[1-9]|stack_sleeve|stack_wing_[1-5]|weld_(front|plow|rail_f|rail_r|rear_lip|rear_wing|rear_clk)|xmas_(front|plow|rail_f|rail_r|lip|wing|clk)_[ab]|xmas_tail_[1-3]|xmas_(cord|light|hero_wrap))$') {
             continue
         }
         if ($nonFactCNames -contains $fName) {
@@ -1471,6 +1471,30 @@ Assert-Eq $spNearRev -4.5 '3j.11 Parked spinner within 20m preserves negative sp
 
 $spFarDecay = Step-SpinnerFlywheel 0.07 0.016 0.0 $false
 Assert-Eq $spFarDecay 0.0 '3j.12 Parked spinner beyond 20m decays cleanly to 0.0'
+
+# Test 3j.13: Combined CarMods beater .app + AllCars _patch.ent <= 230 budget check
+$packedAuditFile = Join-Path $RepoRoot 'assets\car_mods\packed_components_audit.json'
+if ([System.IO.File]::Exists($packedAuditFile)) {
+    $pa = Get-Content -LiteralPath $packedAuditFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $beaterMap = @{
+        maimai = 'v_standard2_makigai_maimai_01_basic_01'
+        galena = 'v_standard2_thorton_galena_01__basic_01'
+        hella  = 'v_standard2_archer_hella__basic_01'
+        hozuki = 'v_standard2_mizutani_hozuki__basic_01'
+    }
+    foreach ($bk in $beaterMap.Keys) {
+        $bst = $beaterMap[$bk]
+        $bAppMax = [int]$pa.beaters.$bk.maxComps
+        $bPatch  = [int]$pa.allCars.$bst.patchComps
+        Assert-Eq (($bAppMax + $bPatch) -le 230) $true "3j.13 Combined $bk budget ($bAppMax + $bPatch) <= 230"
+    }
+    foreach ($prop in $pa.allCars.PSObject.Properties) {
+        $tc = [int]$prop.Value.totalComps
+        if ($tc -gt 230) {
+            Assert-Eq $false $true "3j.14 AllCars chassis $($prop.Name) totalComps=$tc <= 230"
+        }
+    }
+}
 
 # Test 3k: Standstill NOS Purge vs Moving NOS Boost & Channel 3 Neon Underglow
 function Eval-NosTrigger {

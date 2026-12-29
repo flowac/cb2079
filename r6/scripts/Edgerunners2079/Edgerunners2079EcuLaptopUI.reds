@@ -23,7 +23,7 @@ public class Cb2079EcuActionData extends inkUserData {
     // 38=UpgradeAllParts (paramA=slot),
     // 39=AdjustRideHeight (paramA=slot, paramB=delta),
     // 40=SetRideHeightDirect (paramA=slot, paramB=step -25..+50),
-    // 41=SetSpinnerStyle (paramA=slot, paramB=0..2),
+    // 41=SetSpinnerStyle (paramA=slot, paramB=0..6),
     // 42=AdjustSpinnerSpeed (paramA=slot, paramB=deltaPct),
     // 43=SetSpinnerSpeedDirect (paramA=slot, paramB=pct 25..300)
     public let actionType: Int32;
@@ -680,6 +680,70 @@ private func Cb2079FormatMMSS(totalSec: Int32) -> String {
 }
 
 @addMethod(ShardNotificationController)
+private func BuildTabStanceSpinnerSection(
+    canvas: ref<inkCanvas>,
+    garageSys: ref<Edgerunners2079GarageTuningSystem>,
+    vcVeh: ref<VehicleComponent>,
+    slot: Int32,
+    curSp: Int32,
+    curSpSpd: Int32,
+    hasSpinnerHw: Bool,
+    startY: Float,
+    btnBg: HDRColor,
+    activeBg: HDRColor,
+    cyan: HDRColor,
+    yellow: HDRColor,
+    white: HDRColor,
+    muted: HDRColor
+) -> Float {
+    let curY: Float = startY;
+    if hasSpinnerHw && IsDefined(vcVeh) {
+        this.Cb2079AddText(canvas, "SPINNER OVERLAY (FWD / REV ON ALL RIMS)", 20.0, curY, 12, yellow);
+        let availStyles: array<Int32>;
+        ArrayPush(availStyles, 0);
+        let sCheck: Int32 = 1;
+        while sCheck <= 6 {
+            if vcVeh.Cb2079HasSpinnerStyle(sCheck) {
+                ArrayPush(availStyles, sCheck);
+            }
+            sCheck += 1;
+        }
+        let nAvail: Int32 = ArraySize(availStyles);
+        let idx: Int32 = 0;
+        while idx < nAvail {
+            let spStyle: Int32 = availStyles[idx];
+            let sCol: Int32 = idx % 3;
+            let sRow: Int32 = idx / 3;
+            let spX: Float = 20.0 + Cast<Float>(sCol) * 216.0;
+            let spY: Float = curY + 16.0 + Cast<Float>(sRow) * 30.0;
+            let spSel: Bool = curSp == spStyle;
+            this.Cb2079AddButton(canvas, garageSys.GetSpinnerStyleDisplayName(spStyle), spX, spY, 208.0, 26.0, spSel ? activeBg : btnBg, spSel ? cyan : white, 41, slot, spStyle);
+            if spSel { this.Cb2079AddOutline(canvas, spX, spY, 208.0, 26.0, 2.0, cyan); }
+            idx += 1;
+        }
+        let nRows: Int32 = (nAvail + 2) / 3;
+        curY += 16.0 + Cast<Float>(nRows) * 30.0 + 4.0;
+
+        let spSpdTxt: String = curSpSpd > 0 ? ("+" + IntToString(curSpSpd) + "% FWD") : (curSpSpd < 0 ? (IntToString(curSpSpd) + "% REV") : "0% STOP");
+        this.Cb2079AddSteppedSliderRow(
+            canvas,
+            "SPINNER SPEED (-300% REV .. +300% FWD)",
+            spSpdTxt,
+            20.0, curY, 640.0,
+            curSpSpd, -300, 300, 50, 25,
+            42, slot,
+            43, slot,
+            true
+        );
+        curY += 56.0;
+    } else {
+        this.Cb2079AddText(canvas, "SPINNER OVERLAY: NO BRAKE SLOTS ON THIS CHASSIS", 20.0, curY + 6.0, 13, muted);
+        curY += 32.0;
+    }
+    return curY;
+}
+
+@addMethod(ShardNotificationController)
 private func Cb2079RenderEcuConsole() -> Void {
     let player: ref<PlayerPuppet> = this.m_player;
     if !IsDefined(player) || !IsDefined(this.m_data) {
@@ -985,41 +1049,18 @@ private func Cb2079RenderEcuConsole() -> Void {
                 rsIdx += 1;
             }
             curY += 118.0;
+        }
 
-            if hasSpinnerHw {
-                this.Cb2079AddText(canvas, "SPINNER OVERLAY (FWD / REV ON ALL RIMS)", 20.0, curY, 12, yellow);
-                let spIdx: Int32 = 0;
-                while spIdx <= 2 {
-                    let spX: Float = 20.0 + Cast<Float>(spIdx) * 216.0;
-                    let spSel: Bool = curSp == spIdx;
-                    this.Cb2079AddButton(canvas, garageSys.GetSpinnerStyleDisplayName(spIdx), spX, curY + 16.0, 208.0, 26.0, spSel ? activeBg : btnBg, spSel ? cyan : white, 41, slot, spIdx);
-                    if spSel { this.Cb2079AddOutline(canvas, spX, curY + 16.0, 208.0, 26.0, 2.0, cyan); }
-                    spIdx += 1;
-                }
-                curY += 48.0;
-
-                let spSpdTxt: String = curSpSpd > 0 ? ("+" + IntToString(curSpSpd) + "% FWD") : (curSpSpd < 0 ? (IntToString(curSpSpd) + "% REV") : "0% STOP");
-                this.Cb2079AddSteppedSliderRow(
-                    canvas,
-                    "SPINNER SPEED (-300% REV .. +300% FWD)",
-                    spSpdTxt,
-                    20.0, curY, 640.0,
-                    curSpSpd, -300, 300, 50, 25,
-                    42, slot,
-                    43, slot,
-                    true
-                );
-                curY += 60.0;
-            } else {
-                this.Cb2079AddText(canvas, "SPINNER OVERLAY: NO BRAKE SLOTS ON THIS CHASSIS", 20.0, curY + 6.0, 13, muted);
-                curY += 32.0;
-            }
-
-            if isBeater {
+        if hasWheelHw || hasSpinnerHw {
+            curY = this.BuildTabStanceSpinnerSection(
+                canvas, garageSys, vcVeh, slot, curSp, curSpSpd, hasSpinnerHw, curY,
+                btnBg, activeBg, cyan, yellow, white, muted
+            );
+            if isBeater && hasWheelHw {
                 this.Cb2079AddButton(canvas, "RE-SUMMON WITH PHYSICS", 20.0, curY, 360.0, 30.0, activeBg, cyan, 26, slot, 0);
             }
         } else {
-            this.Cb2079AddText(canvas, "Dual-Axle Camber, Offset & Ride Height work live on this chassis!", 20.0, 330.0, 14, cyan);
+            this.Cb2079AddText(canvas, "Dual-Axle Camber, Offset & Ride Height work live on this chassis!", 20.0, curY + 12.0, 14, cyan);
         }
     } else if this.m_cb2079EcuTab == 2 {
         // TAB 2: BODY & AERO (Independent Front Splitter 0..4, Rear Spoiler 0..7, Paint, Lights/Underglow, Decals)
@@ -1864,7 +1905,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             break;
         case 41:
             if IsDefined(garageSys) {
-                let spVal: Int32 = Clamp(paramB, 0, 2);
+                let spVal: Int32 = Clamp(paramB, 0, 6);
                 if garageSys.SetTuneSpinnerStyle(veh, slot, spVal) {
                     this.m_cb2079EcuToast = "SPINNER OVERLAY: " + garageSys.GetSpinnerStyleDisplayName(spVal);
                 }

@@ -258,9 +258,9 @@ def make_ent_light_pair(
 
 BEATER_CUSTOM_APP_MAX = {
     "v_standard2_archer_hella__basic_01": 180,
-    "v_standard2_mizutani_hozuki__basic_01": 172,
+    "v_standard2_mizutani_hozuki__basic_01": 180,
     "v_standard2_makigai_maimai_01_basic_01": 173,
-    "v_standard2_thorton_galena_01__basic_01": 163,
+    "v_standard2_thorton_galena_01__basic_01": 168,
 }
 
 HERO_CORD_MAP_BASE = {
@@ -305,7 +305,20 @@ TSW_MESHES = [
 SPINNER_MESHES = [
     (5, "base\\vehicles\\cb2079\\wheels\\wheel_05_dub_spinner.mesh"),
     (6, "base\\vehicles\\cb2079\\wheels\\wheel_06_cyber_spinner.mesh"),
+    (9, "base\\vehicles\\cb2079\\wheels\\wheel_09_firestar_spinner.mesh"),
+    (10, "base\\vehicles\\cb2079\\wheels\\wheel_10_davin_rev_spinner.mesh"),
+    (11, "base\\vehicles\\cb2079\\wheels\\wheel_11_chopper_spinner.mesh"),
+    (12, "base\\vehicles\\cb2079\\wheels\\wheel_12_bellagio_spinner.mesh"),
 ]
+
+# Verified non-spinning knuckle/swingarm bones on v_sport2_quadra_type66_01__basic_01.rig
+# (CarMods injects these 4 brake_* slots into v_sport2_quadra_type66__basic_01.ent)
+TYPE66_BASIC_BRAKE_DELTAS = {
+    "fl": {"purePos": [0.080, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
+    "fr": {"purePos": [-0.080, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
+    "bl": {"purePos": [-0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
+    "br": {"purePos": [0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
+}
 
 
 def cmd_allcars_emit(args):
@@ -366,6 +379,8 @@ def cmd_allcars_emit(args):
         is_6w_f = bool(cdata.get("is6wFront", False))
         is_6w_r = bool(cdata.get("is6wRear", False))
         has_brakes = bool(cdata.get("hasBrakes", False))
+        if stem == "v_sport2_quadra_type66__basic_01":
+            has_brakes = True
         has_brakes_fb = bool(cdata.get("hasBrakesFrontB", False))
         has_brakes_rb = bool(cdata.get("hasBrakesRearB", False))
         stem_6w_audit[stem] = {"F": is_6w_f, "R": is_6w_r}
@@ -544,12 +559,6 @@ def cmd_allcars_emit(args):
                 ]
 
             wheel_add_count = (len(RIM_MESHES) + len(TSW_MESHES)) * len(wheel_corners)
-            brake_add_count = 0
-            if has_brakes:
-                bc_n = 4 + (2 if has_brakes_fb else 0) + (2 if has_brakes_rb else 0)
-                brake_add_count = len(SPINNER_MESHES) * bc_n
-
-            fit_wheels_and_spinners = (max_app + len(comps) + wheel_add_count + brake_add_count) <= 230
             fit_wheels_no_spinners = (max_app + len(comps) + wheel_add_count) <= 230
 
             if fit_wheels_no_spinners:
@@ -559,48 +568,63 @@ def cmd_allcars_emit(args):
                 for tm_tag, tm_mesh in TSW_MESHES:
                     for tag, slot, sc, bits in wheel_corners:
                         add_mesh(f"cb2079_tsw_{tm_tag}_std_{tag}", tm_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
-
-                if has_brakes and fit_wheels_and_spinners:
-                    b_deltas = fit_rec.get("brakeDeltas") or {}
-                    brake_corners = [
-                        ("fl", "brake_front_left", front_w_scale, front_w_bits, [0.080, 0.0, 0.0], 0.0),
-                        ("fr", "brake_front_right", front_w_scale, front_w_bits, [-0.080, 0.0, 0.0], 180.0),
-                        ("bl", "brake_back_left", rear_w_scale, rear_w_bits, [-0.001, 0.0, 0.0], 0.0),
-                        ("br", "brake_back_right", rear_w_scale, rear_w_bits, [0.001, 0.0, 0.0], 180.0),
-                    ]
-                    if has_brakes_fb:
-                        brake_corners += [
-                            ("flb", "brake_front_left_b", front_b_scale, front_b_bits, [0.080, 0.0, 0.0], 0.0),
-                            ("frb", "brake_front_right_b", front_b_scale, front_b_bits, [-0.080, 0.0, 0.0], 180.0),
-                        ]
-                    if has_brakes_rb:
-                        brake_corners += [
-                            ("blb", "brake_back_left_b", rear_b_scale, rear_b_bits, [-0.001, 0.0, 0.0], 0.0),
-                            ("brb", "brake_back_right_b", rear_b_scale, rear_b_bits, [0.001, 0.0, 0.0], 180.0),
-                        ]
-                    for sp_id, sp_mesh in SPINNER_MESHES:
-                        for tag, slot, sc, bits, def_pos, def_yaw in brake_corners:
-                            sp_pos_m = def_pos
-                            sp_quat = None
-                            if tag in b_deltas:
-                                bd = b_deltas[tag]
-                                pw = [float(bits[0]) / 131072.0, 0.0, 0.0]
-                                if "pureOri" in bd and "purePos" in bd:
-                                    qbw = [float(x) for x in bd["pureOri"]]
-                                    tbw = [float(x) for x in bd["purePos"]]
-                                    rp = rotate_vec_by_quat(qbw, pw)
-                                    sp_pos_m = [rp[0] + tbw[0], rp[1] + tbw[1], rp[2] + tbw[2]]
-                                else:
-                                    qbw = [float(x) for x in bd["ori"]]
-                                    sp_pos_m = [float(x) for x in bd["pos"]]
-                                sp_quat = qbw
-                            add_mesh(f"cb2079_spinner_{sp_id}_std_{tag}", sp_mesh, slot, sp_pos_m, def_yaw, sc, quat_ov=sp_quat)
-                else:
-                    if has_brakes and not fit_wheels_and_spinners:
-                        print(f"  [TIER-1a SPINNERS DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
-                    slotless_brake_patches.append(stem + "_patch.ent")
             else:
                 print(f"  [TIER-1b WHEELS DROP] {stem}: maxApp={max_app}, total={max_app + len(comps)} <= 230")
+
+            # TIER-1a: Per-style budget-gated spinners (decoupled from TIER-1b wheels, placed ahead of TIER-1w!)
+            added_spinner_styles = 0
+            if has_brakes:
+                b_deltas = fit_rec.get("brakeDeltas") or {}
+                if not b_deltas and stem == "v_sport2_quadra_type66__basic_01":
+                    b_deltas = TYPE66_BASIC_BRAKE_DELTAS
+                brake_corners = [
+                    ("fl", "brake_front_left", front_w_scale, front_w_bits, [0.080, 0.0, 0.0], 0.0),
+                    ("fr", "brake_front_right", front_w_scale, front_w_bits, [-0.080, 0.0, 0.0], 180.0),
+                    ("bl", "brake_back_left", rear_w_scale, rear_w_bits, [-0.001, 0.0, 0.0], 0.0),
+                    ("br", "brake_back_right", rear_w_scale, rear_w_bits, [0.001, 0.0, 0.0], 180.0),
+                ]
+                if has_brakes_fb:
+                    brake_corners += [
+                        ("flb", "brake_front_left_b", front_b_scale, front_b_bits, [0.080, 0.0, 0.0], 0.0),
+                        ("frb", "brake_front_right_b", front_b_scale, front_b_bits, [-0.080, 0.0, 0.0], 180.0),
+                    ]
+                if has_brakes_rb:
+                    brake_corners += [
+                        ("blb", "brake_back_left_b", rear_b_scale, rear_b_bits, [-0.001, 0.0, 0.0], 0.0),
+                        ("brb", "brake_back_right_b", rear_b_scale, rear_b_bits, [0.001, 0.0, 0.0], 180.0),
+                    ]
+                bc_n = len(brake_corners)
+                for sp_id, sp_mesh in SPINNER_MESHES:
+                    if (max_app + len(comps) + bc_n) > 230:
+                        continue
+                    for tag, slot, sc, bits, def_pos, def_yaw in brake_corners:
+                        sp_pos_m = def_pos
+                        sp_quat = None
+                        if tag in b_deltas:
+                            bd = b_deltas[tag]
+                            pw = [float(bits[0]) / 131072.0, 0.0, 0.0]
+                            if "pureOri" in bd and "purePos" in bd:
+                                qbw = [float(x) for x in bd["pureOri"]]
+                                tbw = [float(x) for x in bd["purePos"]]
+                                rp = rotate_vec_by_quat(qbw, pw)
+                                sp_pos_m = [rp[0] + tbw[0], rp[1] + tbw[1], rp[2] + tbw[2]]
+                            else:
+                                qbw = [float(x) for x in bd["ori"]]
+                                sp_pos_m = [float(x) for x in bd["pos"]]
+                            sp_quat = qbw
+                        add_mesh(f"cb2079_spinner_{sp_id}_std_{tag}", sp_mesh, slot, sp_pos_m, def_yaw, sc, quat_ov=sp_quat)
+                    added_spinner_styles += 1
+                if added_spinner_styles == 0:
+                    print(f"  [TIER-1a SPINNERS DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
+                    slotless_brake_patches.append(stem + "_patch.ent")
+                elif added_spinner_styles < len(SPINNER_MESHES):
+                    print(f"  [TIER-1a SPINNERS GATED] {stem}: kept {added_spinner_styles}/{len(SPINNER_MESHES)} styles, total={max_app + len(comps)} <= 230")
+                # Companion recessed DUB barrel (+4/+6/+8 comps) when TIER-1b dropped so OEM wheel faces never occlude spinners
+                if added_spinner_styles > 0 and not fit_wheels_no_spinners and (max_app + len(comps) + len(wheel_corners)) <= 230:
+                    dub_barrel_mesh = "base\\vehicles\\cb2079\\wheels\\wheel_05_dub_barrel.mesh"
+                    for tag, slot, sc, bits in wheel_corners:
+                        add_mesh(f"cb2079_rim_5_std_{tag}", dub_barrel_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
+            else:
                 slotless_brake_patches.append(stem + "_patch.ent")
 
             ws_add_count = 4 * len(wheel_corners)
@@ -705,6 +729,7 @@ def cmd_allcars_verify(args):
         clk_scales = {}
         rail_scales = {}
         ghost_6w = 0
+        spinner_style_ids = set()
         is_6w_f = bool((stem_6w.get(ent_stem) or {}).get("F", False))
         is_6w_r = bool((stem_6w.get(ent_stem) or {}).get("R", False))
 
@@ -733,10 +758,13 @@ def cmd_allcars_verify(args):
                     clk_scales[cn] = float(ch["visualScale"]["X"])
                 if cn in ("cb2079_splitter_5", "cb2079_spoiler_8", "cb2079_spoiler_9", "cb2079_stack_wing_5"):
                     rail_scales[cn] = float(ch["visualScale"]["X"])
-                if re.match(r"^cb2079_spinner_[56]_std_(flb|frb)$", cn) and not is_6w_f:
+                if re.match(r"^cb2079_spinner_(5|6|9|10|11|12)_std_(flb|frb)$", cn) and not is_6w_f:
                     ghost_6w += 1
-                if re.match(r"^cb2079_spinner_[56]_std_(blb|brb)$", cn) and not is_6w_r:
+                if re.match(r"^cb2079_spinner_(5|6|9|10|11|12)_std_(blb|brb)$", cn) and not is_6w_r:
                     ghost_6w += 1
+                m_sp = re.match(r"^cb2079_spinner_(5|6|9|10|11|12)_std_fl$", cn)
+                if m_sp:
+                    spinner_style_ids.add(int(m_sp.group(1)))
                 if is_slotless:
                     pt = ch.get("parentTransform")
                     if isinstance(pt, dict) and isinstance(pt.get("Data"), dict):
@@ -756,6 +784,7 @@ def cmd_allcars_verify(args):
             "patchComps": len(comps),
             "totalComps": total_comps,
             "ghost6wSpinners": ghost_6w,
+            "spinnerStyles": len(spinner_style_ids),
         }
 
         if ent_stem in stem_body_w:
@@ -781,21 +810,36 @@ def cmd_allcars_verify(args):
         if spoiler_pos_y["cb2079_spoiler_6"] > spoiler_pos_y["cb2079_spoiler_7"]:
             raise RuntimeError(f"Spoiler anchor guard fail in {fname}: Lip > Wing")
 
-    # Verify Panam & Judy present
+    # Verify Panam & Judy present + Type-66 Javelina 6/6 spinner styles <= 230
     files_set = {p["file"] for p in built_patches}
     if "panam_vehicle_patch.ent" not in files_set or "judy_van_patch.ent" not in files_set:
         raise RuntimeError("Hero quest vehicle patch missing (panam_vehicle or judy_van)")
+    jav_aud = allcars_audit.get("v_sport2_quadra_type66_nomad__basic_01")
+    if not jav_aud or jav_aud.get("spinnerStyles", 0) != 6 or jav_aud.get("totalComps", 999) > 230:
+        raise RuntimeError(f"Type-66 Javelina spinner gate fail: {jav_aud}")
 
     with open(args.cnames_out, "w", encoding="utf-8", newline="\r\n") as fh:
         fh.write("\n".join(sorted(rt_cnames)) + "\n")
 
-    # Preserve existing beaters block in packed_components_audit.json if present
+    # Preserve existing beaters block in packed_components_audit.json if present & verify combined beater budget <= 230
     existing_audit = {}
     if os.path.isfile(args.audit_out):
         try:
             existing_audit = load_json(args.audit_out)
         except Exception:
             existing_audit = {}
+    beaters_prev = existing_audit.get("beaters") or {}
+    beater_key_to_stem = {
+        "maimai": "v_standard2_makigai_maimai_01_basic_01",
+        "galena": "v_standard2_thorton_galena_01__basic_01",
+        "hella": "v_standard2_archer_hella__basic_01",
+        "hozuki": "v_standard2_mizutani_hozuki__basic_01",
+    }
+    for bkey, bstem in beater_key_to_stem.items():
+        if bkey in beaters_prev and bstem in allcars_audit:
+            comb = int(beaters_prev[bkey]["maxComps"]) + int(allcars_audit[bstem]["patchComps"])
+            if comb > 230:
+                raise RuntimeError(f"Combined beater budget fail on {bkey}: app({beaters_prev[bkey]['maxComps']}) + patch({allcars_audit[bstem]['patchComps']}) = {comb} > 230")
     existing_audit["allCars"] = allcars_audit
     write_json(args.audit_out, existing_audit, compact=False)
 
@@ -1044,6 +1088,8 @@ def build_beater_app_json(
         if strip_non_body_shadows and cname.endswith("_shadow") and cname != "body_shadow":
             continue
         if cname in strip_set:
+            continue
+        if cname in disable_set:
             continue
         if cname.lower() in promoted_bases:
             for o in (c, ch):
@@ -1444,7 +1490,7 @@ def patch_vehicle_ent_json(src_path, template_app_name, app_depot_dir, stock_app
     }
 
 
-def patch_trophy_ent_json(src_path, redirect_map, app_depot_dir, out_path):
+def patch_trophy_ent_json(src_path, redirect_map, app_depot_dir, out_path, add_brake_slots=False):
     ent_obj = load_json(src_path)
     orig_apps = ent_obj["Data"]["RootChunk"]["appearances"]
     matched = 0
@@ -1458,6 +1504,29 @@ def patch_trophy_ent_json(src_path, redirect_map, app_depot_dir, out_path):
             matched += 1
     if matched != len(redirect_map):
         raise RuntimeError(f"patch_trophy_ent_json matched {matched}/{len(redirect_map)} in '{src_path}'")
+    if add_brake_slots:
+        rc = ent_obj["Data"]["RootChunk"]
+        brake_slot_defs = [
+            ("brake_front_left", "break_front_left"),
+            ("brake_front_right", "break_front_right"),
+            ("brake_back_left", "swingarm_back_left"),
+            ("brake_back_right", "swingarm_back_right"),
+        ]
+        for arr in (rc.get("components") or [], (rc.get("compiledData") or {}).get("Data", {}).get("Chunks") or []):
+            for comp in arr:
+                if comp.get("$type") == "entSlotComponent" and (comp.get("name") or {}).get("$value") == "vehicle_slots":
+                    slots = comp.get("slots")
+                    if isinstance(slots, list):
+                        existing = {(s.get("slotName") or {}).get("$value", "") for s in slots}
+                        for s_name, b_name in brake_slot_defs:
+                            if s_name not in existing:
+                                slots.append({
+                                    "$type": "entSlot",
+                                    "boneName": {"$type": "CName", "$storage": "string", "$value": b_name},
+                                    "relativePosition": {"$type": "Vector3", "X": 0, "Y": 0, "Z": 0},
+                                    "relativeRotation": {"$type": "Quaternion", "i": 0, "j": 0, "k": 0, "r": 1},
+                                    "slotName": {"$type": "CName", "$storage": "string", "$value": s_name},
+                                })
     write_json(out_path, ent_obj, compact=True)
     return {
         "Vanilla": len(orig_apps),
@@ -1465,6 +1534,7 @@ def patch_trophy_ent_json(src_path, redirect_map, app_depot_dir, out_path):
         "IsTrophy": True,
         "RedirectMap": redirect_map,
         "AppDepotDir": app_depot_dir,
+        "AddedBrakeSlots": bool(add_brake_slots),
     }
 
 
@@ -1523,6 +1593,14 @@ def cmd_carmods_emit(args):
                 mat_chrome, make_metal_base_mat(0.020, 0.022, 0.026, 0.25, 0.14)]),
             "wheel_06_cyber_barrel": ("default", ["cyber_carbon", "cyber_dark_metal", "cyber_cyan_ring"], [mat_carbon, mat_billet, mat_cyan]),
             "wheel_06_cyber_spinner": ("default", ["cyber_titanium", "cyber_carbon", "cyber_magenta_ring"], [mat_ti, mat_carbon, mat_magenta]),
+            "wheel_09_firestar_spinner": ("default", ["firestar_chrome", "firestar_black"], [
+                mat_chrome, make_metal_base_mat(0.020, 0.022, 0.026, 0.25, 0.14)]),
+            "wheel_10_davin_rev_spinner": ("default", ["davin_chrome", "davin_carbon"], [
+                mat_chrome, mat_carbon]),
+            "wheel_11_chopper_spinner": ("default", ["chopper_chrome", "chopper_gunmetal"], [
+                mat_chrome, make_metal_base_mat(0.055, 0.060, 0.072, 0.82, 0.28)]),
+            "wheel_12_bellagio_spinner": ("default", ["bellagio_chrome", "bellagio_black"], [
+                mat_chrome, make_metal_base_mat(0.020, 0.022, 0.026, 0.25, 0.14)]),
             "cb2079_maimai_spoiler_02_gt_wing": ("default", ["gt_wing_carbon", "gt_wing_uprights"], [mat_carbon, mat_billet]),
             "cb2079_maimai_spoiler_01_ducktail": ("urban_04", ["urban_04", "ducktail_carbon"], [mat_maimai, mat_carbon]),
             "cb2079_maimai_aero_02_touge_widebody": ("urban_04", ["urban_04", "widebody_carbon", "widebody_titanium"], [mat_maimai, mat_carbon, mat_ti]),
@@ -1673,18 +1751,34 @@ def cmd_carmods_emit(args):
 
     ent_expected_counts = {}
     hella_strip_comps = [
+        # Existing 12 trunk/cabin junk clutter items
         "decoset_trash_packaging_pile_b2544", "decoset_trash_packaging_pile_b",
         "t0_002_mm_armor__adam_smasher_pipe_l", "bottle_disinfectant_f",
         "bottle_disinfectant_f7172", "box_ammo_a", "box_ammo_a5445",
         "large_fusebox_attachment_l", "large_fusebox_attachment_l0305",
         "large_fusebox_attachment_l1727", "fuse_box_large_a",
         "i1_002_pwa_slot__diving_bottle",
+        # Additional 16 non-functional cabin clutter/bobblehead/vanilla-disabled dead entries
+        "int_electronics_002__circuit_device_b3022", "int_electronics_002__circuit_device_b",
+        "w_club_2h__baseball_bat__grip1_01_perfored_base", "braindance_cartridge_a_cover_stripe_a",
+        "monitor_arm_p", "neo_milit_medical_device_b",
+        "military_case_i", "i1_003_ma_slot__weyland_bag",
+        "attachment_antenna_1_n_roof_radar_cables", "bobble_head_01_vdog",
+        "bobble_head_01_vdog_head", "bobble_head", "bobble_head_slot", "dashboard_toy",
+        "v_standard2_archer_hella__int01_glove_box_01", "fuel_cap",
+    ]
+    hozuki_strip_comps = [
+        # 6 non-functional sticker decals + 2 minor cabin button accent lights (preserves all exterior/interior/gauges/lights)
+        "door_bl_player_stickers_01", "door_br_player_stickers_01",
+        "door_fl_player_stickers_01", "door_fr_player_stickers_01",
+        "body_player_stickers_01", "bumper_b_player_stickers_01",
+        "buttons_light_steering", "buttons_light_01",
     ]
 
     for bc in cfg["beaterConfigs"]:
         full_app = get_app_obj(bc["AppJsonPath"])
-        strip_non_body = bc["Key"] in ("hella", "hozuki")
-        strip_comps = hella_strip_comps if bc["Key"] == "hella" else []
+        strip_non_body = True
+        strip_comps = hella_strip_comps if bc["Key"] == "hella" else (hozuki_strip_comps if bc["Key"] == "hozuki" else [])
         b_deltas = None
         if fitment_data and beater_stem_map[bc["Key"]] in fitment_data.get("chassis", {}):
             b_deltas = fitment_data["chassis"][beater_stem_map[bc["Key"]]].get("brakeDeltas")
@@ -1746,6 +1840,7 @@ def cmd_carmods_emit(args):
         t_counts = patch_trophy_ent_json(
             tc["EntJsonPath"], redirect_map, "base\\vehicles\\cb2079\\trophies",
             os.path.join(deser_in_dir, tc["EntOutName"] + ".json"),
+            add_brake_slots=(tc["EntOutName"] == "v_sport2_quadra_type66__basic_01.ent"),
         )
         ent_expected_counts[tc["EntOutName"]] = t_counts
         print(f"  - Patched trophy     .ent: {tc['EntOutName']:42s} preserved ALL {t_counts['Vanilla']} vanilla ({len(redirect_map)} redirected -> cb2079 lights)")
@@ -1835,7 +1930,7 @@ def cmd_carmods_verify(args):
                         has_ecu = True
                         if int(chk.get("isEnabled", -1)) != 0:
                             raise RuntimeError(f"ECU laptop must be isEnabled=0 in {base_name}")
-                    if re.match(r"^cb2079_spinner_(5|6)_(sm|std|lg)_(fl|fr|bl|br)$", cn):
+                    if re.match(r"^cb2079_spinner_(5|6|9|10|11|12)_(sm|std|lg)_(fl|fr|bl|br)$", cn):
                         if int(chk.get("isEnabled", -1)) != 0:
                             raise RuntimeError(f"Spinner {cn} must be isEnabled=0 in {base_name}")
                         f_sp.add(cn)
@@ -1868,13 +1963,13 @@ def cmd_carmods_verify(args):
                             raise RuntimeError(f"LOD guard fail on {base_name}::{cn}")
                     if cn.startswith("cb2079_"):
                         rt_cnames.add(cn)
-                if not has_ecu or len(f_lgt) != 6 or len(f_dec) != 12 or len(f_sw) != 8 or len(f_st) != 8 or len(f_tsw) != 12 or len(f_rim) != 32 or len(f_sp) != 8:
+                if not has_ecu or len(f_lgt) != 6 or len(f_dec) != 12 or len(f_sw) != 8 or len(f_st) != 8 or len(f_tsw) != 12 or len(f_rim) != 32 or len(f_sp) != 24:
                     raise RuntimeError(
                         f"Beater app guard fail on {base_name}: ecu={has_ecu} lgt={len(f_lgt)}/6 dec={len(f_dec)}/12 "
-                        f"sw={len(f_sw)}/8 st={len(f_st)}/8 tsw={len(f_tsw)}/12 rim={len(f_rim)}/32 sp={len(f_sp)}/8"
+                        f"sw={len(f_sw)}/8 st={len(f_st)}/8 tsw={len(f_tsw)}/12 rim={len(f_rim)}/32 sp={len(f_sp)}/24"
                     )
-                if len(comps) > 230:
-                    raise RuntimeError(f"Component count guard fail on {base_name}: {len(comps)} > 230")
+                if len(comps) > 181:
+                    raise RuntimeError(f"Combined beater budget guard fail on {base_name}: {len(comps)} > 181 (leaves < 49 for AllCars _patch.ent under <= 230!)")
                 for bkey in ("maimai", "galena", "hella", "hozuki"):
                     if base_name.startswith(f"cb2079_{bkey}_"):
                         entry = beater_audit.setdefault(bkey, {"maxComps": 0, "maxSpinnerAxialMismatchMm": 0.0})
@@ -1914,6 +2009,18 @@ def cmd_carmods_verify(args):
             except Exception:
                 existing_audit = {}
         existing_audit["beaters"] = beater_audit
+        allcars_prev = existing_audit.get("allCars") or {}
+        beater_key_to_stem = {
+            "maimai": "v_standard2_makigai_maimai_01_basic_01",
+            "galena": "v_standard2_thorton_galena_01__basic_01",
+            "hella": "v_standard2_archer_hella__basic_01",
+            "hozuki": "v_standard2_mizutani_hozuki__basic_01",
+        }
+        for bkey, bstem in beater_key_to_stem.items():
+            if bkey in beater_audit and bstem in allcars_prev:
+                comb = int(beater_audit[bkey]["maxComps"]) + int(allcars_prev[bstem]["patchComps"])
+                if comb > 230:
+                    raise RuntimeError(f"Combined beater budget fail on {bkey}: app({beater_audit[bkey]['maxComps']}) + patch({allcars_prev[bstem]['patchComps']}) = {comb} > 230")
         write_json(args.audit_out, existing_audit, compact=False)
 
     print(f"[PY carmods-verify] PASS {verified}/{len(expected_depot)} CR2W files valid, {len(rt_cnames)} CNames manifested.")

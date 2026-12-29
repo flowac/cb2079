@@ -1754,15 +1754,15 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotRideHeightMm5(slot), clamped + 26);
     }
 
-    // Per-slot Independent Spinner Overlay (ALL slots 0..63: 0=OFF, 1=DUB CHROME, 2=CYBER TRI-BLADE)
+    // Per-slot Independent Spinner Overlay (ALL slots 0..63: 0=OFF, 1=DUB CHROME, 2=CYBER TRI-BLADE, 3=LEXANI FIRESTAR, 4=DAVIN REVOLUTION, 5=DUB CHOPPER, 6=DUB BELLAGIO)
     public func GetSlotSpinnerStyle(slot: Int32) -> Int32 {
         if slot < 0 || slot > 63 { return 0; }
-        return Clamp(this.GetFact(Cb2079Facts.SlotSpinnerStyle(slot)), 0, 2);
+        return Clamp(this.GetFact(Cb2079Facts.SlotSpinnerStyle(slot)), 0, 6);
     }
 
     public func SetSlotSpinnerStyle(slot: Int32, style: Int32) -> Void {
         if slot < 0 || slot > 63 { return; }
-        this.SetFact(Cb2079Facts.SlotSpinnerStyle(slot), Clamp(style, 0, 2));
+        this.SetFact(Cb2079Facts.SlotSpinnerStyle(slot), Clamp(style, 0, 6));
     }
 
     // Per-slot Spinner Speed % (-300..+300%, default +100%, stored biased +301 -> 1..601; 0=unset -> +100)

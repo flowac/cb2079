@@ -52,9 +52,37 @@ public func Cb2079GetSpinnerComponent(compName: CName) -> wref<IPlacedComponent>
 }
 
 @addMethod(VehicleComponent)
+public func Cb2079SpinnerStyleToCompId(style: Int32) -> Int32 {
+    switch style {
+        case 1: return 5;
+        case 2: return 6;
+        case 3: return 9;
+        case 4: return 10;
+        case 5: return 11;
+        case 6: return 12;
+        default: return 0;
+    }
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079HasSpinnerStyle(style: Int32) -> Bool {
+    let compId: Int32 = this.Cb2079SpinnerStyleToCompId(style);
+    if compId <= 0 {
+        return false;
+    }
+    let cn: CName = StringToName("cb2079_spinner_" + IntToString(compId) + "_std_fl");
+    return IsDefined(this.FindComponentByName(cn) as IPlacedComponent);
+}
+
+@addMethod(VehicleComponent)
 public func Cb2079HasSpinnerComponents() -> Bool {
-    if IsDefined(this.FindComponentByName(n"cb2079_spinner_5_std_fl") as IPlacedComponent) { return true; }
-    if IsDefined(this.FindComponentByName(n"cb2079_spinner_6_std_fl") as IPlacedComponent) { return true; }
+    let s: Int32 = 1;
+    while s <= 6 {
+        if this.Cb2079HasSpinnerStyle(s) {
+            return true;
+        }
+        s += 1;
+    }
     return false;
 }
 
@@ -846,19 +874,29 @@ public func Cb2079ApplyWheelAndSidewall(slot: Int32, wheelSize: Int32, tireSidew
 
 @addMethod(VehicleComponent)
 public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSidewall: Int32, rimStyle: Int32, spinnerStyle: Int32) -> Int32 {
-    // 100% Orthogonal: wheelSize (0..2) x tireSidewall (0..3) x rimStyle (0..8) x spinnerStyle (0=OFF, 1=DUB, 2=CYBER)
+    // 100% Orthogonal: wheelSize (0..2) x tireSidewall (0..3) x rimStyle (0..8) x spinnerStyle (0..6)
     let ws: Int32 = Clamp(wheelSize, 0, 2);
     let sw: Int32 = Clamp(tireSidewall, 0, 3);
     let rs: Int32 = Clamp(rimStyle, 0, 8);
-    let sp: Int32 = Clamp(spinnerStyle, 0, 2);
-    let kitStockWheelOn: Bool = rs == 0 && ws == 0;
-    let kitSmWheelOn: Bool = rs == 0 && ws == 1;
-    let kitLgWheelOn: Bool = rs == 0 && ws == 2;
-    // Bead parity: custom rims (rs >= 1) are unified 1.00x std diameter -> pair with 1.00x stock tire when sw == 0
+    let sp: Int32 = Clamp(spinnerStyle, 0, 6);
+    // Auto-pair recessed deep-dish spinner barrel when spinner overlay is active on OEM Stock rims
+    // so solid OEM wheel faces never occlude the spinner (restores OEM rims cleanly when sp == 0).
+    let effRs: Int32 = rs;
+    if effRs == 0 && sp > 0 {
+        if sp == 2 && IsDefined(this.FindComponentByName(n"cb2079_rim_6_std_fl") as IPlacedComponent) {
+            effRs = 6;
+        } else if IsDefined(this.FindComponentByName(n"cb2079_rim_5_std_fl") as IPlacedComponent) {
+            effRs = 5;
+        }
+    }
+    let kitStockWheelOn: Bool = effRs == 0 && ws == 0;
+    let kitSmWheelOn: Bool = effRs == 0 && ws == 1;
+    let kitLgWheelOn: Bool = effRs == 0 && ws == 2;
+    // Bead parity: custom rims (effRs >= 1) are unified 1.00x std diameter -> pair with 1.00x stock tire when sw == 0
     // so tire bead never gaps or clips through the rim barrel regardless of ws!
-    let stockTireOn: Bool = (sw == 0) && (ws == 0 || rs >= 1);
-    let smStockTireOn: Bool = (sw == 0) && (rs == 0) && (ws == 1);
-    let lgStockTireOn: Bool = (sw == 0) && (rs == 0) && (ws == 2);
+    let stockTireOn: Bool = (sw == 0) && (ws == 0 || effRs >= 1);
+    let smStockTireOn: Bool = (sw == 0) && (effRs == 0) && (ws == 1);
+    let lgStockTireOn: Bool = (sw == 0) && (effRs == 0) && (ws == 2);
     let count: Int32 = 0;
 
     // 1. Universal ground-truth stock rim & tire/shadow hiding across ALL 98 cars & 4 beaters (4w & 6w _b axles)
@@ -902,7 +940,7 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
     // 3. Toggle orthogonal Wheel Styles 1..8 (unified std across all 96 cars & beaters; keeps entity <= 235 comps)
     let r: Int32 = 1;
     while r <= 8 {
-        let on: Bool = (rs == r);
+        let on: Bool = (effRs == r);
         let pfx: String = "cb2079_rim_" + IntToString(r) + "_std_";
         count += this.Cb2079ToggleCompByName(StringToName(pfx + "fl"), on);
         count += this.Cb2079ToggleCompByName(StringToName(pfx + "fr"), on);
@@ -932,12 +970,13 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
         sIdx += 1;
     }
 
-    // 5. Independent Spinner Overlay (0=OFF, 1=DUB Chrome, 2=Cyber Tri-Blade, unified std across all 96 cars & beaters)
-    let targetSpCompId: Int32 = sp == 1 ? 5 : (sp == 2 ? 6 : 0);
-    let spStyle: Int32 = 5;
-    while spStyle <= 6 {
-        let spOn: Bool = (targetSpCompId == spStyle);
-        let pfxSp: String = "cb2079_spinner_" + IntToString(spStyle) + "_std_";
+    // 5. Independent Spinner Overlay (0=OFF, 1=DUB, 2=CYBER, 3=FIRESTAR, 4=DAVIN, 5=CHOPPER, 6=BELLAGIO)
+    let targetSpCompId: Int32 = this.Cb2079SpinnerStyleToCompId(sp);
+    let spIdx: Int32 = 1;
+    while spIdx <= 6 {
+        let spCompId: Int32 = this.Cb2079SpinnerStyleToCompId(spIdx);
+        let spOn: Bool = (targetSpCompId == spCompId);
+        let pfxSp: String = "cb2079_spinner_" + IntToString(spCompId) + "_std_";
         count += this.Cb2079ToggleCompByName(StringToName(pfxSp + "fl"), spOn);
         count += this.Cb2079ToggleCompByName(StringToName(pfxSp + "fr"), spOn);
         count += this.Cb2079ToggleCompByName(StringToName(pfxSp + "bl"), spOn);
@@ -946,7 +985,7 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
         count += this.Cb2079ToggleCompByName(StringToName(pfxSp + "frb"), spOn);
         count += this.Cb2079ToggleCompByName(StringToName(pfxSp + "blb"), spOn);
         count += this.Cb2079ToggleCompByName(StringToName(pfxSp + "brb"), spOn);
-        spStyle += 1;
+        spIdx += 1;
     }
     return count;
 }
@@ -1181,6 +1220,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             this.InvalidateSpinnerComponentCache();
             this.m_spinnerVehicle = veh;
         }
+        if !this.m_spinnerCompsBound {
+            this.BindSpinnerComponents(veh);
+        }
         this.m_spinnerMissingTicks = 0;
         this.EnsureSpinnerTickLoopStarted();
     }
@@ -1229,6 +1271,18 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return true;
     }
 
+    public func SpinnerStyleToCompId(style: Int32) -> Int32 {
+        switch style {
+            case 1: return 5;
+            case 2: return 6;
+            case 3: return 9;
+            case 4: return 10;
+            case 5: return 11;
+            case 6: return 12;
+            default: return 0;
+        }
+    }
+
     private func BindSpinnerComponents(veh: ref<VehicleObject>) -> Int32 {
         let vc: ref<VehicleComponent> = this.m_spinnerVehComp;
         if !IsDefined(vc) {
@@ -1246,7 +1300,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             ws = stateSys.GetSlotWheelSize(slot);
         }
         sp = this.GetTuneSpinnerStyle(veh, slot);
-        let spCompId: Int32 = sp == 1 ? 5 : (sp == 2 ? 6 : 0);
+        let spCompId: Int32 = this.SpinnerStyleToCompId(sp);
         if spCompId == 0 {
             this.m_spinnerFL = null;
             this.m_spinnerFR = null;
@@ -1946,6 +2000,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         switch style {
             case 1: return "DUB CHROME";
             case 2: return "CYBER TRI-BLADE";
+            case 3: return "LEXANI FIRESTAR";
+            case 4: return "DAVIN REVOLUTION";
+            case 5: return "DUB CHOPPER";
+            case 6: return "DUB BELLAGIO";
             default: return "OFF";
         }
     }
@@ -2390,9 +2448,15 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
-        let clamped: Int32 = Clamp(style, 0, 2);
-        stateSys.SetSlotSpinnerStyle(slot, clamped);
+        let clamped: Int32 = Clamp(style, 0, 6);
         let liveVeh: ref<VehicleObject> = this.ResolveLiveVehicleForSlot(slot);
+        if clamped > 0 && IsDefined(liveVeh) {
+            let vcCheck: ref<VehicleComponent> = liveVeh.GetVehicleComponent();
+            if IsDefined(vcCheck) && !vcCheck.Cb2079HasSpinnerStyle(clamped) {
+                return false;
+            }
+        }
+        stateSys.SetSlotSpinnerStyle(slot, clamped);
         if IsDefined(liveVeh) {
             this.ApplyWheelSizeForSlotToVehicle(liveVeh, slot);
         }
@@ -2811,10 +2875,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let sw: Int32 = stateSys.GetSlotTireSidewall(slot);
         let rs: Int32 = stateSys.GetSlotRimStyle(slot);
         let sp: Int32 = stateSys.GetSlotSpinnerStyle(slot);
-        if (slot >= 1 && slot <= 4) || vc.Cb2079HasCustomWheelHardware() || vc.Cb2079HasWheelSizeHardware() {
+        if (slot >= 1 && slot <= 4) || vc.Cb2079HasCustomWheelHardware() || vc.Cb2079HasWheelSizeHardware() || vc.Cb2079HasSpinnerComponents() {
             vc.Cb2079ApplyWheelAndSidewallEx(slot, ws, sw, rs, sp);
         }
-        if sp > 0 && vc.Cb2079HasSpinnerComponents() {
+        if sp > 0 && vc.Cb2079HasSpinnerStyle(sp) {
             this.InvalidateSpinnerComponentCache();
             this.EnsureSpinnerLoopForVehicle(veh);
         } else if Equals(this.m_spinnerVehicle, veh) {
@@ -4142,18 +4206,31 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     }
 
     public func SetTuneSpinnerStyle(veh: ref<VehicleObject>, slot: Int32, style: Int32) -> Bool {
+        let clamped: Int32 = Clamp(style, 0, 6);
+        if clamped > 0 && IsDefined(veh) {
+            let vcPre: ref<VehicleComponent> = veh.GetVehicleComponent();
+            if IsDefined(vcPre) && !vcPre.Cb2079HasSpinnerStyle(clamped) {
+                return false;
+            }
+        }
         if slot >= 0 && slot <= 63 {
-            return this.SetSlotSpinnerStyle(slot, style);
+            let ok: Bool = this.SetSlotSpinnerStyle(slot, clamped);
+            if ok && IsDefined(veh) && !Equals(veh, this.ResolveLiveVehicleForSlot(slot)) {
+                this.ApplyWheelSizeForSlotToVehicle(veh, slot);
+            }
+            return ok;
         }
         if !IsDefined(veh) { return false; }
-        let clamped: Int32 = Clamp(style, 0, 2);
+        let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+        if clamped > 0 && (!IsDefined(vc) || !vc.Cb2079HasSpinnerStyle(clamped)) {
+            return false;
+        }
         let st: ref<Cb2079StreetTuneEntry> = this.GetOrCreateStreetTune(veh);
         st.spinnerStyle = clamped;
         this.m_streetTuneRev += 1;
-        let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
         if IsDefined(vc) {
             vc.Cb2079ApplyWheelAndSidewallEx(-1, st.wheelSize, st.tireSidewall, st.rimStyle, st.spinnerStyle);
-            if st.spinnerStyle > 0 && vc.Cb2079HasSpinnerComponents() {
+            if st.spinnerStyle > 0 && vc.Cb2079HasSpinnerStyle(st.spinnerStyle) {
                 this.InvalidateSpinnerComponentCache();
                 this.EnsureSpinnerLoopForVehicle(veh);
             } else if Equals(this.m_spinnerVehicle, veh) {
