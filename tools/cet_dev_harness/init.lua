@@ -38,6 +38,18 @@ local rpc = {
     lastResultId = "",
     hudForcedHidden = false,
     fppCameraDirty = false,
+    qaTrafficSuppressed = false,
+    qaTrafficWasSuppressed = false,
+    qaTrafficSweepAccum = 0.0,
+    qaTrafficSweeps = 0,
+    qaClearedVehicles = 0,
+    qaClearedPeds = 0,
+    qaProtectedEntities = {},
+    qaProtectedCount = 0,
+    qaSavedGameOptions = {},
+    qaLastGameOptionsApplied = {},
+    qaLastSweepPos = nil,
+    qaSweepLastErr = nil,
     splineRec = {
         active = false,
         routeName = "route_01",
@@ -400,6 +412,18 @@ local function buildLiveSnapshot()
             end
         end)
     end
+    snap.qaTrafficSuppressed = (rpc.qaTrafficSuppressed == true)
+    snap.qaTrafficWasSuppressed = (rpc.qaTrafficWasSuppressed == true)
+    snap.qaTrafficSweeps = rpc.qaTrafficSweeps or 0
+    snap.qaClearedVehicles = rpc.qaClearedVehicles or 0
+    snap.qaClearedPeds = rpc.qaClearedPeds or 0
+    snap.qaProtectedCount = rpc.qaProtectedCount or 0
+    if type(rpc.qaLastGameOptionsApplied) == "table" and #rpc.qaLastGameOptionsApplied > 0 then
+        snap.qaGameOptionsApplied = rpc.qaLastGameOptionsApplied
+    end
+    if rpc.qaSweepLastErr ~= nil then
+        snap.qaSweepLastErr = tostring(rpc.qaSweepLastErr)
+    end
     return snap
 end
 
@@ -502,6 +526,340 @@ local function resetFppCameraInternal()
     return okReset
 end
 
+-- Visual-QA ambient traffic & crowd suppression (pure in-RAM, zero UserSettings.json writes).
+local QA_TRAFFIC_NEVER_SUPPRESS = {
+    burnout_street_race_and_ncpd_star = true, rg_street_race_burnout_and_rivals = true,
+    pursuit_hud_roadblock_spikes = true, rg_pursuit_drive_spikes_knobby_and_db = true,
+    police_db_and_chase_cam = true, cyberware_barrier_hop_and_spike_reflex = true,
+    rg_cyberware_hop_reflex_cam_hp_coinstall = true, ai_rival_drift_prototype = true,
+    rg_stolen_traffic_drive_and_spinner_20m = true, probe_traffic_wheel_size_and_rake = true,
+    loss_submersion_busted_loaner = true
+}
+
+local QA_TRAFFIC_SUPPRESS_SCENARIOS = {
+    car_mods_visual_showcase = true, aero_styling_double_wing_e2e = true, fix10_real_play_e2e = true,
+    wheel_offset_and_tire_sidewalls_ecu = true, probe_visual_fitment_audit = true,
+    probe_wheel_combo_garbage_truck = true, probe_wheel_fitment_closeup = true,
+    probe_phase0_ent_appearance_size = true, allcars_aero_dual_axle_street_ecu = true,
+    probe_maimai_default_wheels = true, car_overhaul_e2e = true, hood_ecu_laptop_tuning = true,
+    neon_underglow_and_nos_purge = true, decals_and_wheel_size_ecu = true, phase0_xform_probe = true,
+    rg_ecu_guards_and_aero_ui = true, qa3_hero_lore_probe = true, probe_spinner_lineup_maimai_type66 = true,
+    probe_nos_wheelie_20_30_camber = true, rg_nos_real_keys_and_javelina_wheelie = true,
+    drift_nitrous_hud = true, beater_tuning_garage_ui = true, car_mods_16_appearances_ecu_prop = true,
+    blacklist_progression_pinkslip = true, probe_nos_zero_bursts = true,
+    probe_fitment_transform_dump = true, probe_ws3_wheelie_sweep = true
+}
+
+local QA_GAMEOPTION_CANDIDATES = {
+    { grp = "Crowd", opt = "Enabled", suppressVal = false },
+    { grp = "Crowd", opt = "EnablePedestrians", suppressVal = false },
+    { grp = "Crowd", opt = "EnableVehicles", suppressVal = false },
+    { grp = "Traffic", opt = "Enabled", suppressVal = false },
+    { grp = "Traffic", opt = "StopSpawn", suppressVal = true }
+}
+
+local function shouldAutoSuppressTraffic(scName, params)
+    if type(params) == "table" then
+        if params.suppressTraffic == true then return true end
+        if params.suppressTraffic == false then return false end
+    end
+    if QA_TRAFFIC_NEVER_SUPPRESS[scName] then return false end
+    return (QA_TRAFFIC_SUPPRESS_SCENARIOS[scName] == true)
+        or (scName:match("^probe_") ~= nil)
+        or (scName:find("showcase", 1, true) ~= nil)
+end
+
+local function entityIdKey(entOrId)
+    if entOrId == nil then return nil end
+    if type(entOrId) == "string" or type(entOrId) == "number" then
+        local s = tostring(entOrId)
+        return (s ~= "" and s ~= "0" and s ~= "0ULL") and s or nil
+    end
+    local okDirect, dh = pcall(function() return entOrId.hash end)
+    if okDirect and dh ~= nil then
+        local s = tostring(dh)
+        if s ~= "" and s ~= "0" and s ~= "0ULL" then return s end
+    end
+    local okEnt, eh = pcall(function()
+        local eid = entOrId:GetEntityID()
+        return (eid ~= nil and eid.hash ~= nil) and tostring(eid.hash) or nil
+    end)
+    if okEnt and eh ~= nil and eh ~= "" and eh ~= "0" and eh ~= "0ULL" then return eh end
+    return nil
+end
+
+local function protectQaEntity(entOrId)
+    local key = entityIdKey(entOrId)
+    if not key then return false end
+    if not rpc.qaProtectedEntities[key] then
+        rpc.qaProtectedEntities[key] = true
+        rpc.qaProtectedCount = (rpc.qaProtectedCount or 0) + 1
+    end
+    return true
+end
+
+local exSpawnerHookInstalled = false
+
+local function installExEntitySpawnerHook()
+    if exSpawnerHookInstalled or exEntitySpawner == nil then return end
+    local okWrap, wrapErr = pcall(function()
+        local origEx = exEntitySpawner
+        if type(origEx) == "table" and origEx._cb2079QaWrapped then
+            exSpawnerHookInstalled = true
+            return
+        end
+        local proxy = {
+            _cb2079QaWrapped = true,
+            SpawnRecord = function(...)
+                local eid = origEx.SpawnRecord(...)
+                if rpc.activeTask ~= nil and eid ~= nil then protectQaEntity(eid) end
+                return eid
+            end,
+            Spawn = function(...)
+                local eid = origEx.Spawn(...)
+                if rpc.activeTask ~= nil and eid ~= nil then protectQaEntity(eid) end
+                return eid
+            end,
+            Despawn = function(...)
+                return origEx.Despawn(...)
+            end
+        }
+        setmetatable(proxy, {
+            __index = function(_, k) return origEx[k] end
+        })
+        exEntitySpawner = proxy
+        exSpawnerHookInstalled = true
+    end)
+    if not okWrap then
+        logInfo("WARN: installExEntitySpawnerHook failed: " .. tostring(wrapErr))
+    end
+end
+
+local function isProtectedQaNpc(npc, npcKey, pss)
+    if not npc or (npcKey and rpc.qaProtectedEntities[npcKey]) then return true end
+    local okChk, protected = pcall(function()
+        if npc:IsPlayer() or npc:IsQuest() or npc:IsVendor() or npc:IsPrevention() or npc:IsDead() then return true end
+        if not npc:IsCrowd() then return true end
+        if pss then
+            local nid = npc:GetEntityID()
+            if nid and pss:IsEntityRegistered(nid) then return true end
+        end
+        local att = npc:GetAttitudeAgent()
+        if att then
+            local grp = att:GetAttitudeGroup()
+            if grp and tostring(grp.value) == "cb2079_ai_rival" then return true end
+        end
+        return false
+    end)
+    return (not okChk) or (protected == true)
+end
+
+local function isProtectedQaVehicle(veh, vehKey, mountedKey, pss, garageTrackedKeys)
+    if not veh then return true end
+    if vehKey and (rpc.qaProtectedEntities[vehKey] or (mountedKey and vehKey == mountedKey) or (garageTrackedKeys and garageTrackedKeys[vehKey])) then
+        return true
+    end
+    local okChk, protected = pcall(function()
+        -- Always check player/protected ownership BEFORE IsCrowdVehicle (2.51 false-positive guard)
+        if veh:IsPlayerVehicle() or veh:IsPlayerMounted() or veh:IsQuest() or veh:IsPrevention() then return true end
+        local vps = veh:GetVehiclePS()
+        if vps and vps:GetIsPlayerVehicle() then return true end
+        if veh:IsA("vehicleAVBaseObject") or veh:IsA("AVObject") then return true end
+        if pss then
+            local vid = veh:GetEntityID()
+            if vid and pss:IsEntityRegistered(vid) then return true end
+        end
+        return (not veh:IsCrowdVehicle())
+    end)
+    return (not okChk) or (protected == true)
+end
+
+local function sweepQaAmbientTrafficAndCrowds()
+    if isPreGameNow() or isInMenuNow() or rpc.inInitialLoading then return end
+    local pl = Game.GetPlayer()
+    if not pl then return end
+    rpc.qaTrafficSweeps = (rpc.qaTrafficSweeps or 0) + 1
+    local okPos, vp = pcall(function() return pl:GetWorldPosition() end)
+    if okPos and vp then rpc.qaLastSweepPos = { x = vp.x, y = vp.y, z = vp.z } end
+
+    local okSweep, sweepErr = pcall(function()
+        local ts = Game.GetTargetingSystem()
+        if not ts then return end
+        local pss = Game.GetPreventionSpawnSystem()
+        local ws = Game.GetWorkspotSystem()
+        local mf = Game.GetMountingFacility()
+        local mountedKey = entityIdKey(pl:GetMountedVehicle())
+        local garageTrackedKeys = {}
+        local garageSys = getSystem("Edgerunners2079GarageTuningSystem")
+        if garageSys then
+            pcall(function()
+                for _, v in ipairs({
+                    garageSys:GetEcuTargetVehicle(), garageSys:GetActivePlayerVehicle(),
+                    garageSys:GetLastAttachedVehicle(), garageSys:GetLastMountedVehicle()
+                }) do
+                    local k = entityIdKey(v)
+                    if k then garageTrackedKeys[k] = true end
+                end
+            end)
+        end
+
+        local query = TSQ_ALL()
+        query.testedSet = TargetingSet.Complete
+        query.maxDistance = 85.0
+        query.filterObjectByDistance = true
+        query.includeSecondaryTargets = true
+        query.ignoreInstigator = true
+
+        local okParts, r1, r2 = pcall(function() return ts:GetTargetParts(pl, query) end)
+        if not okParts then
+            if not rpc.qaSweepLastErr then rpc.qaSweepLastErr = "GetTargetParts: " .. tostring(r1) end
+            return
+        end
+        local parts = (type(r2) == "table" and r2) or (type(r1) == "table" and r1) or nil
+        if type(parts) ~= "table" then return end
+
+        local seen = {}
+        for i = 1, #parts do
+            local part = parts[i]
+            local okComp, comp = pcall(function() return TS_TargetPartInfo.GetComponent(part) end)
+            if (not okComp or not comp) and part then okComp, comp = pcall(function() return part:GetComponent() end) end
+            local okEnt, go = false, nil
+            if okComp and comp then
+                okEnt, go = pcall(function() return comp:GetEntity() end)
+            end
+            local entKey = (okEnt and go) and entityIdKey(go) or nil
+            if entKey and not seen[entKey] then
+                seen[entKey] = true
+                local isVeh = false
+                pcall(function() isVeh = go:IsA("vehicleBaseObject") or go:IsA("VehicleObject") end)
+                if isVeh then
+                    if not isProtectedQaVehicle(go, entKey, mountedKey, pss, garageTrackedKeys) then
+                        local vehID = go:GetEntityID()
+                        local occList, occSeen = {}, {}
+                        pcall(function()
+                            local _, p1, p2 = pcall(function() return VehicleComponent.GetAllPassengers(vehID, true) end)
+                            local plist = (type(p2) == "table" and p2) or (type(p1) == "table" and p1) or nil
+                            if plist then
+                                for j = 1, #plist do
+                                    local o = plist[j]
+                                    local okk = entityIdKey(o)
+                                    if o and okk and not occSeen[okk] then occSeen[okk] = true; table.insert(occList, o) end
+                                end
+                            end
+                        end)
+                        pcall(function()
+                            local drv = VehicleComponent.GetDriverMounted(vehID)
+                            local dk = entityIdKey(drv)
+                            if drv and dk and not occSeen[dk] then occSeen[dk] = true; table.insert(occList, drv) end
+                        end)
+
+                        local safeToClear = true
+                        for j = 1, #occList do
+                            local occ = occList[j]
+                            local isNpc = false
+                            pcall(function() isNpc = occ:IsA("NPCPuppet") end)
+                            if (not isNpc) or isProtectedQaNpc(occ, entityIdKey(occ), pss) then safeToClear = false; break end
+                        end
+                        if safeToClear then
+                            pcall(function() go:ForceBrakesUntilStoppedOrFor(5.0); go:TurnEngineOn(false) end)
+                            for j = 1, #occList do
+                                local occ = occList[j]
+                                pcall(function()
+                                    if ws then ws:UnmountFromVehicle(go, occ, true); ws:StopNpcInWorkspot(occ) end
+                                    if mf then
+                                        local info = mf:GetMountingInfoSingleWithObjects(occ)
+                                        if info and IMountingFacility.InfoIsComplete(info) then
+                                            local ureq = UnmountingRequest.new()
+                                            ureq.lowLevelMountingInfo = info
+                                            local md = MountEventData.new()
+                                            md.isInstant = true; md.ignoreHLS = true
+                                            ureq.mountData = md
+                                            mf:Unmount(ureq)
+                                        end
+                                    end
+                                    EntityGameInterface.Destroy(occ:GetEntity())
+                                end)
+                            end
+                            local okDest, destErr = pcall(function() EntityGameInterface.Destroy(go:GetEntity()) end)
+                            if okDest then
+                                rpc.qaClearedVehicles = (rpc.qaClearedVehicles or 0) + 1
+                            elseif not rpc.qaSweepLastErr then
+                                rpc.qaSweepLastErr = "DestroyVeh: " .. tostring(destErr)
+                            end
+                        end
+                    end
+                else
+                    local isNpc = false
+                    pcall(function() isNpc = go:IsA("NPCPuppet") end)
+                    if isNpc and not isProtectedQaNpc(go, entKey, pss) then
+                        local mounted = false
+                        pcall(function() mounted = (VehicleComponent.IsMountedToVehicle(go) == true) end)
+                        if not mounted then
+                            local okDest, destErr = pcall(function() EntityGameInterface.Destroy(go:GetEntity()) end)
+                            if okDest then
+                                rpc.qaClearedPeds = (rpc.qaClearedPeds or 0) + 1
+                            elseif not rpc.qaSweepLastErr then
+                                rpc.qaSweepLastErr = "DestroyPed: " .. tostring(destErr)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+    if not okSweep then rpc.qaSweepLastErr = tostring(sweepErr) end
+end
+
+-- Pure in-RAM traffic/crowd suppression toggle (zero UserSettings.json writes).
+local function setTrafficSuppressedInternal(suppress)
+    local want = (suppress == true)
+    local wasActive = (rpc.qaTrafficSuppressed == true)
+    rpc.qaTrafficSuppressed = want
+    rpc.qaTrafficSweepAccum = 0.0
+    rpc.qaLastSweepPos = nil
+    if want then
+        rpc.qaTrafficWasSuppressed = true
+        pcall(function()
+            local pl, gms = Game.GetPlayer(), Game.GetGodModeSystem()
+            if pl and gms then gms:AddGodMode(pl:GetEntityID(), gameGodModeType.Invulnerable, CName.new("cb2079_qa_suppress")) end
+        end)
+        pcall(function()
+            local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+            if prevSys then local req = TogglePreventionCrowdSpawns.new(); req.toggle = false; prevSys:QueueRequest(req) end
+        end)
+        if (not wasActive) and GameOptions and GameOptions.Get and GameOptions.SetBool then
+            rpc.qaSavedGameOptions = {}
+            for _, cand in ipairs(QA_GAMEOPTION_CANDIDATES) do
+                pcall(function()
+                    local raw = GameOptions.Get(cand.grp, cand.opt)
+                    if raw == "true" or raw == "false" then
+                        table.insert(rpc.qaSavedGameOptions, { grp = cand.grp, opt = cand.opt, orig = (raw == "true") })
+                        table.insert(rpc.qaLastGameOptionsApplied, cand.grp .. "/" .. cand.opt .. ":" .. raw .. "->" .. tostring(cand.suppressVal))
+                        GameOptions.SetBool(cand.grp, cand.opt, cand.suppressVal)
+                    end
+                end)
+            end
+        end
+        sweepQaAmbientTrafficAndCrowds()
+    elseif wasActive then
+        pcall(function()
+            local pl, gms = Game.GetPlayer(), Game.GetGodModeSystem()
+            if pl and gms then gms:RemoveGodMode(pl:GetEntityID(), gameGodModeType.Invulnerable, CName.new("cb2079_qa_suppress")) end
+        end)
+        pcall(function()
+            local prevSys = Game.GetScriptableSystemsContainer():Get("PreventionSystem")
+            if prevSys then local req = TogglePreventionCrowdSpawns.new(); req.toggle = true; prevSys:QueueRequest(req) end
+        end)
+        if GameOptions and GameOptions.SetBool and type(rpc.qaSavedGameOptions) == "table" then
+            for _, saved in ipairs(rpc.qaSavedGameOptions) do
+                pcall(GameOptions.SetBool, saved.grp, saved.opt, saved.orig)
+            end
+        end
+        rpc.qaSavedGameOptions = {}
+    end
+    return true
+end
+
 local function cleanupActiveTaskState()
     if rpc.hudForcedHidden then
         pcall(setHudHiddenInternal, false)
@@ -518,6 +876,11 @@ local function cleanupActiveTaskState()
     if rpc.fppCameraDirty then
         pcall(resetFppCameraInternal)
     end
+    if rpc.qaTrafficSuppressed or (#(rpc.qaSavedGameOptions or {}) > 0) then
+        pcall(setTrafficSuppressedInternal, false)
+    end
+    rpc.qaProtectedEntities = {}
+    rpc.qaLastSweepPos = nil
 end
 
 local function tickActiveTask(dt)
@@ -571,6 +934,10 @@ local function tickActiveTask(dt)
             if step.abortOnTimeout ~= false then
                 local tId = task.id
                 local logs = task.logs
+                table.insert(logs, string.format("_timeout_diag: simTime=%.2f inMenu=%s isPreGame=%s qaSupp=%s sweeps=%d veh=%d ped=%d prot=%d err=%s",
+                    getSimTimeSec(), tostring(isInMenuNow()), tostring(isPreGameNow()), tostring(rpc.qaTrafficSuppressed),
+                    rpc.qaTrafficSweeps or 0, rpc.qaClearedVehicles or 0, rpc.qaClearedPeds or 0,
+                    rpc.qaProtectedCount or 0, tostring(rpc.qaSweepLastErr or "none")))
                 rpc.activeTask = nil
                 cleanupActiveTaskState()
                 writeRpcResult(tId, false, "Step timeout (" .. tostring(step.name) .. ")", { logs = logs })
@@ -604,6 +971,11 @@ local function makeHelpers()
         isInMenuNow = isInMenuNow,
         getSimTimeSec = getSimTimeSec,
         setHudHidden = setHudHiddenInternal,
+        setTrafficSuppressed = setTrafficSuppressedInternal,
+        isTrafficSuppressed = function()
+            return rpc.qaTrafficSuppressed == true
+        end,
+        protectEntity = protectQaEntity,
         markFppCameraDirty = function()
             rpc.fppCameraDirty = true
         end,
@@ -1034,6 +1406,15 @@ local function handleRpcCommand(cmd)
             return
         end
         local scName = tostring(cmd.scenario or "")
+        installExEntitySpawnerHook()
+        rpc.qaProtectedEntities = {}
+        rpc.qaProtectedCount = 0
+        rpc.qaLastGameOptionsApplied = {}
+        rpc.qaTrafficWasSuppressed = false
+        rpc.qaTrafficSweeps = 0
+        rpc.qaClearedVehicles = 0
+        rpc.qaClearedPeds = 0
+        rpc.qaSweepLastErr = nil
         local okBuild, steps, err = pcall(Scenarios.build, scName, makeHelpers(), cmd.params or {})
         if not okBuild then
             writeRpcResult(id, false, "scenarios.lua build error: " .. tostring(steps))
@@ -1043,7 +1424,10 @@ local function handleRpcCommand(cmd)
             writeRpcResult(id, false, tostring(err or ("Unknown scenario: " .. scName)))
             return
         end
-        startAsyncTask(id, "scenario:" .. scName, steps, tonumber(cmd.timeoutSec) or 90.0)
+        local started = startAsyncTask(id, "scenario:" .. scName, steps, tonumber(cmd.timeoutSec) or 90.0)
+        if started and shouldAutoSuppressTraffic(scName, cmd.params) then
+            pcall(setTrafficSuppressedInternal, true)
+        end
     elseif action == "start_spline_rec" then
         local routeName = tostring(cmd.routeName or "route_01")
         local minDist = tonumber(cmd.minDist) or 10.0
@@ -1168,6 +1552,7 @@ local function registerSaveLoadObservers()
 end
 
 registerForEvent("onInit", function()
+    installExEntitySpawnerHook()
     local okSc, _ = reloadScenarios()
     if okSc and Scenarios then
         logInfo("Loaded scenarios.lua via loadfile (" .. tostring(#(Scenarios.catalog or {})) .. " scenarios)")
@@ -1219,6 +1604,31 @@ registerForEvent("onUpdate", function(rawDt)
 
     if rpc.activeTask ~= nil then
         tickActiveTask(dt)
+    end
+
+    if rpc.qaTrafficSuppressed and not isPreGameNow() and not isInMenuNow() and not rpc.inInitialLoading then
+        local forceSweep = false
+        local okTp, vp = pcall(function()
+            local pl = Game.GetPlayer()
+            return pl and pl:GetWorldPosition() or nil
+        end)
+        if okTp and vp then
+            if rpc.qaLastSweepPos == nil then
+                forceSweep = true
+            else
+                local dx = vp.x - rpc.qaLastSweepPos.x
+                local dy = vp.y - rpc.qaLastSweepPos.y
+                local dz = vp.z - rpc.qaLastSweepPos.z
+                if (dx * dx + dy * dy + dz * dz) > 100.0 then
+                    forceSweep = true
+                end
+            end
+        end
+        rpc.qaTrafficSweepAccum = rpc.qaTrafficSweepAccum + dt
+        if forceSweep or rpc.qaTrafficSweepAccum >= 0.25 then
+            rpc.qaTrafficSweepAccum = 0.0
+            sweepQaAmbientTrafficAndCrowds()
+        end
     end
 
     if rpc.splineRec and rpc.splineRec.active then

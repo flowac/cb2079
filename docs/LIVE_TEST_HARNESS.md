@@ -9,7 +9,8 @@
 - **`gitl_cmd.json`** (host -> Lua): Polled every `0.15s` in `onUpdate` (`dt` clamped to `<= 0.25s`), consumed and deleted atomically.
 - **`gitl_result.json`** (Lua -> host): Atomic `.tmp` rename containing `{ id, ok, message, timestamp, snapshot, logs, data }`.
 - **`gitl_ready.json`** (Lua -> host): Heartbeat tracking `inEngagement`, `inInitUser`, `inInitialLoading`, `loadingSkipReady`, `onMainMenu`, `simAdvancing`, `isPreGame`, `inMenu`.
-- **`gitl_screenshot_req.json` / `gitl_screenshot_ack.json`**: Pre-cleanup DPI-aware screenshot handshake with 8x8 (64-pixel) black-frame rejection.
+- **`gitl_screenshot_req.json` / `gitl_screenshot_ack.json`**: Pre-cleanup DPI-aware screenshot handshake with 8x8 (64-pixel) black-frame rejection. Whenever a warm batch or cold run captures `>= 4` raw screenshots, `run_live_tests.ps1` automatically stitches labeled `< 2 MB` contact sheets (`contact_sheet_01.png`, ... via `New-CpContactSheetPng`, max 9 tiles/sheet) while leaving all raw full-res PNGs untouched, excludes `contact_sheet_*.png` from `report.json`'s `screenshots` array, and surfaces them in `report.json`'s `contactSheets` array.
+- **Zero-`UserSettings` Visual-QA Traffic & Crowd Suppression (`init.lua`)**: Road-staged visual-QA probes (`QA_TRAFFIC_SUPPRESS_SCENARIOS` plus auto-match for `probe_*` and `*showcase*` scenarios outside `QA_TRAFFIC_NEVER_SUPPRESS`, overridable via `cmd.params.suppressTraffic` or `helpers.setTrafficSuppressed(bool)`) run pure in-RAM traffic/crowd suppression with zero `UserSettings.json` mutations: idempotent `exEntitySpawner` wrapping + player/owner/occupant guards (`helpers.protectEntity`), player-only `Invulnerable`, best-effort `TogglePreventionCrowdSpawns(false)` + in-RAM `GameOptions` snapshot/restore, and `0.25s` + post-teleport (`> 10m`) `85m` spatial sweeps (`TargetingSystem.GetTargetParts` + clean unmount + `EntityGameInterface.Destroy`), all restored in `cleanupActiveTaskState()` and surfaced via `qaTrafficSuppressed` / `qaTrafficWasSuppressed` / `qaTrafficSweeps` / `qaClearedVehicles` / `qaClearedPeds` in `snapshot`.
 
 ## 2. Start-Screen Dismissal & Readiness Barrier
 
@@ -36,7 +37,7 @@ For fast inner-loop scenario/Lua iteration (`~2-8s` per batch vs cold boot), lau
 
 - **`-WarmServe [-IdleTimeoutSec 600] [-SaveFixture <Name>]`**: Reserves a `75s` graceful teardown margin before lease expiry, polls `HUMAN_PAUSE` every `<= 1.0s` (exit `20`), pre-stages repo save fixtures into distinct boot-cached `^ManualSave-9\d\d$` slots recorded in `active_save_journal.json`'s additive `stagedSlotDirs`, and keeps `Cyberpunk2077.exe` running while serving FIFO IPC requests from `%LOCALAPPDATA%\cp_broker\state\warm_ipc\`.
 - **`-WarmStatus`**: Reads `%LOCALAPPDATA%\cp_broker\state\warm_gitl_session.json` locally (`0` IPC) without touching `<GameDir>` or `<SavedGames>`.
-- **`-WarmSend [-ReloadSave] [-SaveFixture <Name>] -Scenarios <list>`**: Dispatches a warm batch (tagging results `"mode": "warm"`); the CET harness hot-reloads `scenarios.lua` via pure `loadfile("scenarios.lua")` + `pcall` on `run_scenario` / `reload_scenarios` (clearing `Scenarios = nil` on syntax error so stale code never false-greens).
+- **`-WarmSend [-ReloadSave] [-SaveFixture <Name>] -Scenarios <list>`**: Dispatches a warm batch (tagging results `"mode": "warm"`, emitting `WARM_CONTACT_SHEETS=...` when `>= 4` raw shots are stitched); the CET harness hot-reloads `scenarios.lua` via pure `loadfile("scenarios.lua")` + `pcall` on `run_scenario` / `reload_scenarios` (clearing `Scenarios = nil` on syntax error so stale code never false-greens). When switching from a traffic-suppressed visual probe to a traffic/pursuit scenario (e.g. `burnout_street_race_and_ncpd_star`), pass `-ReloadSave` so ambient traffic repopulates immediately.
 - **`-StopWarm`**: Requests graceful shutdown, log archival, `Edgerunners207*Dev` purge, and `test_results` retention pruning (`10` newest runs).
 - **Binary Changes & Final Sign-Off**: Any `.reds`, `.yaml`, or `.archive` change requires `-StopWarm` -> `tools/deploy_to_gamedir.ps1` -> fresh `-WarmServe` or cold run. Final verification sign-off always requires a cold one-shot `-LaunchGame -ExitAfterRun` run.
 
@@ -59,7 +60,7 @@ For fast inner-loop scenario/Lua iteration (`~2-8s` per batch vs cold boot), lau
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\verify_2079.ps1 -RunNegativeCompileTest
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_live_tests.ps1 -SelfTest
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_live_tests.ps1 -SelfTest   # checks 1..13 (incl. Check 13 contact-sheet stitching)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_targeted_tests.ps1 -DryRun -Files r6/scripts/Edgerunners2079/Edgerunners2079DriftPhysicsSystem.reds,tools/cet_dev_harness/scenarios.lua
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ..\cp-devkit\tools\test_cp_lock.ps1
 ```
