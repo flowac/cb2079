@@ -207,7 +207,7 @@ if ([System.IO.Directory]::Exists($TweaksDir)) {
 foreach ($pf in $ps1Files) { [void]$scanTargets.Add($pf.FullName) }
 $cetHarnessDir = Join-Path $ToolsDir 'cet_dev_harness'
 if ([System.IO.Directory]::Exists($cetHarnessDir)) {
-    foreach ($lf in @(Get-ChildItem -LiteralPath $cetHarnessDir -Filter '*.lua' -File)) { [void]$scanTargets.Add($lf.FullName) }
+    foreach ($lf in @(Get-ChildItem -LiteralPath $cetHarnessDir -Filter '*.lua' -File -Recurse)) { [void]$scanTargets.Add($lf.FullName) }
 }
 if ([System.IO.File]::Exists($ArchDoc)) { [void]$scanTargets.Add($ArchDoc) }
 $liveDoc = Join-Path (Join-Path $RepoRoot 'docs') 'LIVE_TEST_HARNESS.md'
@@ -794,17 +794,32 @@ if (-not [System.IO.File]::Exists($cetInitLua)) {
         }
     }
 }
+$cetScenSubDir = Join-Path (Join-Path $ToolsDir 'cet_dev_harness') 'scenarios'
 if (-not [System.IO.File]::Exists($cetScenariosLua)) {
     Add-Failure 'Check2' "Missing CET harness file: $cetScenariosLua"
 } else {
-    $scTxt = [System.IO.File]::ReadAllText($cetScenariosLua)
-    foreach ($badEnum in @('Cb2079SlotKind', 'Cb2079GarageCommand', 'Cb2079RaceDiscipline', 'ECb2079StreetRaceType', 'ECb2079StreetRivalKind', 'ECb2079StreetRaceState')) {
-        if ($scTxt -match ("\b" + $badEnum + "\b")) {
-            Add-Failure 'Check2' "tools/cet_dev_harness/scenarios.lua must not reference module-scoped enum: $badEnum"
-        }
+    $scenSubFiles = if ([System.IO.Directory]::Exists($cetScenSubDir)) {
+        @(Get-ChildItem -LiteralPath $cetScenSubDir -Filter '*.lua' -File -ErrorAction SilentlyContinue)
+    } else { @() }
+    if ($scenSubFiles.Count -eq 0) {
+        Add-Failure 'Check2' 'Missing scenario submodules under tools/cet_dev_harness/scenarios/*.lua'
     }
-    if ($scTxt -match 'Edgerunners2079[A-Za-z0-9_]*\.Get\s*\(') {
-        Add-Failure 'Check2' 'tools/cet_dev_harness/scenarios.lua must not call static .Get() on REDscript systems (use ScriptableSystemsContainer:Get).'
+    $allCetLuaFiles = @(Get-ChildItem -LiteralPath (Join-Path $ToolsDir 'cet_dev_harness') -Filter '*.lua' -File -Recurse -ErrorAction SilentlyContinue)
+    foreach ($clf in $allCetLuaFiles) {
+        $relLua = $clf.FullName.Substring($RepoRoot.Length + 1).Replace('\', '/')
+        $luaLines = [System.IO.File]::ReadAllLines($clf.FullName)
+        if ($luaLines.Count -ge 1800) {
+            Add-Failure 'Check2' "${relLua} exceeds 1,800-line modularity cap ($($luaLines.Count) lines)."
+        }
+        $scTxt = [System.IO.File]::ReadAllText($clf.FullName)
+        foreach ($badEnum in @('Cb2079SlotKind', 'Cb2079GarageCommand', 'Cb2079RaceDiscipline', 'ECb2079StreetRaceType', 'ECb2079StreetRivalKind', 'ECb2079StreetRaceState')) {
+            if ($scTxt -match ("\b" + $badEnum + "\b")) {
+                Add-Failure 'Check2' "${relLua} must not reference module-scoped enum: $badEnum"
+            }
+        }
+        if ($scTxt -match 'Edgerunners2079[A-Za-z0-9_]*\.Get\s*\(') {
+            Add-Failure 'Check2' "${relLua} must not call static .Get() on REDscript systems (use ScriptableSystemsContainer:Get)."
+        }
     }
 }
 

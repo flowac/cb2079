@@ -90,7 +90,7 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('beater_tuning_garage_ui')
         [void]$scenarioSet.Add('apartment_browser_modular_shop')
     }
-    if ($f -match 'GarageTuningSystem|HoodEcu|EcuLaptopUI|BrowserShopUI|Edgerunners2079_CarMods|build_car_mods_archive|build_allcars_patch_archive|build_decals_pack|build_tire_sidewalls_pack|build_spinner_wheels|cb2079_wheel_sizes|audit_allcars_fitment|solve_allcars_fitment|compare_fitment_truth|fitment_truth|run_blender_parallel|_cr2w_fast_emit') {
+    if ($f -match 'GarageTuningSystem|HoodEcu|EcuLaptopUI|BrowserShopUI|Edgerunners2079_CarMods|build_car_mods_archive|build_allcars_patch_archive|build_decals_pack|build_tire_sidewalls_pack|build_spinner_wheels|cb2079_wheel_sizes|audit_allcars_fitment|solve_allcars_fitment|compare_fitment_truth|fitment_truth|run_blender_parallel|_cr2w_fast_emit|extract_allcars_donors|blender_fitment_daemon|_assemble_donors_manifest') {
         [void]$scenarioSet.Add('hood_ecu_laptop_tuning')
         [void]$scenarioSet.Add('car_mods_16_appearances_ecu_prop')
         [void]$scenarioSet.Add('car_mods_visual_showcase')

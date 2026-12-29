@@ -60,7 +60,12 @@ Use during author<->verify iterations on a single chassis/part; always finish wi
 python.exe tools\blender_fitment_daemon.py --send ping
 python.exe tools\blender_fitment_daemon.py --send audit --stems v_standard2_archer_hella__basic_01
 python.exe tools\blender_fitment_daemon.py --send solve --stems v_standard2_archer_hella__basic_01
+python.exe tools\blender_fitment_daemon.py --send diagnose --stems v_sport2_quadra_type66_nomad__basic_01
 python.exe tools\blender_fitment_daemon.py --send shutdown
+
+# Standalone read-only per-chassis diagnostic (0 file writes, prints donor metrics + solved scales + Gates W1-W4):
+& .\tools\cp_lock.ps1 run -LockProfile blender_headless_cpu -Worktree "." -AcquireTimeoutSeconds 600 -MaxRunSeconds 300 `
+  -Command @((Get-ChildItem 'C:\Program Files\Blender Foundation\Blender *\blender.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName, '--background', '--python-exit-code', '1', '--python', 'assets\car_mods\blender_scripts\solve_allcars_fitment.py', '--', '--diagnose', 'v_sport2_quadra_type66_nomad__basic_01')
 ```
 
 ### Tier 3 Warm In-Game Transform Dump & Truth Calibration

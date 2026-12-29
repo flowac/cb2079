@@ -1036,23 +1036,41 @@ if ($SelfTest) {
             [void]$stFailures.Add('ST11.2 Send-CpKeyPulse(Zero) must return false')
         }
 
-        # Check 12: Lua loadfile hot-reload contract + Exclusive *Dev lifecycle + test_results pruning + pure-JSON -WarmStatus
-        $initLua2079 = Join-Path $PSScriptRoot 'cet_dev_harness\init.lua'
+        # Check 12: Lua loadfile hot-reload contract (router + scenarios/*.lua) + Exclusive *Dev lifecycle + test_results pruning + pure-JSON -WarmStatus
+        $harnessRoot2079 = Join-Path $PSScriptRoot 'cet_dev_harness'
+        $initLua2079 = Join-Path $harnessRoot2079 'init.lua'
+        $scenLua2079 = Join-Path $harnessRoot2079 'scenarios.lua'
+        $scenSubDir2079 = Join-Path $harnessRoot2079 'scenarios'
         $txt2079 = Get-Content -LiteralPath $initLua2079 -Raw -Encoding UTF8
         if ($txt2079 -notmatch 'loadfile\("scenarios\.lua"\)') {
             [void]$stFailures.Add('ST12.1 init.lua must use loadfile("scenarios.lua")')
         }
-        if ($txt2079 -match 'require\s*\(\s*"scenarios"\s*\)' -or $txt2079 -match 'package\.loaded') {
-            [void]$stFailures.Add('ST12.2 init.lua must not use require("scenarios") or package.loaded')
+        $scenTxt2079 = if ([System.IO.File]::Exists($scenLua2079)) { Get-Content -LiteralPath $scenLua2079 -Raw -Encoding UTF8 } else { '' }
+        if ($scenTxt2079 -notmatch 'loadfile\s*\(') {
+            [void]$stFailures.Add('ST12.1b scenarios.lua must use loadfile(...) for scenario submodules')
+        }
+        $subLuaFiles2079 = if ([System.IO.Directory]::Exists($scenSubDir2079)) {
+            @(Get-ChildItem -LiteralPath $scenSubDir2079 -Filter '*.lua' -File -ErrorAction SilentlyContinue)
+        } else { @() }
+        if ($subLuaFiles2079.Count -lt 9) {
+            [void]$stFailures.Add("ST12.1c expected >= 9 scenario submodules under cet_dev_harness/scenarios/, found $($subLuaFiles2079.Count)")
+        }
+        $allHarnessLuas2079 = @(Get-ChildItem -LiteralPath $harnessRoot2079 -Filter '*.lua' -File -Recurse -ErrorAction SilentlyContinue)
+        foreach ($hlf in $allHarnessLuas2079) {
+            $hTxt = Get-Content -LiteralPath $hlf.FullName -Raw -Encoding UTF8
+            if ($hTxt -match '\brequire\s*\(' -or $hTxt -match 'package\.loaded') {
+                [void]$stFailures.Add("ST12.2 $($hlf.Name) must not use require() or package.loaded")
+            }
         }
         $g12 = Join-Path $stRoot 'excl_game'
         $sib12 = Join-Path $g12 'bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2076Dev'
         $arch12 = Join-Path $stRoot 'excl_arch'
         [System.IO.Directory]::CreateDirectory($sib12) | Out-Null
         [System.IO.File]::WriteAllText((Join-Path $sib12 'init.lua'), '-- sibling')
-        $staged12 = Sync-CpExclusiveCetHarness -GameDir $g12 -SourceHarnessDir (Join-Path $PSScriptRoot 'cet_dev_harness') -ActiveCetModName 'Edgerunners2079Dev'
-        if (-not [System.IO.File]::Exists((Join-Path $staged12 'init.lua')) -or [System.IO.Directory]::Exists($sib12)) {
-            [void]$stFailures.Add('ST12.3 Sync-CpExclusiveCetHarness failed to exclusively stage Edgerunners2079Dev')
+        $staged12 = Sync-CpExclusiveCetHarness -GameDir $g12 -SourceHarnessDir $harnessRoot2079 -ActiveCetModName 'Edgerunners2079Dev'
+        $stagedSubLuas12 = @(Get-ChildItem -LiteralPath (Join-Path $staged12 'scenarios') -Filter '*.lua' -File -ErrorAction SilentlyContinue)
+        if (-not [System.IO.File]::Exists((Join-Path $staged12 'init.lua')) -or -not [System.IO.File]::Exists((Join-Path $staged12 'scenarios.lua')) -or $stagedSubLuas12.Count -lt 9 -or [System.IO.Directory]::Exists($sib12)) {
+            [void]$stFailures.Add("ST12.3 Sync-CpExclusiveCetHarness failed to recursively stage Edgerunners2079Dev scenarios/*.lua (staged=$($stagedSubLuas12.Count))")
         }
         [System.IO.File]::WriteAllText((Join-Path $staged12 'Edgerunners2079Dev.log'), 'log2079')
         $null = Remove-CpAllDevCetHarnesses -GameDir $g12 -ArchiveLogsToDir $arch12 -BrokerRoot (Join-Path $stRoot 'excl_broker') -GameProcessName 'NoSuchProc_Cb2079'
@@ -1394,6 +1412,7 @@ try {
         $lastActivityUtc = [DateTime]::UtcNow
         $batchNum = 0
         $srcScen2079 = Join-Path $PSScriptRoot 'cet_dev_harness\scenarios.lua'
+        $srcScenSubDir2079 = Join-Path $PSScriptRoot 'cet_dev_harness\scenarios'
         $liveExitCode = 0
         while ($true) {
             Invoke-MaybeManagedGameHeartbeat2079
@@ -1440,10 +1459,49 @@ try {
                         $dstScen = Join-Path $CetModDir 'scenarios.lua'
                         $tmpScen = "{0}.tmp.{1}.{2}" -f $dstScen, $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8))
                         [System.IO.File]::Copy($srcScen2079, $tmpScen, $true)
-                        if ([System.IO.File]::Exists($dstScen)) {
-                            [System.IO.File]::Replace($tmpScen, $dstScen, [NullString]::Value)
-                        } else {
-                            [System.IO.File]::Move($tmpScen, $dstScen)
+                        try {
+                            if ([System.IO.File]::Exists($dstScen)) {
+                                [System.IO.File]::Replace($tmpScen, $dstScen, [NullString]::Value)
+                            } else {
+                                [System.IO.File]::Move($tmpScen, $dstScen)
+                            }
+                        } finally {
+                            if ([System.IO.File]::Exists($tmpScen)) {
+                                try { [System.IO.File]::Delete($tmpScen) } catch {}
+                            }
+                        }
+                    }
+                    # Atomically hot-sync cet_dev_harness\scenarios\*.lua and prune deleted sub-files
+                    $dstScenSubDir = Join-Path $CetModDir 'scenarios'
+                    $expectedWarmSubSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+                    if ([System.IO.Directory]::Exists($srcScenSubDir2079)) {
+                        if (-not [System.IO.Directory]::Exists($dstScenSubDir)) {
+                            [System.IO.Directory]::CreateDirectory($dstScenSubDir) | Out-Null
+                        }
+                        foreach ($srcSubLua in @(Get-ChildItem -LiteralPath $srcScenSubDir2079 -Filter '*.lua' -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+                            $dstSubFile = Join-Path $dstScenSubDir $srcSubLua.Name
+                            $tmpSubFile = "{0}.tmp.{1}.{2}" -f $dstSubFile, $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+                            [System.IO.File]::Copy($srcSubLua.FullName, $tmpSubFile, $true)
+                            try {
+                                if ([System.IO.File]::Exists($dstSubFile)) {
+                                    [System.IO.File]::Replace($tmpSubFile, $dstSubFile, [NullString]::Value)
+                                } else {
+                                    [System.IO.File]::Move($tmpSubFile, $dstSubFile)
+                                }
+                            } finally {
+                                if ([System.IO.File]::Exists($tmpSubFile)) {
+                                    try { [System.IO.File]::Delete($tmpSubFile) } catch {}
+                                }
+                            }
+                            [void]$expectedWarmSubSet.Add([System.IO.Path]::GetFullPath($dstSubFile))
+                        }
+                    }
+                    if ([System.IO.Directory]::Exists($dstScenSubDir)) {
+                        foreach ($dstSubLua in @(Get-ChildItem -LiteralPath $dstScenSubDir -Filter '*.lua' -File -ErrorAction SilentlyContinue)) {
+                            $dstSubFull = [System.IO.Path]::GetFullPath($dstSubLua.FullName)
+                            if (-not $expectedWarmSubSet.Contains($dstSubFull)) {
+                                try { [System.IO.File]::Delete($dstSubFull) } catch {}
+                            }
                         }
                     }
 

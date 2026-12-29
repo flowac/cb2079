@@ -36,6 +36,8 @@ local rpc = {
     savesGen = 0,
     activeTask = nil,
     lastResultId = "",
+    hudSnapshot = nil,
+    fppCameraDirty = false,
     splineRec = {
         active = false,
         routeName = "route_01",
@@ -274,6 +276,7 @@ local function buildLiveSnapshot()
             snap.pursuitHeader = hudSys:GetPursuitHeaderText()
             snap.pursuitStats = hudSys:GetPursuitStatsText()
             snap.pursuitTicker = hudSys:GetPursuitTickerText()
+            snap.hudForceHidden = hudSys:IsForceHiddenForCapture()
         end)
     end
     if pursuitSys then
@@ -458,6 +461,166 @@ local function startAsyncTask(id, name, steps, timeoutSec)
     return true
 end
 
+local HUD_INTERFACE_BOOL_FALLBACK = {
+    "minimap", "healthbar", "stamina_oxygen", "ammo_counter", "hints",
+    "action_buttons", "activity_log", "quest_tracker", "input_hints",
+    "johnny_hud", "npc_names", "npc_healthbar", "object_markers",
+    "crosshair", "job_tracker", "crouch_indicator", "vehicle_hud"
+}
+
+local function setHudHiddenInternal(hidden)
+    local wantHide = (hidden == true)
+    local toggledCount = 0
+    local hudSysForced = false
+    local ss = nil
+    pcall(function() ss = Game.GetSettingsSystem() end)
+
+    if wantHide then
+        local snap = rpc.hudSnapshot
+        if type(snap) ~= "table" then
+            snap = {}
+            if ss then
+                pcall(function()
+                    local grp = ss:GetGroup("/interface/hud")
+                    local vars = grp and grp:GetVars(false) or nil
+                    if vars and #vars > 0 then
+                        for i = 1, #vars do
+                            local v = vars[i]
+                            if v then
+                                local okVal, curVal = pcall(function() return v:GetValue() end)
+                                if okVal and type(curVal) == "boolean" then
+                                    local okNm, nm = pcall(function() return NameToString(v:GetName()) end)
+                                    local key = (okNm and type(nm) == "string" and nm ~= "") and nm or ("idx_" .. tostring(i))
+                                    if snap[key] == nil then
+                                        snap[key] = { var = v, name = key, orig = curVal }
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end)
+                if next(snap) == nil then
+                    for _, k in ipairs(HUD_INTERFACE_BOOL_FALLBACK) do
+                        pcall(function()
+                            local v = ss:GetVar("/interface/hud", k)
+                            if v then
+                                local okVal, curVal = pcall(function() return v:GetValue() end)
+                                if okVal and type(curVal) == "boolean" then
+                                    snap[k] = { var = v, name = k, orig = curVal }
+                                end
+                            end
+                        end)
+                    end
+                end
+            end
+            if next(snap) ~= nil then
+                rpc.hudSnapshot = snap
+            end
+        end
+
+        if type(rpc.hudSnapshot) == "table" then
+            for _, entry in pairs(rpc.hudSnapshot) do
+                local okSet = pcall(function()
+                    if entry.var then
+                        entry.var:SetValue(false)
+                    elseif ss and entry.name then
+                        local v = ss:GetVar("/interface/hud", entry.name)
+                        if v then v:SetValue(false) end
+                    end
+                end)
+                if okSet then
+                    toggledCount = toggledCount + 1
+                end
+            end
+            if ss then
+                pcall(function()
+                    if ss:NeedsConfirmation() then
+                        ss:ConfirmChanges()
+                    end
+                end)
+            end
+        end
+
+        local hudSys = getSystem("Edgerunners2079HudSystem")
+        if hudSys then
+            pcall(function()
+                hudSys:SetForceHiddenForCapture(true)
+                hudSysForced = (hudSys:IsForceHiddenForCapture() == true)
+            end)
+        end
+        local ok = (toggledCount > 0) and (hudSys == nil or hudSysForced)
+        return ok, toggledCount, hudSysForced
+    else
+        local snap = rpc.hudSnapshot
+        if type(snap) == "table" then
+            for _, entry in pairs(snap) do
+                local okSet = pcall(function()
+                    if entry.var then
+                        entry.var:SetValue(entry.orig == true)
+                    elseif ss and entry.name then
+                        local v = ss:GetVar("/interface/hud", entry.name)
+                        if v then v:SetValue(entry.orig == true) end
+                    end
+                end)
+                if okSet then
+                    toggledCount = toggledCount + 1
+                end
+            end
+            rpc.hudSnapshot = nil
+            if ss then
+                pcall(function()
+                    if ss:NeedsConfirmation() then
+                        ss:ConfirmChanges()
+                    end
+                end)
+            end
+        end
+        local hudSys = getSystem("Edgerunners2079HudSystem")
+        if hudSys then
+            pcall(function()
+                hudSys:SetForceHiddenForCapture(false)
+                hudSysForced = (hudSys:IsForceHiddenForCapture() == true)
+            end)
+        end
+        return true, toggledCount, hudSysForced
+    end
+end
+
+local function resetFppCameraInternal()
+    local okReset = false
+    pcall(function()
+        local pl = Game.GetPlayer()
+        if not pl then return end
+        local cam = pl:GetFPPCameraComponent()
+        if cam then
+            cam:SetLocalPosition(Vector4.new(0.0, 0.0, 0.0, 0.0))
+            cam:SetLocalOrientation(Quaternion.new(0.0, 0.0, 0.0, 1.0))
+            cam:SetFOV(80.0)
+            okReset = true
+        end
+    end)
+    rpc.fppCameraDirty = false
+    return okReset
+end
+
+local function cleanupActiveTaskState()
+    if rpc.hudSnapshot ~= nil then
+        pcall(setHudHiddenInternal, false)
+    else
+        local hudSys = getSystem("Edgerunners2079HudSystem")
+        if hudSys then
+            pcall(function()
+                if hudSys:IsForceHiddenForCapture() then
+                    hudSys:SetForceHiddenForCapture(false)
+                end
+            end)
+        end
+    end
+    if rpc.fppCameraDirty then
+        pcall(resetFppCameraInternal)
+    end
+end
+
 local function tickActiveTask(dt)
     local task = rpc.activeTask
     if not task then
@@ -471,6 +634,7 @@ local function tickActiveTask(dt)
         local tName = task.name
         local logs = task.logs
         rpc.activeTask = nil
+        cleanupActiveTaskState()
         writeRpcResult(tId, false, "Task timeout after " .. string.format("%.1fs", task.elapsed) .. " in " .. tName, { logs = logs })
         writeHeartbeat()
         return
@@ -482,6 +646,7 @@ local function tickActiveTask(dt)
         local logs = task.logs
         local data = task.data
         rpc.activeTask = nil
+        cleanupActiveTaskState()
         writeRpcResult(tId, true, "OK", { logs = logs, data = data })
         writeHeartbeat()
         return
@@ -496,6 +661,7 @@ local function tickActiveTask(dt)
         local tId = task.id
         local logs = task.logs
         rpc.activeTask = nil
+        cleanupActiveTaskState()
         writeRpcResult(tId, false, "Step exception (" .. tostring(step.name) .. "): " .. tostring(status), { logs = logs })
         writeHeartbeat()
         return
@@ -507,6 +673,7 @@ local function tickActiveTask(dt)
                 local tId = task.id
                 local logs = task.logs
                 rpc.activeTask = nil
+                cleanupActiveTaskState()
                 writeRpcResult(tId, false, "Step timeout (" .. tostring(step.name) .. ")", { logs = logs })
                 writeHeartbeat()
                 return
@@ -519,6 +686,7 @@ local function tickActiveTask(dt)
         local tId = task.id
         local logs = task.logs
         rpc.activeTask = nil
+        cleanupActiveTaskState()
         writeRpcResult(tId, false, tostring(msg or ("Aborted in " .. tostring(step.name))), { logs = logs })
         writeHeartbeat()
     else
@@ -536,6 +704,13 @@ local function makeHelpers()
         isPreGameNow = isPreGameNow,
         isInMenuNow = isInMenuNow,
         getSimTimeSec = getSimTimeSec,
+        setHudHidden = setHudHiddenInternal,
+        markFppCameraDirty = function()
+            rpc.fppCameraDirty = true
+        end,
+        resetFppCamera = function()
+            return resetFppCameraInternal()
+        end,
         requestScreenshotStep = function(scenarioName, phase, opts)
             local requireCapture = (opts == true) or (type(opts) == "table" and opts.requireCapture == true)
             return {
@@ -911,6 +1086,7 @@ local function handleRpcCommand(cmd)
         })
     elseif action == "cancel" then
         rpc.activeTask = nil
+        cleanupActiveTaskState()
         writeRpcResult(id, true, "cancelled")
     elseif action == "reload_scenarios" then
         if rpc.activeTask ~= nil then

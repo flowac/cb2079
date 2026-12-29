@@ -1321,6 +1321,22 @@ def write_stock_wheel_catalog_reds(catalog, out_path):
     print(f"[WRITE] {out_path} ({len(rims)} rims, {len(tires)} tires/shadows)")
 
 
+def _parse_stem_list(raw_items):
+    if not raw_items:
+        return []
+    if isinstance(raw_items, str):
+        raw_items = [raw_items]
+    out = []
+    seen = set()
+    for item in raw_items:
+        for tok in str(item).split(","):
+            s = tok.strip()
+            if s and s not in seen:
+                seen.add(s)
+                out.append(s)
+    return out
+
+
 def _parse_cli_args():
     import argparse
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -1328,11 +1344,12 @@ def _parse_cli_args():
     p.add_argument("--shard", default="", help="1-indexed shard spec k/N (e.g. 1/8)")
     p.add_argument("--out-shard", default="", help="Output shard JSON path")
     p.add_argument("--merge-shards", default="", help="Directory of shard JSONs to merge & emit outputs")
-    p.add_argument("--stems", default="", help="Optional comma-separated chassis stems to solve")
+    p.add_argument("--stems", nargs="+", default=[], help="Optional chassis stems to solve (comma- or space-separated)")
+    p.add_argument("--diagnose", nargs="+", default=[], help="Read-only in-memory solve + W1-W4 diagnostic for chassis stems (0 file writes)")
     return p.parse_args(argv)
 
 
-def solve_single_chassis(stem, cdata, glb_dir, tire_bboxes, manifest, donors_dir=None, aero_refs=None):
+def solve_single_chassis(stem, cdata, glb_dir, tire_bboxes, manifest, donors_dir=None, aero_refs=None, raw_corner_out=None):
     ext_parts = cdata.get("exteriorParts", [])
     solid_parts = [p for p in ext_parts if p["tag"] == "solid"]
     solid_nolids = [p for p in solid_parts if not p.get("isLid", False)]
@@ -1561,6 +1578,15 @@ def solve_single_chassis(stem, cdata, glb_dir, tire_bboxes, manifest, donors_dir
                 "targetOutX": round(x_target_out, 4),
                 "caliperRadius": round(m["r_caliper"], 4),
             }
+            if raw_corner_out is not None:
+                raw_corner_out[tg] = {
+                    "r_rim": round(m["r_rim"], 4),
+                    "r_tire": round(m["r_tire"], 4),
+                    "r_tire_bottom": round(m["r_tire_bottom"], 4),
+                    "r_bead": round(m["r_bead"], 4),
+                    "w_tire": round(m["w_tire"], 4),
+                    "r_caliper": round(m["r_caliper"], 4),
+                }
 
         avg_sc_x = sum(sc_x_list) / len(sc_x_list)
         avg_bits = int(round(sum(pos_x_bits_list) / len(pos_x_bits_list)))
@@ -1732,9 +1758,210 @@ def _emit_final_outputs(fitment_out, archetype_counts, manifest):
     write_stock_wheel_catalog_reds(manifest.get("stockWheelCatalog", {}), catalog_reds)
 
 
+def _classify_w_gates(failures):
+    w1_fail = []
+    w2_fail = []
+    w3_fail = []
+    w4_fail = []
+    other_fail = []
+    for f in failures:
+        if any(f.startswith(p) for p in ("RIM_STOCK_TIRE_", "SPINNER_STOCK_TIRE_", "RIM_WIDTH_", "W1_")):
+            w1_fail.append(f)
+        elif any(f.startswith(p) for p in ("STOCK_RIM_TSW_", "TSW_", "W2_")):
+            w2_fail.append(f)
+        elif any(f.startswith(p) for p in ("ZPREVIEW_", "W3_")):
+            w3_fail.append(f)
+        elif any(f.startswith(p) for p in ("BRAKE_DELTA_", "SPINNER_CALIPER_", "ARCH_", "STEER_BUMP_", "W4_")):
+            w4_fail.append(f)
+        else:
+            other_fail.append(f)
+    return {
+        "W1": "PASS" if not w1_fail else "FAIL",
+        "W2": "PASS" if not w2_fail else "FAIL",
+        "W3": "PASS" if not w3_fail else "FAIL",
+        "W4": "PASS" if not w4_fail else "FAIL",
+        "otherCount": len(other_fail),
+    }
+
+
+def diagnose_stems(stems, donors_dir=None, audit_mod=None):
+    """Purely in-memory solve + Tier 1 W1-W4 audit for one or more chassis stems (0 file writes)."""
+    stem_list = _parse_stem_list(stems)
+    if not stem_list:
+        raise ValueError("diagnose_stems requires at least one chassis stem")
+
+    if donors_dir is None:
+        donors_dir = os.environ.get("CB2079_FITMENT_DONORS_DIR") or os.path.join(tempfile.gettempdir(), "cb2079_fitment_donors")
+    manifest_path = os.path.join(donors_dir, "donors_manifest.json")
+    assert os.path.exists(manifest_path), f"Missing donors_manifest.json at {manifest_path}"
+
+    with open(manifest_path, "r", encoding="utf-8") as fh:
+        manifest = json.load(fh)
+
+    if audit_mod is None:
+        scripts_dir = os.path.dirname(os.path.abspath(__file__))
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import audit_allcars_fitment as audit_mod
+
+    glb_dir = manifest["glbDir"]
+    tire_bboxes = manifest.get("tireBboxes", {})
+    chassis_map = manifest["chassis"]
+
+    missing = [s for s in stem_list if s not in chassis_map]
+    if missing:
+        raise KeyError(f"Unknown chassis stem(s) in donors_manifest.json: {', '.join(missing)}")
+
+    clear_scene()
+    aero_refs = _load_custom_aero_refs()
+    travel_table = audit_mod.load_suspension_travel_table()
+
+    # Load custom aero & wheel GLBs needed by audit_single_chassis (cached via audit_mod._GLB_TRIS_CACHE)
+    aero_names = (
+        [f"cb2079_splitter_{i}" for i in range(1, 8)]
+        + [f"cb2079_spoiler_{i}" for i in range(1, 10)]
+        + ["cb2079_stack_sleeve"]
+        + [f"cb2079_stack_wing_{i}" for i in range(1, 6)]
+        + [
+            "cb2079_weld_front", "cb2079_weld_plow", "cb2079_weld_rail_f", "cb2079_weld_rail_r",
+            "cb2079_weld_rear_lip", "cb2079_weld_rear_wing", "cb2079_weld_rear_clk",
+            "cb2079_xmas_front_a", "cb2079_xmas_front_b", "cb2079_xmas_plow_a", "cb2079_xmas_plow_b",
+            "cb2079_xmas_rail_f_a", "cb2079_xmas_rail_f_b", "cb2079_xmas_rail_r_a", "cb2079_xmas_rail_r_b",
+            "cb2079_xmas_lip_a", "cb2079_xmas_lip_b", "cb2079_xmas_wing_a", "cb2079_xmas_wing_b",
+            "cb2079_xmas_clk_a", "cb2079_xmas_clk_b",
+        ]
+    )
+    aero_glbs = {}
+    for an in aero_names:
+        gp = os.path.join(audit_mod.CUSTOM_GLB_DIR, an + ".glb")
+        if os.path.exists(gp):
+            aero_glbs[an] = audit_mod.load_glb_tris(gp)
+    sp_min_z_local = min(v.z for v in aero_glbs["cb2079_splitter_2"][0])
+
+    wheel_glbs = {}
+    for wn in (audit_mod.ALL_CUSTOM_RIMS + audit_mod.ALL_CUSTOM_SPINNERS + audit_mod.ALL_CUSTOM_TSWS):
+        gp = os.path.join(audit_mod.CUSTOM_GLB_DIR, wn + ".glb")
+        if os.path.exists(gp):
+            wheel_glbs[wn] = audit_mod.load_glb_tris(gp)
+    import glob as _glob
+    q_cands = sorted(_glob.glob(os.path.join(glb_dir, "*v_standard2_archer_quartz__ext01_tire_fl_01.glb")))
+    if q_cands:
+        wheel_glbs["_quartz_tire"] = audit_mod.load_glb_tris(q_cands[0])
+
+    results = {}
+    all_ok = True
+    for stem in stem_list:
+        cdata = chassis_map[stem]
+        raw_corners = {}
+        entry = solve_single_chassis(
+            stem, cdata, glb_dir, tire_bboxes, manifest,
+            donors_dir=donors_dir, aero_refs=aero_refs, raw_corner_out=raw_corners,
+        )
+        failures, metrics = audit_mod.audit_single_chassis(
+            stem, cdata, entry, glb_dir, donors_dir,
+            aero_glbs, sp_min_z_local, travel_table,
+            truth_entry=None, wheel_glbs=wheel_glbs,
+        )
+        gates = _classify_w_gates(failures)
+        stem_ok = (len(failures) == 0)
+        if not stem_ok:
+            all_ok = False
+
+        corners_summary = {}
+        for tg, cf in entry.get("corners", {}).items():
+            rc = raw_corners.get(tg, {})
+            corners_summary[tg] = {
+                "donor": {
+                    "r_rim": rc.get("r_rim", cf.get("stockRimRadius")),
+                    "r_tire": rc.get("r_tire", cf.get("stockTireRadius")),
+                    "r_tire_bottom": rc.get("r_tire_bottom", cf.get("stockTireRadius")),
+                    "r_bead": rc.get("r_bead", cf.get("stockTireBead")),
+                    "w_tire": rc.get("w_tire"),
+                    "r_caliper": rc.get("r_caliper", cf.get("caliperRadius")),
+                },
+                "solved": {
+                    "rimScaleX": cf.get("rimScaleX"),
+                    "rimScaleYZ": cf.get("rimScaleYZ"),
+                    "rimPosXBits": cf.get("rimPosXBits"),
+                    "quartzPairScale": cf.get("quartzPairScale"),
+                },
+            }
+
+        brake_summary = {}
+        for tg, bd in entry.get("brakeDeltas", {}).items():
+            pp = bd.get("purePos", [0.0, 0.0, 0.0])
+            pnorm = round(math.sqrt(pp[0] ** 2 + pp[1] ** 2 + pp[2] ** 2), 4)
+            brake_summary[tg] = {
+                "slot": bd.get("slot"),
+                "pos": bd.get("pos"),
+                "pureNormM": pnorm,
+            }
+
+        results[stem] = {
+            "ok": stem_ok,
+            "archetype": entry.get("archetype"),
+            "wheelbaseM": entry.get("wheelbaseM"),
+            "groundZ": entry.get("groundZ"),
+            "corners": corners_summary,
+            "brakeDeltas": brake_summary,
+            "zPreviewMaxErrMm": metrics.get("maxZPreview3dErrMm", 0.0),
+            "maxBrakeDeltaM": metrics.get("maxBrakeDeltaM", 0.0),
+            "gates": gates,
+            "metrics": metrics,
+            "failures": failures,
+        }
+
+    return {"ok": all_ok, "stems": stem_list, "results": results}
+
+
+def format_diagnose_report(diag):
+    """Render a compact < 40-line summary per stem for CLI inspection."""
+    lines = []
+    for stem in diag["stems"]:
+        r = diag["results"][stem]
+        g = r["gates"]
+        status = "PASS" if r["ok"] else "FAIL"
+        lines.append(
+            f"=== DIAGNOSE [{status}] {stem} (arch={r['archetype']}, wb={r['wheelbaseM']:.3f}m, gz={r['groundZ']:.4f}m) ==="
+        )
+        lines.append(
+            f"  Gates: W1={g['W1']} W2={g['W2']} W3={g['W3']} W4={g['W4']} | "
+            f"zPreviewMaxErr={r['zPreviewMaxErrMm']:.2f}mm | maxBrakeDelta={r['maxBrakeDeltaM']:.4f}m | "
+            f"steerMin={r['metrics'].get('steerBumpMinMm', 0.0):.1f}mm"
+        )
+        lines.append("  Corner | r_rim  r_tire r_tbot r_bead w_tire r_cal  | scX    scYZ   posXBits qpScale")
+        for tg, cd in r["corners"].items():
+            d = cd["donor"]
+            s = cd["solved"]
+            qp = s["quartzPairScale"] or [0.0, 0.0, 0.0]
+            lines.append(
+                f"  {tg:<6s} | {d['r_rim']:.4f} {d['r_tire']:.4f} {d['r_tire_bottom']:.4f} {d['r_bead']:.4f} "
+                f"{(d['w_tire'] or 0.0):.4f} {d['r_caliper']:.4f} | "
+                f"{s['rimScaleX']:.4f} {s['rimScaleYZ']:.4f} {s['rimPosXBits']:>8d} "
+                f"[{qp[0]:.3f},{qp[1]:.3f},{qp[2]:.3f}]"
+            )
+        if r["brakeDeltas"]:
+            b_parts = [f"{tg}:{bd['pureNormM']:.3f}m" for tg, bd in r["brakeDeltas"].items()]
+            lines.append("  BrakeDeltas: " + ", ".join(b_parts))
+        else:
+            lines.append("  BrakeDeltas: none (hasBrakes=false)")
+        if r["failures"]:
+            for fline in r["failures"][:8]:
+                lines.append(f"  [FAIL] {fline}")
+            if len(r["failures"]) > 8:
+                lines.append(f"  ... (+{len(r['failures']) - 8} more failures)")
+    return "\n".join(lines)
+
+
 def main():
     args = _parse_cli_args()
     donors_dir = os.environ.get("CB2079_FITMENT_DONORS_DIR") or os.path.join(tempfile.gettempdir(), "cb2079_fitment_donors")
+
+    if args.diagnose:
+        diag = diagnose_stems(args.diagnose, donors_dir=donors_dir)
+        print(format_diagnose_report(diag))
+        sys.exit(0 if diag["ok"] else 1)
+
     manifest_path = os.path.join(donors_dir, "donors_manifest.json")
     assert os.path.exists(manifest_path), f"Missing donors_manifest.json at {manifest_path} (run tools/extract_allcars_donors.ps1 first)"
 
@@ -1767,8 +1994,9 @@ def main():
 
     clear_scene()
     all_items = sorted(chassis_map.items())
-    if args.stems:
-        wanted = {s.strip() for s in args.stems.split(",") if s.strip()}
+    parsed_stems = _parse_stem_list(args.stems)
+    if parsed_stems:
+        wanted = set(parsed_stems)
         work_items = [(st, cd) for st, cd in all_items if st in wanted]
     elif args.shard:
         parts = args.shard.split("/")
@@ -1799,7 +2027,7 @@ def main():
         print(f"[SHARD] Wrote {out_s} ({len(fitment_out)} chassis).")
         return
 
-    if args.stems:
+    if parsed_stems:
         # Update existing chassis_fitment_98.json in place for targeted single-car re-solve
         out_json_path = os.path.join(REPO_ROOT, "assets", "car_mods", "chassis_fitment_98.json")
         if os.path.exists(out_json_path):

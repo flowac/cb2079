@@ -52,6 +52,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     private let m_lastPursuitTicker: String;
     private let m_lastPursuitBarWidth: Float;
     private let m_lastPursuitBarMode: Int32;
+    private let m_forceHiddenForCapture: Bool;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079HudSystem> {
         let sc: ref<ScriptableSystemsContainer> = GameInstance.GetScriptableSystemsContainer(gi);
@@ -66,6 +67,10 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     }
 
     public func OnDetach() -> Void {
+        if this.m_forceHiddenForCapture && IsDefined(this.m_rootCanvas) && this.m_rootHops > 0 {
+            this.m_rootCanvas.SetOpacity(1.0);
+        }
+        this.m_forceHiddenForCapture = false;
         if IsDefined(this.m_overlayRoot) {
             let parent: wref<inkCompoundWidget> = this.m_overlayRoot.GetParentWidget() as inkCompoundWidget;
             if IsDefined(parent) {
@@ -205,6 +210,9 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         this.m_rootCanvas = topCompound;
         this.m_rootHops = hops;
         this.BuildOverlayWidgets(topCompound);
+        if this.m_forceHiddenForCapture && this.m_rootHops > 0 {
+            topCompound.SetOpacity(0.0);
+        }
     }
 
     private func BuildOverlayWidgets(parentRoot: ref<inkCompoundWidget>) -> Void {
@@ -503,6 +511,39 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     public func GetPursuitTickerText() -> String { return this.m_lastPursuitTicker; }
     public func GetPursuitSummaryVisible() -> Bool { return this.m_pursuitVisible && this.m_pursuitSummaryMode; }
     public func GetPursuitBarWidth() -> Float { return this.m_lastPursuitBarWidth; }
+    public func IsForceHiddenForCapture() -> Bool { return this.m_forceHiddenForCapture; }
+
+    public func SetForceHiddenForCapture(hidden: Bool) -> Void {
+        this.m_forceHiddenForCapture = hidden;
+        if hidden {
+            this.m_overlayVisible = false;
+            this.m_statusVisible = false;
+            this.m_ecuHintVisible = false;
+            this.m_pursuitVisible = false;
+            this.m_pursuitSummaryMode = false;
+            this.m_pursuitOpacity = 0.0;
+            if IsDefined(this.m_overlayRoot) {
+                this.m_overlayRoot.SetVisible(false);
+            }
+            if IsDefined(this.m_statusRoot) {
+                this.m_statusRoot.SetVisible(false);
+            }
+            if IsDefined(this.m_ecuHintRoot) {
+                this.m_ecuHintRoot.SetVisible(false);
+            }
+            if IsDefined(this.m_pursuitRoot) {
+                this.m_pursuitRoot.SetVisible(false);
+            }
+            if IsDefined(this.m_rootCanvas) && this.m_rootHops > 0 {
+                this.m_rootCanvas.SetOpacity(0.0);
+            }
+        } else {
+            if IsDefined(this.m_rootCanvas) && this.m_rootHops > 0 {
+                this.m_rootCanvas.SetOpacity(1.0);
+            }
+            this.m_hasRenderedTelemetry = false;
+        }
+    }
 
     public func HidePursuitHud() -> Void {
         if !this.m_pursuitVisible {
@@ -527,7 +568,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         barMode: Int32,
         tickerText: String
     ) -> Void {
-        if !visible {
+        if !visible || this.m_forceHiddenForCapture {
             this.HidePursuitHud();
             return;
         }
@@ -610,14 +651,15 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
     }
 
     public func UpdateEcuHint(visible: Bool, text: String) -> Void {
-        this.m_ecuHintVisible = visible;
-        this.m_ecuHintLastText = visible ? text : "";
+        let effVisible: Bool = visible && !this.m_forceHiddenForCapture;
+        this.m_ecuHintVisible = effVisible;
+        this.m_ecuHintLastText = effVisible ? text : "";
         let root: ref<inkCanvas> = this.m_ecuHintRoot;
         if IsDefined(root) {
-            root.SetVisible(visible);
+            root.SetVisible(effVisible);
         }
         let txt: ref<inkText> = this.m_ecuHintText;
-        if IsDefined(txt) && visible {
+        if IsDefined(txt) && effVisible {
             txt.SetText(text);
         }
     }
@@ -633,7 +675,7 @@ public class Edgerunners2079HudSystem extends ScriptableSystem {
         raceStatus: String
     ) -> Void {
         let root: ref<inkCanvas> = this.m_overlayRoot;
-        if !inVehicle {
+        if !inVehicle || this.m_forceHiddenForCapture {
             this.m_overlayVisible = false;
             this.m_statusVisible = false;
             if IsDefined(root) {

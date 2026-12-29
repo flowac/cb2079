@@ -8,6 +8,7 @@ Client mode (run via Blender's bundled python.exe):
   python.exe tools/blender_fitment_daemon.py --send ping
   python.exe tools/blender_fitment_daemon.py --send audit --stems v_standard2_archer_hella__basic_01
   python.exe tools/blender_fitment_daemon.py --send solve --stems v_standard2_archer_hella__basic_01
+  python.exe tools/blender_fitment_daemon.py --send diagnose --stems v_sport2_quadra_type66_nomad__basic_01
   python.exe tools/blender_fitment_daemon.py --send shutdown
 """
 
@@ -170,6 +171,22 @@ def run_server(ipc_dir, idle_ttl):
                             "trisCacheSize": len(tris_cache),
                             "elapsedSec": round(time.perf_counter() - t0, 3),
                         })
+                    elif action == "diagnose":
+                        solve_allcars_fitment = importlib.reload(solve_allcars_fitment)
+                        audit_allcars_fitment = importlib.reload(audit_allcars_fitment)
+                        solve_allcars_fitment._GLB_MESH_CACHE = mesh_cache
+                        audit_allcars_fitment._GLB_TRIS_CACHE = tris_cache
+                        stems_val = req.get("stems", "")
+                        diag_res = solve_allcars_fitment.diagnose_stems(stems_val, audit_mod=audit_allcars_fitment)
+                        atomic_write_json(res_path, {
+                            "ok": bool(diag_res.get("ok", False)),
+                            "action": "diagnose",
+                            "stems": diag_res.get("stems", []),
+                            "results": diag_res.get("results", {}),
+                            "meshCacheSize": len(mesh_cache),
+                            "trisCacheSize": len(tris_cache),
+                            "elapsedSec": round(time.perf_counter() - t0, 3),
+                        })
                     else:
                         atomic_write_json(res_path, {"ok": False, "error": f"Unknown action '{action}'"})
                 except SystemExit as se:
@@ -217,18 +234,19 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     p = argparse.ArgumentParser(description="Warm headless Blender fitment daemon (300s TTL, file-IPC)")
     p.add_argument("--serve", action="store_true", help="Run daemon loop inside Blender")
-    p.add_argument("--send", default="", help="Client action: ping, audit, solve, shutdown")
-    p.add_argument("--stems", default="", help="Optional comma-separated stems for audit/solve")
+    p.add_argument("--send", default="", help="Client action: ping, audit, solve, diagnose, shutdown")
+    p.add_argument("--stems", nargs="+", default=[], help="Optional comma- or space-separated stems for audit/solve/diagnose")
     p.add_argument("--no-cache", action="store_true", help="Bypass per-chassis audit cache")
     p.add_argument("--ipc-dir", default=DEFAULT_IPC_DIR, help="File-IPC directory")
     p.add_argument("--idle-ttl", type=float, default=300.0, help="Server idle shutdown TTL in seconds")
     p.add_argument("--timeout", type=float, default=120.0, help="Client wait timeout in seconds")
     args = p.parse_args(argv)
 
+    stems_csv = ",".join(s.strip() for item in args.stems for s in item.split(",") if s.strip())
     if args.serve:
         run_server(args.ipc_dir, args.idle_ttl)
     elif args.send:
-        run_client(args.ipc_dir, args.send, args.stems, args.no_cache, args.timeout)
+        run_client(args.ipc_dir, args.send, stems_csv, args.no_cache, args.timeout)
     else:
         p.print_help()
         sys.exit(2)
