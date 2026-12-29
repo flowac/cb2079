@@ -36,7 +36,7 @@ local rpc = {
     savesGen = 0,
     activeTask = nil,
     lastResultId = "",
-    hudSnapshot = nil,
+    hudForcedHidden = false,
     fppCameraDirty = false,
     splineRec = {
         active = false,
@@ -461,128 +461,27 @@ local function startAsyncTask(id, name, steps, timeoutSec)
     return true
 end
 
-local HUD_INTERFACE_BOOL_FALLBACK = {
-    "minimap", "healthbar", "stamina_oxygen", "ammo_counter", "hints",
-    "action_buttons", "activity_log", "quest_tracker", "input_hints",
-    "johnny_hud", "npc_names", "npc_healthbar", "object_markers",
-    "crosshair", "job_tracker", "crouch_indicator", "vehicle_hud"
-}
-
+-- Pure in-RAM HUD hiding via Edgerunners2079HudSystem.SetForceHiddenForCapture (m_rootCanvas.SetOpacity(0.0/1.0) on inkHUDLayer virtual window root).
+-- NEVER mutate Game.GetSettingsSystem() /interface/hud or call ConfirmChanges(), which writes global %LOCALAPPDATA%\CD Projekt Red\Cyberpunk 2077\UserSettings.json and would leave the human player's HUD disabled if the process crashes or is killed mid-capture.
 local function setHudHiddenInternal(hidden)
     local wantHide = (hidden == true)
-    local toggledCount = 0
+    local rootHops = 0
     local hudSysForced = false
-    local ss = nil
-    pcall(function() ss = Game.GetSettingsSystem() end)
-
+    local hudSys = getSystem("Edgerunners2079HudSystem")
+    if hudSys then
+        pcall(function()
+            hudSys:SetForceHiddenForCapture(wantHide)
+            rootHops = tonumber(hudSys:GetRootHops()) or 0
+            hudSysForced = (hudSys:IsForceHiddenForCapture() == true)
+        end)
+    end
+    rpc.hudForcedHidden = hudSysForced
     if wantHide then
-        local snap = rpc.hudSnapshot
-        if type(snap) ~= "table" then
-            snap = {}
-            if ss then
-                pcall(function()
-                    local grp = ss:GetGroup("/interface/hud")
-                    local vars = grp and grp:GetVars(false) or nil
-                    if vars and #vars > 0 then
-                        for i = 1, #vars do
-                            local v = vars[i]
-                            if v then
-                                local okVal, curVal = pcall(function() return v:GetValue() end)
-                                if okVal and type(curVal) == "boolean" then
-                                    local okNm, nm = pcall(function() return NameToString(v:GetName()) end)
-                                    local key = (okNm and type(nm) == "string" and nm ~= "") and nm or ("idx_" .. tostring(i))
-                                    if snap[key] == nil then
-                                        snap[key] = { var = v, name = key, orig = curVal }
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end)
-                if next(snap) == nil then
-                    for _, k in ipairs(HUD_INTERFACE_BOOL_FALLBACK) do
-                        pcall(function()
-                            local v = ss:GetVar("/interface/hud", k)
-                            if v then
-                                local okVal, curVal = pcall(function() return v:GetValue() end)
-                                if okVal and type(curVal) == "boolean" then
-                                    snap[k] = { var = v, name = k, orig = curVal }
-                                end
-                            end
-                        end)
-                    end
-                end
-            end
-            if next(snap) ~= nil then
-                rpc.hudSnapshot = snap
-            end
-        end
-
-        if type(rpc.hudSnapshot) == "table" then
-            for _, entry in pairs(rpc.hudSnapshot) do
-                local okSet = pcall(function()
-                    if entry.var then
-                        entry.var:SetValue(false)
-                    elseif ss and entry.name then
-                        local v = ss:GetVar("/interface/hud", entry.name)
-                        if v then v:SetValue(false) end
-                    end
-                end)
-                if okSet then
-                    toggledCount = toggledCount + 1
-                end
-            end
-            if ss then
-                pcall(function()
-                    if ss:NeedsConfirmation() then
-                        ss:ConfirmChanges()
-                    end
-                end)
-            end
-        end
-
-        local hudSys = getSystem("Edgerunners2079HudSystem")
-        if hudSys then
-            pcall(function()
-                hudSys:SetForceHiddenForCapture(true)
-                hudSysForced = (hudSys:IsForceHiddenForCapture() == true)
-            end)
-        end
-        local ok = (toggledCount > 0) and (hudSys == nil or hudSysForced)
-        return ok, toggledCount, hudSysForced
+        local ok = (hudSys ~= nil) and hudSysForced and (rootHops > 0)
+        return ok, rootHops, hudSysForced
     else
-        local snap = rpc.hudSnapshot
-        if type(snap) == "table" then
-            for _, entry in pairs(snap) do
-                local okSet = pcall(function()
-                    if entry.var then
-                        entry.var:SetValue(entry.orig == true)
-                    elseif ss and entry.name then
-                        local v = ss:GetVar("/interface/hud", entry.name)
-                        if v then v:SetValue(entry.orig == true) end
-                    end
-                end)
-                if okSet then
-                    toggledCount = toggledCount + 1
-                end
-            end
-            rpc.hudSnapshot = nil
-            if ss then
-                pcall(function()
-                    if ss:NeedsConfirmation() then
-                        ss:ConfirmChanges()
-                    end
-                end)
-            end
-        end
-        local hudSys = getSystem("Edgerunners2079HudSystem")
-        if hudSys then
-            pcall(function()
-                hudSys:SetForceHiddenForCapture(false)
-                hudSysForced = (hudSys:IsForceHiddenForCapture() == true)
-            end)
-        end
-        return true, toggledCount, hudSysForced
+        local ok = (hudSys == nil) or (not hudSysForced)
+        return ok, rootHops, hudSysForced
     end
 end
 
@@ -604,7 +503,7 @@ local function resetFppCameraInternal()
 end
 
 local function cleanupActiveTaskState()
-    if rpc.hudSnapshot ~= nil then
+    if rpc.hudForcedHidden then
         pcall(setHudHiddenInternal, false)
     else
         local hudSys = getSystem("Edgerunners2079HudSystem")
@@ -1275,6 +1174,10 @@ registerForEvent("onInit", function()
     end
     registerSaveLoadObservers()
     writeHeartbeat()
+end)
+
+registerForEvent("onShutdown", function()
+    pcall(cleanupActiveTaskState)
 end)
 
 registerForEvent("onUpdate", function(rawDt)

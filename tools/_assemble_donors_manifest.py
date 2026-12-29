@@ -569,10 +569,9 @@ def _parse_single_app_worker(args):
             "rims": list(rims),
             "tires": list(tires),
             "appearances": apps_slim,
-        }
+        }, None
     except Exception as exc:
-        print(f"WARNING: Failed scanning .app JSON '{ap_rel}': {exc}", file=sys.stderr)
-        return ap_rel, None
+        return ap_rel, None, str(exc)
 
 
 def _parse_apps_parallel(needed_apps, json_app_dir):
@@ -583,19 +582,26 @@ def _parse_apps_parallel(needed_apps, json_app_dir):
         if os.path.isfile(jp):
             work.append((ap_rel, jp))
     out = {}
+    errors = []
     if not work:
         return out
     workers = min(8, os.cpu_count() or 4, len(work))
     if workers > 1 and len(work) >= 4:
         with ProcessPoolExecutor(max_workers=workers) as ex:
-            for ap_rel, res in ex.map(_parse_single_app_worker, work):
-                if res is not None:
+            for ap_rel, res, err in ex.map(_parse_single_app_worker, work):
+                if err is not None or res is None:
+                    errors.append(f"{ap_rel}: {err}")
+                else:
                     out[ap_rel] = res
     else:
         for item in work:
-            ap_rel, res = _parse_single_app_worker(item)
-            if res is not None:
+            ap_rel, res, err = _parse_single_app_worker(item)
+            if err is not None or res is None:
+                errors.append(f"{ap_rel}: {err}")
+            else:
                 out[ap_rel] = res
+    if errors:
+        raise RuntimeError(f"Failed parsing {len(errors)} donor .app JSON(s): {'; '.join(errors[:5])}")
     return out
 
 

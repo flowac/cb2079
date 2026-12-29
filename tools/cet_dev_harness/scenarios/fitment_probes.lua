@@ -1252,14 +1252,14 @@ return function(register, shared)
                     stateSys:ResetSlotCustomFacts(15)
                     garageSys:PrepareShowcaseStage()
                     garageSys:SetShowcaseTime(13, 30)
-                    local okHud, hudCnt, hudSysForced = helpers.setHudHidden(true)
-                    if okHud ~= true or (hudCnt or 0) <= 0 then
-                        return "abort", string.format("Failed to hide HUD for close-up capture (okHud=%s hudVarCount=%s hudSysForced=%s)", tostring(okHud), tostring(hudCnt), tostring(hudSysForced))
+                    local okHud, rootHops, hudSysForced = helpers.setHudHidden(true)
+                    if okHud ~= true or hudSysForced ~= true or (rootHops or 0) <= 0 then
+                        return "abort", string.format("Failed to hide HUD in-RAM for close-up capture (okHud=%s rootHops=%s hudSysForced=%s)", tostring(okHud), tostring(rootHops), tostring(hudSysForced))
                     end
                     ctx.data.wcHudHidden = true
-                    ctx.data.wcHudVarCount = hudCnt
+                    ctx.data.wcHudRootHops = rootHops
                     ctx.data.wcHudSysForced = hudSysForced == true
-                    return "done", string.format("Teleported to daylight showcase stage (wcHudHidden=%s hudVarCount=%d hudSysForced=%s)", tostring(ctx.data.wcHudHidden), tonumber(ctx.data.wcHudVarCount or 0), tostring(ctx.data.wcHudSysForced))
+                    return "done", string.format("Teleported to daylight showcase stage (wcHudHidden=%s rootHops=%d hudSysForced=%s)", tostring(ctx.data.wcHudHidden), tonumber(ctx.data.wcHudRootHops or 0), tostring(ctx.data.wcHudSysForced))
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_teleport", 2.5),
