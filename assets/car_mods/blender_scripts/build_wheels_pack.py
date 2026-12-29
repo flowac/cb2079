@@ -508,6 +508,10 @@ def main():
         export_wheel_glb(subs, os.path.join(OUT_GLB_DIR, f"{name}.glb"))
         wheel_groups.append((name, col, subs))
 
+    if os.environ.get("CB2079_SKIP_RENDER") == "1":
+        print("[SKIP_RENDER] CB2079_SKIP_RENDER=1 set; skipping wheels_pack_render.png and .blend save.")
+        return
+
     # Load donor Quartz tire as visual reference wrapper for each wheel in the 2x2 showcase render!
     tire_glb = os.path.join(DONOR_GLB_DIR, "v_standard2_archer_quartz__ext01_tire_fl_01.glb")
     mat_tire = make_pbr_mat("ref_tire_rubber", (0.014, 0.015, 0.017, 1.0), metallic=0.0, roughness=0.78)

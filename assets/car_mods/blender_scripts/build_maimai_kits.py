@@ -743,31 +743,34 @@ def main():
     export_static_glb(dk_subs, os.path.join(OUT_GLB_DIR, "cb2079_maimai_spoiler_01_ducktail.glb"))
     export_static_glb(wb_subs, os.path.join(OUT_GLB_DIR, "cb2079_maimai_aero_02_touge_widebody.glb"))
 
-    # --- VISUAL QA 1: 4-Angle Turnaround (Touge Widebody + GT Wing, ducktail hidden to avoid overlapping GT wing) ---
-    for o in dk_subs:
-        o.hide_render = True
-        o.hide_viewport = True
-
+    skip_render = (os.environ.get("CB2079_SKIP_RENDER") == "1")
     scene = bpy.context.scene
-    cam = setup_studio(scene)
-    scene.render.resolution_x = 560
-    scene.render.resolution_y = 440
+    cam = None
+    if not skip_render:
+        # --- VISUAL QA 1: 4-Angle Turnaround (Touge Widebody + GT Wing, ducktail hidden to avoid overlapping GT wing) ---
+        for o in dk_subs:
+            o.hide_render = True
+            o.hide_viewport = True
 
-    turn_shots = [
-        ("front",  ( 0.00,  4.45, 0.38), (0.0, 0.0, 0.28)),
-        ("three4", (-3.15,  3.35, 0.85), (0.0, 0.0, 0.28)),
-        ("side",   (-4.85,  0.00, 0.36), (0.0, 0.0, 0.28)),
-        ("back",   ( 0.00, -4.55, 0.48), (0.0, 0.0, 0.32)),
-    ]
-    t_panels = []
-    for tag, loc, tgt in turn_shots:
-        cam.location = loc
-        cam.rotation_euler = (Vector(tgt) - cam.location).to_track_quat("-Z", "Y").to_euler()
-        p = os.path.join(WORK_DIR, f"_maimai_turn_{tag}.png")
-        scene.render.filepath = p
-        bpy.ops.render.render(write_still=True)
-        t_panels.append(p)
-    composite_strip(t_panels, os.path.join(SAMPLES_DIR, "maimai_touge_widebody_turnaround.png"), cols=2, rows=2)
+        cam = setup_studio(scene)
+        scene.render.resolution_x = 560
+        scene.render.resolution_y = 440
+
+        turn_shots = [
+            ("front",  ( 0.00,  4.45, 0.38), (0.0, 0.0, 0.28)),
+            ("three4", (-3.15,  3.35, 0.85), (0.0, 0.0, 0.28)),
+            ("side",   (-4.85,  0.00, 0.36), (0.0, 0.0, 0.28)),
+            ("back",   ( 0.00, -4.55, 0.48), (0.0, 0.0, 0.32)),
+        ]
+        t_panels = []
+        for tag, loc, tgt in turn_shots:
+            cam.location = loc
+            cam.rotation_euler = (Vector(tgt) - cam.location).to_track_quat("-Z", "Y").to_euler()
+            p = os.path.join(WORK_DIR, f"_maimai_turn_{tag}.png")
+            scene.render.filepath = p
+            bpy.ops.render.render(write_still=True)
+            t_panels.append(p)
+        composite_strip(t_panels, os.path.join(SAMPLES_DIR, "maimai_touge_widebody_turnaround.png"), cols=2, rows=2)
 
     # --- VISUAL QA 2: AUTOMATED WHEEL-ARCH CLEARANCE CHECK (+-30 DEG STEER + +10 CM BUMP) + DUCKTAIL & DIFFUSER CLOSE-UPS ---
     wb_bvh = make_world_bvh(wb_subs)
@@ -800,6 +803,10 @@ def main():
                 min_clr_mm = local_min
                 worst_cfg = (steer_deg, bump_m)
     print(f"[CLEARANCE SUMMARY] Worst-case FL clearance = {min_clr_mm:.1f}mm at steer={worst_cfg[0]:+.0f}deg, bump={worst_cfg[1]*100:.0f}cm")
+
+    if skip_render:
+        print("[SKIP_RENDER] CB2079_SKIP_RENDER=1 set; skipping MaiMai clearance sheet and .blend save.")
+        return
 
     # Render 2x2 Clearance & Detail Sheet:
     # Panel 0 (Top-Left): FL wheel turned +30 deg & compressed +10 cm close-up!

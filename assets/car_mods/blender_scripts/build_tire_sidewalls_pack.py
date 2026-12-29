@@ -21,8 +21,8 @@ Coordinate conventions (exact Archer Quartz wheel/tire envelope):
   - 3 custom profiles:
       1) Ultra Thin (0.88x): R_outer = 0.3140 m (stock 0.267 m bead)
       2) Thick      (1.10x): R_outer = 0.3926 m (stock 0.267 m bead)
-      3) Knobby     (1.32x): R_outer = 0.4711 m (carcass 0.4460 m + 25.1 mm 3D mud paddles,
-                             small 0.73x crawler bead R_BARREL_KN = 0.1949 m, ~253 mm sidewall)
+      3) Knobby     (1.359x): R_outer = 0.4850 m (carcass 0.4550 m + 30 mm 3D mud paddles,
+                             shared 1.00x bead R_BARREL_KN = 0.267 m for clean rim parity)
   - wheel_07_steelie is authored in the exact 1.00x Quartz envelope (R_LIP=0.299, R_BARREL=0.267)
     so scaling by (0.95, 0.88, 0.88) seats flush in Small Street tires and (1.00, 0.73, 0.73)
     seats flush in Extreme Rock-Crawler Knobbies with zero bead gap.
@@ -46,6 +46,7 @@ from _car_mod_common import (
     load_rig_base_rel,
     import_donor_parts,
     build_bvh_from_objects,
+    assert_gltf_vertex_budget,
 )
 from build_wheels_pack import build_wheel_01_te37
 
@@ -212,6 +213,7 @@ def export_submeshes_glb(sub_objs, out_path):
     )
     for o, old_name in orig:
         o.name = old_name
+    assert_gltf_vertex_budget(out_path, max_verts=58000)
     total_v = sum(len(o.data.vertices) for o in sub_objs)
     print(f"[EXPORT] {os.path.basename(out_path):<32} submeshes={len(sub_objs)} verts={total_v:5d} size={os.path.getsize(out_path):7,d} B")
     return out_path
@@ -703,7 +705,7 @@ def run_knobby_clearance_audit(donors_glb, cr2w_dir, knobby_objs):
         ),
         (
             "Hella (Crawler Lift +180mm)",
-            "v_standard2_archer_hella__basic_01.rig.json",
+            "v_standard2_archer_hella_01__basic_01.rig.json",
             [("v_standard2_archer_hella__ext01_body_01", "Base", "body")],
             (0.94, 1.04, 1.04),
             -1966 / 131072.0,
@@ -711,7 +713,7 @@ def run_knobby_clearance_audit(donors_glb, cr2w_dir, knobby_objs):
         ),
         (
             "Hella (Crawler Lift +200mm)",
-            "v_standard2_archer_hella__basic_01.rig.json",
+            "v_standard2_archer_hella_01__basic_01.rig.json",
             [("v_standard2_archer_hella__ext01_body_01", "Base", "body")],
             (0.94, 1.04, 1.04),
             -1966 / 131072.0,

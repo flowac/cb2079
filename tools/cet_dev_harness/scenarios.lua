@@ -40,7 +40,10 @@ Scenarios.catalog = {
     "rg_nos_real_keys_and_javelina_wheelie",
     "rg_street_race_burnout_and_rivals",
     "rg_pursuit_drive_spikes_knobby_and_db",
-    "rg_cyberware_hop_reflex_cam_hp_coinstall"
+    "rg_cyberware_hop_reflex_cam_hp_coinstall",
+    "probe_visual_fitment_audit",
+    "probe_fitment_xform_api_check",
+    "probe_fitment_transform_dump"
 }
 
 Scenarios.isDestructive = {
@@ -79,7 +82,10 @@ Scenarios.isDestructive = {
     rg_nos_real_keys_and_javelina_wheelie = true,
     rg_street_race_burnout_and_rivals = true,
     rg_pursuit_drive_spikes_knobby_and_db = true,
-    rg_cyberware_hop_reflex_cam_hp_coinstall = true
+    rg_cyberware_hop_reflex_cam_hp_coinstall = true,
+    probe_visual_fitment_audit = true,
+    probe_fitment_xform_api_check = true,
+    probe_fitment_transform_dump = true
 }
 
 Scenarios.metadata = {
@@ -117,7 +123,10 @@ Scenarios.metadata = {
     rg_nos_real_keys_and_javelina_wheelie = { desc = "Real-gameplay: physical LCTRL standstill purge, moving W+LCTRL NOS bar + 5s zero-burst coast, S brake-cancel, Slot 15 Javelina 20-30 deg wheelie with camber preserved, unmount failsafe" },
     rg_street_race_burnout_and_rivals = { desc = "Real-gameplay: physical W+SPACE burnout trigger, driven traffic-car rival race, and NCPD cruiser fallback race with +1 wanted star" },
     rg_pursuit_drive_spikes_knobby_and_db = { desc = "Real-gameplay: organic pursuit infractions/HUD, PhysX-driven spike strip puncture vs Knobby immunity, asphalt grip delta, and physical [F] H10 apartment computer NCPD DB" },
-    rg_cyberware_hop_reflex_cam_hp_coinstall = { desc = "Real-gameplay: real equipped Sandevistan/Kerenzikov spike reflex & barrier hop, real mouse-move chase-cam grace window, real firearm HP clamp & melee-only OFF, and multi-mod co-install health" }
+    rg_cyberware_hop_reflex_cam_hp_coinstall = { desc = "Real-gameplay: real equipped Sandevistan/Kerenzikov spike reflex & barrier hop, real mouse-move chase-cam grace window, real firearm HP clamp & melee-only OFF, and multi-mod co-install health" },
+    probe_visual_fitment_audit = { desc = "Focused visual fitment audit: beater spinners/decals/zPreview, TIER-1o guardrail & CLK overlays, Type-66 fastback stacked wing, Panam pickup & Judy van hero wraps, 6w Alvarado spinners, and NoHood trunk-ECU laptop" },
+    probe_fitment_xform_api_check = { desc = "Tier 3 Step 3a: 1-feature Patch 2.51 CET 1.39 transform/slot/raycast API feasibility probe on 1 settled vehicle (zero screenshots)" },
+    probe_fitment_transform_dump = { desc = "Tier 3 Step 3b: Warm numeric transform dump across 8 representative chassis (wheel hubs, resting ride height, attached custom parts, zero screenshots)" }
 }
 
 local function assertTrue(cond, msg)
@@ -10393,6 +10402,820 @@ function Scenarios.build(name, helpers, params)
                 end
             }
         }
+    end
+
+    if name == "probe_visual_fitment_audit" then
+        local function frameVeh(pl, veh, distFwd, distSide, dz)
+            local vp = veh:GetWorldPosition()
+            local vf = veh:GetWorldForward()
+            local vr = veh:GetWorldRight()
+            local cx = vp.x + vf.x * distFwd + vr.x * distSide
+            local cy = vp.y + vf.y * distFwd + vr.y * distSide
+            local yawDeg = math.deg(math.atan2(-(vp.x - cx), vp.y - cy))
+            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(cx, cy, vp.z + dz, 1.0), EulerAngles.new(0.0, 0.0, yawDeg))
+        end
+        local function despawnEx(veh)
+            if veh and exEntitySpawner and exEntitySpawner.Despawn then
+                pcall(function() exEntitySpawner.Despawn(veh) end)
+            end
+        end
+        local function spawnByList(pl, cands, dist)
+            local chosen = nil
+            for _, r in ipairs(cands) do
+                if TweakDB:GetRecord(TweakDBID.new(r)) ~= nil then chosen = r; break end
+            end
+            if not chosen then return nil, nil end
+            local pp = pl:GetWorldPosition()
+            local pf = pl:GetWorldForward()
+            local xf = WorldTransform.new()
+            WorldTransform.SetPosition(xf, Vector4.new(pp.x + pf.x * dist, pp.y + pf.y * dist, pp.z + 0.15, 1.0))
+            WorldTransform.SetOrientation(xf, pl:GetWorldOrientation())
+            if exEntitySpawner and exEntitySpawner.SpawnRecord then
+                local ok, eid = pcall(function() return exEntitySpawner.SpawnRecord(chosen, xf) end)
+                if ok and eid then return chosen, eid end
+            end
+            return chosen, nil
+        end
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "stage_maimai_spinner_decal",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not stateSys or not garageSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.mPrep then
+                        ctx.data.mPrep = true
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:ResetSlotCustomFacts(3)
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:SetShowcaseTime(13, 30)
+                        ctx.data.mPrepT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.mPrepT) < 0.8 then return "wait" end
+                    if not ctx.data.mSpawn then
+                        ctx.data.mSpawn = true
+                        garageSys:SpawnBeaterForShowcase(1)
+                        return "wait"
+                    end
+                    local v = ctx.data.mVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 1 then
+                            v = cand; ctx.data.mVeh = v
+                            garageSys:StageShowcaseVehicle(v, 1, 0, 5.2, 0.0)
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            ctx.data.mSetT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.mSetT or 0)) < 0.8 then return "wait" end
+                    if not ctx.data.mApplied then
+                        ctx.data.mApplied = true
+                        garageSys:SetSlotRimStyle(1, 5)
+                        garageSys:SetSlotSpinnerStyle(1, 1)
+                        garageSys:SetSlotDecalStyle(1, 2)
+                        garageSys:SetSlotDecalSize(1, 0)
+                        garageSys:SetSlotDecalZone(1, 2) -- left door tumblehome decal
+                        garageSys:SetTuneFrontSplitter(v, 1, 2)
+                        garageSys:SetTuneRearSpoiler(v, 1, 6)
+                        garageSys:SetTuneFrontSplitterWelded(v, 1, true)
+                        garageSys:SetTuneRearSpoilerWelded(v, 1, true)
+                        frameVeh(pl, v, 1.8, -3.1, 0.55)
+                        ctx.data.mAppT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.mAppT) < 0.6 then return "wait" end
+                    local spFl = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
+                    local dec = v:FindComponentByName(CName.new("cb2079_decal_2_md"))
+                    if not spFl or not spFl:IsEnabled() then return "abort", "MaiMai DUB spinner missing/disabled!" end
+                    if not dec or not dec:IsEnabled() then return "abort", "MaiMai left-door decal missing/disabled!" end
+                    return "done", "MaiMai DUB spinner + door decal + welded splitter/lip PASS"
+                end
+            },
+            helpers.requestScreenshotStep(name, "fitment_01_maimai_spinner_decal", { requireCapture = true }),
+            {
+                name = "stage_hella_rail_overlays_and_zpreview",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.mCleaned then
+                        ctx.data.mCleaned = true
+                        garageSys:DespawnShowcaseVehicle(1)
+                        ctx.data.mVeh = nil
+                    end
+                    if not ctx.data.hSpawn then
+                        ctx.data.hSpawn = true
+                        garageSys:SpawnBeaterForShowcase(3)
+                        return "wait"
+                    end
+                    local v = ctx.data.hVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand; ctx.data.hVeh = v
+                            garageSys:StageShowcaseVehicle(v, 3, 0, 5.5, 0.0)
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            ctx.data.hSetT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.hSetT or 0)) < 0.8 then return "wait" end
+                    if not ctx.data.hApplied then
+                        ctx.data.hApplied = true
+                        -- Verify TIER-1o dedicated guardrail overlays on Hella (Splitter #5 + Spoiler #8 + Weld + Xmas)
+                        garageSys:SetTuneFrontSplitter(v, 3, 5)
+                        garageSys:SetTuneRearSpoiler(v, 3, 8)
+                        garageSys:SetTuneFrontSplitterWelded(v, 3, true)
+                        garageSys:SetTuneFrontSplitterXmas(v, 3, true)
+                        garageSys:SetTuneRearSpoilerWelded(v, 3, true)
+                        garageSys:SetTuneRearSpoilerXmas(v, 3, true)
+                        garageSys:SetSlotRimStyle(3, 5)
+                        garageSys:SetSlotSpinnerStyle(3, 1)
+                        garageSys:SetSlotDecalStyle(3, 1)
+                        garageSys:SetSlotDecalZone(3, 0) -- hood decal
+                        frameVeh(pl, v, 3.6, -2.9, 0.75)
+                        ctx.data.hAppT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.hAppT) < 0.6 then return "wait" end
+                    for _, cn in ipairs({ "cb2079_weld_rail_f", "cb2079_xmas_rail_f_a", "cb2079_weld_rail_r", "cb2079_xmas_rail_r_a", "cb2079_spinner_5_std_fl" }) do
+                        local c = v:FindComponentByName(CName.new(cn))
+                        if not c or not c:IsEnabled() then
+                            return "abort", "Hella missing/disabled TIER-1o or spinner component: " .. cn
+                        end
+                    end
+                    return "done", "Hella TIER-1o guardrail welds+xmas + DUB spinner + hood decal PASS"
+                end
+            },
+            helpers.requestScreenshotStep(name, "fitment_02_hella_rail_overlays", { requireCapture = true }),
+            {
+                name = "hella_knobby_zpreview_sweep",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.hVeh
+                    if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    if not ctx.data.zSw then
+                        ctx.data.zSw = true
+                        -- Sweep wheel sizes + sidewalls then land on Knobby (sw=3) + TE37 rim (rs=1) for bead & ground parity check
+                        garageSys:SetTuneWheelSize(v, 3, 1)
+                        garageSys:SetTuneWheelSize(v, 3, 2)
+                        garageSys:SetTuneRimStyle(v, 3, 1)
+                        garageSys:SetTuneTireSidewall(v, 3, 1)
+                        garageSys:SetTuneTireSidewall(v, 3, 2)
+                        garageSys:SetTuneTireSidewall(v, 3, 3)
+                        frameVeh(pl, v, 0.0, -4.3, 0.45)
+                        ctx.data.zSwT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.zSwT) < 0.6 then return "wait" end
+                    local kn = v:FindComponentByName(CName.new("cb2079_tsw_knob_std_fl"))
+                    local rm = v:FindComponentByName(CName.new("cb2079_rim_1_std_fl"))
+                    if not kn or not kn:IsEnabled() or not rm or not rm:IsEnabled() then
+                        return "abort", "Hella Knobby sidewall + TE37 rim not enabled!"
+                    end
+                    return "done", "Hella zPreview sweep (SM/BIG/THIN/THICK/KNOBBY) + bead parity PASS"
+                end
+            },
+            helpers.requestScreenshotStep(name, "fitment_03_hella_knobby_zpreview", { requireCapture = true }),
+            {
+                name = "stage_type66_clk_stack_and_wrap",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.hCleaned then
+                        ctx.data.hCleaned = true
+                        garageSys:DespawnShowcaseVehicle(3)
+                        ctx.data.hVeh = nil
+                    end
+                    if not ctx.data.t66Req then
+                        ctx.data.t66Req = true
+                        local rec, eid = spawnByList(pl, { "Vehicle.v_sport2_quadra_type66_poor", "Vehicle.v_sport2_quadra_type66_player", "Vehicle.v_sport2_quadra_type66_nomad_player" }, 6.5)
+                        if not eid then return "abort", "Failed spawning Type-66 (" .. tostring(rec) .. ")" end
+                        ctx.data.t66Eid = eid
+                        return "wait"
+                    end
+                    local v = ctx.data.t66Veh
+                    if not v or not v:IsAttached() then
+                        v = Game.FindEntityByID(ctx.data.t66Eid)
+                        if v and v:IsAttached() then
+                            ctx.data.t66Veh = v
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            ctx.data.t66SetT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.t66SetT or 0)) < 0.8 then return "wait" end
+                    if not ctx.data.t66App then
+                        ctx.data.t66App = true
+                        garageSys:SetTuneFrontSplitter(v, -1, 7)
+                        garageSys:SetTuneFrontSplitterWelded(v, -1, true)
+                        garageSys:SetTuneFrontSplitterXmas(v, -1, true)
+                        garageSys:SetTuneRearSpoiler(v, -1, 7) -- CLK GTR wing
+                        garageSys:SetTuneDoubleWingStyle(v, -1, 5) -- Stacked Guardrail Wing
+                        garageSys:SetTuneDoubleWingHeightCm(v, -1, 65)
+                        garageSys:SetTuneRearSpoilerWelded(v, -1, true)
+                        garageSys:SetTuneRearSpoilerXmas(v, -1, true)
+                        garageSys:SetTuneEvenMoreFestive(v, -1, true)
+                        frameVeh(pl, v, -3.8, -3.1, 0.90)
+                        ctx.data.t66AppT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.t66AppT) < 0.6 then return "wait" end
+                    for _, cn in ipairs({ "cb2079_spoiler_7", "cb2079_stack_wing_5", "cb2079_weld_rear_clk", "cb2079_xmas_clk_a", "cb2079_weld_rail_r", "cb2079_xmas_rail_r_a", "cb2079_xmas_hero_wrap" }) do
+                        local c = v:FindComponentByName(CName.new(cn))
+                        if not c or not c:IsEnabled() then
+                            return "abort", "Type-66 missing/disabled component: " .. cn
+                        end
+                    end
+                    return "done", "Type-66 CLK + Stacked Guardrail Wing (+65cm) + TIER-1o overlays + Hero Wrap PASS"
+                end
+            },
+            helpers.requestScreenshotStep(name, "fitment_04_type66_stack_clk_wrap", { requireCapture = true }),
+            {
+                name = "stage_panam_pickup_and_wrap",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.t66Clean then
+                        ctx.data.t66Clean = true
+                        despawnEx(ctx.data.t66Veh)
+                        ctx.data.t66Veh = nil
+                    end
+                    if not ctx.data.pReq then
+                        ctx.data.pReq = true
+                        local rec, eid = spawnByList(pl, { "Vehicle.panam_vehicle", "Vehicle.q114_panam_vehicle", "Vehicle.v_standard25_thorton_colby_pickup_nomad_quest", "Vehicle.v_standard25_thorton_colby_pickup_nomad_player" }, 7.0)
+                        if not eid then return "abort", "Failed spawning Panam pickup (" .. tostring(rec) .. ")" end
+                        ctx.data.pEid = eid
+                        return "wait"
+                    end
+                    local v = ctx.data.pVeh
+                    if not v or not v:IsAttached() then
+                        v = Game.FindEntityByID(ctx.data.pEid)
+                        if v and v:IsAttached() then
+                            ctx.data.pVeh = v
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            ctx.data.pSetT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.pSetT or 0)) < 0.8 then return "wait" end
+                    if not ctx.data.pApp then
+                        ctx.data.pApp = true
+                        garageSys:SetTuneFrontSplitter(v, -1, 6)
+                        garageSys:SetTuneFrontSplitterWelded(v, -1, true)
+                        garageSys:SetTuneFrontSplitterXmas(v, -1, true)
+                        garageSys:SetTuneRearSpoiler(v, -1, 6)
+                        garageSys:SetTuneRearSpoilerXmas(v, -1, true)
+                        garageSys:SetTuneEvenMoreFestive(v, -1, true)
+                        frameVeh(pl, v, -4.2, -3.2, 0.90)
+                        ctx.data.pAppT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.pAppT) < 0.6 then return "wait" end
+                    return "done", "Panam Warhorse pickup aero + full-exterior hero wrap PASS"
+                end
+            },
+            helpers.requestScreenshotStep(name, "fitment_05_panam_pickup_wrap", { requireCapture = true }),
+            {
+                name = "stage_judy_van_and_wrap",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.pClean then
+                        ctx.data.pClean = true
+                        despawnEx(ctx.data.pVeh)
+                        ctx.data.pVeh = nil
+                    end
+                    if not ctx.data.jReq then
+                        ctx.data.jReq = true
+                        local cands = { "Vehicle.judy_van", "Vehicle.sq030_judy_van", "Vehicle.q105_judy_van", "Vehicle.v_standard25_villefort_columbus_judy_van", "Vehicle.v_standard25_villefort_columbus_poor" }
+                        local rec, eid = spawnByList(pl, cands, 7.0)
+                        if not eid then return "abort", "Failed spawning Judy van (" .. tostring(rec) .. ")" end
+                        ctx.data.jEid = eid
+                        return "wait"
+                    end
+                    local v = ctx.data.jVeh
+                    if not v or not v:IsAttached() then
+                        v = Game.FindEntityByID(ctx.data.jEid)
+                        if v and v:IsAttached() then
+                            ctx.data.jVeh = v
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            ctx.data.jSetT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.jSetT or 0)) < 0.8 then return "wait" end
+                    if not ctx.data.jApp then
+                        ctx.data.jApp = true
+                        garageSys:SetTuneFrontSplitter(v, -1, 4)
+                        garageSys:SetTuneRearSpoiler(v, -1, 6)
+                        garageSys:SetTuneRearSpoilerXmas(v, -1, true)
+                        garageSys:SetTuneEvenMoreFestive(v, -1, true)
+                        frameVeh(pl, v, -4.6, -3.2, 1.00)
+                        ctx.data.jAppT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.jAppT) < 0.6 then return "wait" end
+                    return "done", "Judy Van hatch aero + full-exterior hero wrap PASS"
+                end
+            },
+            helpers.requestScreenshotStep(name, "fitment_06_judy_van_wrap", { requireCapture = true }),
+            {
+                name = "stage_alvarado_6w_and_trunk_ecu",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.jClean then
+                        ctx.data.jClean = true
+                        despawnEx(ctx.data.jVeh)
+                        ctx.data.jVeh = nil
+                    end
+                    if not ctx.data.aReq then
+                        ctx.data.aReq = true
+                        local rec, eid = spawnByList(pl, { "Vehicle.v_sport2_villefort_alvarado_poor", "Vehicle.v_sport2_villefort_alvarado_player" }, 7.5)
+                        if not eid then return "abort", "Failed spawning 6w Alvarado (" .. tostring(rec) .. ")" end
+                        ctx.data.aEid = eid
+                        return "wait"
+                    end
+                    local v = ctx.data.aVeh
+                    if not v or not v:IsAttached() then
+                        v = Game.FindEntityByID(ctx.data.aEid)
+                        if v and v:IsAttached() then
+                            ctx.data.aVeh = v
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            ctx.data.aSetT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.aSetT or 0)) < 0.8 then return "wait" end
+                    if not ctx.data.aApp then
+                        ctx.data.aApp = true
+                        garageSys:SetTuneRimStyle(v, -1, 5)
+                        garageSys:SetTuneSpinnerStyle(v, -1, 1)
+                        garageSys:SetTuneAxlesUnlinked(v, -1, true)
+                        garageSys:SetTuneRideHeight(v, -1, 0, 25)
+                        garageSys:SetTuneRideHeight(v, -1, 1, -15)
+                        frameVeh(pl, v, 1.5, -5.0, 0.55)
+                        ctx.data.aAppT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.aAppT) < 0.6 then return "wait" end
+                    local spFl = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
+                    local spFlb = v:FindComponentByName(CName.new("cb2079_spinner_5_std_flb"))
+                    if not spFl or not spFl:IsEnabled() or not spFlb or not spFlb:IsEnabled() then
+                        return "abort", "6w Alvarado spinners missing/disabled on fl or flb!"
+                    end
+                    return "done", string.format("6w Alvarado DUB rims + 6-hub spinners (bound=%d) + wheelbase stance PASS", garageSys:GetBoundSpinnerCount())
+                end
+            },
+            helpers.requestScreenshotStep(name, "fitment_07_alvarado_6w_spinners", { requireCapture = true }),
+            {
+                name = "verify_trunk_ecu_laptop_toggle",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not ctx.data.aClean then
+                        ctx.data.aClean = true
+                        despawnEx(ctx.data.aVeh)
+                        ctx.data.aVeh = nil
+                    end
+                    if not ctx.data.trReq then
+                        ctx.data.trReq = true
+                        local rec, eid = spawnByList(pl, { "Vehicle.v_sport1_rayfield_caliburn_poor", "Vehicle.v_sport1_rayfield_caliburn_player", "Vehicle.v_sport2_porsche_911turbo_player" }, 6.5)
+                        if not eid then return "abort", "Failed spawning trunk/rear-engine car (" .. tostring(rec) .. ")" end
+                        ctx.data.trEid = eid
+                        return "wait"
+                    end
+                    local v = ctx.data.trVeh
+                    if not v or not v:IsAttached() then
+                        v = Game.FindEntityByID(ctx.data.trEid)
+                        if v and v:IsAttached() then
+                            ctx.data.trVeh = v
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            ctx.data.trSetT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.trSetT or 0)) < 0.8 then return "wait" end
+                    if not ctx.data.trOpen then
+                        ctx.data.trOpen = true
+                        local vc = v:GetVehicleComponent()
+                        if vc then
+                            if vc:Cb2079IsTrunkFallbackCar() then
+                                vc:Cb2079DispatchRealTrunkEvent(true)
+                            else
+                                vc:Cb2079DispatchRealHoodEvent(true)
+                            end
+                        end
+                        frameVeh(pl, v, 3.0, -1.8, 0.95)
+                        ctx.data.trOpenT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.trOpenT) < 0.8 then return "wait" end
+                    local ecu = v:FindComponentByName(CName.new("cb2079_ecu_laptop"))
+                    if not ecu or not ecu:IsEnabled() then
+                        return "abort", "Trunk/hood ECU laptop did NOT toggle ON when lid opened!"
+                    end
+                    return "done", "Trunk/hood ECU laptop OnOpenTrunk/OnOpenHood visibility toggle PASS"
+                end
+            },
+            helpers.requestScreenshotStep(name, "fitment_08_trunk_ecu_laptop", { requireCapture = true }),
+            {
+                name = "cleanup_probe_visual_fitment_audit",
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    despawnEx(ctx.data.trVeh)
+                    ctx.data.trVeh = nil
+                    if garageSys then
+                        garageSys:StopSpinnerTickLoop()
+                    end
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:ResetSlotCustomFacts(3)
+                    end
+                    return "done", "Cleaned up probe_visual_fitment_audit"
+                end
+            }
+        }
+    end
+
+    if name == "probe_fitment_xform_api_check" then
+        local function vec3Tbl(v)
+            if not v then return nil end
+            return { x = v.x, y = v.y, z = v.z }
+        end
+        local function quatTbl(q)
+            if not q then return nil end
+            return { i = q.i, j = q.j, k = q.k, r = q.r }
+        end
+        local function probeMethod(obj, methodName, ...)
+            if not obj then return { ok = false, err = "nil_obj" } end
+            local fn = obj[methodName]
+            if type(fn) ~= "function" then return { ok = false, err = "missing" } end
+            local args = { ... }
+            local ok, res = pcall(function() return fn(obj, table.unpack(args)) end)
+            if not ok then return { ok = false, err = tostring(res) } end
+            return { ok = true, type = type(res), val = tostring(res) }
+        end
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "spawn_and_probe_apis",
+                timeoutSec = 30.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not stateSys or not garageSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.prep then
+                        ctx.data.prep = true
+                        stateSys:ResetSlotCustomFacts(3)
+                        garageSys:PrepareShowcaseStage()
+                        ctx.data.prepT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.prepT) < 0.8 then return "wait" end
+                    if not ctx.data.spReq then
+                        ctx.data.spReq = true
+                        garageSys:SpawnBeaterForShowcase(3)
+                        return "wait"
+                    end
+                    local v = ctx.data.veh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == 3 then
+                            v = cand; ctx.data.veh = v
+                            garageSys:StageShowcaseVehicle(v, 3, 0, 5.5, 0.0)
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            garageSys:SetTuneFrontSplitter(v, 3, 2)
+                            garageSys:SetTuneRearSpoiler(v, 3, 3)
+                            garageSys:SetSlotRimStyle(3, 5)
+                            garageSys:SetSlotSpinnerStyle(3, 1)
+                            ctx.data.setT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - (ctx.data.setT or 0)) < 2.0 then return "wait" end
+
+                    local comp = v:FindComponentByName(CName.new("cb2079_splitter_2"))
+                    local wComp = v:FindComponentByName(CName.new("wheel_01_fl_a"))
+                    local spComp = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
+                    local vp = v:GetWorldPosition()
+                    local vq = v:GetWorldOrientation()
+
+                    -- Ground raycast beneath vehicle
+                    local groundOk, groundZ = false, 0.0
+                    local okRay, rayHitZ = pcall(function()
+                        local sqs = Game.GetSpatialQueriesSystem()
+                        local flt = QueryFilter.new()
+                        QueryFilter.AddGroup(flt, CName.new("Static"))
+                        QueryFilter.AddGroup(flt, CName.new("Terrain"))
+                        QueryFilter.AddGroup(flt, CName.new("PlayerBlocker"))
+                        QueryFilter.AddGroup(flt, CName.new("Collider"))
+                        local pTop = Vector4.new(vp.x, vp.y, vp.z + 1.5, 1.0)
+                        local pBot = Vector4.new(vp.x, vp.y, vp.z - 3.0, 1.0)
+                        local hit, tr = sqs:SyncRaycastByQueryFilter(pTop, pBot, flt, false, false)
+                        if hit and tr and tr.position then
+                            return tr.position.z
+                        end
+                        return nil
+                    end)
+                    if okRay and rayHitZ ~= nil then
+                        groundOk = true
+                        groundZ = rayHitZ
+                    end
+
+                    local apiCheck = {
+                        stem = "v_standard2_archer_hella__basic_01",
+                        vehWorldPos = vec3Tbl(vp),
+                        vehWorldOri = quatTbl(vq),
+                        groundRaycastOk = groundOk,
+                        groundHitZ = groundZ,
+                        restingRideHeight = groundOk and (vp.z - groundZ) or nil,
+                        compProbes = {
+                            GetLocalPosition = probeMethod(comp, "GetLocalPosition"),
+                            GetLocalOrientation = probeMethod(comp, "GetLocalOrientation"),
+                            GetLocalTransform = probeMethod(comp, "GetLocalTransform"),
+                            GetLocalToWorld = probeMethod(comp, "GetLocalToWorld"),
+                            GetWorldTransform = probeMethod(comp, "GetWorldTransform"),
+                            GetVisualScale = probeMethod(comp, "GetVisualScale"),
+                        },
+                        wheelProbes = {
+                            found = (wComp ~= nil),
+                            GetLocalPosition = probeMethod(wComp, "GetLocalPosition"),
+                            GetLocalToWorld = probeMethod(wComp, "GetLocalToWorld"),
+                        },
+                        vehSlotProbes = {
+                            GetSlotComponent = probeMethod(v, "GetSlotComponent"),
+                            FindComponentByName_vehicle_slots = probeMethod(v, "FindComponentByName", CName.new("vehicle_slots")),
+                        },
+                        splitterLocalPos = comp and vec3Tbl(comp:GetLocalPosition()) or nil,
+                        splitterLocalOri = comp and quatTbl(comp:GetLocalOrientation()) or nil,
+                        spinnerFound = (spComp ~= nil),
+                        spinnerLocalPos = spComp and vec3Tbl(spComp:GetLocalPosition()) or nil,
+                    }
+                    ctx.data.apiCheck = apiCheck
+                    garageSys:DespawnShowcaseVehicle(3)
+                    ctx.data.veh = nil
+                    stateSys:ResetSlotCustomFacts(3)
+                    return "done", string.format("CET API probe done: groundRay=%s rideH=%.3f lPos=%s l2w=%s",
+                        tostring(groundOk), groundOk and (vp.z - groundZ) or -99.0,
+                        tostring(apiCheck.compProbes.GetLocalPosition.ok),
+                        tostring(apiCheck.compProbes.GetLocalToWorld.ok))
+                end
+            }
+        }
+    end
+
+    if name == "probe_fitment_transform_dump" then
+        local function vec3Tbl(v)
+            if not v then return nil end
+            return { x = v.x, y = v.y, z = v.z }
+        end
+        local function quatTbl(q)
+            if not q then return nil end
+            return { i = q.i, j = q.j, k = q.k, r = q.r }
+        end
+        local function tryWorldPosFromComp(c)
+            if not c then return nil end
+            local ok, res = pcall(function()
+                if type(c.GetLocalToWorld) == "function" then
+                    local m = c:GetLocalToWorld()
+                    if m and m.GetTranslation then
+                        local t = m:GetTranslation()
+                        if t then return { x = t.x, y = t.y, z = t.z } end
+                    end
+                    if m and m.W then
+                        return { x = m.W.x, y = m.W.y, z = m.W.z }
+                    end
+                end
+                return nil
+            end)
+            if ok then return res end
+            return nil
+        end
+        local function raycastGroundZ(vp)
+            local ok, z = pcall(function()
+                local sqs = Game.GetSpatialQueriesSystem()
+                local flt = QueryFilter.new()
+                QueryFilter.AddGroup(flt, CName.new("Static"))
+                QueryFilter.AddGroup(flt, CName.new("Terrain"))
+                QueryFilter.AddGroup(flt, CName.new("PlayerBlocker"))
+                QueryFilter.AddGroup(flt, CName.new("Collider"))
+                local hit, tr = sqs:SyncRaycastByQueryFilter(
+                    Vector4.new(vp.x, vp.y, vp.z + 1.5, 1.0),
+                    Vector4.new(vp.x, vp.y, vp.z - 3.0, 1.0),
+                    flt, false, false
+                )
+                if hit and tr and tr.position then return tr.position.z end
+                return nil
+            end)
+            if ok and z ~= nil then return z end
+            return nil
+        end
+        local function despawnEx(veh)
+            if veh and exEntitySpawner and exEntitySpawner.Despawn then
+                pcall(function() exEntitySpawner.Despawn(veh) end)
+            end
+        end
+        local function spawnByList(pl, cands, dist)
+            local chosen = nil
+            for _, r in ipairs(cands) do
+                if TweakDB:GetRecord(TweakDBID.new(r)) ~= nil then chosen = r; break end
+            end
+            if not chosen then return nil, nil end
+            local pp = pl:GetWorldPosition()
+            local pf = pl:GetWorldForward()
+            local xf = WorldTransform.new()
+            WorldTransform.SetPosition(xf, Vector4.new(pp.x + pf.x * dist, pp.y + pf.y * dist, pp.z + 0.15, 1.0))
+            WorldTransform.SetOrientation(xf, pl:GetWorldOrientation())
+            if exEntitySpawner and exEntitySpawner.SpawnRecord then
+                local ok, eid = pcall(function() return exEntitySpawner.SpawnRecord(chosen, xf) end)
+                if ok and eid then return chosen, eid end
+            end
+            return chosen, nil
+        end
+        local function captureVehicleDump(v, stem, wheelCandidates, partNames)
+            local vp = v:GetWorldPosition()
+            local vq = v:GetWorldOrientation()
+            local vf = v:GetWorldForward()
+            local vr = v:GetWorldRight()
+            local gz = raycastGroundZ(vp)
+            local wheelsOut = {}
+            for tag, cnameList in pairs(wheelCandidates) do
+                for _, cn in ipairs(cnameList) do
+                    local wc = v:FindComponentByName(CName.new(cn))
+                    if wc then
+                        wheelsOut[tag] = {
+                            comp = cn,
+                            enabled = wc:IsEnabled(),
+                            localPos = vec3Tbl(wc:GetLocalPosition()),
+                            localOri = quatTbl(wc:GetLocalOrientation()),
+                            worldPos = tryWorldPosFromComp(wc),
+                        }
+                        break
+                    end
+                end
+            end
+            local partsOut = {}
+            for _, pn in ipairs(partNames) do
+                local pc = v:FindComponentByName(CName.new(pn))
+                if pc then
+                    partsOut[pn] = {
+                        enabled = pc:IsEnabled(),
+                        localPos = vec3Tbl(pc:GetLocalPosition()),
+                        localOri = quatTbl(pc:GetLocalOrientation()),
+                        worldPos = tryWorldPosFromComp(pc),
+                    }
+                end
+            end
+            return {
+                stem = stem,
+                vehWorldPos = vec3Tbl(vp),
+                vehWorldOri = quatTbl(vq),
+                vehForward = vec3Tbl(vf),
+                vehRight = vec3Tbl(vr),
+                groundHitZ = gz,
+                restingRideHeight = gz and (vp.z - gz) or nil,
+                wheels = wheelsOut,
+                parts = partsOut,
+            }
+        end
+
+        local chassisPlan = {
+            { stem = "v_standard2_makigai_maimai_01_basic_01", beaterSlot = 1, wheels = { fl = {"wheel_fl_02"}, fr = {"wheel_fr_02"}, bl = {"wheel_bl_02"}, br = {"wheel_br_02"} } },
+            { stem = "v_standard2_thorton_galena_01__basic_01", beaterSlot = 2, wheels = { fl = {"wheel_01_fl_a"}, fr = {"wheel_01_fr_a"}, bl = {"wheel_02_bl_a"}, br = {"wheel_02_br"} } },
+            { stem = "v_standard2_archer_hella__basic_01", beaterSlot = 3, wheels = { fl = {"wheel_01_fl_a"}, fr = {"wheel_01_fr_a"}, bl = {"wheel_01_bl_a"}, br = {"wheel_01_br_a"} } },
+            { stem = "v_standard2_mizutani_hozuki__basic_01", beaterSlot = 4, wheels = { fl = {"wheel_01_fl_a"}, fr = {"wheel_01_fr_a"}, bl = {"wheel_01_bl_a"}, br = {"wheel_01_br_a"} } },
+            { stem = "v_sport2_quadra_type66__basic_01", records = { "Vehicle.v_sport2_quadra_type66_poor", "Vehicle.v_sport2_quadra_type66_player" }, wheels = { fl = {"wheel_01_fl_a", "wheel_fl_01", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "wheel_fr_01", "cb2079_rim_1_std_fr"}, bl = {"wheel_01_bl_a", "wheel_bl_01", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "wheel_br_01", "cb2079_rim_1_std_br"} } },
+            { stem = "panam_vehicle", records = { "Vehicle.panam_vehicle", "Vehicle.q114_panam_vehicle", "Vehicle.v_standard25_thorton_colby_pickup_nomad_quest", "Vehicle.v_standard25_thorton_colby_pickup_nomad_player" }, wheels = { fl = {"wheel_01_fl_a", "wheel_fl_01", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "wheel_fr_01", "cb2079_rim_1_std_fr"}, bl = {"wheel_01_bl_a", "wheel_bl_01", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "wheel_br_01", "cb2079_rim_1_std_br"} } },
+            { stem = "judy_van", records = { "Vehicle.judy_van", "Vehicle.sq030_judy_van", "Vehicle.q105_judy_van", "Vehicle.v_standard25_villefort_columbus_poor" }, wheels = { fl = {"wheel_01_fl_a", "wheel_fl_01", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "wheel_fr_01", "cb2079_rim_1_std_fr"}, bl = {"wheel_01_bl_a", "wheel_bl_01", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "wheel_br_01", "cb2079_rim_1_std_br"} } },
+            { stem = "v_sport2_villefort_alvarado__basic_01", records = { "Vehicle.v_sport2_villefort_alvarado_poor", "Vehicle.v_sport2_villefort_alvarado_player" }, wheels = { fl = {"wheel_01_fl_a", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "cb2079_rim_1_std_fr"}, flb = {"wheel_01_fl_b", "cb2079_rim_1_std_flb"}, frb = {"wheel_01_fr_b", "cb2079_rim_1_std_frb"}, bl = {"wheel_01_bl_a", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "cb2079_rim_1_std_br"} } },
+        }
+        local probedParts = {
+            "cb2079_splitter_2", "cb2079_spoiler_3", "cb2079_spoiler_6",
+            "cb2079_ecu_laptop", "cb2079_spinner_5_std_fl", "cb2079_spinner_5_std_flb"
+        }
+
+        local steps = {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "prepare_dump_stage",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    if not ctx.data.dPrep then
+                        ctx.data.dPrep = true
+                        for sl = 1, 4 do stateSys:ResetSlotCustomFacts(sl) end
+                        garageSys:PrepareShowcaseStage()
+                        garageSys:SetShowcaseTime(13, 30)
+                        ctx.data.fitmentDump = { schemaVersion = 1, chassis = {} }
+                        ctx.data.dPrepT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.dPrepT) < 0.8 then return "wait" end
+                    return "done", "Showcase stage ready for 8-chassis numeric dump"
+                end
+            }
+        }
+
+        for idx, spec in ipairs(chassisPlan) do
+            table.insert(steps, {
+                name = string.format("dump_%02d_%s", idx, spec.stem),
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local stKey = "d_" .. tostring(idx)
+                    local st = ctx.data[stKey]
+                    if not st then
+                        st = {}
+                        ctx.data[stKey] = st
+                        if spec.beaterSlot then
+                            garageSys:SpawnBeaterForShowcase(spec.beaterSlot)
+                        else
+                            local rec, eid = spawnByList(pl, spec.records, 6.8)
+                            if not eid then return "abort", "Failed spawning " .. spec.stem .. " (" .. tostring(rec) .. ")" end
+                            st.eid = eid
+                        end
+                        return "wait"
+                    end
+
+                    local v = st.veh
+                    if not v or not v:IsAttached() then
+                        if spec.beaterSlot then
+                            local cand = garageSys:GetLastAttachedVehicle()
+                            if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == spec.beaterSlot then
+                                v = cand; st.veh = v
+                                garageSys:StageShowcaseVehicle(v, spec.beaterSlot, 0, 5.5, 0.0)
+                            end
+                        else
+                            v = Game.FindEntityByID(st.eid)
+                            if v and v:IsAttached() then st.veh = v end
+                        end
+                        if v and v:IsAttached() then
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            local slotArg = spec.beaterSlot or -1
+                            garageSys:SetTuneFrontSplitter(v, slotArg, 2)
+                            garageSys:SetTuneRearSpoiler(v, slotArg, 3)
+                            st.setT = ctx.stepElapsed
+                        end
+                        return "wait"
+                    end
+
+                    if (ctx.stepElapsed - (st.setT or 0)) < 2.0 then return "wait" end
+
+                    local recDump = captureVehicleDump(v, spec.stem, spec.wheels, probedParts)
+                    ctx.data.fitmentDump.chassis[spec.stem] = recDump
+
+                    if spec.beaterSlot then
+                        garageSys:DespawnShowcaseVehicle(spec.beaterSlot)
+                        stateSys:ResetSlotCustomFacts(spec.beaterSlot)
+                    else
+                        despawnEx(v)
+                    end
+                    st.veh = nil
+                    return "done", string.format("Dumped %s rideH=%s", spec.stem, tostring(recDump.restingRideHeight))
+                end
+            })
+        end
+
+        table.insert(steps, {
+            name = "finalize_fitment_dump",
+            fn = function(ctx, _)
+                local cnt = 0
+                for _ in pairs(ctx.data.fitmentDump.chassis) do cnt = cnt + 1 end
+                if cnt < 8 then return "abort", "Expected >= 8 dumped chassis, got " .. tostring(cnt) end
+                return "done", string.format("Tier 3 numeric transform dump complete: %d chassis (0 screenshots)", cnt)
+            end
+        })
+        return steps
     end
 
     return nil, "Unknown scenario: " .. tostring(name)

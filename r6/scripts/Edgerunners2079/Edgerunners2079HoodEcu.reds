@@ -238,6 +238,39 @@ public func Cb2079FindRealHoodEcuAction() -> ref<Cb2079OpenEcuLaptopAction> {
     return null;
 }
 
+@addMethod(VehicleComponent)
+public func Cb2079DispatchRealTrunkEvent(openTrunk: Bool) -> Bool {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    let ps: ref<VehicleComponentPS> = this.GetPS();
+    if !IsDefined(veh) || !IsDefined(ps) {
+        return false;
+    }
+    let pers: ref<GamePersistencySystem> = GameInstance.GetPersistencySystem(veh.GetGame());
+    if !IsDefined(pers) {
+        return false;
+    }
+    if openTrunk {
+        let evtOpen: ref<VehicleOpenTrunk> = new VehicleOpenTrunk();
+        pers.QueuePSEvent(ps.GetID(), ps.GetClassName(), evtOpen);
+    } else {
+        let evtClose: ref<VehicleCloseTrunk> = new VehicleCloseTrunk();
+        pers.QueuePSEvent(ps.GetID(), ps.GetClassName(), evtClose);
+    }
+    return true;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079IsTrunkFallbackCar() -> Bool {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    let ps: ref<VehicleComponentPS> = this.GetPS();
+    if !IsDefined(veh) || !IsDefined(ps) {
+        return false;
+    }
+    return veh.MatchVisualTag(n"NoHood")
+        || Equals(ps.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Detached)
+        || Equals(ps.GetDoorInteractionState(EVehicleDoor.hood), VehicleDoorInteractionState.Disabled);
+}
+
 @wrapMethod(VehicleComponent)
 protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
@@ -255,6 +288,36 @@ protected cb func OnCloseHood(evt: ref<VehicleCloseHood>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) && veh.IsAttached() {
+        this.Cb2079SetEcuLaptopVisible(false);
+        let gi: GameInstance = veh.GetGame();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(stateSys) && stateSys.IsHoodRequiredForEcu() {
+            let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+            if IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() && Equals(uiSys.GetEcuLaptopVehicle(), veh) {
+                uiSys.CloseEcuLaptop();
+            }
+        }
+    }
+    return ret;
+}
+
+@wrapMethod(VehicleComponent)
+protected cb func OnOpenTrunk(evt: ref<VehicleOpenTrunk>) -> Bool {
+    let ret: Bool = wrappedMethod(evt);
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) && veh.IsAttached() && IsDefined(veh as CarObject) && this.Cb2079IsTrunkFallbackCar() {
+        if !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+            this.Cb2079SetEcuLaptopVisible(true);
+        }
+    }
+    return ret;
+}
+
+@wrapMethod(VehicleComponent)
+protected cb func OnCloseTrunk(evt: ref<VehicleCloseTrunk>) -> Bool {
+    let ret: Bool = wrappedMethod(evt);
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) && veh.IsAttached() && this.Cb2079IsTrunkFallbackCar() {
         this.Cb2079SetEcuLaptopVisible(false);
         let gi: GameInstance = veh.GetGame();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);

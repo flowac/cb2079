@@ -120,7 +120,7 @@ def add_tube_along_points(bm, pts, radius, mat_idx=0, segments=7, closed=False):
 
 
 def add_twisted_green_wire(bm, pts, rng, strand_r=0.0023, twist_r=0.0028, pitch=0.028,
-                           mat_idx=0, closed=False, snarl_chance=0.18, messiness=1.0):
+                           mat_idx=0, closed=False, snarl_chance=0.18, messiness=1.0, sample_step=0.011):
     """
     Sweep TWO braided/helically-twisted dark-green conductors along pts WITH strong multi-frequency
     3D organic snaking, sloppy gravity sags (18-35 mm droop), erratic lateral S-curves (+-22..40 mm),
@@ -129,7 +129,7 @@ def add_twisted_green_wire(bm, pts, rng, strand_r=0.0023, twist_r=0.0028, pitch=
     raw = [Vector(p) for p in pts]
     if len(raw) < 2:
         return
-    # Resample densely (~1.1 cm spacing) so both organic S-curves and helical braid resolve crisply
+    # Resample densely (~1.1 cm default, configurable for large hero wraps) so organic S-curves and helical braid resolve crisply
     dense = []
     n_seg = len(raw) if closed else (len(raw) - 1)
     arc_s = 0.0
@@ -137,7 +137,7 @@ def add_twisted_green_wire(bm, pts, rng, strand_r=0.0023, twist_r=0.0028, pitch=
         p0 = raw[i]
         p1 = raw[(i + 1) % len(raw)]
         dlen = (p1 - p0).length
-        steps = max(2, int(dlen / 0.011))
+        steps = max(2, int(dlen / sample_step))
         for k in range(steps):
             u = k / steps
             p = p0.lerp(p1, u)
@@ -542,44 +542,43 @@ def add_inner_telescoping_mast(bm, wing_y=-0.10, gusset_x=0.44, wing_z=0.25):
 
 
 def build_stack_wing_1(mats):
-    """Stacked Upper Wing #1: GT Carbon High (deck at Z=+0.26)."""
+    """Stacked Upper Wing #1: GT Carbon High harmonized to X=+-0.900 inner endplates & X=+-0.48 gussets."""
     bm = bmesh.new()
-    add_inner_telescoping_mast(bm, wing_y=-0.10, gusset_x=0.44, wing_z=0.25)
-    add_lofted_wing(bm, span_half=0.90, chord=0.28, thickness=0.044, camber=0.024,
+    add_inner_telescoping_mast(bm, wing_y=-0.10, gusset_x=0.48, wing_z=0.25)
+    add_lofted_wing(bm, span_half=0.896, chord=0.28, thickness=0.044, camber=0.024,
                     aoa_deg=-11.0, z_center=0.26, y_center=-0.10, sweep_y=0.02, arch_z=0.010, mat_idx=0)
     ep = [(-0.28, 0.16), (0.08, 0.14), (0.06, 0.36), (-0.27, 0.39)]
-    add_spoiler_endplates(bm, ep, x_center=0.912, thickness_x=0.018, mat_idx=0, label="cb2079_stack_wing_1")
+    add_spoiler_endplates(bm, ep, x_center=0.909, thickness_x=0.018, mat_idx=0, label="cb2079_stack_wing_1")
     return finalize_mesh_object("cb2079_stack_wing_1", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_stack_wing_2(mats):
-    """Stacked Upper Wing #2: Swan-Neck Overhang Dual-Element (deck at Z=+0.26)."""
+    """Stacked Upper Wing #2: Swan-Neck Overhang harmonized to X=+-0.900 inner endplates & X=+-0.48 gussets."""
     bm = bmesh.new()
-    add_inner_telescoping_mast(bm, wing_y=-0.08, gusset_x=0.44, wing_z=0.25)
-    add_lofted_wing(bm, span_half=0.92, chord=0.27, thickness=0.042, camber=0.022,
+    add_inner_telescoping_mast(bm, wing_y=-0.08, gusset_x=0.48, wing_z=0.25)
+    add_lofted_wing(bm, span_half=0.896, chord=0.27, thickness=0.042, camber=0.022,
                     aoa_deg=-10.0, z_center=0.26, y_center=-0.08, sweep_y=0.015, arch_z=0.008, mat_idx=0)
-    add_lofted_wing(bm, span_half=0.91, chord=0.11, thickness=0.020, camber=0.012,
+    add_lofted_wing(bm, span_half=0.892, chord=0.11, thickness=0.020, camber=0.012,
                     aoa_deg=-24.0, z_center=0.315, y_center=-0.22, sweep_y=0.015, arch_z=0.008, mat_idx=0)
-    # Top swan-neck overhang hooks flanking center mast
     for sx in (-1.0, 1.0):
         sn = [(-0.04, 0.18), (0.08, 0.24), (0.05, 0.34), (-0.09, 0.33), (-0.11, 0.28), (-0.02, 0.29), (0.02, 0.24)]
-        add_extruded_plate_x(bm, sx * 0.44, 0.018, sn, mat_idx=1)
+        add_extruded_plate_x(bm, sx * 0.48, 0.018, sn, mat_idx=1)
     ep = [(-0.32, 0.16), (0.10, 0.14), (0.07, 0.38), (-0.31, 0.42)]
-    add_spoiler_endplates(bm, ep, x_center=0.932, thickness_x=0.018, mat_idx=0, label="cb2079_stack_wing_2")
+    add_spoiler_endplates(bm, ep, x_center=0.909, thickness_x=0.018, mat_idx=0, label="cb2079_stack_wing_2")
     return finalize_mesh_object("cb2079_stack_wing_2", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_stack_wing_3(mats):
-    """Stacked Upper Wing #3: Cyber Split Aero (deck at Z=+0.26)."""
+    """Stacked Upper Wing #3: Cyber Split Aero harmonized to X=+-0.900 inner endplates & X=+-0.48 gussets."""
     bm = bmesh.new()
-    add_inner_telescoping_mast(bm, wing_y=-0.09, gusset_x=0.42, wing_z=0.24)
-    add_lofted_wing(bm, span_half=0.90, chord=0.28, thickness=0.042, camber=0.022,
+    add_inner_telescoping_mast(bm, wing_y=-0.09, gusset_x=0.48, wing_z=0.24)
+    add_lofted_wing(bm, span_half=0.896, chord=0.28, thickness=0.042, camber=0.022,
                     aoa_deg=-11.0, z_center=0.26, y_center=-0.10, sweep_y=-0.04, arch_z=0.025,
                     mat_idx=0, cutout_half=0.14)
     add_lofted_wing(bm, span_half=0.38, chord=0.20, thickness=0.028, camber=0.014,
                     aoa_deg=-16.0, z_center=0.19, y_center=-0.08, sweep_y=0.0, arch_z=0.0, mat_idx=0)
     ep = [(-0.30, 0.14), (0.10, 0.12), (0.05, 0.40), (-0.32, 0.43)]
-    add_spoiler_endplates(bm, ep, x_center=0.912, thickness_x=0.018, mat_idx=0, label="cb2079_stack_wing_3")
+    add_spoiler_endplates(bm, ep, x_center=0.909, thickness_x=0.018, mat_idx=0, label="cb2079_stack_wing_3")
     return finalize_mesh_object("cb2079_stack_wing_3", bm, mats[:2], paint_mat_idx=-1)
 
 
@@ -601,195 +600,173 @@ def build_stack_wing_4(mats):
 # ---------------------------------------------------------------------------
 
 def build_weld_front(weld_mat):
-    """2x-bold conformal 90-deg L-bend PBR bad-weld seams along front splitter riser, inner endplates & strut clevises."""
+    """Conformal 90-deg L-bend PBR bad-weld seams strictly on the shared splitter_1..4 chin flange + X=+-0.900 endplates."""
     bm = bmesh.new()
     rng = random.Random(20791)
-    # 1. Full-span 90-deg conformal L-bend along bumper mounting flange (Y=+0.05) meeting horizontal splitter deck (Z=0.000)
-    riser_pts = [(-0.77 + 1.54 * (i / 30.0), 0.050, 0.000) for i in range(31)]
+    # 1. Full-span 90-deg conformal L-bend along harmonized chin mounting flange (Y=+0.030, Z=0.000 — solid on ALL splitter_1..4!)
+    riser_pts = [(-0.76 + 1.52 * (i / 30.0), 0.030, 0.000) for i in range(31)]
     add_pbr_weld_seam(
-        bm, riser_pts, width=0.130, bead_height=0.025,
+        bm, riser_pts, width=0.120, bead_height=0.023,
         n1_list=(0.0, 0.0, 1.0), n2_list=(0.0, 1.0, 0.0),
-        u_offset=0.10, u_tile_len=0.38, flange_ratio=0.58, rng=rng
+        u_offset=0.10, u_tile_len=0.38, flange_ratio=0.56, rng=rng
     )
-    # 2. Inner endplate-to-splitter-deck 90-deg L-bend welds (X = +-0.907, Y in [-0.15, +0.11], Z = -0.001)
+    # 2. Inner endplate-to-splitter-deck 90-deg L-bend welds (X = +-0.900, Y in [-0.11, +0.06], Z = 0.000 — solid on ALL splitter_1..4!)
     for sx in (-1.0, 1.0):
-        ep_pts = [(sx * 0.907, -0.15 + 0.26 * (i / 14.0), -0.001) for i in range(15)]
+        ep_pts = [(sx * 0.900, -0.11 + 0.17 * (i / 12.0), 0.000) for i in range(13)]
         add_pbr_weld_seam(
-            bm, ep_pts, width=0.115, bead_height=0.023,
+            bm, ep_pts, width=0.105, bead_height=0.021,
             n1_list=(-sx, 0.0, 0.0), n2_list=(0.0, 0.0, 1.0),
             u_offset=(0.25 if sx > 0 else 0.72), u_tile_len=0.36, flange_ratio=0.45,
-            z_max_clamp=0.068, rng=rng
-        )
-        # Lower strut clevis 90-deg L-bend (horizontal deck Z=-0.001 + vertical clevis face)
-        add_pbr_weld_seam(
-            bm, [(sx * 0.39, 0.266, -0.001), (sx * 0.42, 0.266, -0.001), (sx * 0.45, 0.266, -0.001)],
-            width=0.095, bead_height=0.020,
-            n1_list=(0.0, 0.0, 1.0), n2_list=(0.0, 1.0, 0.0),
-            u_offset=(0.35 if sx > 0 else 0.78), u_tile_len=0.34, flange_ratio=0.65, rng=rng
-        )
-        add_pbr_weld_seam(
-            bm, [(sx * 0.39, 0.234, -0.001), (sx * 0.42, 0.234, -0.001), (sx * 0.45, 0.234, -0.001)],
-            width=0.095, bead_height=0.020,
-            n1_list=(0.0, 0.0, 1.0), n2_list=(0.0, -1.0, 0.0),
-            u_offset=(0.55 if sx > 0 else 0.14), u_tile_len=0.34, flange_ratio=0.65, rng=rng
-        )
-        # Upper bumper clevis weld
-        add_pbr_weld_seam(
-            bm, [(sx * 0.35, 0.033, 0.215), (sx * 0.38, 0.033, 0.230), (sx * 0.41, 0.033, 0.245)],
-            width=0.092, bead_height=0.020,
-            normal_hint=(0.0, 1.0, 0.15), u_offset=(0.62 if sx > 0 else 0.18), u_tile_len=0.34, rng=rng
+            z_max_clamp=0.052, rng=rng
         )
     return finalize_pbr_weld_object("cb2079_weld_front", bm, weld_mat)
 
 
 def build_weld_rear_lip(weld_mat):
-    """2x-bold conformal curved-contour PBR bad-weld seams hugging the exact Wicker Bill curve_y = 0.045*u^2 & -32 deg rake."""
+    """Conformal curved-contour PBR bad-weld seams strictly on shared spoiler_1 (Ducktail) & spoiler_6 (Wicker Bill) deck-to-lip creases."""
     bm = bmesh.new()
     rng = random.Random(20792)
     rake_rad = math.radians(32.0)
     rake_tan = math.tan(rake_rad)
     c_r, s_r = math.cos(rake_rad), math.sin(rake_rad)
 
-    # 1. Front/top base crease where raked lower carbon blade meets horizontal trunk mounting lip (Z = 0.028)
+    # 1. Shared front/top base crease where raked blade meets horizontal trunk mounting lip (Z = 0.028, solid on BOTH spoiler_1 & spoiler_6!)
     n_seg = 40
     front_pts = []
     front_n2 = []
     for i in range(n_seg + 1):
         u = -1.0 + 2.0 * (i / n_seg)
-        x = u * 0.87
+        x = u * 0.85
         curve_y = 0.045 * (u * u)
         y = -0.020 + curve_y - 0.028 * rake_tan + 0.011
         front_pts.append((x, y, 0.028))
-        dydx = (0.090 * u) / 0.87
+        dydx = (0.090 * u) / 0.85
         front_n2.append(Vector((-dydx * c_r, c_r, s_r)).normalized())
     add_pbr_weld_seam(
-        bm, front_pts, width=0.132, bead_height=0.026,
+        bm, front_pts, width=0.122, bead_height=0.024,
         n1_list=(0.0, 0.0, 1.0), n2_list=front_n2,
-        u_offset=0.22, u_tile_len=0.38, z_max_clamp=0.145, rng=rng
+        u_offset=0.22, u_tile_len=0.38, z_max_clamp=0.125, rng=rng
     )
 
-    # 2. Rear/outer curved lap-joint seam where smoked acrylic wicker tab (z=0.075) overlaps rear face of lower blade
+    # 2. Shared rear/lower blade lap-joint seam (Z = 0.068, hugs BOTH spoiler_1 lower tail & spoiler_6 rear blade face!)
     rear_pts = []
     rear_n = []
     for i in range(n_seg + 1):
         u = -1.0 + 2.0 * (i / n_seg)
-        x = u * 0.87
+        x = u * 0.85
         curve_y = 0.045 * (u * u)
-        z = 0.075
+        z = 0.068
         y = -0.042 + curve_y - z * rake_tan
         rear_pts.append((x, y, z))
-        dydx = (0.090 * u) / 0.87
+        dydx = (0.090 * u) / 0.85
         rear_n.append(Vector((dydx * c_r, -c_r, -s_r)).normalized())
     add_pbr_weld_seam(
-        bm, rear_pts, width=0.120, bead_height=0.025,
+        bm, rear_pts, width=0.112, bead_height=0.022,
         n1_list=rear_n, n2_list=rear_n,
-        u_offset=0.58, u_tile_len=0.38, z_min_clamp=0.016, z_max_clamp=0.195, rng=rng
+        u_offset=0.58, u_tile_len=0.38, z_min_clamp=0.016, z_max_clamp=0.140, rng=rng
     )
-
-    # 3. Bold conformal welds on twin rear support rod deck clevises (Z = 0.028)
-    for sx in (-1.0, 1.0):
-        add_pbr_weld_seam(
-            bm, [(sx * 0.41, 0.086, 0.028), (sx * 0.44, 0.086, 0.028), (sx * 0.47, 0.086, 0.028)],
-            width=0.096, bead_height=0.021,
-            n1_list=(0.0, 0.0, 1.0), n2_list=(0.0, 1.0, 0.0),
-            u_offset=(0.48 if sx > 0 else 0.81), u_tile_len=0.34, flange_ratio=0.62, rng=rng
-        )
     return finalize_pbr_weld_object("cb2079_weld_rear_lip", bm, weld_mat)
 
 
 def build_weld_rear_wing(weld_mat):
-    """2x-bold exact airfoil-curvature conformal L-bend PBR bad-welds on GT Wing (#3): endplates + upright baseplates."""
+    """
+    Airfoil-local (Y=0, Z=0) conformal L-bend PBR bad-welds for spoiler_2..5 AND stack_wing_1..3!
+    Runtime SetLocalPosition places it at the active wing's exact (wingY, wingZ [+ hMeters]) datum.
+    """
     bm = bmesh.new()
     rng = random.Random(20793)
     for sx in (-1.0, 1.0):
-        # 1. Upright-to-baseplate conformal 90-deg L-bend welds on BOTH sides of each titanium upright (X = sx*0.48 +- 0.010, Z = 0.018)
+        # 1. Harmonized upper upright/gusset-to-airfoil underside L-bend welds at X = sx*0.48, Z = -0.018
         for side_s in (-1.0, 1.0):
-            ux = sx * 0.48 + side_s * 0.010
-            up_pts = [(ux, -0.075 + 0.150 * (i / 12.0), 0.018) for i in range(13)]
+            ux = sx * 0.48 + side_s * 0.012
+            up_pts = [(ux, -0.065 + 0.130 * (i / 10.0), -0.018) for i in range(11)]
             add_pbr_weld_seam(
-                bm, up_pts, width=0.116, bead_height=0.024,
-                n1_list=(0.0, 0.0, 1.0), n2_list=(side_s, 0.0, 0.0),
+                bm, up_pts, width=0.090, bead_height=0.019,
+                n1_list=(0.0, 0.0, -1.0), n2_list=(side_s, 0.0, 0.0),
                 u_offset=(0.15 if sx > 0 else 0.60) + (0.25 if side_s > 0 else 0.0),
-                u_tile_len=0.36, rng=rng
+                u_tile_len=0.34, flange_ratio=0.48, rng=rng
             )
 
-        # 2. EXACT upper airfoil-to-endplate conformal L-bend weld (clamped strictly inside endplate top!)
+        # 2. EXACT upper airfoil-to-endplate conformal L-bend weld at X = +-0.900 (airfoil-local Z=0, Y=0)
         u_pts, u_n1, u_n2 = sample_airfoil_endplate_seam(
-            x_inner=0.903, sx=sx, span_half=0.90, chord=0.28, thickness=0.044, camber=0.024,
-            aoa_deg=-11.0, z_center=0.34, y_center=-0.10, sweep_y=0.02, arch_z=0.010,
-            side="upper", n_pts=48
+            x_inner=0.900, sx=sx, span_half=0.896, chord=0.27, thickness=0.042, camber=0.022,
+            aoa_deg=-10.5, z_center=0.0, y_center=0.0, sweep_y=0.018, arch_z=0.010,
+            side="upper", n_pts=44
         )
         add_pbr_weld_seam(
-            bm, u_pts, width=0.130, bead_height=0.025,
+            bm, u_pts, width=0.118, bead_height=0.023,
             n1_list=u_n1, n2_list=u_n2,
             u_offset=(0.30 if sx > 0 else 0.77), u_tile_len=0.38,
-            flange_ratio=0.46, z_max_clamp=0.435, rng=rng
+            flange_ratio=0.44, z_max_clamp=0.088, rng=rng
         )
 
-        # 3. EXACT lower airfoil-to-endplate conformal L-bend weld (clamped strictly inside endplate bottom!)
+        # 3. EXACT lower airfoil-to-endplate conformal L-bend weld at X = +-0.900
         l_pts, l_n1, l_n2 = sample_airfoil_endplate_seam(
-            x_inner=0.903, sx=sx, span_half=0.90, chord=0.28, thickness=0.044, camber=0.024,
-            aoa_deg=-11.0, z_center=0.34, y_center=-0.10, sweep_y=0.02, arch_z=0.010,
-            side="lower", n_pts=48
+            x_inner=0.900, sx=sx, span_half=0.896, chord=0.27, thickness=0.042, camber=0.022,
+            aoa_deg=-10.5, z_center=0.0, y_center=0.0, sweep_y=0.018, arch_z=0.010,
+            side="lower", n_pts=44
         )
         add_pbr_weld_seam(
-            bm, l_pts, width=0.124, bead_height=0.024,
+            bm, l_pts, width=0.112, bead_height=0.022,
             n1_list=l_n1, n2_list=l_n2,
             u_offset=(0.50 if sx > 0 else 0.08), u_tile_len=0.38,
-            flange_ratio=0.46, z_min_clamp=0.235, rng=rng
+            flange_ratio=0.44, z_min_clamp=-0.075, rng=rng
         )
     return finalize_pbr_weld_object("cb2079_weld_rear_wing", bm, weld_mat)
 
 
 def build_weld_rear_clk(weld_mat):
-    """CLK GTR (#7) 2x-bold exact airfoil-curvature conformal L-bend PBR bad-welds: shark fin + pylons + endplates."""
+    """
+    CLK GTR (#7 & stack_wing_4) airfoil-local (Y=-0.160, Z=0.000) conformal L-bend PBR bad-welds.
+    Runtime SetLocalPosition places at Z = 0.245*sZ (spoiler_7) or hMeters + 0.260*sZ (stack_wing_4) -> 0 floating base welds!
+    """
     bm = bmesh.new()
     rng = random.Random(20794)
-    # 1. Center Le Mans shark-fin conformal 90-deg L-bend welds on BOTH sides (X = +-0.011, Z = 0.002)
+    # 1. Center shark-fin / telescoping saddle underside L-bend welds at X = +-0.012, Z = -0.022
     for side_s in (-1.0, 1.0):
-        fin_pts = [(side_s * 0.011, -0.25 + 0.26 * (i / 14.0), 0.002) for i in range(15)]
+        fin_pts = [(side_s * 0.012, -0.24 + 0.16 * (i / 10.0), -0.022) for i in range(11)]
         add_pbr_weld_seam(
-            bm, fin_pts, width=0.128, bead_height=0.025,
-            n1_list=(0.0, 0.0, 1.0), n2_list=(side_s, 0.0, 0.0),
-            u_offset=(0.05 if side_s > 0 else 0.52), u_tile_len=0.38, rng=rng
+            bm, fin_pts, width=0.105, bead_height=0.021,
+            n1_list=(0.0, 0.0, -1.0), n2_list=(side_s, 0.0, 0.0),
+            u_offset=(0.05 if side_s > 0 else 0.52), u_tile_len=0.36, flange_ratio=0.48, rng=rng
         )
 
     for sx in (-1.0, 1.0):
-        # 2. Beefy inboard GT1 pylon-to-baseplate conformal 90-deg L-bend welds (X = sx*0.46 +- 0.017, Z = 0.017)
+        # 2. Upper pylon/gusset-to-wing underside welds at X = sx*0.46 +- 0.018, Z = -0.022
         for side_s in (-1.0, 1.0):
-            px = sx * 0.46 + side_s * 0.017
-            py_pts = [(px, -0.21 + 0.24 * (i / 14.0), 0.017) for i in range(15)]
+            px = sx * 0.46 + side_s * 0.018
+            py_pts = [(px, -0.23 + 0.15 * (i / 10.0), -0.022) for i in range(11)]
             add_pbr_weld_seam(
-                bm, py_pts, width=0.128, bead_height=0.025,
-                n1_list=(0.0, 0.0, 1.0), n2_list=(side_s, 0.0, 0.0),
+                bm, py_pts, width=0.105, bead_height=0.021,
+                n1_list=(0.0, 0.0, -1.0), n2_list=(side_s, 0.0, 0.0),
                 u_offset=(0.25 if sx > 0 else 0.70) + (0.30 if side_s > 0 else 0.0),
-                u_tile_len=0.38, rng=rng
+                u_tile_len=0.36, flange_ratio=0.48, rng=rng
             )
 
-        # 3. EXACT CLK GTR upper airfoil-to-endplate conformal L-bend weld (clamped strictly inside endplate top!)
+        # 3. EXACT CLK GTR upper airfoil-to-endplate conformal L-bend weld at Z=0
         u_pts, u_n1, u_n2 = sample_airfoil_endplate_seam(
             x_inner=0.944, sx=sx, span_half=0.945, chord=0.38, thickness=0.056, camber=0.030,
-            aoa_deg=-10.0, z_center=0.245, y_center=-0.16, sweep_y=0.015, arch_z=0.008,
+            aoa_deg=-10.0, z_center=0.0, y_center=-0.16, sweep_y=0.015, arch_z=0.008,
             side="upper", n_pts=48
         )
         add_pbr_weld_seam(
-            bm, u_pts, width=0.144, bead_height=0.028,
+            bm, u_pts, width=0.134, bead_height=0.026,
             n1_list=u_n1, n2_list=u_n2,
             u_offset=(0.12 if sx > 0 else 0.62), u_tile_len=0.42,
-            flange_ratio=0.46, z_max_clamp=0.358, rng=rng
+            flange_ratio=0.46, z_max_clamp=0.112, rng=rng
         )
 
-        # 4. EXACT CLK GTR lower airfoil-to-endplate conformal L-bend weld (clamped strictly inside endplate bottom!)
+        # 4. EXACT CLK GTR lower airfoil-to-endplate conformal L-bend weld at Z=0
         l_pts, l_n1, l_n2 = sample_airfoil_endplate_seam(
             x_inner=0.944, sx=sx, span_half=0.945, chord=0.38, thickness=0.056, camber=0.030,
-            aoa_deg=-10.0, z_center=0.245, y_center=-0.16, sweep_y=0.015, arch_z=0.008,
+            aoa_deg=-10.0, z_center=0.0, y_center=-0.16, sweep_y=0.015, arch_z=0.008,
             side="lower", n_pts=48
         )
         add_pbr_weld_seam(
-            bm, l_pts, width=0.134, bead_height=0.026,
+            bm, l_pts, width=0.124, bead_height=0.024,
             n1_list=l_n1, n2_list=l_n2,
             u_offset=(0.44 if sx > 0 else 0.88), u_tile_len=0.42,
-            flange_ratio=0.46, z_min_clamp=0.118, rng=rng
+            flange_ratio=0.46, z_min_clamp=-0.122, rng=rng
         )
     return finalize_pbr_weld_object("cb2079_weld_rear_clk", bm, weld_mat)
 
@@ -842,59 +819,41 @@ def _ensure_all_mats_present(bm, n_mats, anchor=(0.0, 0.0, 0.0)):
 
 def build_xmas_front(mats_a, mats_b):
     """
-    Front Splitter Xmas Lights (_a base + _b flickering):
-    Lifted cleanly +18..+26 mm ABOVE/AHEAD of splitter deck, lip & struts (ZERO splitter clipping!),
-    with messy curvy/sagging twisted twin green wire + 6 wrinkly silver-gray duct-tape strips.
+    Front Splitter Xmas Lights (_a base + _b flickering) strictly on the harmonized splitter_1..4 chin datum
+    (reference splitter_2 curve y_lead = 0.31 - 0.14*u^2; runtime SetLocalPosition shifts dY for splitter 1/3/4 -> ZERO float!).
     """
     bm_a = bmesh.new()
     bm_b = bmesh.new()
     rng = random.Random(20795)
 
-    # Sloppy wavy draping strand cleanly ABOVE/AHEAD of splitter blade (Z >= +0.020, Y >= +0.30..+0.34 at center)
+    # Sloppy wavy draping strand hugging the harmonized leading edge (Z ~ +0.008..+0.018, Y = y_lead + 0.006)
     pts = []
     norms = []
     n_pts = 72
     for i in range(n_pts):
         u = -1.0 + 2.0 * (i / (n_pts - 1))
         x = u * 0.88
-        # Follows outer envelope of splitter_2/3/4 with +20 mm forward/upward clearance so ZERO clipping!
-        y_edge = 0.335 - 0.175 * (u * u)
-        y = y_edge + 0.020 * math.sin(u * math.pi * 6.0) + rng.uniform(-0.005, 0.005)
-        z = 0.026 + 0.016 * math.cos(u * math.pi * 5.0)
+        y_edge = 0.312 - 0.140 * (u * u)
+        y = y_edge + 0.006 + 0.010 * math.sin(u * math.pi * 6.0)
+        z = 0.012 + 0.008 * math.cos(u * math.pi * 5.0)
         pts.append((x, y, z))
         norms.append((0.0, 0.65, 0.76))
-    add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0023, twist_r=0.0028, pitch=0.028, mat_idx=0, messiness=1.15)
+    add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0023, twist_r=0.0026, pitch=0.028, mat_idx=0, messiness=0.80)
     _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
 
-    # Strut messy spiral wraps clearly outside titanium tie-rods (radius 0.026 m > strut 0.009 m)
-    for sx in (-1.0, 1.0):
-        s_pts = []
-        s_norms = []
-        p0 = Vector((sx * 0.42, 0.27, 0.028))
-        p1 = Vector((sx * 0.38, 0.05, 0.225))
-        for k in range(18):
-            t = k / 17.0
-            a = k * 1.15
-            c = p0.lerp(p1, t)
-            off = Vector((math.cos(a) * 0.025, math.sin(a) * 0.025, 0.0))
-            s_pts.append(c + off)
-            s_norms.append(off.normalized())
-        add_twisted_green_wire(bm_a, s_pts, rng, strand_r=0.0021, twist_r=0.0025, pitch=0.026, mat_idx=0, messiness=0.75)
-        _place_string_bulbs(bm_a, bm_b, s_pts, s_norms, rng, bulb_stride=3)
-
-    # 6 wrinkly silver-gray duct-tape strips slapped cleanly on top of the splitter lip (Z = +0.015)
+    # 6 wrinkly silver-gray duct-tape strips slapped directly on top of the splitter deck (Z = +0.002)
     for tx in (-0.74, -0.48, -0.18, 0.16, 0.46, 0.72):
         u = tx / 0.88
-        ty = 0.275 - 0.145 * (u * u)
+        ty = 0.258 - 0.135 * (u * u)
         add_wrinkly_duct_tape_strip(
-            bm_a, (tx, ty, 0.015),
+            bm_a, (tx, ty, 0.002),
             tangent_vec=(rng.uniform(-0.3, 0.3), 1.0, 0.0),
             normal_vec=(0.0, 0.1, 1.0),
-            length=0.088, width=0.042, mat_idx=1, rng=rng
+            length=0.082, width=0.040, mat_idx=1, rng=rng, curl=0.0025
         )
 
-    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.25, 0.025))
-    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, 0.25, 0.025))
+    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.25, 0.012))
+    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, 0.25, 0.012))
     return (
         finalize_mesh_object("cb2079_xmas_front_a", bm_a, mats_a, paint_mat_idx=-1),
         finalize_mesh_object("cb2079_xmas_front_b", bm_b, mats_b, paint_mat_idx=-1),
@@ -1000,12 +959,15 @@ def build_xmas_lip(mats_a, mats_b):
 
 
 def build_xmas_wing(mats_a, mats_b):
-    """Rear Pedestal Wing Xmas Lights: candy-cane helical wrap around wing blade & twin stanchions + 6 tape strips."""
+    """
+    Airfoil-local (Y=0, Z=0) Rear Wing Xmas Lights for spoiler_2..5 AND stack_wing_1..3!
+    Runtime SetLocalPosition places it at the active wing's exact (wingY, wingZ [+ hMeters]) datum.
+    """
     bm_a = bmesh.new()
     bm_b = bmesh.new()
     rng = random.Random(20797)
 
-    # Helical candy-cane wrap along mainplane X in [-0.88, +0.88]
+    # Helical candy-cane wrap along mainplane X in [-0.88, +0.88] centered at airfoil-local (Y=0, Z=0)
     pts = []
     norms = []
     n_pts = 84
@@ -1013,42 +975,81 @@ def build_xmas_wing(mats_a, mats_b):
         u = -1.0 + 2.0 * (i / (n_pts - 1))
         x = u * 0.88
         ang = i * 0.72
-        y = -0.10 + 0.155 * math.cos(ang)
-        z = 0.34 + 0.044 * math.sin(ang) - 0.022 * math.cos(ang)
+        y = 0.142 * math.cos(ang)
+        z = 0.032 * math.sin(ang) - 0.022 * math.cos(ang)
         pts.append((x, y, z))
         norms.append((0.0, math.cos(ang), math.sin(ang)))
-    add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0)
+    add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0, messiness=0.72)
     _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
 
-    # Sloppy downward spiral around twin stanchions X=+-0.48
+    # Compact upper-junction wrap collar strictly at harmonized X=+-0.48, Z in [-0.065, -0.015]
     for sx in (-1.0, 1.0):
         u_pts = []
         u_norms = []
-        for k in range(20):
-            t = k / 19.0
-            a = k * 1.05
-            z = 0.32 * (1.0 - t) + 0.02 * t
-            y = -0.06 * (1.0 - t) + 0.01 * t + 0.058 * math.cos(a)
-            x = sx * 0.48 + 0.026 * math.sin(a)
+        for k in range(10):
+            t = k / 9.0
+            a = k * 1.15
+            z = -0.015 - 0.050 * t
+            y = 0.042 * math.cos(a)
+            x = sx * 0.48 + 0.022 * math.sin(a)
             u_pts.append((x, y, z))
-            u_norms.append((math.sin(a), math.cos(a), 0.1))
-        add_twisted_green_wire(bm_a, u_pts, rng, strand_r=0.0020, twist_r=0.0023, pitch=0.026, mat_idx=0)
+            u_norms.append((math.sin(a), math.cos(a), 0.0))
+        add_twisted_green_wire(bm_a, u_pts, rng, strand_r=0.0020, twist_r=0.0022, pitch=0.026, mat_idx=0, messiness=0.55)
         _place_string_bulbs(bm_a, bm_b, u_pts, u_norms, rng, bulb_stride=3)
 
-    # 6 wrinkly duct-tape strips slapped onto wing mainplane
+    # 6 wrinkly duct-tape strips slapped directly onto airfoil upper skin (Z = +0.024)
     for tx in (-0.75, -0.45, -0.15, 0.15, 0.45, 0.75):
         add_wrinkly_duct_tape_strip(
-            bm_a, (tx, -0.10, 0.368),
+            bm_a, (tx, 0.0, 0.024),
             tangent_vec=(rng.uniform(-0.2, 0.2), 1.0, -0.18),
             normal_vec=(0.0, 0.18, 1.0),
-            length=0.110, width=0.046, mat_idx=1, rng=rng
+            length=0.100, width=0.044, mat_idx=1, rng=rng, curl=0.0025
         )
 
-    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, -0.10, 0.34))
-    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, -0.10, 0.34))
+    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.0, 0.0))
+    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, 0.0, 0.0))
     return (
         finalize_mesh_object("cb2079_xmas_wing_a", bm_a, mats_a, paint_mat_idx=-1),
         finalize_mesh_object("cb2079_xmas_wing_b", bm_b, mats_b, paint_mat_idx=-1),
+    )
+
+
+def build_xmas_clk(mats_a, mats_b):
+    """
+    TIER-1o Dedicated CLK GTR Xmas Lights (_a base + _b flickering) at clkScale, centered at
+    airfoil-local (Y=-0.160, Z=0.000) so it hugs BOTH spoiler_7 (Z=0.245) & stack_wing_4 (Z=hMeters+0.260)!
+    """
+    bm_a = bmesh.new()
+    bm_b = bmesh.new()
+    rng = random.Random(20799)
+
+    pts = []
+    norms = []
+    n_pts = 92
+    for i in range(n_pts):
+        u = -1.0 + 2.0 * (i / (n_pts - 1))
+        x = u * 0.935
+        ang = i * 0.68
+        y = -0.160 + 0.195 * math.cos(ang)
+        z = 0.036 * math.sin(ang) - 0.032 * math.cos(ang)
+        pts.append((x, y, z))
+        norms.append((0.0, math.cos(ang), math.sin(ang)))
+    add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0, messiness=0.72)
+    _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
+
+    for tx in (-0.84, -0.58, -0.32, -0.08, 0.16, 0.42, 0.66, 0.86):
+        add_wrinkly_duct_tape_strip(
+            bm_a, (tx, -0.160, 0.030),
+            tangent_vec=(rng.uniform(-0.2, 0.2), 1.0, -0.18),
+            normal_vec=(0.0, 0.18, 1.0),
+            length=0.112, width=0.044, mat_idx=1, rng=rng, curl=0.0025
+        )
+
+    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, -0.160, 0.0))
+    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, -0.160, 0.0))
+    return (
+        finalize_mesh_object("cb2079_xmas_clk_a", bm_a, mats_a, paint_mat_idx=-1),
+        finalize_mesh_object("cb2079_xmas_clk_b", bm_b, mats_b, paint_mat_idx=-1),
     )
 
 
@@ -1266,19 +1267,20 @@ def main():
     weld_wing = build_weld_rear_wing(mat_weld_pbr)
     weld_clk = build_weld_rear_clk(mat_weld_pbr)
 
-    # 3. Build 9 [XMAS LIGHTS] GLBs
+    # 3. Build 11 [XMAS LIGHTS] GLBs (incl. TIER-1o CLK GTR Xmas)
     xmas_front_a, xmas_front_b = build_xmas_front(xmas_mats_a, xmas_mats_b)
     xmas_lip_a, xmas_lip_b = build_xmas_lip(xmas_mats_a, xmas_mats_b)
     xmas_wing_a, xmas_wing_b = build_xmas_wing(xmas_mats_a, xmas_mats_b)
+    xmas_clk_a, xmas_clk_b = build_xmas_clk(xmas_mats_a, xmas_mats_b)
     xmas_tails = [build_xmas_tail_segment(k, xmas_mats_tail) for k in (1, 2, 3)]
 
     all_exports = (
         [stack_sleeve] + stack_wings +
         [weld_front, weld_lip, weld_wing, weld_clk] +
-        [xmas_front_a, xmas_front_b, xmas_lip_a, xmas_lip_b, xmas_wing_a, xmas_wing_b] +
+        [xmas_front_a, xmas_front_b, xmas_lip_a, xmas_lip_b, xmas_wing_a, xmas_wing_b, xmas_clk_a, xmas_clk_b] +
         xmas_tails
     )
-    assert len(all_exports) == 18, f"Expected 18 exports, got {len(all_exports)}"
+    assert len(all_exports) == 20, f"Expected 20 exports, got {len(all_exports)}"
     for obj in all_exports:
         export_glb_object(obj, glb_dir)
 
@@ -1292,41 +1294,48 @@ def main():
     def prep_stack_80():
         stack_sleeve.location = Vector((0.0, 0.0, 0.38))
         stack_wings[3].location = Vector((0.0, 0.0, 0.80))
+        weld_clk.location = Vector((0.0, 0.0, 0.80 + 0.260))
 
     def reset_stack():
         stack_sleeve.location = Vector((0.0, 0.0, 0.0))
         stack_wings[3].location = Vector((0.0, 0.0, 0.0))
+        weld_clk.location = Vector((0.0, 0.0, 0.245))
+        weld_wing.location = Vector((0.0, -0.10, 0.34))
 
     weld_panels = [
         ([ref_sp2, weld_front], (1.30, 1.48, 0.68), (0.0, 0.08, 0.05), 44.0, reset_stack),
         ([ref_sl6, weld_lip], (1.25, -1.40, 0.72), (0.0, -0.04, 0.08), 46.0, reset_stack),
-        ([ref_sl7, weld_clk], (0.36, -0.58, 0.42), (0.92, -0.15, 0.25), 55.0, reset_stack),  # TIGHT MACRO CLOSE-UP of continuous molten caterpillar weld + porosity craters!
+        ([ref_sl7, weld_clk], (0.36, -0.58, 0.42), (0.92, -0.15, 0.25), 55.0, reset_stack),
         ([ref_sl7, stack_sleeve, stack_wings[3], weld_clk], (2.45, -2.55, 1.55), (0.0, -0.14, 0.56), 36.0, prep_stack_80),
     ]
     render_combo_grid(weld_panels, os.path.join(samples_dir, "aero_styling_welds.png"),
                       cols=2, rows=2, res_x=560, res_y=400, samples=22, night=False)
     reset_stack()
 
-    # Render 2: aero_styling_xmas.png (2x2 Night Studio: Front Xmas, Wicker 360 Rear, TIGHT MACRO of pointy bulbs + twisted wire + dead/EV16 contrast, Wing + 3-Seg Tail)
+    # Render 2: aero_styling_xmas.png
     def prep_tail():
+        xmas_wing_a.location = Vector((0.0, -0.10, 0.34))
+        xmas_wing_b.location = Vector((0.0, -0.10, 0.34))
         xmas_tails[0].location = Vector((0.88, -0.12, 0.30))
         xmas_tails[1].location = Vector((0.88, -0.12, -0.02))
         xmas_tails[2].location = Vector((0.88, -0.12, -0.34))
 
     def reset_tail():
+        xmas_wing_a.location = Vector((0.0, 0.0, 0.0))
+        xmas_wing_b.location = Vector((0.0, 0.0, 0.0))
         for t in xmas_tails:
             t.location = Vector((0.0, 0.0, 0.0))
 
     xmas_panels = [
         ([ref_sp2, xmas_front_a, xmas_front_b], (1.45, 1.65, 0.75), (0.0, 0.08, 0.06), 44.0, reset_tail),
         ([ref_sl6, xmas_lip_a, xmas_lip_b], (1.35, -1.45, 0.72), (0.0, -0.05, 0.12), 46.0, reset_tail),
-        ([ref_sl6, xmas_lip_a, xmas_lip_b], (-0.28, -0.52, 0.24), (-0.08, -0.10, 0.12), 62.0, reset_tail),  # TIGHT MACRO CLOSE-UP of pointy teardrop bulbs + ribbed sockets + braided twin wire!
+        ([ref_sl6, xmas_lip_a, xmas_lip_b], (-0.28, -0.52, 0.24), (-0.08, -0.10, 0.12), 62.0, reset_tail),
         ([ref_sl3, xmas_wing_a, xmas_wing_b] + xmas_tails, (1.85, -1.95, 0.65), (0.25, -0.10, 0.05), 38.0, prep_tail),
     ]
     render_combo_grid(xmas_panels, os.path.join(samples_dir, "aero_styling_xmas.png"),
                       cols=2, rows=2, res_x=560, res_y=400, samples=24, night=True)
     reset_tail()
-    print("[DONE] Built 18 aero styling/stack GLBs + 2 QA render PNGs.")
+    print("[DONE] Built 20 aero styling/stack/TIER-1o GLBs + 2 QA render PNGs.")
 
 
 if __name__ == "__main__":

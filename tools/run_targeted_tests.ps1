@@ -90,7 +90,7 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('beater_tuning_garage_ui')
         [void]$scenarioSet.Add('apartment_browser_modular_shop')
     }
-    if ($f -match 'GarageTuningSystem|HoodEcu|EcuLaptopUI|BrowserShopUI|Edgerunners2079_CarMods|build_car_mods_archive|build_allcars_patch_archive|build_decals_pack|build_tire_sidewalls_pack|cb2079_wheel_sizes') {
+    if ($f -match 'GarageTuningSystem|HoodEcu|EcuLaptopUI|BrowserShopUI|Edgerunners2079_CarMods|build_car_mods_archive|build_allcars_patch_archive|build_decals_pack|build_tire_sidewalls_pack|cb2079_wheel_sizes|audit_allcars_fitment|solve_allcars_fitment|compare_fitment_truth|fitment_truth|run_blender_parallel|_cr2w_fast_emit') {
         [void]$scenarioSet.Add('hood_ecu_laptop_tuning')
         [void]$scenarioSet.Add('car_mods_16_appearances_ecu_prop')
         [void]$scenarioSet.Add('car_mods_visual_showcase')
@@ -103,6 +103,8 @@ foreach ($f in $changedFiles) {
         [void]$scenarioSet.Add('fix10_real_play_e2e')
         [void]$scenarioSet.Add('rg_ecu_guards_and_aero_ui')
         [void]$scenarioSet.Add('rg_stolen_traffic_drive_and_spinner_20m')
+        [void]$scenarioSet.Add('probe_fitment_transform_dump')
+        [void]$scenarioSet.Add('probe_visual_fitment_audit')
     }
     if ($f -match 'StreetRaceSystem|DriftPhysicsSystem|AiDriftSystem|Edgerunners2079Requests') {
         [void]$scenarioSet.Add('burnout_street_race_and_ncpd_star')

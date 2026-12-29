@@ -71,6 +71,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_xmasTailTipPitchDeg: Float;
     private let m_activeDoubleWingZ: Float;
     private let m_xmasPrevSpeed: Float;
+    private let m_xmasTailVehId: EntityID;
+    private let m_xmasTailComp1: wref<IPlacedComponent>;
+    private let m_xmasTailComp2: wref<IPlacedComponent>;
+    private let m_xmasTailComp3: wref<IPlacedComponent>;
 
     // Smooth NFS Chase Follow Driving Camera assist state
     private let m_lastManualCamInputTime: Float;
@@ -213,6 +217,31 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_garageSys = Edgerunners2079GarageTuningSystem.Get(gi);
     }
 
+    public func GetLiveXmasPhaseBOn() -> Bool {
+        return this.m_xmasPhaseBOn;
+    }
+
+    private func ResetXmasTailState() -> Void {
+        let zeroId: EntityID;
+        this.m_xmasTailVehId = zeroId;
+        this.m_xmasTailComp1 = null;
+        this.m_xmasTailComp2 = null;
+        this.m_xmasTailComp3 = null;
+        this.m_xmasTailPitch1 = 4.0;
+        this.m_xmasTailPitch2 = 4.0;
+        this.m_xmasTailPitch3 = 4.0;
+        this.m_xmasTailPitchVel1 = 0.0;
+        this.m_xmasTailPitchVel2 = 0.0;
+        this.m_xmasTailPitchVel3 = 0.0;
+        this.m_xmasTailRoll1 = 0.0;
+        this.m_xmasTailRoll2 = 0.0;
+        this.m_xmasTailRoll3 = 0.0;
+        this.m_xmasTailRollVel1 = 0.0;
+        this.m_xmasTailRollVel2 = 0.0;
+        this.m_xmasTailRollVel3 = 0.0;
+        this.m_xmasPrevSpeed = 0.0;
+    }
+
     private func InvalidateVehicleCache() -> Void {
         let zeroId: EntityID;
         this.m_cachedVehId = zeroId;
@@ -220,6 +249,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_knobbyAsphaltActive = false;
         this.m_cachedStateRev = -1;
         this.m_cachedSlot = -1;
+        this.ResetXmasTailState();
     }
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
@@ -1121,16 +1151,32 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 this.m_xmasFlickerToggleCount += 1;
             }
 
-            let isRearLip: Bool = (sl == 1 || sl == 6 || sl == 9);
-            let rXmasLipOn: Bool = rXmasOn && isRearLip;
-            let liftXmasToStack: Bool = (sl == 0 || isRearLip) && dw > 0;
-            let rXmasWingOn: Bool = rXmasOn && ((sl >= 2 && sl != 6 && sl != 9) || liftXmasToStack);
-            let fXmasStdOn: Bool = fXmasOn && sp >= 1 && sp <= 5;
+            let fXmasStdOn: Bool = fXmasOn && sp >= 1 && sp <= 4;
+            let fXmasRailOn: Bool = fXmasOn && sp == 5;
             let fXmasPlowOn: Bool = fXmasOn && (sp == 6 || sp == 7);
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_front_b", fXmasStdOn && this.m_xmasPhaseBOn);
+            let isRearLipStd: Bool = (sl == 1 || sl == 6);
+            let isRearWingStd: Bool = (sl >= 2 && sl <= 5);
+            let isRearClk: Bool = (sl == 7);
+            let isRearRail: Bool = (sl == 8 || sl == 9);
+            let stackWingStd: Bool = (dw >= 1 && dw <= 3);
+            let stackClk: Bool = (dw == 4);
+            let stackRail: Bool = (dw == 5);
+            let rXmasLipOn: Bool = rXmasOn && isRearLipStd;
+            let rXmasWingOn: Bool = rXmasOn && (isRearWingStd || stackWingStd);
+            let rXmasClkOn: Bool = rXmasOn && (isRearClk || stackClk);
+            let rXmasRailOn: Bool = rXmasOn && (isRearRail || stackRail);
+
+            let hasFrontRailComp: Bool = IsDefined(vc.FindComponentByName(n"cb2079_xmas_rail_f_b"));
+            let hasRearRailComp: Bool = IsDefined(vc.FindComponentByName(n"cb2079_xmas_rail_r_b"));
+            let hasRearClkComp: Bool = IsDefined(vc.FindComponentByName(n"cb2079_xmas_clk_b"));
+
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_front_b", (fXmasStdOn || (fXmasRailOn && !hasFrontRailComp)) && this.m_xmasPhaseBOn);
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_rail_f_b", fXmasRailOn && hasFrontRailComp && this.m_xmasPhaseBOn);
             vc.Cb2079ToggleCompByName(n"cb2079_xmas_plow_b", fXmasPlowOn && this.m_xmasPhaseBOn);
             vc.Cb2079ToggleCompByName(n"cb2079_xmas_lip_b", rXmasLipOn && this.m_xmasPhaseBOn);
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", rXmasWingOn && this.m_xmasPhaseBOn);
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", (rXmasWingOn || (rXmasClkOn && !hasRearClkComp) || (rXmasRailOn && !hasRearRailComp)) && this.m_xmasPhaseBOn);
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_clk_b", rXmasClkOn && hasRearClkComp && this.m_xmasPhaseBOn);
+            vc.Cb2079ToggleCompByName(n"cb2079_xmas_rail_r_b", rXmasRailOn && hasRearRailComp && this.m_xmasPhaseBOn);
 
             let glowCol: Color;
             glowCol.Alpha = Cast<Uint8>(255);
@@ -1153,7 +1199,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             vc.Cb2079SetXmasGlowLight(glowInt > 1.0, glowCol, glowInt);
         }
 
-        // 2. 3-Segment Kinematic Whipping Pendulum (cb2079_xmas_tail_1..3)
+        // 2. 3-Segment Kinematic Whipping Pendulum (cb2079_xmas_tail_1..3, strictly clamped [+2.0, +84.0] deg -> ZERO braking clip!)
         if !rXmasOn {
             this.m_xmasTailTipPitchDeg = 0.0;
             return;
@@ -1161,6 +1207,14 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         vc.Cb2079CacheAeroBaseTransforms();
         if !vc.m_cb2079TailBaseCached {
             return;
+        }
+        let targetId: EntityID = targetVeh.GetEntityID();
+        if NotEquals(this.m_xmasTailVehId, targetId) || !IsDefined(this.m_xmasTailComp1) {
+            this.ResetXmasTailState();
+            this.m_xmasTailVehId = targetId;
+            this.m_xmasTailComp1 = targetVeh.FindComponentByName(n"cb2079_xmas_tail_1") as IPlacedComponent;
+            this.m_xmasTailComp2 = targetVeh.FindComponentByName(n"cb2079_xmas_tail_2") as IPlacedComponent;
+            this.m_xmasTailComp3 = targetVeh.FindComponentByName(n"cb2079_xmas_tail_3") as IPlacedComponent;
         }
         let vel: Vector4 = targetVeh.GetLinearVelocity();
         let fwd: Vector4 = targetVeh.GetWorldForward();
@@ -1171,80 +1225,106 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_xmasPrevSpeed = vFwd;
 
         let nosBoost: Float = (this.m_nosButtonHeld || this.m_nitrousActiveTimer > 0.0 || this.m_nosWheelieActive) ? 26.0 : 0.0;
-        let dragTarget: Float = ClampF((vFwd * AbsF(vFwd)) * 0.14 + MaxF(0.0, aFwd) * 2.4 + nosBoost, -12.0, 84.0);
-        let flutter: Float = SinF(nowSim * 19.0 + AbsF(vFwd) * 0.5) * ClampF(AbsF(vFwd) * 0.35, 0.5, 9.0);
-        let rollTarget: Float = ClampF(-vRight * 3.2 - this.m_driftAngleDeg * 0.55, -48.0, 48.0);
+        let dragTarget: Float = ClampF(MaxF(0.0, vFwd) * MaxF(0.0, vFwd) * 0.14 + MaxF(0.0, aFwd) * 2.4 + nosBoost + 3.0, 2.0, 82.0);
+        let flutter: Float = SinF(nowSim * 19.0 + AbsF(vFwd) * 0.5) * ClampF(AbsF(vFwd) * 0.35, 0.5, 8.0);
+        let rollTarget: Float = ClampF(-vRight * 3.2 - this.m_driftAngleDeg * 0.55, -45.0, 45.0);
 
-        // Segment 1 (root)
-        let tP1: Float = ClampF(dragTarget * 0.85 + flutter * 0.5, -14.0, 82.0);
-        let tR1: Float = ClampF(rollTarget * 0.85, -45.0, 45.0);
+        // Segment 1 (root): strictly [+2.0, +84.0] deg rearward so braking NEVER swings tail forward into bumper/hatch
+        let tP1: Float = ClampF(dragTarget * 0.85 + flutter * 0.4, 2.0, 82.0);
+        let tR1: Float = ClampF(rollTarget * 0.85, -42.0, 42.0);
         this.m_xmasTailPitchVel1 += ((tP1 - this.m_xmasTailPitch1) * 34.0 - this.m_xmasTailPitchVel1 * 6.5) * dt;
-        this.m_xmasTailPitch1 = ClampF(this.m_xmasTailPitch1 + this.m_xmasTailPitchVel1 * dt, -15.0, 85.0);
+        this.m_xmasTailPitch1 = ClampF(this.m_xmasTailPitch1 + this.m_xmasTailPitchVel1 * dt, 2.0, 84.0);
         this.m_xmasTailRollVel1 += ((tR1 - this.m_xmasTailRoll1) * 30.0 - this.m_xmasTailRollVel1 * 6.0) * dt;
-        this.m_xmasTailRoll1 = ClampF(this.m_xmasTailRoll1 + this.m_xmasTailRollVel1 * dt, -52.0, 52.0);
+        this.m_xmasTailRoll1 = ClampF(this.m_xmasTailRoll1 + this.m_xmasTailRollVel1 * dt, -48.0, 48.0);
 
         // Segment 2 (mid)
-        let tP2: Float = ClampF(dragTarget * 1.00 + flutter * 0.9, -15.0, 86.0);
-        let tR2: Float = ClampF(rollTarget * 1.05 + flutter * 0.4, -50.0, 50.0);
+        let tP2: Float = ClampF(dragTarget * 1.00 + flutter * 0.8, 2.0, 83.0);
+        let tR2: Float = ClampF(rollTarget * 1.05 + flutter * 0.4, -46.0, 46.0);
         this.m_xmasTailPitchVel2 += ((tP2 - this.m_xmasTailPitch2) * 30.0 - this.m_xmasTailPitchVel2 * 5.8) * dt;
-        this.m_xmasTailPitch2 = ClampF(this.m_xmasTailPitch2 + this.m_xmasTailPitchVel2 * dt, -15.0, 87.0);
+        this.m_xmasTailPitch2 = ClampF(this.m_xmasTailPitch2 + this.m_xmasTailPitchVel2 * dt, 2.0, 84.0);
         this.m_xmasTailRollVel2 += ((tR2 - this.m_xmasTailRoll2) * 26.0 - this.m_xmasTailRollVel2 * 5.4) * dt;
-        this.m_xmasTailRoll2 = ClampF(this.m_xmasTailRoll2 + this.m_xmasTailRollVel2 * dt, -55.0, 55.0);
+        this.m_xmasTailRoll2 = ClampF(this.m_xmasTailRoll2 + this.m_xmasTailRollVel2 * dt, -52.0, 52.0);
 
         // Segment 3 (whipping tip)
-        let tP3: Float = ClampF(dragTarget * 1.12 - flutter * 1.25, -15.0, 88.0);
-        let tR3: Float = ClampF(rollTarget * 1.20 - flutter * 0.7, -55.0, 55.0);
+        let tP3: Float = ClampF(dragTarget * 1.12 - flutter * 1.1, 2.0, 84.0);
+        let tR3: Float = ClampF(rollTarget * 1.20 - flutter * 0.6, -50.0, 50.0);
         this.m_xmasTailPitchVel3 += ((tP3 - this.m_xmasTailPitch3) * 26.0 - this.m_xmasTailPitchVel3 * 5.2) * dt;
-        this.m_xmasTailPitch3 = ClampF(this.m_xmasTailPitch3 + this.m_xmasTailPitchVel3 * dt, -15.0, 88.0);
+        this.m_xmasTailPitch3 = ClampF(this.m_xmasTailPitch3 + this.m_xmasTailPitchVel3 * dt, 2.0, 84.0);
         this.m_xmasTailRollVel3 += ((tR3 - this.m_xmasTailRoll3) * 22.0 - this.m_xmasTailRollVel3 * 4.8) * dt;
-        this.m_xmasTailRoll3 = ClampF(this.m_xmasTailRoll3 + this.m_xmasTailRollVel3 * dt, -58.0, 58.0);
+        this.m_xmasTailRoll3 = ClampF(this.m_xmasTailRoll3 + this.m_xmasTailRollVel3 * dt, -55.0, 55.0);
         this.m_xmasTailTipPitchDeg = this.m_xmasTailPitch3;
 
-        // Forward kinematics chain (L = 0.32 m per segment) with ground-clearance Z clamp
+        // Forward kinematics chain (L = 0.32 m per segment) with true chassis groundZ + stance ride-height + length-preserving -Y projection
         let segLen: Float = 0.32;
         let deg2rad: Float = 0.01745329;
-        let baseP: Vector4 = vc.m_cb2079TailBasePos;
-        let minZ: Float = baseP.Z - 0.92;
+        let baseP: Vector4 = vc.m_cb2079ActiveTailBasePos;
+        if baseP.W < 0.5 {
+            baseP = vc.m_cb2079TailBasePos;
+        }
+        let metric: Cb2079ChassisMetric = Edgerunners2079ChassisMetrics.GetForVehicle(targetVeh);
+        let rearRideLiftM: Float = Cast<Float>(garageSys.GetTuneRearRideHeight(targetVeh, slot)) * 0.010;
+        let minZ: Float = metric.groundZ + 0.06 - MinF(0.0, rearRideLiftM);
+        let minZFloor: Float = baseP.Z - 0.94;
+        if minZ < minZFloor { minZ = minZFloor; }
 
         let p1r: Float = this.m_xmasTailPitch1 * deg2rad;
         let r1r: Float = this.m_xmasTailRoll1 * deg2rad;
         let p2r: Float = this.m_xmasTailPitch2 * deg2rad;
         let r2r: Float = this.m_xmasTailRoll2 * deg2rad;
 
+        // Segment 1 -> 2 joint with length-preserving ground projection (zero kinking!)
+        let dx1: Float = segLen * SinF(r1r);
+        let rawZ2: Float = baseP.Z - segLen * CosF(p1r) * CosF(r1r);
+        let z2: Float = MaxF(minZ, rawZ2);
+        let dz1: Float = z2 - baseP.Z;
+        let dy1: Float = -SqrtF(MaxF(0.0, segLen * segLen - dx1 * dx1 - dz1 * dz1));
+        let effP1Deg: Float = Rad2Deg(AtanF(-dy1, MaxF(0.001, -dz1)));
         let pos2: Vector4;
-        pos2.X = baseP.X + segLen * SinF(r1r);
-        pos2.Y = baseP.Y - segLen * SinF(p1r) * CosF(r1r);
-        pos2.Z = MaxF(minZ, baseP.Z - segLen * CosF(p1r) * CosF(r1r));
+        pos2.X = baseP.X + dx1;
+        pos2.Y = baseP.Y + dy1;
+        pos2.Z = z2;
         pos2.W = 1.0;
 
+        // Segment 2 -> 3 joint with length-preserving ground projection
+        let dx2: Float = segLen * SinF(r2r);
+        let rawZ3: Float = pos2.Z - segLen * CosF(p2r) * CosF(r2r);
+        let z3: Float = MaxF(minZ, rawZ3);
+        let dz2: Float = z3 - pos2.Z;
+        let dy2: Float = -SqrtF(MaxF(0.0, segLen * segLen - dx2 * dx2 - dz2 * dz2));
+        let effP2Deg: Float = Rad2Deg(AtanF(-dy2, MaxF(0.001, -dz2)));
         let pos3: Vector4;
-        pos3.X = pos2.X + segLen * SinF(r2r);
-        pos3.Y = pos2.Y - segLen * SinF(p2r) * CosF(r2r);
-        pos3.Z = MaxF(minZ, pos2.Z - segLen * CosF(p2r) * CosF(r2r));
+        pos3.X = pos2.X + dx2;
+        pos3.Y = pos2.Y + dy2;
+        pos3.Z = z3;
         pos3.W = 1.0;
 
-        let t1: wref<IPlacedComponent> = targetVeh.FindComponentByName(n"cb2079_xmas_tail_1") as IPlacedComponent;
+        // Tip clearance pitch clamp so segment 3 tip also stays >= minZ
+        let maxDrop3: Float = MaxF(0.0, pos3.Z - minZ);
+        let minP3Deg: Float = maxDrop3 < segLen ? Rad2Deg(AcosF(ClampF(maxDrop3 / segLen, 0.0, 1.0))) : 2.0;
+        let effP3Deg: Float = ClampF(MaxF(this.m_xmasTailPitch3, minP3Deg), 2.0, 86.0);
+
+        let t1: ref<IPlacedComponent> = this.m_xmasTailComp1;
         if IsDefined(t1) {
             let e1: EulerAngles;
-            e1.Pitch = -this.m_xmasTailPitch1;
+            e1.Pitch = -ClampF(effP1Deg, 2.0, 86.0);
             e1.Roll = this.m_xmasTailRoll1;
             e1.Yaw = 0.0;
             t1.SetLocalPosition(baseP);
             t1.SetLocalOrientation(EulerAngles.ToQuat(e1));
         }
-        let t2: wref<IPlacedComponent> = targetVeh.FindComponentByName(n"cb2079_xmas_tail_2") as IPlacedComponent;
+        let t2: ref<IPlacedComponent> = this.m_xmasTailComp2;
         if IsDefined(t2) {
             let e2: EulerAngles;
-            e2.Pitch = -this.m_xmasTailPitch2;
+            e2.Pitch = -ClampF(effP2Deg, 2.0, 86.0);
             e2.Roll = this.m_xmasTailRoll2;
             e2.Yaw = 0.0;
             t2.SetLocalPosition(pos2);
             t2.SetLocalOrientation(EulerAngles.ToQuat(e2));
         }
-        let t3: wref<IPlacedComponent> = targetVeh.FindComponentByName(n"cb2079_xmas_tail_3") as IPlacedComponent;
+        let t3: ref<IPlacedComponent> = this.m_xmasTailComp3;
         if IsDefined(t3) {
             let e3: EulerAngles;
-            e3.Pitch = -this.m_xmasTailPitch3;
+            e3.Pitch = -effP3Deg;
             e3.Roll = this.m_xmasTailRoll3;
             e3.Yaw = 0.0;
             t3.SetLocalPosition(pos3);

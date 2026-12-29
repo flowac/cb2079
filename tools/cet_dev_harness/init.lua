@@ -13,6 +13,7 @@ local FILE_INPUT_REQ = "gitl_input_req.json"
 local FILE_INPUT_ACK = "gitl_input_ack.json"
 
 local Scenarios = nil
+local lastScenarioLoadError = nil
 local showOverlay = false
 local statusLines = {}
 
@@ -52,6 +53,41 @@ local function logInfo(msg)
     if #statusLines > 40 then
         table.remove(statusLines, 1)
     end
+end
+
+local function reloadScenarios()
+    local chunk, loadErr = loadfile("scenarios.lua")
+    if not chunk then
+        Scenarios = nil
+        lastScenarioLoadError = "loadfile error: " .. tostring(loadErr)
+        logInfo("Failed to load scenarios.lua: " .. lastScenarioLoadError)
+        return false, lastScenarioLoadError
+    end
+    local okExec, modOrErr = pcall(chunk)
+    if not okExec then
+        Scenarios = nil
+        lastScenarioLoadError = "exec error: " .. tostring(modOrErr)
+        logInfo("Failed to execute scenarios.lua: " .. lastScenarioLoadError)
+        return false, lastScenarioLoadError
+    end
+    if type(modOrErr) ~= "table" or type(modOrErr.build) ~= "function" then
+        Scenarios = nil
+        lastScenarioLoadError = "scenarios.lua did not return a table with a build() function"
+        logInfo(lastScenarioLoadError)
+        return false, lastScenarioLoadError
+    end
+    Scenarios = modOrErr
+    lastScenarioLoadError = nil
+    return true, nil
+end
+
+local function getLiveRequestsHandler()
+    local ok, h = pcall(function() return Game.GetSystemRequestsHandler() end)
+    if ok and h then
+        rpc.systemRequestsHandler = h
+        return h
+    end
+    return rpc.systemRequestsHandler
 end
 
 local function isFiniteNumber(v)
@@ -723,7 +759,7 @@ local function buildLoadSaveSteps(saveName)
                     rpc.savesList = {}
                     rpc.saveMetaByName = {}
                     rpc.saveMetaByIndex = {}
-                    local h = rpc.systemRequestsHandler or Game.GetSystemRequestsHandler()
+                    local h = getLiveRequestsHandler()
                     if h then
                         pcall(function() h:GotoMainMenu() end)
                     end
@@ -733,18 +769,29 @@ local function buildLoadSaveSteps(saveName)
         },
         {
             name = "request_saves_for_load",
-            timeoutSec = 20.0,
+            timeoutSec = 25.0,
             fn = function(ctx, _)
+                if rpc.saveController == nil then
+                    return "wait"
+                end
                 if not ctx.data.requestedSaves then
                     ctx.data.requestedSaves = true
                     ctx.data.requestedGen = rpc.savesGen
-                    local h = rpc.systemRequestsHandler or Game.GetSystemRequestsHandler()
+                    ctx.data.lastReqAt = ctx.stepElapsed
+                    local h = getLiveRequestsHandler()
                     if h then
                         pcall(function() h:RequestSavesForLoad() end)
                     end
                 end
                 if rpc.savesGen > ctx.data.requestedGen then
                     return "done", "saves count=" .. tostring(#rpc.savesList)
+                end
+                if (ctx.stepElapsed - (ctx.data.lastReqAt or 0.0)) >= 2.5 then
+                    ctx.data.lastReqAt = ctx.stepElapsed
+                    local h = getLiveRequestsHandler()
+                    if h then
+                        pcall(function() h:RequestSavesForLoad() end)
+                    end
                 end
                 return "wait"
             end
@@ -763,7 +810,7 @@ local function buildLoadSaveSteps(saveName)
                 if foundIdx < 0 then
                     return "abort", "Save slot not found in savesList: " .. target
                 end
-                local h = rpc.systemRequestsHandler or Game.GetSystemRequestsHandler()
+                local h = getLiveRequestsHandler()
                 if not h then
                     return "abort", "SystemRequestsHandler unavailable"
                 end
@@ -858,11 +905,23 @@ local function handleRpcCommand(cmd)
     if action == "ping" or action == "status" then
         writeRpcResult(id, true, "pong", {
             rpcVersion = RPC_VERSION,
-            scenarios = Scenarios and Scenarios.catalog or {}
+            scenariosLoaded = (Scenarios ~= nil),
+            scenarioLoadError = lastScenarioLoadError,
+            scenarios = (Scenarios and Scenarios.catalog) or {}
         })
     elseif action == "cancel" then
         rpc.activeTask = nil
         writeRpcResult(id, true, "cancelled")
+    elseif action == "reload_scenarios" then
+        if rpc.activeTask ~= nil then
+            writeRpcResult(id, false, "Busy running active task: " .. tostring(rpc.activeTask.name))
+            return
+        end
+        local okRel, relErr = reloadScenarios()
+        writeRpcResult(id, okRel, okRel and "scenarios_reloaded" or tostring(relErr), {
+            scenariosLoaded = (Scenarios ~= nil),
+            scenarioLoadError = lastScenarioLoadError
+        })
     elseif action == "dump_live" then
         writeRpcResult(id, true, "snapshot")
     elseif action == "list_saves" then
@@ -890,12 +949,21 @@ local function handleRpcCommand(cmd)
     elseif action == "load_save" then
         startAsyncTask(id, "load_save:" .. tostring(cmd.saveName), buildLoadSaveSteps(cmd.saveName), tonumber(cmd.timeoutSec) or 120.0)
     elseif action == "run_scenario" then
-        if not Scenarios then
-            writeRpcResult(id, false, "scenarios.lua not loaded")
+        if rpc.activeTask ~= nil then
+            writeRpcResult(id, false, "Busy running active task: " .. tostring(rpc.activeTask.name))
+            return
+        end
+        local okRel, relErr = reloadScenarios()
+        if not okRel or not Scenarios then
+            writeRpcResult(id, false, "scenarios.lua reload failed: " .. tostring(relErr or lastScenarioLoadError or "unknown"))
             return
         end
         local scName = tostring(cmd.scenario or "")
-        local steps, err = Scenarios.build(scName, makeHelpers(), cmd.params or {})
+        local okBuild, steps, err = pcall(Scenarios.build, scName, makeHelpers(), cmd.params or {})
+        if not okBuild then
+            writeRpcResult(id, false, "scenarios.lua build error: " .. tostring(steps))
+            return
+        end
         if not steps then
             writeRpcResult(id, false, tostring(err or ("Unknown scenario: " .. scName)))
             return
@@ -923,7 +991,10 @@ local function handleRpcCommand(cmd)
         writeRpcResult(id, okW, okW and "spline_rec_dumped" or "spline_rec_write_failed", { pointCount = cnt, outFile = outPath, points = rpc.splineRec.points })
     elseif action == "exit_game" then
         writeRpcResult(id, true, "exiting")
-        pcall(function() Game.GetSystemRequestsHandler():ExitGame() end)
+        local hExit = getLiveRequestsHandler()
+        if hExit then
+            pcall(function() hExit:ExitGame() end)
+        end
     else
         writeRpcResult(id, false, "Unknown action: " .. action)
     end
@@ -1022,12 +1093,9 @@ local function registerSaveLoadObservers()
 end
 
 registerForEvent("onInit", function()
-    local okSc, mod = pcall(require, "scenarios")
-    if okSc and type(mod) == "table" then
-        Scenarios = mod
-        logInfo("Loaded scenarios.lua (" .. tostring(#(Scenarios.catalog or {})) .. " scenarios)")
-    else
-        logInfo("Failed to load scenarios.lua: " .. tostring(mod))
+    local okSc, _ = reloadScenarios()
+    if okSc and Scenarios then
+        logInfo("Loaded scenarios.lua via loadfile (" .. tostring(#(Scenarios.catalog or {})) .. " scenarios)")
     end
     registerSaveLoadObservers()
     writeHeartbeat()
@@ -1063,7 +1131,10 @@ registerForEvent("onUpdate", function(rawDt)
         rpc.pollAccum = 0.0
         local cmd = readAndConsumeJsonFile(FILE_CMD)
         if cmd then
-            handleRpcCommand(cmd)
+            local okRpc, errRpc = pcall(handleRpcCommand, cmd)
+            if not okRpc then
+                writeRpcResult(cmd.id or "error", false, "Unhandled RPC error: " .. tostring(errRpc))
+            end
         end
     end
 
@@ -1122,14 +1193,26 @@ registerForEvent("onDraw", function()
             local okW, outPath, cnt = dumpSplineRecorder(nil)
             logInfo("Saved spline JSON ok=" .. tostring(okW) .. " pts=" .. tostring(cnt) .. " file=" .. outPath)
         end
-        if Scenarios and Scenarios.catalog then
+        ImGui.SameLine()
+        if ImGui.Button("Reload scenarios.lua") then
+            if rpc.activeTask == nil then
+                local okRel, relErr = reloadScenarios()
+                logInfo(okRel and "Reloaded scenarios.lua" or ("Reload failed: " .. tostring(relErr)))
+            end
+        end
+        if lastScenarioLoadError then
+            ImGui.Text("Scenario load error: " .. tostring(lastScenarioLoadError))
+        end
+        if Scenarios and type(Scenarios.catalog) == "table" and type(Scenarios.build) == "function" then
             ImGui.Separator()
             ImGui.Text("Manual Scenarios:")
             for _, scName in ipairs(Scenarios.catalog) do
                 if ImGui.Button("Run: " .. scName) then
-                    local steps = Scenarios.build(scName, makeHelpers(), {})
-                    if steps then
-                        startAsyncTask("imgui_" .. scName, scName, steps, 90.0)
+                    if rpc.activeTask == nil then
+                        local okB, steps = pcall(Scenarios.build, scName, makeHelpers(), {})
+                        if okB and steps then
+                            startAsyncTask("imgui_" .. scName, scName, steps, 90.0)
+                        end
                     end
                 end
             end

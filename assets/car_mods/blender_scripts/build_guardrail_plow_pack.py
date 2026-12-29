@@ -287,52 +287,91 @@ def build_stack_wing_5(rail_mats):
 # 2. CONCEPT-EXACT MASSIVE FRONT PLOWS + DEDICATED STYLING (5 GLBs — 1.920 m)
 # ---------------------------------------------------------------------------
 
+def _add_v_swept_airfoil(bm, span_half, chord, thickness, camber, aoa_deg, z_center, y_apex,
+                         v_angle_deg=16.0, mat_idx=0, n_span=28, n_prof=14):
+    """Build a V-swept cambered open-air carbon airfoil whose leading edge matches splitter_7's 16-deg V-chevron."""
+    prof = []
+    for k in range(n_prof):
+        ang = 2.0 * math.pi * k / n_prof
+        t = 0.5 * (1.0 + math.cos(ang))
+        yl = (t - 0.5) * chord
+        thick = thickness * math.sin(ang) * (0.65 + 0.35 * t)
+        camb = -camber * (4.0 * t * (1.0 - t))
+        zl = camb + 0.5 * thick
+        prof.append((yl, zl))
+    aoa_rad = math.radians(aoa_deg)
+    ca, sa = math.cos(aoa_rad), math.sin(aoa_rad)
+    rot_prof = [(y * ca - z * sa, y * sa + z * ca) for (y, z) in prof]
+    v_tan = math.tan(math.radians(v_angle_deg))
+    rings = []
+    for i in range(n_span + 1):
+        u = -1.0 + 2.0 * (i / n_span)
+        x = u * span_half
+        yc = y_apex - abs(x) * v_tan
+        ring = [bm.verts.new((x, yc + py, z_center + pz)) for (py, pz) in rot_prof]
+        rings.append(ring)
+    for i in range(n_span):
+        r0, r1 = rings[i], rings[i + 1]
+        for k in range(n_prof):
+            kn = (k + 1) % n_prof
+            f = bm.faces.new((r0[k], r1[k], r1[kn], r0[kn]))
+            f.material_index = mat_idx
+    bm.faces.new(list(reversed(rings[0]))).material_index = mat_idx
+    bm.faces.new(rings[-1]).material_index = mat_idx
+
+
 def build_splitter_6(plow_mats):
     """
-    Front Splitter #6: Real Pikes Peak Unlimited / WTAC Open-Air Multi-Element Carbon Front Wing + Massive Splitter:
-      - Deep protruding horizontal flat carbon floor splitter blade (Y in [-0.18, +0.48 m]) + under-splitter strakes
-      - 2 real cambered OPEN-AIR carbon airfoil wing elements with CLEAR OPEN AIR GAPS between floor,
-        lower mainplane (Z=0.145, -12 deg AoA), and upper slotted flap (Z=0.275, -22 deg AoA)!
-      - 4 sleek thin carbon vertical aero divider/pylon strakes (completely inside |X| <= 0.93)
-      - Tall clean 4-vert flat trapezoid carbon endplates (ep_outer_x=0.960 -> 1.920 m) + twin stainless tie-rods
+    Front Splitter #6: Pikes Peak / WTAC Open-Air Multi-Element Carbon Front Wing + Massive Splitter,
+    harmonized to splitter_7's 16-deg V-chevron leading edge (Z=0.135 & Z=0.285), 3 pylon stations
+    (X=0, +-0.56), and X=+-0.940 inner endplates so weld_plow and xmas_plow hug BOTH plows <= 6 mm!
     """
     bm = bmesh.new()
-    # 1. Massive protruding horizontal flat carbon floor splitter blade (Y in [-0.18, +0.48 m], Z in [-0.024, 0.000])
+    v_ang = 16.0
+    v_tan = math.tan(math.radians(v_ang))
+
+    # 1. Massive protruding horizontal flat carbon floor splitter blade following 16-deg V-nose
     floor_pts = [
         (-0.938, -0.18), (0.938, -0.18),
-        (0.938, 0.22), (0.76, 0.41), (0.42, 0.48),
-        (-0.42, 0.48), (-0.76, 0.41), (-0.938, 0.22),
+        (0.938, 0.42 - 0.938 * v_tan), (0.0, 0.44), (-0.938, 0.42 - 0.938 * v_tan),
     ]
     add_extruded_plate_z(bm, -0.012, 0.024, floor_pts, mat_idx=0)
     # 4 clean under-splitter ventral vortex strakes
     for sx in (-0.64, -0.24, 0.24, 0.64):
-        strake = [(-0.16, -0.056), (0.32, -0.044), (0.32, -0.012), (-0.16, -0.012)]
+        yf_s = 0.36 - abs(sx) * v_tan
+        strake = [(-0.16, -0.056), (yf_s, -0.044), (yf_s, -0.012), (-0.16, -0.012)]
         add_extruded_plate_x(bm, sx, 0.014, strake, mat_idx=0)
 
-    # 2. Lower cambered OPEN-AIR carbon front wing mainplane (Z=0.145, chord=0.22, -12 deg downforce AoA)
-    add_lofted_wing(
-        bm, span_half=0.938, chord=0.22, thickness=0.032, camber=0.018,
-        aoa_deg=-12.0, z_center=0.145, y_center=0.21, sweep_y=-0.05, arch_z=0.010, mat_idx=0, n_span=24, n_prof=14
+    # 2. Lower & Upper cambered OPEN-AIR V-swept carbon wings matching splitter_7 front crests (Z=0.135 / 0.285)
+    _add_v_swept_airfoil(
+        bm, span_half=0.938, chord=0.22, thickness=0.036, camber=0.018,
+        aoa_deg=-10.0, z_center=0.132, y_apex=0.312, v_angle_deg=v_ang, mat_idx=0
     )
-    # 3. Upper slotted OPEN-AIR carbon front wing flap (Z=0.275, chord=0.15, -22 deg downforce AoA)
-    add_lofted_wing(
-        bm, span_half=0.938, chord=0.15, thickness=0.022, camber=0.014,
-        aoa_deg=-22.0, z_center=0.275, y_center=0.09, sweep_y=-0.04, arch_z=0.008, mat_idx=0, n_span=24, n_prof=14
+    _add_v_swept_airfoil(
+        bm, span_half=0.938, chord=0.18, thickness=0.028, camber=0.014,
+        aoa_deg=-16.0, z_center=0.278, y_apex=0.330, v_angle_deg=v_ang, mat_idx=0
     )
 
-    # 4. 4 sleek thin carbon vertical aero divider/pylon strakes tying floor -> lower mainplane -> upper flap
-    for sx in (-0.62, -0.24, 0.24, 0.62):
-        pylon = [(0.00, 0.00), (0.32, 0.00), (0.16, 0.285), (-0.02, 0.285)]
-        add_extruded_plate_x(bm, sx, 0.014, pylon, mat_idx=0)
+    # 3. 3 harmonized vertical carbon aero pylons at X = 0.0, +-0.56 tying floor -> lower wing -> upper flap
+    for sx, pt_x in ((0.0, 0.044), (-0.56, 0.032), (0.56, 0.032)):
+        yf = 0.392 - abs(sx) * v_tan
+        pylon = [(yf - 0.30, 0.00), (yf, 0.00), (yf - 0.008, 0.34), (yf - 0.26, 0.34)]
+        add_extruded_plate_x(bm, sx, pt_x, pylon, mat_idx=0)
+    # Full-span V-chevron front lower crease stiffening rail at Z=0.068 matching weld_plow lower seam!
+    crease_pts = [
+        (-0.936, 0.340 - 0.936 * v_tan), (0.0, 0.340), (0.936, 0.340 - 0.936 * v_tan),
+        (0.936, 0.382 - 0.936 * v_tan), (0.0, 0.382), (-0.936, 0.382 - 0.936 * v_tan),
+    ]
+    add_extruded_plate_z(bm, 0.056, 0.026, crease_pts, mat_idx=0)
 
-    # 5. Twin crisp polished stainless tie-rod turnbuckles from forward floor splitter up to upper mount
+    # 4. Twin crisp polished stainless tie-rod turnbuckles
     for sx in (-1.0, 1.0):
-        add_rod(bm, (sx * 0.42, 0.42, 0.006), (sx * 0.38, 0.06, 0.32), 0.009, mat_idx=1, segments=10)
-        add_box(bm, (sx * 0.42, 0.42, 0.012), (0.030, 0.034, 0.020), mat_idx=1, bevel=0.002, bevel_segs=1)
-        add_box(bm, (sx * 0.38, 0.06, 0.32), (0.030, 0.028, 0.024), mat_idx=1, bevel=0.002, bevel_segs=1)
+        add_rod(bm, (sx * 0.42, 0.30, 0.006), (sx * 0.38, 0.02, 0.32), 0.009, mat_idx=1, segments=10)
+        add_box(bm, (sx * 0.42, 0.30, 0.012), (0.030, 0.034, 0.020), mat_idx=1, bevel=0.002, bevel_segs=1)
+        add_box(bm, (sx * 0.38, 0.02, 0.32), (0.030, 0.028, 0.024), mat_idx=1, bevel=0.002, bevel_segs=1)
 
-    # 6. Tall clean strictly 4-vertex flat trapezoid carbon endplates (ep_outer_x=0.960 -> 1.920 m)
-    ep = [(-0.18, -0.024), (0.36, -0.024), (0.14, 0.35), (-0.14, 0.34)]
+    # 5. Tall clean strictly 4-vertex flat trapezoid carbon endplates (ep_outer_x=0.960 -> 1.920 m)
+    ep = [(-0.18, -0.024), (0.20, -0.024), (0.14, 0.37), (-0.14, 0.35)]
     add_spoiler_endplates(bm, ep, x_center=0.950, thickness_x=0.020, mat_idx=0, label="cb2079_splitter_6")
     return finalize_mesh_object("cb2079_splitter_6", bm, plow_mats, paint_mat_idx=-1)
 
@@ -513,8 +552,8 @@ def build_xmas_plow(mats_a, mats_b):
     v_tan = math.tan(math.radians(16.0))
 
     strand_paths = []
-    # 2 sloppy wavy strands crossing the lower (Z=0.135) & upper (Z=0.280) double W-beam crests
-    for s_idx, (z_base, amp_z) in enumerate(((0.138, 0.020), (0.278, 0.018))):
+    # 2 sloppy wavy strands hugging BOTH splitter_6's carbon wing noses AND splitter_7's double W-beam crests
+    for s_idx, (z_base, amp_z) in enumerate(((0.132, 0.010), (0.278, 0.010))):
         pts = []
         norms = []
         n_p = 44
@@ -522,7 +561,7 @@ def build_xmas_plow(mats_a, mats_b):
             u = -1.0 + 2.0 * (i / (n_p - 1))
             x = u * 0.91
             z = max(0.095, min(0.320, z_base + amp_z * math.sin(u * math.pi * 4.0 + s_idx * 1.5)))
-            y = 0.398 - abs(x) * v_tan
+            y = 0.380 - abs(x) * v_tan
             pts.append(Vector((x, y, z)))
             norms.append((0.28 * (1.0 if x >= 0 else -1.0), 0.94, 0.12))
         add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0, messiness=0.75)
@@ -550,11 +589,180 @@ def build_xmas_plow(mats_a, mats_b):
             for v in f.verts:
                 assert 0.07 <= v.co.z <= 0.34, f"cb2079_xmas_plow_a duct-tape vertex Z={v.co.z:.4f} outside [0.07, 0.34]!"
 
-    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.38, 0.18))
-    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, 0.38, 0.18))
+    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.368, 0.18))
+    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, 0.368, 0.18))
     return (
         finalize_mesh_object("cb2079_xmas_plow_a", bm_a, mats_a, paint_mat_idx=-1),
         finalize_mesh_object("cb2079_xmas_plow_b", bm_b, mats_b, paint_mat_idx=-1),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 3. DEDICATED TIER-1o GUARDRAIL OVERLAYS (6 GLBs: Front Splitter #5 + Rear #8/#9/Stack #5)
+# ---------------------------------------------------------------------------
+
+def build_weld_rail_front(weld_mat):
+    """TIER-1o Dedicated Front Guardrail (#5) conformal PBR stick-welds on pitched -52 deg W-beam & struts."""
+    bm = bmesh.new()
+    rng = random.Random(207981)
+    # 1. Conformal W-beam-to-strut welds at X = +-0.42 +- 0.024 on splitter_5 (y=0.14, z=0.048, pitch=-52 deg)
+    for sx in (-1.0, 1.0):
+        for side_s in (-1.0, 1.0):
+            x_edge = sx * 0.42 + side_s * 0.024
+            pts, n_wb, n_wall = _sample_w_beam_front_seam(
+                x_edge, y_center=0.14, z_center=0.048, pitch_deg=-52.0, v_angle_deg=0.0,
+                face_height=0.220, wave_depth=0.083, side_normal_x=side_s
+            )
+            add_pbr_weld_seam(
+                bm, pts, width=0.095, bead_height=0.020,
+                n1_list=n_wb, n2_list=n_wall,
+                u_offset=(0.15 if sx > 0 else 0.58) + (0.22 if side_s > 0 else 0.0),
+                u_tile_len=0.34, flange_ratio=0.60, rng=rng
+            )
+    # 2. Full-span underside chin flange weld along Z = 0.002, Y = 0.055 (above rub-plate, below W-beam valley)
+    flange_pts = [(-0.84 + 1.68 * (i / 28.0), 0.055, 0.002) for i in range(29)]
+    add_pbr_weld_seam(
+        bm, flange_pts, width=0.105, bead_height=0.020,
+        n1_list=(0.0, 0.0, 1.0), n2_list=(0.0, 1.0, 0.0),
+        u_offset=0.35, u_tile_len=0.36, flange_ratio=0.55, rng=rng
+    )
+    return finalize_pbr_weld_object("cb2079_weld_rail_f", bm, weld_mat)
+
+
+def build_xmas_rail_front(mats_a, mats_b):
+    """TIER-1o Dedicated Front Guardrail (#5) Xmas Lights hugging the pitched -52 deg W-beam convex crests."""
+    bm_a = bmesh.new()
+    bm_b = bmesh.new()
+    rng = random.Random(207982)
+    prad = math.radians(-52.0)
+    cp, sp = math.cos(prad), math.sin(prad)
+
+    # 2 wavy strands along lower & upper convex crests of splitter_5 (y=0.14, z=0.048, wave_depth=0.083)
+    strand_paths = []
+    for s_idx, v_off in enumerate((-0.050, +0.050)):
+        pts = []
+        norms = []
+        n_p = 46
+        for i in range(n_p):
+            u = -1.0 + 2.0 * (i / (n_p - 1))
+            x = u * 0.94
+            dv = v_off + 0.012 * math.sin(u * math.pi * 5.0 + s_idx * 1.4)
+            ly = 0.046  # 4.5 mm proud of W-beam crest (+0.0415)
+            ry = ly * cp - dv * sp
+            rz = ly * sp + dv * cp
+            pts.append(Vector((x, 0.14 + ry, 0.048 + rz)))
+            # Outward crest normal rotated by -52 deg around X
+            norms.append((0.0, cp, sp))
+        add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0, messiness=0.72)
+        _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
+        strand_paths.append(pts)
+
+    for tx in (-0.72, -0.42, 0.0, 0.42, 0.72):
+        best_p = min(strand_paths[1], key=lambda p: abs(p.x - tx))
+        add_wrinkly_duct_tape_strip(
+            bm_a, best_p + Vector((0.0, cp * 0.003, sp * 0.003)),
+            tangent_vec=(rng.uniform(-0.2, 0.2), -sp, cp),
+            normal_vec=(0.0, cp, sp),
+            length=0.078, width=0.040, mat_idx=1, rng=rng, curl=0.0025
+        )
+
+    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.14, 0.08))
+    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, 0.14, 0.08))
+    return (
+        finalize_mesh_object("cb2079_xmas_rail_f_a", bm_a, mats_a, paint_mat_idx=-1),
+        finalize_mesh_object("cb2079_xmas_rail_f_b", bm_b, mats_b, paint_mat_idx=-1),
+    )
+
+
+def build_weld_rail_rear(weld_mat):
+    """
+    TIER-1o Shared Rear Guardrail conformal PBR stick-welds authored in UN-PITCHED W-beam local space
+    (centered at Y=0, Z=0, pitch=0 deg, flip_depth=True). Runtime SetLocalTransform positions & pitches
+    it cleanly onto spoiler_8 (-74 deg), spoiler_9 (-30 deg), and stack_wing_5 (-74 deg + hMeters)!
+    """
+    bm = bmesh.new()
+    rng = random.Random(207983)
+    prof = _w_beam_section_pts(face_height=0.215, wave_depth=0.083)[:7]
+
+    def sample_rear_wbeam(x_pos, wall_nx):
+        pts, n_wb, n_wall = [], [], []
+        for idx, (du, dv) in enumerate(prof):
+            ly = -(du - 0.5 * 0.083)  # flip_depth=True -> crests bulge toward -Y
+            pts.append((x_pos, ly, dv))
+            n_wb.append(Vector((0.0, -1.0, 0.0)))
+            n_wall.append(Vector((wall_nx, 0.0, 0.0)))
+        return pts, n_wb, n_wall
+
+    # 1. Twin upright/rod junction welds at X = +-0.425 (solid on spoiler_8 +-0.41, spoiler_9 +-0.44, stack_wing_5 +-0.42!)
+    for sx in (-1.0, 1.0):
+        pts, n1, n2 = sample_rear_wbeam(sx * 0.425, -sx)
+        add_pbr_weld_seam(
+            bm, pts, width=0.095, bead_height=0.020,
+            n1_list=n1, n2_list=n2,
+            u_offset=(0.18 if sx > 0 else 0.62), u_tile_len=0.34, flange_ratio=0.58, rng=rng
+        )
+        # 2. Outer endplate/end-cap conformal welds at X = +-0.942
+        pts_e, n1_e, n2_e = sample_rear_wbeam(sx * 0.942, -sx)
+        add_pbr_weld_seam(
+            bm, pts_e, width=0.100, bead_height=0.020,
+            n1_list=n1_e, n2_list=n2_e,
+            u_offset=(0.42 if sx > 0 else 0.85), u_tile_len=0.35, flange_ratio=0.52, rng=rng
+        )
+
+    # 3. Center horizontal valley weld seam along Y = +0.039 (back valley) / -0.044 (front valley)
+    val_pts = [(-0.88 + 1.76 * (i / 28.0), -0.002, 0.0) for i in range(29)]
+    add_pbr_weld_seam(
+        bm, val_pts, width=0.082, bead_height=0.018,
+        n1_list=(0.0, -1.0, 0.0), n2_list=(0.0, -1.0, 0.0),
+        u_offset=0.25, u_tile_len=0.36, flange_ratio=0.55, rng=rng
+    )
+    return finalize_pbr_weld_object("cb2079_weld_rail_r", bm, weld_mat)
+
+
+def build_xmas_rail_rear(mats_a, mats_b):
+    """
+    TIER-1o Shared Rear Guardrail Xmas Lights authored in UN-PITCHED W-beam local space
+    (centered at Y=0, Z=0, pitch=0 deg, flip_depth=True). Runtime SetLocalTransform positions & pitches
+    it cleanly onto spoiler_8 (-74 deg), spoiler_9 (-30 deg), and stack_wing_5 (-74 deg + hMeters)!
+    """
+    bm_a = bmesh.new()
+    bm_b = bmesh.new()
+    rng = random.Random(207984)
+
+    strand_paths = []
+    # 2 sloppy wavy strands hugging lower & upper convex crests of the rear W-beam (-Y face, y=-0.046)
+    for s_idx, z_crest in enumerate((-0.050, +0.050)):
+        pts = []
+        norms = []
+        n_p = 46
+        for i in range(n_p):
+            u = -1.0 + 2.0 * (i / (n_p - 1))
+            x = u * 0.932
+            z = z_crest + 0.011 * math.sin(u * math.pi * 5.0 + s_idx * 1.6)
+            y = -0.046  # 4.5 mm proud of -0.0415 rear crest
+            pts.append(Vector((x, y, z)))
+            norms.append((0.0, -0.96, 0.25 if s_idx == 1 else -0.25))
+        add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0, messiness=0.72)
+        _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
+        strand_paths.append(pts)
+
+    for tx in (-0.76, -0.42, 0.0, 0.42, 0.76):
+        for s_i in (0, 1):
+            if abs(tx) > 0.5 and s_i == 0:
+                continue
+            best_p = min(strand_paths[s_i], key=lambda p: abs(p.x - tx))
+            add_wrinkly_duct_tape_strip(
+                bm_a, best_p + Vector((0.0, -0.003, 0.0)),
+                tangent_vec=(rng.uniform(-0.18, 0.18), 0.0, 1.0),
+                normal_vec=(0.0, -1.0, 0.0),
+                length=0.072, width=0.038, mat_idx=1, rng=rng, curl=0.0025
+            )
+
+    _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, -0.046, 0.0))
+    _ensure_all_mats_present(bm_b, len(mats_b), anchor=(0.0, -0.046, 0.0))
+    return (
+        finalize_mesh_object("cb2079_xmas_rail_r_a", bm_a, mats_a, paint_mat_idx=-1),
+        finalize_mesh_object("cb2079_xmas_rail_r_b", bm_b, mats_b, paint_mat_idx=-1),
     )
 
 
@@ -601,6 +809,10 @@ def main():
     sw5 = build_stack_wing_5(rail_mats)
     w_plow = build_weld_plow(mat_weld_pbr)
     x_plow_a, x_plow_b = build_xmas_plow(xmas_mats_a, xmas_mats_b)
+    w_rail_f = build_weld_rail_front(mat_weld_pbr)
+    x_rail_f_a, x_rail_f_b = build_xmas_rail_front(xmas_mats_a, xmas_mats_b)
+    w_rail_r = build_weld_rail_rear(mat_weld_pbr)
+    x_rail_r_a, x_rail_r_b = build_xmas_rail_rear(xmas_mats_a, xmas_mats_b)
 
     # Programmatic width & telescoping assertions
     for obj, expected_w in ((sp5, 1.934), (sl8, 1.934), (sl9, 1.934), (sw5, 1.934), (sp6, 1.920), (sp7, 1.920)):
@@ -609,12 +821,19 @@ def main():
         assert abs(w - expected_w) <= 0.015, f"{obj.name}: width={w:.3f}m != expected {expected_w:.3f}m"
     sw5_zs = [v.co.z for v in sw5.data.vertices]
     assert min(sw5_zs) <= -0.55, f"cb2079_stack_wing_5 mast Z_min={min(sw5_zs):.3f} > -0.55"
-    print("[ASSERT PASS] Guardrail (1.934m) & Front Plow (1.920m) dimensions + 4-vert endplates + mono-pylon mast verified.")
+    print("[ASSERT PASS] Guardrail (1.934m) & Front Plow (1.920m) dimensions + 4-vert endplates + mono-pylon mast + TIER-1o overlays verified.")
 
-    exports = [sp5, sp6, sp7, sl8, sl9, sw5, w_plow, x_plow_a, x_plow_b]
-    assert len(exports) == 9
+    exports = [
+        sp5, sp6, sp7, sl8, sl9, sw5, w_plow, x_plow_a, x_plow_b,
+        w_rail_f, x_rail_f_a, x_rail_f_b, w_rail_r, x_rail_r_a, x_rail_r_b,
+    ]
+    assert len(exports) == 15
     for obj in exports:
         export_glb_object(obj, glb_dir)
+
+    if os.environ.get("CB2079_SKIP_RENDER") == "1":
+        print("[SKIP_RENDER] CB2079_SKIP_RENDER=1 set; skipping guardrail/plow QA renders.")
+        return
 
     # QA Render 1: guardrail_aero_pack.png (2x2: Splitter #5, Spoiler #8, Wicker Bill #9, Stacked Guardrail #5)
     rail_panels = [

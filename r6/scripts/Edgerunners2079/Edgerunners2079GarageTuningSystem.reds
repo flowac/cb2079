@@ -55,48 +55,7 @@ public func Cb2079GetSpinnerComponent(compName: CName) -> wref<IPlacedComponent>
 public func Cb2079HasSpinnerComponents() -> Bool {
     if IsDefined(this.FindComponentByName(n"cb2079_spinner_5_std_fl") as IPlacedComponent) { return true; }
     if IsDefined(this.FindComponentByName(n"cb2079_spinner_6_std_fl") as IPlacedComponent) { return true; }
-    if IsDefined(this.FindComponentByName(n"cb2079_spinner_5_sm_fl") as IPlacedComponent) { return true; }
-    if IsDefined(this.FindComponentByName(n"cb2079_spinner_6_sm_fl") as IPlacedComponent) { return true; }
     return false;
-}
-
-@addMethod(VehicleComponent)
-public func Cb2079ApplySpinnerAngle(angleRad: Float) -> Int32 {
-    let halfAng: Float = angleRad * 0.5;
-    let s: Float = SinF(halfAng);
-    let c: Float = CosF(halfAng);
-
-    // Left hubs: forward roll around local -X; Right hubs: 180 deg Z outward facing + forward roll
-    let qL: Quaternion;
-    qL.i = -s;
-    qL.j = 0.0;
-    qL.k = 0.0;
-    qL.r = c;
-
-    let qR: Quaternion;
-    qR.i = 0.0;
-    qR.j = s;
-    qR.k = c;
-    qR.r = 0.0;
-
-    let applied: Int32 = 0;
-    let fl: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_fl") as IPlacedComponent;
-    if IsDefined(fl) { fl.SetLocalOrientation(qL); applied += 1; }
-    let bl: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_bl") as IPlacedComponent;
-    if IsDefined(bl) { bl.SetLocalOrientation(qL); applied += 1; }
-    let fr: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_fr") as IPlacedComponent;
-    if IsDefined(fr) { fr.SetLocalOrientation(qR); applied += 1; }
-    let br: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_br") as IPlacedComponent;
-    if IsDefined(br) { br.SetLocalOrientation(qR); applied += 1; }
-    let flb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_flb") as IPlacedComponent;
-    if IsDefined(flb) { flb.SetLocalOrientation(qL); applied += 1; }
-    let blb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_blb") as IPlacedComponent;
-    if IsDefined(blb) { blb.SetLocalOrientation(qL); applied += 1; }
-    let frb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_frb") as IPlacedComponent;
-    if IsDefined(frb) { frb.SetLocalOrientation(qR); applied += 1; }
-    let brb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spinner_brb") as IPlacedComponent;
-    if IsDefined(brb) { brb.SetLocalOrientation(qR); applied += 1; }
-    return applied;
 }
 
 @addMethod(VehicleComponent)
@@ -289,6 +248,9 @@ public func Cb2079GetActiveDecalLocalPos(style: Int32, sizeIdx: Int32) -> Vector
 
 @addMethod(VehicleComponent)
 public func Cb2079ApplyDecals(slot: Int32, style: Int32, sizeIdx: Int32, zone: Int32, uStep: Int32, vStep: Int32, nStep: Int32, rotStep: Int32) -> Int32 {
+    if slot < 1 || slot > 4 {
+        return 0;
+    }
     let activeName: CName = n"";
     if style >= 1 && style <= 4 {
         activeName = this.Cb2079DecalCompName(style, Clamp(sizeIdx, 0, 2));
@@ -319,95 +281,72 @@ public func Cb2079ApplyDecals(slot: Int32, style: Int32, sizeIdx: Int32, zone: I
         return toggled;
     }
 
-    // Donor-calibrated Base-local panel-tangent anchor frames per beater (slots 1..4) & zone (0..3)
+    // BVH-solved 3D panel-tangent anchor frames per beater (slots 1..4) & zone (0..3)
     let clampedZone: Int32 = Clamp(zone, 0, 3);
-    let ax: Float = 0.0;
-    let ay: Float = 0.0;
-    let az: Float = 0.5;
-    let hoodPitchDeg: Float = -10.0;
-    if slot == 1 {
-        // MaiMai P126
-        if clampedZone == 0 { ax = 0.0; ay = 0.72; az = 0.62; hoodPitchDeg = -16.0; }
-        else if clampedZone == 1 { ax = 0.0; ay = -0.10; az = 1.04; }
-        else if clampedZone == 2 { ax = -0.71; ay = 0.05; az = 0.26; }
-        else { ax = 0.71; ay = 0.05; az = 0.26; }
-    } else if slot == 2 {
-        // Galena G240
-        if clampedZone == 0 { ax = 0.0; ay = 1.28; az = 0.48; hoodPitchDeg = -9.0; }
-        else if clampedZone == 1 { ax = 0.0; ay = -0.18; az = 0.90; }
-        else if clampedZone == 2 { ax = -0.85; ay = 0.15; az = 0.10; }
-        else { ax = 0.85; ay = 0.15; az = 0.10; }
-    } else if slot == 3 {
-        // Archer Hella EC-D
-        if clampedZone == 0 { ax = 0.0; ay = 1.62; az = 0.46; hoodPitchDeg = -7.0; }
-        else if clampedZone == 1 { ax = 0.0; ay = -0.10; az = 0.80; }
-        else if clampedZone == 2 { ax = -1.06; ay = 0.40; az = -0.06; }
-        else { ax = 1.06; ay = 0.40; az = -0.06; }
-    } else {
-        // Mizutani Hozuki (slot 4)
-        if clampedZone == 0 { ax = 0.0; ay = 1.32; az = 0.44; hoodPitchDeg = -11.0; }
-        else if clampedZone == 1 { ax = 0.0; ay = -0.12; az = 0.84; }
-        else if clampedZone == 2 { ax = -0.91; ay = 0.12; az = 0.08; }
-        else { ax = 0.91; ay = 0.12; az = 0.08; }
-    }
-
-    let uLim: Int32 = (clampedZone >= 2) ? 7 : 6;
-    let vLim: Int32 = (clampedZone >= 2) ? 4 : 5;
+    let f: Cb2079DecalPanelFrame = Edgerunners2079ChassisMetrics.GetBeaterDecalFrame(slot, clampedZone);
+    let uLim: Int32 = Max(1, f.uLim);
+    let vLim: Int32 = Max(1, f.vLim);
     let uMeters: Float = Cast<Float>(Clamp(uStep, -uLim, uLim)) * 0.04;
     let vMeters: Float = Cast<Float>(Clamp(vStep, -vLim, vLim)) * 0.04;
-    let nMeters: Float = 0.007 + Cast<Float>(Clamp(nStep, -2, 4)) * 0.002;
+    let nMeters: Float = 0.0035 + Cast<Float>(Clamp(nStep, -2, 4)) * 0.0015;
 
     let pos: Vector4;
     let qAlign: Quaternion;
     qAlign.r = 1.0;
 
-    if clampedZone == 0 {
-        // HOOD: sloped forward by hoodPitchDeg around X
-        let pRad: Float = Deg2Rad(hoodPitchDeg);
+    if clampedZone == 0 || clampedZone == 1 {
+        // HOOD or ROOF: sloped by BVH-solved pitchDeg around X
+        let pRad: Float = Deg2Rad(f.pitchDeg);
         let cp: Float = CosF(pRad);
         let sp: Float = SinF(pRad);
-        pos.X = ax + uMeters;
-        pos.Y = ay + vMeters * cp - nMeters * sp;
-        pos.Z = az + vMeters * sp + nMeters * cp;
+        pos.X = f.ax + uMeters;
+        pos.Y = f.ay + vMeters * cp - nMeters * sp;
+        pos.Z = f.az + vMeters * sp + nMeters * cp;
         let hp: Float = pRad * 0.5;
         qAlign.i = SinF(hp);
         qAlign.j = 0.0;
         qAlign.k = 0.0;
         qAlign.r = CosF(hp);
-    } else if clampedZone == 1 {
-        // ROOF: +Z normal
-        pos.X = ax + uMeters;
-        pos.Y = ay + vMeters;
-        pos.Z = az + nMeters;
-        qAlign.i = 0.0;
-        qAlign.j = 0.0;
-        qAlign.k = 0.0;
-        qAlign.r = 1.0;
     } else if clampedZone == 2 {
-        // LEFT DOOR: -X normal (rotate +Z -> -X via Ry(-90 deg), then orient U along -Y, V along +Z)
-        pos.X = ax - nMeters;
-        pos.Y = ay - uMeters;
-        pos.Z = az + vMeters;
-        // qAlign = Rz(-90) * Rx(90): local +Z -> (-1,0,0), local +X -> (0,-1,0), local +Y -> (0,0,1)
+        // LEFT DOOR: -X outward normal + BVH-solved tumblehome rollDeg
+        let tRad: Float = Deg2Rad(f.rollDeg);
+        let ct: Float = CosF(tRad);
+        let st2: Float = SinF(tRad);
+        pos.X = f.ax + vMeters * st2 - nMeters * ct;
+        pos.Y = f.ay - uMeters;
+        pos.Z = f.az + vMeters * ct + nMeters * st2;
         let qz: Quaternion;
         qz.k = -0.70710678;
         qz.r = 0.70710678;
         let qx: Quaternion;
         qx.i = 0.70710678;
         qx.r = 0.70710678;
-        qAlign = this.Cb2079QuatMul(qz, qx);
+        let qBaseL: Quaternion = this.Cb2079QuatMul(qz, qx);
+        let qTumbleL: Quaternion;
+        let htL: Float = -tRad * 0.5;
+        qTumbleL.i = SinF(htL);
+        qTumbleL.r = CosF(htL);
+        qAlign = this.Cb2079QuatMul(qBaseL, qTumbleL);
     } else {
-        // RIGHT DOOR: +X normal (local +Z -> (+1,0,0), local +X -> (0,+1,0), local +Y -> (0,0,1))
-        pos.X = ax + nMeters;
-        pos.Y = ay + uMeters;
-        pos.Z = az + vMeters;
+        // RIGHT DOOR: +X outward normal + BVH-solved tumblehome rollDeg
+        let tRadR: Float = Deg2Rad(f.rollDeg);
+        let ctR: Float = CosF(tRadR);
+        let stR: Float = SinF(tRadR);
+        pos.X = f.ax - vMeters * stR + nMeters * ctR;
+        pos.Y = f.ay + uMeters;
+        pos.Z = f.az + vMeters * ctR + nMeters * stR;
         let qz2: Quaternion;
         qz2.k = 0.70710678;
         qz2.r = 0.70710678;
         let qx2: Quaternion;
         qx2.i = 0.70710678;
         qx2.r = 0.70710678;
-        qAlign = this.Cb2079QuatMul(qz2, qx2);
+        let qBaseR: Quaternion = this.Cb2079QuatMul(qz2, qx2);
+        let qTumbleR: Quaternion;
+        let htR: Float = -tRadR * 0.5;
+        qTumbleR.i = SinF(htR);
+        qTumbleR.r = CosF(htR);
+        qAlign = this.Cb2079QuatMul(qBaseR, qTumbleR);
     }
     pos.W = 1.0;
 
@@ -475,6 +414,18 @@ public func Cb2079HasWheelSizeHardware() -> Bool {
 }
 
 @addField(VehicleComponent)
+public let m_cb2079SplitterBaseCached: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079SplitterBasePos: Vector4;
+
+@addField(VehicleComponent)
+public let m_cb2079LipBaseCached: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079LipBasePos: Vector4;
+
+@addField(VehicleComponent)
 public let m_cb2079StackBaseCached: Bool;
 
 @addField(VehicleComponent)
@@ -487,6 +438,15 @@ public let m_cb2079TailBaseCached: Bool;
 public let m_cb2079TailBasePos: Vector4;
 
 @addField(VehicleComponent)
+public let m_cb2079CordBaseCached: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079CordBasePos: Vector4;
+
+@addField(VehicleComponent)
+public let m_cb2079ActiveTailBasePos: Vector4;
+
+@addField(VehicleComponent)
 public let m_cb2079ActiveDoubleWingZ: Float;
 
 @addMethod(VehicleComponent)
@@ -496,9 +456,41 @@ public func Cb2079HasAeroHardware() -> Bool {
 }
 
 @addMethod(VehicleComponent)
+public func Cb2079InvalidateAeroBaseCache() -> Void {
+    this.m_cb2079SplitterBaseCached = false;
+    this.m_cb2079LipBaseCached = false;
+    this.m_cb2079StackBaseCached = false;
+    this.m_cb2079TailBaseCached = false;
+    this.m_cb2079CordBaseCached = false;
+}
+
+@addMethod(VehicleComponent)
 public func Cb2079CacheAeroBaseTransforms() -> Void {
+    if !this.m_cb2079SplitterBaseCached {
+        let spComp: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_splitter_2") as IPlacedComponent;
+        if !IsDefined(spComp) {
+            spComp = this.FindComponentByName(n"cb2079_splitter_1") as IPlacedComponent;
+        }
+        if IsDefined(spComp) {
+            this.m_cb2079SplitterBasePos = spComp.GetLocalPosition();
+            this.m_cb2079SplitterBaseCached = true;
+        }
+    }
+    if !this.m_cb2079LipBaseCached {
+        let lipComp: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_spoiler_6") as IPlacedComponent;
+        if !IsDefined(lipComp) {
+            lipComp = this.FindComponentByName(n"cb2079_spoiler_1") as IPlacedComponent;
+        }
+        if IsDefined(lipComp) {
+            this.m_cb2079LipBasePos = lipComp.GetLocalPosition();
+            this.m_cb2079LipBaseCached = true;
+        }
+    }
     if !this.m_cb2079StackBaseCached {
         let sleeve: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_stack_sleeve") as IPlacedComponent;
+        if !IsDefined(sleeve) {
+            sleeve = this.FindComponentByName(n"cb2079_spoiler_2") as IPlacedComponent;
+        }
         if IsDefined(sleeve) {
             this.m_cb2079StackBasePos = sleeve.GetLocalPosition();
             this.m_cb2079StackBaseCached = true;
@@ -508,8 +500,38 @@ public func Cb2079CacheAeroBaseTransforms() -> Void {
         let tail1: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_xmas_tail_1") as IPlacedComponent;
         if IsDefined(tail1) {
             this.m_cb2079TailBasePos = tail1.GetLocalPosition();
+            this.m_cb2079ActiveTailBasePos = this.m_cb2079TailBasePos;
             this.m_cb2079TailBaseCached = true;
         }
+    }
+    if !this.m_cb2079CordBaseCached {
+        let cord: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_xmas_cord") as IPlacedComponent;
+        if IsDefined(cord) {
+            this.m_cb2079CordBasePos = cord.GetLocalPosition();
+            this.m_cb2079CordBaseCached = true;
+        }
+    }
+}
+
+@addMethod(VehicleComponent)
+private func Cb2079SetCompLocalPos(compName: CName, pos: Vector4) -> Void {
+    let comp: wref<IPlacedComponent> = this.FindComponentByName(compName) as IPlacedComponent;
+    if IsDefined(comp) {
+        comp.SetLocalPosition(pos);
+    }
+}
+
+@addMethod(VehicleComponent)
+private func Cb2079SetCompLocalPosPitchX(compName: CName, pos: Vector4, pitchDeg: Float) -> Void {
+    let comp: wref<IPlacedComponent> = this.FindComponentByName(compName) as IPlacedComponent;
+    if IsDefined(comp) {
+        let h: Float = Deg2Rad(pitchDeg) * 0.5;
+        let q: Quaternion;
+        q.i = SinF(h);
+        q.j = 0.0;
+        q.k = 0.0;
+        q.r = CosF(h);
+        comp.SetLocalTransform(pos, q);
     }
 }
 
@@ -543,6 +565,12 @@ public func Cb2079ApplyAeroPartsEx(
     let hCm: Int32 = Clamp(doubleWingHeightCm, 20, 100);
     let count: Int32 = 0;
 
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    let metric: Cb2079ChassisMetric = Edgerunners2079ChassisMetrics.GetForVehicle(veh);
+    let fSY: Float = metric.frontScaleY > 0.1 ? metric.frontScaleY : 1.0;
+    let rSY: Float = metric.rearScaleY > 0.1 ? metric.rearScaleY : 1.0;
+    let rSZ: Float = metric.rearScaleZ > 0.1 ? metric.rearScaleZ : 1.0;
+
     let i: Int32 = 1;
     while i <= 7 {
         count += this.Cb2079ToggleCompByName(StringToName("cb2079_splitter_" + IntToString(i)), sp == i);
@@ -557,87 +585,235 @@ public func Cb2079ApplyAeroPartsEx(
     // Telescoping Double Rear Wing Stack (+20..+100 cm, styles 1..5 incl. #5 Guardrail Wing)
     let hMeters: Float = Cast<Float>(hCm) * 0.01;
     let sleeveOff: Float = ClampF(0.48 * hMeters, 0.10, 0.46);
+    let spBase: Vector4 = this.m_cb2079SplitterBasePos;
+    let lipBase: Vector4 = this.m_cb2079LipBasePos;
     let basePos: Vector4 = this.m_cb2079StackBasePos;
-    let sleeveComp: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_stack_sleeve") as IPlacedComponent;
-    if IsDefined(sleeveComp) {
-        if this.m_cb2079StackBaseCached {
-            let sPos: Vector4;
-            sPos.X = basePos.X;
-            sPos.Y = basePos.Y;
-            sPos.Z = basePos.Z + sleeveOff;
-            sPos.W = 1.0;
-            sleeveComp.SetLocalPosition(sPos);
-        }
-        sleeveComp.Toggle(dw > 0);
-        count += 1;
+
+    if this.m_cb2079StackBaseCached {
+        let sPos: Vector4;
+        sPos.X = basePos.X;
+        sPos.Y = basePos.Y;
+        sPos.Z = basePos.Z + sleeveOff;
+        sPos.W = 1.0;
+        this.Cb2079SetCompLocalPos(n"cb2079_stack_sleeve", sPos);
     }
+    count += this.Cb2079ToggleCompByName(n"cb2079_stack_sleeve", dw > 0);
+
     let wIdx: Int32 = 1;
     while wIdx <= 5 {
-        let wComp: wref<IPlacedComponent> = this.FindComponentByName(StringToName("cb2079_stack_wing_" + IntToString(wIdx))) as IPlacedComponent;
-        if IsDefined(wComp) {
-            if this.m_cb2079StackBaseCached {
-                let wPos: Vector4;
-                wPos.X = basePos.X;
-                wPos.Y = basePos.Y;
-                wPos.Z = basePos.Z + hMeters;
-                wPos.W = 1.0;
-                wComp.SetLocalPosition(wPos);
-            }
-            wComp.Toggle(dw == wIdx);
-            count += 1;
+        let wName: CName = StringToName("cb2079_stack_wing_" + IntToString(wIdx));
+        if this.m_cb2079StackBaseCached {
+            let wPos: Vector4;
+            wPos.X = basePos.X;
+            wPos.Y = basePos.Y;
+            wPos.Z = basePos.Z + hMeters;
+            wPos.W = 1.0;
+            this.Cb2079SetCompLocalPos(wName, wPos);
         }
+        count += this.Cb2079ToggleCompByName(wName, dw == wIdx);
         wIdx += 1;
     }
     this.m_cb2079ActiveDoubleWingZ = dw > 0 ? (basePos.Z + hMeters) : 0.0;
 
-    // Independent [WELDED] amateur stick-weld overlays (dedicated V-plow welds for splitters 6..7)
-    let hasFrontStd: Bool = (sp >= 1 && sp <= 5);
-    let hasFrontPlow: Bool = (sp == 6 || sp == 7);
-    let isRearLip: Bool = (sl == 1 || sl == 6 || sl == 9);
-    let isRearClk: Bool = (sl == 7);
-    let isRearWing: Bool = (sl >= 2 && sl <= 5) || sl == 8;
-    let hasRearAny: Bool = (sl > 0 || dw > 0);
-    count += this.Cb2079ToggleCompByName(n"cb2079_weld_front", frontWelded && hasFrontStd);
-    count += this.Cb2079ToggleCompByName(n"cb2079_weld_plow", frontWelded && hasFrontPlow);
-    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_lip", rearWelded && isRearLip);
-    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_wing", rearWelded && (isRearWing || (sl == 0 && dw > 0 && dw != 4)));
-    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_clk", rearWelded && (isRearClk || dw == 4));
+    // Detect budget-gated TIER-1o dedicated guardrail & CLK overlay hardware
+    let hasRailFrontHw: Bool = IsDefined(this.FindComponentByName(n"cb2079_weld_rail_f") as IPlacedComponent);
+    let hasRailRearHw: Bool = IsDefined(this.FindComponentByName(n"cb2079_weld_rail_r") as IPlacedComponent);
+    let hasClkXmasHw: Bool = IsDefined(this.FindComponentByName(n"cb2079_xmas_clk_a") as IPlacedComponent);
 
-    // Independent [XMAS LIGHTS] overlays + Panel 04 Festive Guardrail Combo (lifted xmas_wing on stacked wing!)
+    // Front overlays: sp 1..4 (std), sp 5 (guardrail), sp 6..7 (V-plow)
+    let hasFrontStd: Bool = (sp >= 1 && sp <= 4) || (sp == 5 && !hasRailFrontHw);
+    let hasFrontRail: Bool = (sp == 5) && hasRailFrontHw;
+    let hasFrontPlow: Bool = (sp == 6 || sp == 7);
+
+    if this.m_cb2079SplitterBaseCached && hasFrontStd {
+        let fxDy: Float = 0.0;
+        if sp == 1 { fxDy = -0.12; }
+        else if sp == 3 { fxDy = -0.03; }
+        else if sp == 4 { fxDy = 0.04; }
+        let fxPos: Vector4;
+        fxPos.X = spBase.X;
+        fxPos.Y = spBase.Y + fxDy * fSY;
+        fxPos.Z = spBase.Z;
+        fxPos.W = 1.0;
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_front_a", fxPos);
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_front_b", fxPos);
+    }
+
+    // Rear overlays: exact airfoil/W-beam local-transform coupling across spoilers 1..9 & stacked wings 1..5
+    let isRearLipStd: Bool = (sl == 1 || sl == 6);
+    let isRearWingStd: Bool = (sl >= 2 && sl <= 5);
+    let isRearClkPrimary: Bool = (sl == 7);
+    let isRearRailPrimary: Bool = (sl == 8 || sl == 9);
+    let hasRearAny: Bool = (sl > 0 || dw > 0);
+
+    // Lip overlays (sl 1, 6; fallback sl 9 only if TIER-1o rail hw absent)
+    let useLipOverlay: Bool = isRearLipStd || (sl == 9 && !hasRailRearHw);
+    if this.m_cb2079LipBaseCached && useLipOverlay {
+        let lxDy: Float = (sl == 1) ? -0.015 : 0.0;
+        let lxDz: Float = (sl == 1) ? -0.028 : 0.0;
+        let lxPos: Vector4;
+        lxPos.X = lipBase.X;
+        lxPos.Y = lipBase.Y + lxDy * rSY;
+        lxPos.Z = lipBase.Z + lxDz * rSZ;
+        lxPos.W = 1.0;
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_lip_a", lxPos);
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_lip_b", lxPos);
+    }
+
+    // Standard wing overlays (sl 2..5, or stacked dw 1..3 when primary is not a standard wing, or sl 8/7 fallback if TIER-1o absent)
+    let wingTargetPrimary: Bool = isRearWingStd || (sl == 8 && !hasRailRearHw) || (sl == 7 && !hasClkXmasHw);
+    let wingTargetStack: Bool = !isRearWingStd && (dw >= 1 && dw <= 3);
+    let wingWeldOn: Bool = rearWelded && (isRearWingStd || (!isRearWingStd && dw >= 1 && dw <= 3) || (sl == 8 && !hasRailRearHw) || (dw == 5 && !hasRailRearHw && sl == 0));
+    let wingXmasOn: Bool = rearXmas && (wingTargetPrimary || wingTargetStack || (dw == 4 && !hasClkXmasHw) || (dw == 5 && !hasRailRearHw && sl == 0));
+
+    if this.m_cb2079StackBaseCached && (wingWeldOn || wingXmasOn) {
+        let wOffY: Float = -0.10;
+        let wOffZ: Float = 0.280;
+        let wAddH: Float = 0.0;
+        if isRearWingStd {
+            if sl == 2 { wOffY = -0.08; wOffZ = 0.145; }
+            else if sl == 3 { wOffY = -0.10; wOffZ = 0.340; }
+            else if sl == 4 { wOffY = -0.08; wOffZ = 0.400; }
+            else { wOffY = -0.10; wOffZ = 0.280; }
+        } else if dw >= 1 && dw <= 3 {
+            wOffY = (dw == 2) ? -0.08 : -0.10;
+            wOffZ = 0.260;
+            wAddH = hMeters;
+        } else if sl == 8 {
+            wOffY = -0.10; wOffZ = 0.290;
+        } else if sl == 7 {
+            wOffY = -0.16; wOffZ = 0.245;
+        } else if dw == 4 || dw == 5 {
+            wOffY = (dw == 4) ? -0.16 : -0.10;
+            wOffZ = 0.260;
+            wAddH = hMeters;
+        }
+        let wwPos: Vector4;
+        wwPos.X = basePos.X;
+        wwPos.Y = basePos.Y + wOffY * rSY;
+        wwPos.Z = basePos.Z + wOffZ * rSZ + wAddH;
+        wwPos.W = 1.0;
+        this.Cb2079SetCompLocalPos(n"cb2079_weld_rear_wing", wwPos);
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_wing_a", wwPos);
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_wing_b", wwPos);
+    }
+
+    // CLK GTR overlays (sl 7 or stacked dw 4): authored at airfoil-local (Y=-0.16, Z=0)
+    let clkActive: Bool = isRearClkPrimary || dw == 4;
+    let clkWeldOn: Bool = rearWelded && clkActive;
+    let clkXmasOn: Bool = rearXmas && clkActive && hasClkXmasHw;
+    if this.m_cb2079StackBaseCached && (clkWeldOn || clkXmasOn) {
+        let clkPos: Vector4;
+        clkPos.X = basePos.X;
+        clkPos.Y = basePos.Y;
+        clkPos.Z = basePos.Z + (dw == 4 && !isRearClkPrimary ? (0.260 * rSZ + hMeters) : (0.245 * rSZ));
+        clkPos.W = 1.0;
+        this.Cb2079SetCompLocalPos(n"cb2079_weld_rear_clk", clkPos);
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_clk_a", clkPos);
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_clk_b", clkPos);
+    }
+
+    // TIER-1o Dedicated Rear Guardrail overlays (sl 8, sl 9, or stacked dw 5): unpitched W-beam local (0,0) rotated via Rx(pitchDeg)
+    let railRearActive: Bool = hasRailRearHw && (isRearRailPrimary || dw == 5);
+    let railRearWeldOn: Bool = rearWelded && railRearActive;
+    let railRearXmasOn: Bool = rearXmas && railRearActive;
+    if railRearActive && this.m_cb2079StackBaseCached && this.m_cb2079LipBaseCached {
+        let rrPos: Vector4;
+        let rrPitch: Float = -74.0;
+        if dw == 5 && !isRearRailPrimary {
+            rrPos.X = basePos.X;
+            rrPos.Y = basePos.Y - 0.10 * rSY;
+            rrPos.Z = basePos.Z + 0.26 * rSZ + hMeters;
+            rrPitch = -74.0;
+        } else if sl == 9 {
+            rrPos.X = lipBase.X;
+            rrPos.Y = lipBase.Y - 0.068 * rSY;
+            rrPos.Z = lipBase.Z + 0.115 * rSZ;
+            rrPitch = -30.0;
+        } else {
+            rrPos.X = basePos.X;
+            rrPos.Y = basePos.Y - 0.10 * rSY;
+            rrPos.Z = basePos.Z + 0.29 * rSZ;
+            rrPitch = -74.0;
+        }
+        rrPos.W = 1.0;
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_weld_rail_r", rrPos, rrPitch);
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_rail_r_a", rrPos, rrPitch);
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_rail_r_b", rrPos, rrPitch);
+    }
+
+    // Shift non-hero generic cord & update active tail anchor to track active rear spoiler / stacked wing
+    if this.m_cb2079TailBaseCached && this.m_cb2079StackBaseCached && this.m_cb2079LipBaseCached {
+        let actTail: Vector4 = this.m_cb2079TailBasePos;
+        if dw > 0 {
+            actTail.Y = basePos.Y - 0.14 * rSY;
+            actTail.Z = basePos.Z + 0.24 * rSZ + hMeters;
+        } else if sl == 2 {
+            actTail.Y = basePos.Y - 0.12 * rSY;
+            actTail.Z = basePos.Z + 0.145 * rSZ;
+        } else if sl == 3 {
+            actTail.Y = basePos.Y - 0.14 * rSY;
+            actTail.Z = basePos.Z + 0.340 * rSZ;
+        } else if sl == 4 {
+            actTail.Y = basePos.Y - 0.12 * rSY;
+            actTail.Z = basePos.Z + 0.400 * rSZ;
+        } else if sl == 5 {
+            actTail.Y = basePos.Y - 0.14 * rSY;
+            actTail.Z = basePos.Z + 0.280 * rSZ;
+        } else if sl == 7 {
+            actTail.Y = basePos.Y - 0.18 * rSY;
+            actTail.Z = basePos.Z + 0.245 * rSZ;
+        } else if sl == 8 {
+            actTail.Y = basePos.Y - 0.14 * rSY;
+            actTail.Z = basePos.Z + 0.290 * rSZ;
+        }
+        actTail.W = 1.0;
+        this.m_cb2079ActiveTailBasePos = actTail;
+
+        if !metric.hasHeroCord && this.m_cb2079CordBaseCached {
+            let useWingCord: Bool = (dw > 0) || (sl >= 2 && sl <= 5) || sl == 7 || sl == 8;
+            let cordPos: Vector4 = useWingCord ? basePos : this.m_cb2079CordBasePos;
+            cordPos.W = 1.0;
+            this.Cb2079SetCompLocalPos(n"cb2079_xmas_cord", cordPos);
+        }
+    }
+
+    // Toggle all [WELDED] overlays
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_front", frontWelded && hasFrontStd);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rail_f", frontWelded && hasFrontRail);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_plow", frontWelded && hasFrontPlow);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_lip", rearWelded && useLipOverlay);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_wing", wingWeldOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_clk", clkWeldOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_weld_rail_r", railRearWeldOn);
+
+    // Toggle all [XMAS LIGHTS] overlays (Phase A + live Phase B)
     let fXmasStdOn: Bool = frontXmas && hasFrontStd;
+    let fXmasRailOn: Bool = frontXmas && hasFrontRail;
     let fXmasPlowOn: Bool = frontXmas && hasFrontPlow;
-    let rXmasLipOn: Bool = rearXmas && isRearLip;
-    let liftXmasToStack: Bool = (sl == 0 || isRearLip) && dw > 0;
-    let rXmasWingOn: Bool = rearXmas && (isRearWing || isRearClk || liftXmasToStack);
+    let rXmasLipOn: Bool = rearXmas && useLipOverlay;
     let rXmasAnyOn: Bool = rearXmas && hasRearAny;
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_front_a", fXmasStdOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_front_b", fXmasStdOn && xmasPhaseBOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_rail_f_a", fXmasRailOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_rail_f_b", fXmasRailOn && xmasPhaseBOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_plow_a", fXmasPlowOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_plow_b", fXmasPlowOn && xmasPhaseBOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_lip_a", rXmasLipOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_lip_b", rXmasLipOn && xmasPhaseBOn);
-
-    // Position xmas_wing_{a,b} at baseZ (primary wing) or baseZ + hMeters (stacked upper wing for Panel 04 combo!)
-    if this.m_cb2079StackBaseCached {
-        let xwPos: Vector4;
-        xwPos.X = basePos.X;
-        xwPos.Y = basePos.Y;
-        xwPos.Z = liftXmasToStack ? (basePos.Z + hMeters - 0.08) : basePos.Z;
-        xwPos.W = 1.0;
-        let xwa: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_xmas_wing_a") as IPlacedComponent;
-        if IsDefined(xwa) { xwa.SetLocalPosition(xwPos); }
-        let xwb: wref<IPlacedComponent> = this.FindComponentByName(n"cb2079_xmas_wing_b") as IPlacedComponent;
-        if IsDefined(xwb) { xwb.SetLocalPosition(xwPos); }
-    }
-    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_a", rXmasWingOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", rXmasWingOn && xmasPhaseBOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_a", wingXmasOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", wingXmasOn && xmasPhaseBOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_clk_a", clkXmasOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_clk_b", clkXmasOn && xmasPhaseBOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_rail_r_a", railRearXmasOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_rail_r_b", railRearXmasOn && xmasPhaseBOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_cord", rXmasAnyOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_1", rXmasAnyOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_2", rXmasAnyOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_3", rXmasAnyOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_hero_wrap", evenMoreFestive);
 
-    if !fXmasStdOn && !fXmasPlowOn && !rXmasAnyOn && !evenMoreFestive {
+    if !fXmasStdOn && !fXmasRailOn && !fXmasPlowOn && !rXmasAnyOn && !evenMoreFestive {
         let blackCol: Color;
         this.Cb2079SetXmasGlowLight(false, blackCol, 0.0);
     }
@@ -678,57 +854,17 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
     let kitStockWheelOn: Bool = rs == 0 && ws == 0;
     let kitSmWheelOn: Bool = rs == 0 && ws == 1;
     let kitLgWheelOn: Bool = rs == 0 && ws == 2;
-    let stockTireOn: Bool = sw == 0 && ws == 0;
-    let smStockTireOn: Bool = sw == 0 && ws == 1;
-    let lgStockTireOn: Bool = sw == 0 && ws == 2;
+    // Bead parity: custom rims (rs >= 1) are unified 1.00x std diameter -> pair with 1.00x stock tire when sw == 0
+    // so tire bead never gaps or clips through the rim barrel regardless of ws!
+    let stockTireOn: Bool = (sw == 0) && (ws == 0 || rs >= 1);
+    let smStockTireOn: Bool = (sw == 0) && (rs == 0) && (ws == 1);
+    let lgStockTireOn: Bool = (sw == 0) && (rs == 0) && (ws == 2);
     let count: Int32 = 0;
 
-    // 1. Toggle stock/kit wheels & stock normal tires/shadows per beater slot
-    if slot == 1 {
-        count += this.Cb2079ToggleCompByName(n"wheel_fl_02", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_fr_02", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_bl_02", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_br_02", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_bl_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_br_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_bl_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_br_a_shadow", stockTireOn);
-    } else if slot == 2 {
-        count += this.Cb2079ToggleCompByName(n"wheel_01_fl_a", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_01_fr_a", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_02_bl_a", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_02_br", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_02_bl_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_br_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_02_bl_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_br_a_shadow", stockTireOn);
-    } else if slot == 3 || slot == 4 {
-        count += this.Cb2079ToggleCompByName(n"wheel_01_fl_a", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_01_fr_a", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_01_bl_a", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"wheel_01_br_a", kitStockWheelOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_bl_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_br_a", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fl_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_fr_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_bl_a_shadow", stockTireOn);
-        count += this.Cb2079ToggleCompByName(n"tire_01_br_a_shadow", stockTireOn);
-    } else {
-        // Universal 96-car stock rim & tire/shadow hiding (4-wheel & 6-wheel _b axles)
-        count += this.Cb2079SetStockWheelsVisible(kitStockWheelOn, stockTireOn);
-    }
+    // 1. Universal ground-truth stock rim & tire/shadow hiding across ALL 98 cars & 4 beaters (4w & 6w _b axles)
+    count += this.Cb2079SetStockWheelsVisible(kitStockWheelOn, stockTireOn);
 
-    // 2. Toggle scaled kit wheels (Style 0) & scaled normal tires (Sidewall 0) across 4w & 6w (_b) axles
+    // 2. Toggle scaled kit wheels (Style 0) & scaled normal tires (Sidewall 0 & Style 0) across 4w & 6w (_b) axles
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_fl", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_fr", kitSmWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_bl", kitSmWheelOn);
@@ -745,10 +881,6 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_frb", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_blb", smStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_brb", smStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_fl", smStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_fr", smStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_bl", smStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_sm_br", smStockTireOn);
 
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_fl", kitLgWheelOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_fr", kitLgWheelOn);
@@ -766,10 +898,6 @@ public func Cb2079ApplyWheelAndSidewallEx(slot: Int32, wheelSize: Int32, tireSid
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_frb", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_blb", lgStockTireOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_brb", lgStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_fl", lgStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_fr", lgStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_bl", lgStockTireOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_tshad_lg_br", lgStockTireOn);
 
     // 3. Toggle orthogonal Wheel Styles 1..8 (unified std across all 96 cars & beaters; keeps entity <= 235 comps)
     let r: Int32 = 1;
@@ -891,6 +1019,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     private let m_spinnerBasePosFR: Vector4;
     private let m_spinnerBasePosBL: Vector4;
     private let m_spinnerBasePosBR: Vector4;
+    private let m_spinnerBasePosFLB: Vector4;
+    private let m_spinnerBasePosFRB: Vector4;
+    private let m_spinnerBasePosBLB: Vector4;
+    private let m_spinnerBasePosBRB: Vector4;
     private let m_spinnerCallback: ref<Cb2079SpinnerTickCallback>;
     private let m_spinnerTickGen: Int32;
     private let m_spinnerTickDelayId: DelayID;
@@ -1151,6 +1283,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             if IsDefined(this.m_spinnerFR) { this.m_spinnerBasePosFR = this.m_spinnerFR.GetLocalPosition(); }
             if IsDefined(this.m_spinnerBL) { this.m_spinnerBasePosBL = this.m_spinnerBL.GetLocalPosition(); }
             if IsDefined(this.m_spinnerBR) { this.m_spinnerBasePosBR = this.m_spinnerBR.GetLocalPosition(); }
+            if IsDefined(this.m_spinnerFLB) { this.m_spinnerBasePosFLB = this.m_spinnerFLB.GetLocalPosition(); }
+            if IsDefined(this.m_spinnerFRB) { this.m_spinnerBasePosFRB = this.m_spinnerFRB.GetLocalPosition(); }
+            if IsDefined(this.m_spinnerBLB) { this.m_spinnerBasePosBLB = this.m_spinnerBLB.GetLocalPosition(); }
+            if IsDefined(this.m_spinnerBRB) { this.m_spinnerBasePosBRB = this.m_spinnerBRB.GetLocalPosition(); }
             this.m_spinnerBasePosCached = true;
         }
         return count;
@@ -1179,30 +1315,22 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let kWheelOffsetOutboardSign: Float = -1.0;
         let deltaOut: Float = Cast<Float>(Clamp(offsetStep, -10, 20)) * 0.005 * kWheelOffsetOutboardSign;
         let fl: ref<IPlacedComponent> = this.m_spinnerFL;
-        if IsDefined(fl) {
-            let pFL: Vector4 = this.m_spinnerBasePosFL;
-            pFL.X += deltaOut;
-            fl.SetLocalPosition(pFL);
-        }
+        if IsDefined(fl) { let pFL: Vector4 = this.m_spinnerBasePosFL; pFL.X += deltaOut; fl.SetLocalPosition(pFL); }
         let bl: ref<IPlacedComponent> = this.m_spinnerBL;
-        if IsDefined(bl) {
-            let pBL: Vector4 = this.m_spinnerBasePosBL;
-            pBL.X += deltaOut;
-            bl.SetLocalPosition(pBL);
-        }
+        if IsDefined(bl) { let pBL: Vector4 = this.m_spinnerBasePosBL; pBL.X += deltaOut; bl.SetLocalPosition(pBL); }
+        let flb: ref<IPlacedComponent> = this.m_spinnerFLB;
+        if IsDefined(flb) { let pFLB: Vector4 = this.m_spinnerBasePosFLB; pFLB.X += deltaOut; flb.SetLocalPosition(pFLB); }
+        let blb: ref<IPlacedComponent> = this.m_spinnerBLB;
+        if IsDefined(blb) { let pBLB: Vector4 = this.m_spinnerBasePosBLB; pBLB.X += deltaOut; blb.SetLocalPosition(pBLB); }
         // Right brake_* slots are unrotated (+X outboard), so negate deltaOut relative to left (-X outboard)
         let fr: ref<IPlacedComponent> = this.m_spinnerFR;
-        if IsDefined(fr) {
-            let pFR: Vector4 = this.m_spinnerBasePosFR;
-            pFR.X -= deltaOut;
-            fr.SetLocalPosition(pFR);
-        }
+        if IsDefined(fr) { let pFR: Vector4 = this.m_spinnerBasePosFR; pFR.X -= deltaOut; fr.SetLocalPosition(pFR); }
         let br: ref<IPlacedComponent> = this.m_spinnerBR;
-        if IsDefined(br) {
-            let pBR: Vector4 = this.m_spinnerBasePosBR;
-            pBR.X -= deltaOut;
-            br.SetLocalPosition(pBR);
-        }
+        if IsDefined(br) { let pBR: Vector4 = this.m_spinnerBasePosBR; pBR.X -= deltaOut; br.SetLocalPosition(pBR); }
+        let frb: ref<IPlacedComponent> = this.m_spinnerFRB;
+        if IsDefined(frb) { let pFRB: Vector4 = this.m_spinnerBasePosFRB; pFRB.X -= deltaOut; frb.SetLocalPosition(pFRB); }
+        let brb: ref<IPlacedComponent> = this.m_spinnerBRB;
+        if IsDefined(brb) { let pBRB: Vector4 = this.m_spinnerBasePosBRB; pBRB.X -= deltaOut; brb.SetLocalPosition(pBRB); }
     }
 
     private func ApplyCachedSpinnerAngle(angleRad: Float) -> Int32 {
@@ -1557,6 +1685,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if Equals(this.m_appSwapVehicle, veh) {
             this.m_appSwapVehicle = null;
             this.m_appSwapGuardUntilSim = 0.0;
+        }
+        let vcSwap: ref<VehicleComponent> = veh.GetVehicleComponent();
+        if IsDefined(vcSwap) {
+            vcSwap.Cb2079InvalidateAeroBaseCache();
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
         if !IsDefined(stateSys) {
@@ -2120,7 +2252,12 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             lbOff.X = lbBase.X; lbOff.Y = lbBase.Y; lbOff.Z = lbBase.Z;
         }
 
-        // Front axle camber (preserve factory vRec camber when 0 deg)
+        let metric: Cb2079ChassisMetric = Edgerunners2079ChassisMetrics.GetForVehicle(veh);
+        let rFrontM: Float = MaxF(0.20, metric.rFront);
+        let rRearM: Float = MaxF(0.20, metric.rRear);
+        let wbM: Float = MaxF(1.30, metric.wheelbaseM);
+
+        // Front axle camber (preserve factory vRec camber when 0 deg; geometric sin(deg) lateral tuck)
         if cFCam == 0 {
             if IsDefined(vRec) {
                 feat.rightFrontCamber = vRec.RightFrontCamber();
@@ -2130,12 +2267,12 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             let fDegF: Float = Cast<Float>(cFCam);
             feat.leftFrontCamber = -fDegF;
             feat.rightFrontCamber = fDegF;
-            let fTuck: Float = ClampF(-fDegF * 0.0020, -0.05, 0.06);
+            let fTuck: Float = ClampF(-rFrontM * SinF(Deg2Rad(fDegF)) * 0.35, -0.075, 0.075);
             rfOff.X -= fTuck;
             lfOff.X += fTuck;
         }
 
-        // Rear axle camber (preserve factory vRec camber when 0 deg)
+        // Rear axle camber (preserve factory vRec camber when 0 deg; geometric sin(deg) lateral tuck)
         if cRCam == 0 {
             if IsDefined(vRec) {
                 feat.rightBackCamber = vRec.RightBackCamber();
@@ -2145,7 +2282,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             let rDegF: Float = Cast<Float>(cRCam);
             feat.leftBackCamber = -rDegF;
             feat.rightBackCamber = rDegF;
-            let rTuck: Float = ClampF(-rDegF * 0.0020, -0.05, 0.06);
+            let rTuck: Float = ClampF(-rRearM * SinF(Deg2Rad(rDegF)) * 0.35, -0.075, 0.075);
             rbOff.X -= rTuck;
             lbOff.X += rTuck;
         }
@@ -2159,10 +2296,12 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         lbOff.X += rLatDelta;
         rbOff.X -= rLatDelta;
 
-        // True Asymmetric Front vs Rear Ride Height (Carolina Squat & Drag Rake):
-        // Pitch & lift deformation_rig as one cohesive body unit, while wheel_data cancels wheel bone shift so tires stay grounded!
-        let fLift: Float = Cast<Float>(cFRide) * 0.010;
-        let rLift: Float = Cast<Float>(cRRide) * 0.010;
+        // True Asymmetric Front vs Rear Ride Height (Carolina Squat & Drag Rake) using per-chassis wheelbaseM
+        // Dynamically guard extreme slam against per-axle wheel radius so fenders never bury tires into ground
+        let minFrontLift: Float = -MaxF(0.06, rFrontM * 0.48);
+        let minRearLift: Float = -MaxF(0.06, rRearM * 0.48);
+        let fLift: Float = ClampF(Cast<Float>(cFRide) * 0.010, minFrontLift, 0.50);
+        let rLift: Float = ClampF(Cast<Float>(cRRide) * 0.010, minRearLift, 0.50);
         let rig: wref<IPlacedComponent> = veh.FindComponentByName(n"deformation_rig") as IPlacedComponent;
         if IsDefined(rig) {
             let rigPos: Vector4;
@@ -2172,7 +2311,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
                 rigRot.i = 0.0; rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = 1.0;
             } else {
                 let avgLift: Float = (fLift + rLift) * 0.5;
-                let pitchRad: Float = ClampF(AtanF(fLift - rLift, 2.65), -0.28, 0.28);
+                let pitchRad: Float = ClampF(AtanF(fLift - rLift, wbM), -0.28, 0.28);
                 let halfP: Float = pitchRad * 0.5;
                 rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = avgLift; rigPos.W = 1.0;
                 rigRot.i = SinF(halfP); rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = CosF(halfP);
@@ -2188,29 +2327,29 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         rbOff.Z += rRideZ;
         lbOff.Z += rRideZ;
 
-        // Live-preview vertical Z parity from combined rimScale * sidewallOuterMul across ALL cars (beaters, slots 0..63 & street)
-        let zPreview: Float = 0.0;
+        // Exact ground-contact vertical Z parity from the ACTUALLY ENABLED tire mesh (NEVER rimMul * swMul!)
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
         let slot: Int32 = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
         let targetWs: Int32 = this.GetTuneWheelSize(veh, slot);
         let targetSw: Int32 = this.GetTuneTireSidewall(veh, slot);
-        let rimMul: Float = targetWs == 1 ? 0.85 : (targetWs == 2 ? 1.12 : 1.0);
-        let swMul: Float = targetSw == 1 ? 0.88 : (targetSw == 2 ? 1.10 : (targetSw == 3 ? 1.36 : 1.0));
-        let targetMul: Float = rimMul * swMul;
+        let targetRs: Int32 = this.GetTuneRimStyle(veh, slot);
+        let actualVisualTireMul: Float = 1.0;
+        if targetSw == 1 { actualVisualTireMul = 0.88; }
+        else if targetSw == 2 { actualVisualTireMul = 1.10; }
+        else if targetSw == 3 { actualVisualTireMul = 1.359; }
+        else if targetRs == 0 && targetWs == 1 { actualVisualTireMul = 0.85; }
+        else if targetRs == 0 && targetWs == 2 { actualVisualTireMul = 1.12; }
         let spawnedClass: Int32 = (slot >= 1 && slot <= 4 && IsDefined(stateSys)) ? stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) : 0;
         let spawnedMul: Float = spawnedClass == 1 ? 0.85 : (spawnedClass == 2 ? 1.12 : (spawnedClass == 3 ? 1.32 : 1.0));
-        if AbsF(targetMul - spawnedMul) > 0.01 {
-            let rPhys: Float = 0.35;
-            if slot == 1 { rPhys = 0.23; }
-            else if slot == 2 { rPhys = 0.32; }
-            else if slot == 3 { rPhys = 0.35; }
-            else if slot == 4 { rPhys = 0.364; }
-            zPreview = (targetMul - spawnedMul) * rPhys;
+        let deltaMul: Float = actualVisualTireMul - spawnedMul;
+        if AbsF(deltaMul) > 0.005 {
+            let zPrevFront: Float = deltaMul * rFrontM;
+            let zPrevRear: Float = deltaMul * rRearM;
+            rfOff.Z += zPrevFront;
+            lfOff.Z += zPrevFront;
+            rbOff.Z += zPrevRear;
+            lbOff.Z += zPrevRear;
         }
-        rfOff.Z += zPreview;
-        lfOff.Z += zPreview;
-        rbOff.Z += zPreview;
-        lbOff.Z += zPreview;
         feat.rightFrontCamberOffset = rfOff;
         feat.leftFrontCamberOffset = lfOff;
         feat.rightBackCamberOffset = rbOff;
@@ -2615,7 +2754,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func GetDecalSizeName(sizeIdx: Int32) -> String {
         switch sizeIdx {
             case 1: return "SM (0.75x)";
-            case 2: return "LG (1.30x)";
+            case 2: return "LG (1.18x)";
             default: return "MD (1.00x)";
         }
     }
@@ -2765,8 +2904,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             return false;
         }
         let zone: Int32 = stateSys.GetSlotDecalZone(slot);
-        let uLim: Int32 = (zone >= 2) ? 7 : 6;
-        let vLim: Int32 = (zone >= 2) ? 4 : 5;
+        let dfAxis: Cb2079DecalPanelFrame = Edgerunners2079ChassisMetrics.GetBeaterDecalFrame(slot, zone);
+        let uLim: Int32 = Max(1, dfAxis.uLim);
+        let vLim: Int32 = Max(1, dfAxis.vLim);
         if axis == 0 {
             stateSys.SetFact(Cb2079Facts.SlotDecalU(slot), Clamp(targetVal, -uLim, uLim));
         } else if axis == 1 {
@@ -2790,8 +2930,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             return false;
         }
         let zone: Int32 = stateSys.GetSlotDecalZone(slot);
-        let uLim: Int32 = (zone >= 2) ? 7 : 6;
-        let vLim: Int32 = (zone >= 2) ? 4 : 5;
+        let dfAxis: Cb2079DecalPanelFrame = Edgerunners2079ChassisMetrics.GetBeaterDecalFrame(slot, zone);
+        let uLim: Int32 = Max(1, dfAxis.uLim);
+        let vLim: Int32 = Max(1, dfAxis.vLim);
         if axis == 0 {
             stateSys.SetFact(Cb2079Facts.SlotDecalU(slot), Clamp(stateSys.GetSlotDecalU(slot) + delta, -uLim, uLim));
         } else if axis == 1 {
@@ -3732,6 +3873,8 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(veh) { return 0; }
         let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
         if !IsDefined(vc) { return 0; }
+        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(this.GetGameInstance());
+        let phaseBOn: Bool = IsDefined(driftSys) ? driftSys.GetLiveXmasPhaseBOn() : true;
         return vc.Cb2079ApplyAeroPartsEx(
             this.GetTuneFrontSplitter(veh, slot),
             this.GetTuneRearSpoiler(veh, slot),
@@ -3741,7 +3884,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             this.GetTuneRearSpoilerXmas(veh, slot),
             this.GetTuneDoubleWingStyle(veh, slot),
             this.GetTuneDoubleWingHeightCm(veh, slot),
-            true,
+            phaseBOn,
             this.GetTuneEvenMoreFestive(veh, slot)
         );
     }

@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "generatedUtc": "2026-12-29T05:32:02.742728+00:00",
+  "tolerancePosMm": 2.0,
+  "toleranceRotDeg": 0.5,
+  "chassisCount": 8,
+  "chassis": {
+    "judy_van": {
+      "restingRideHeightM": null,
+      "rigGroundZ": -0.9408,
+      "restingGroundZ": -0.9408,
+      "suspensionSettleDeltaMm": null,
+      "partDeltas": {
+        "cb2079_splitter_2": {
+          "posErrMm": 0.0,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_3": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_6": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        }
+      },
+      "wheelsDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ]
+    },
+    "panam_vehicle": {
+      "restingRideHeightM": null,
+      "rigGroundZ": -1.0289,
+      "restingGroundZ": -1.0289,
+      "suspensionSettleDeltaMm": null,
+      "partDeltas": {
+        "cb2079_splitter_2": {
+          "posErrMm": 0.004,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_3": {
+          "posErrMm": 0.002,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_6": {
+          "posErrMm": 0.004,
+          "rotErrDeg": 0.0
+        }
+      },
+      "wheelsDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ]
+    },
+    "v_sport2_quadra_type66__basic_01": {
+      "restingRideHeightM": null,
+      "rigGroundZ": -0.8547,
+      "restingGroundZ": -0.8547,
+      "suspensionSettleDeltaMm": null,
+      "partDeltas": {
+        "cb2079_splitter_2": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_3": {
+          "posErrMm": 0.002,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_6": {
+          "posErrMm": 0.002,
+          "rotErrDeg": 0.0
+        }
+      },
+      "wheelsDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ]
+    },
+    "v_sport2_villefort_alvarado__basic_01": {
+      "restingRideHeightM": null,
+      "rigGroundZ": -0.8547,
+      "restingGroundZ": -0.8547,
+      "suspensionSettleDeltaMm": null,
+      "partDeltas": {
+        "cb2079_splitter_2": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_3": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_6": {
+          "posErrMm": 0.004,
+          "rotErrDeg": 0.0
+        }
+      },
+      "wheelsDumped": [
+        "bl",
+        "br",
+        "fl",
+        "flb",
+        "fr",
+        "frb"
+      ]
+    },
+    "v_standard2_archer_hella__basic_01": {
+      "restingRideHeightM": null,
+      "rigGroundZ": -0.8184,
+      "restingGroundZ": -0.8184,
+      "suspensionSettleDeltaMm": null,
+      "partDeltas": {
+        "cb2079_splitter_2": {
+          "posErrMm": 0.001,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_3": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_6": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        }
+      },
+      "wheelsDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ]
+    },
+    "v_standard2_makigai_maimai_01_basic_01": {
+      "restingRideHeightM": null,
+      "rigGroundZ": -0.508,
+      "restingGroundZ": -0.508,
+      "suspensionSettleDeltaMm": null,
+      "partDeltas": {
+        "cb2079_splitter_2": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_3": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_6": {
+          "posErrMm": 0.004,
+          "rotErrDeg": 0.0
+        }
+      },
+      "wheelsDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ]
+    },
+    "v_standard2_mizutani_hozuki__basic_01": {
+      "restingRideHeightM": null,
+      "rigGroundZ": -0.7559,
+      "restingGroundZ": -0.7559,
+      "suspensionSettleDeltaMm": null,
+      "partDeltas": {
+        "cb2079_splitter_2": {
+          "posErrMm": 0.003,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_3": {
+          "posErrMm": 0.001,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_6": {
+          "posErrMm": 0.004,
+          "rotErrDeg": 0.0
+        }
+      },
+      "wheelsDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ]
+    },
+    "v_standard2_thorton_galena_01__basic_01": {
+      "restingRideHeightM": null,
+      "rigGroundZ": -0.7232,
+      "restingGroundZ": -0.7232,
+      "suspensionSettleDeltaMm": null,
+      "partDeltas": {
+        "cb2079_splitter_2": {
+          "posErrMm": 0.004,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_3": {
+          "posErrMm": 0.004,
+          "rotErrDeg": 0.0
+        },
+        "cb2079_spoiler_6": {
+          "posErrMm": 0.001,
+          "rotErrDeg": 0.0
+        }
+      },
+      "wheelsDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ]
+    }
+  }
+}

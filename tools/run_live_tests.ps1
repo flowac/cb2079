@@ -7,7 +7,7 @@
     ("Press Space to Continue", scancode 0x39) dismissal, fail-closed active_save_journal.json
     (schemaVersion: 1) save staging/recovery, managed_game.json (pid, start_time_utc_ticks)
     process ownership checks, DPI-aware 64-pixel black-frame screenshot checks, hang detection,
-    log/crash diffing, and an 8-check offline -SelfTest suite.
+    log/crash diffing, and a 12-check offline -SelfTest suite.
 #>
 
 [CmdletBinding()]
@@ -18,6 +18,12 @@ param(
     [string]$SaveFixture = '',
     [string[]]$Scenarios = @('smoke_systems'),
     [switch]$LaunchGame,
+    [switch]$WarmServe,
+    [switch]$WarmSend,
+    [switch]$ReloadSave,
+    [switch]$WarmStatus,
+    [switch]$StopWarm,
+    [int]$IdleTimeoutSec = 600,
     [switch]$ExitAfterRun,
     [switch]$AllowDestructive,
     [int]$TimeoutSec = 90,
@@ -38,7 +44,7 @@ $CpGitlCommonModule = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..
 if (-not [System.IO.File]::Exists($CpGitlCommonModule)) {
     throw "Missing shared CpGitlCommon module: '$CpGitlCommonModule'."
 }
-Import-Module $CpGitlCommonModule -ErrorAction Stop
+Import-Module $CpGitlCommonModule -DisableNameChecking -ErrorAction Stop
 $BrokerPaths = Resolve-CpBrokerPaths
 $BrokerRoot = $BrokerPaths.BrokerRoot
 $BrokerStateDir = $BrokerPaths.StateDir
@@ -88,6 +94,9 @@ $DestructiveScenarios = @(
     'qa3_hero_lore_probe',
     'rg_ecu_guards_and_aero_ui',
     'rg_stolen_traffic_drive_and_spinner_20m',
+    'probe_visual_fitment_audit',
+    'probe_fitment_xform_api_check',
+    'probe_fitment_transform_dump',
     'rg_nos_real_keys_and_javelina_wheelie',
     'rg_street_race_burnout_and_rivals',
     'rg_pursuit_drive_spikes_knobby_and_db',
@@ -455,6 +464,22 @@ function Compare-LogSnapshots {
 # ===========================================================================
 # File-RPC v2 Client
 # ===========================================================================
+$script:ManagedHeartbeatPid2079 = 0
+$script:ManagedHeartbeatTicks2079 = [long]0
+$script:ManagedHeartbeatExe2079 = ''
+$script:ManagedHeartbeatRunId2079 = ''
+$script:LastManagedHeartbeatUtc2079 = [DateTime]::MinValue
+
+function Invoke-MaybeManagedGameHeartbeat2079 {
+    if ($script:ManagedHeartbeatPid2079 -le 0 -or $script:ManagedHeartbeatTicks2079 -le 0) { return }
+    $now = [DateTime]::UtcNow
+    if (($now - $script:LastManagedHeartbeatUtc2079).TotalSeconds -lt 5.0) { return }
+    $script:LastManagedHeartbeatUtc2079 = $now
+    try {
+        Update-CpManagedGameHeartbeat -RecordPath $ManagedGamePath -GamePid $script:ManagedHeartbeatPid2079 -StartFileTimeTicks $script:ManagedHeartbeatTicks2079 -ExePath $script:ManagedHeartbeatExe2079 -RunId $script:ManagedHeartbeatRunId2079
+    } catch {}
+}
+
 function Invoke-CetRpc {
     param(
         [string]$CetModDir,
@@ -463,7 +488,8 @@ function Invoke-CetRpc {
         [System.Diagnostics.Process]$GameProc = $null,
         [switch]$RequireProcessAlive,
         [string]$ScreenshotOutDir = '',
-        [switch]$AllowLoadingSkipPulse
+        [switch]$AllowLoadingSkipPulse,
+        [switch]$CheckHumanPause
     )
     $cmdPath    = Join-Path $CetModDir 'gitl_cmd.json'
     $resPath    = Join-Path $CetModDir 'gitl_result.json'
@@ -483,6 +509,10 @@ function Invoke-CetRpc {
     $hangLastCpu = -1.0
     $hangLastProgressUtc = [DateTime]::UtcNow
     while ([DateTime]::UtcNow -lt $deadline) {
+        Invoke-MaybeManagedGameHeartbeat2079
+        if ($CheckHumanPause -and [System.IO.File]::Exists($BrokerPaths.HumanPausePath)) {
+            throw 'HUMAN_PAUSE_TRIGGERED'
+        }
         if ([DateTime]::UtcNow -gt $script:LiveRunDeadlineUtc) {
             throw "Wall-clock ceiling (-MaxRunSeconds $MaxRunSeconds) exceeded while awaiting RPC action '$($Payload['action'])'."
         }
@@ -1004,11 +1034,60 @@ if ($SelfTest) {
             [void]$stFailures.Add('ST11.2 Send-CpKeyPulse(Zero) must return false')
         }
 
+        # Check 12: Lua loadfile hot-reload contract + Exclusive *Dev lifecycle + test_results pruning + pure-JSON -WarmStatus
+        $initLua2079 = Join-Path $PSScriptRoot 'cet_dev_harness\init.lua'
+        $txt2079 = Get-Content -LiteralPath $initLua2079 -Raw -Encoding UTF8
+        if ($txt2079 -notmatch 'loadfile\("scenarios\.lua"\)') {
+            [void]$stFailures.Add('ST12.1 init.lua must use loadfile("scenarios.lua")')
+        }
+        if ($txt2079 -match 'require\s*\(\s*"scenarios"\s*\)' -or $txt2079 -match 'package\.loaded') {
+            [void]$stFailures.Add('ST12.2 init.lua must not use require("scenarios") or package.loaded')
+        }
+        $g12 = Join-Path $stRoot 'excl_game'
+        $sib12 = Join-Path $g12 'bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2076Dev'
+        $arch12 = Join-Path $stRoot 'excl_arch'
+        [System.IO.Directory]::CreateDirectory($sib12) | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $sib12 'init.lua'), '-- sibling')
+        $staged12 = Sync-CpExclusiveCetHarness -GameDir $g12 -SourceHarnessDir (Join-Path $PSScriptRoot 'cet_dev_harness') -ActiveCetModName 'Edgerunners2079Dev'
+        if (-not [System.IO.File]::Exists((Join-Path $staged12 'init.lua')) -or [System.IO.Directory]::Exists($sib12)) {
+            [void]$stFailures.Add('ST12.3 Sync-CpExclusiveCetHarness failed to exclusively stage Edgerunners2079Dev')
+        }
+        [System.IO.File]::WriteAllText((Join-Path $staged12 'Edgerunners2079Dev.log'), 'log2079')
+        $null = Remove-CpAllDevCetHarnesses -GameDir $g12 -ArchiveLogsToDir $arch12 -BrokerRoot (Join-Path $stRoot 'excl_broker') -GameProcessName 'NoSuchProc_Cb2079'
+        if ([System.IO.Directory]::Exists($staged12) -or -not [System.IO.File]::Exists((Join-Path $arch12 'Edgerunners2079Dev.log'))) {
+            [void]$stFailures.Add('ST12.4 Remove-CpAllDevCetHarnesses failed to archive log and purge Edgerunners2079Dev')
+        }
+        $res12 = Join-Path $stRoot 'prune_res'
+        [System.IO.Directory]::CreateDirectory($res12) | Out-Null
+        $base12 = [DateTime]::UtcNow.AddHours(-5)
+        for ($ri = 1; $ri -le 12; $ri++) {
+            $rd = Join-Path $res12 ("20260417_12{0:D2}00_1234_abcd1234" -f $ri)
+            [System.IO.Directory]::CreateDirectory($rd) | Out-Null
+            [System.IO.Directory]::SetCreationTimeUtc($rd, $base12.AddMinutes($ri))
+        }
+        $pr12 = Invoke-CpPruneTestResults -ResultsRoot $res12 -KeepLatestRuns 10
+        if (@($pr12.Deleted).Count -ne 2) {
+            [void]$stFailures.Add("ST12.5 Invoke-CpPruneTestResults expected 2 deleted, got $(@($pr12.Deleted).Count)")
+        }
+        $wsOut12 = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -WarmStatus | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $wsOut12.StartsWith('{')) {
+            [void]$stFailures.Add("ST12.6 -WarmStatus must emit pure JSON starting with '{'")
+        } else {
+            try {
+                $wsObj12 = $wsOut12 | ConvertFrom-Json
+                if ($null -eq $wsObj12 -or $null -eq $wsObj12.PSObject.Properties['isLive']) {
+                    [void]$stFailures.Add('ST12.6 -WarmStatus JSON missing isLive property')
+                }
+            } catch {
+                [void]$stFailures.Add("ST12.6 -WarmStatus JSON parse failed: $($_.Exception.Message)")
+            }
+        }
+
         if ($stFailures.Count -gt 0) {
             foreach ($f in $stFailures) { [Console]::Error.WriteLine("SELFTEST_FAIL: $f") }
             exit 1
         }
-        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11 failures=0'
+        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11,12 failures=0'
         exit 0
     } finally {
         if ([System.IO.Directory]::Exists($stRoot)) {
@@ -1018,27 +1097,92 @@ if ($SelfTest) {
 }
 
 # ===========================================================================
+# Warm Client Modes (-WarmStatus / -StopWarm / -WarmSend) - Zero <GameDir>/<SavedGames> I/O
+# ===========================================================================
+if ($WarmStatus) {
+    $ws = Get-CpWarmSessionStatus -BrokerRoot $BrokerRoot -RepoName 'cb2079'
+    Write-Output ($ws | ConvertTo-Json -Depth 8)
+    exit 0
+}
+
+if ($StopWarm) {
+    $stopRes = Send-CpWarmRequest -BrokerRoot $BrokerRoot -RepoName 'cb2079' -Action 'stop' -WaitTimeoutSec 120
+    if ($stopRes.ExitCode -eq 0) {
+        Write-Output 'WARM_STOP_OK'
+    } else {
+        [Console]::Error.WriteLine("WARM_STOP_FAIL exit=$($stopRes.ExitCode): $($stopRes.Error)")
+    }
+    exit $stopRes.ExitCode
+}
+
+if ($WarmSend) {
+    $waitSec = [Math]::Max(300, (@($ScenariosList).Count * ($TimeoutSec + 30)) + 120)
+    $sendRes = Send-CpWarmRequest -BrokerRoot $BrokerRoot -RepoName 'cb2079' -Action 'run' -Payload @{
+        scenarios        = @($ScenariosList)
+        saveFixture      = $SaveFixture
+        reloadSave       = [bool]$ReloadSave
+        allowDestructive = [bool]$AllowDestructive
+        timeoutSec       = $TimeoutSec
+    } -WaitTimeoutSec $waitSec
+    if ($null -ne $sendRes.Response) {
+        $resp = $sendRes.Response
+        if ($null -ne $resp.PSObject.Properties['staleBinaryWarning'] -and -not [string]::IsNullOrWhiteSpace([string]$resp.staleBinaryWarning)) {
+            Write-Warning ([string]$resp.staleBinaryWarning)
+        }
+        if ($null -ne $resp.PSObject.Properties['reportPath'] -and -not [string]::IsNullOrWhiteSpace([string]$resp.reportPath)) {
+            Write-Output ("WARM_REPORT={0}" -f [string]$resp.reportPath)
+        }
+    }
+    if ($sendRes.ExitCode -eq 0) {
+        Write-Output ("WARM_SEND_PASS mode=warm scenarios={0}" -f ($ScenariosList -join ','))
+    } else {
+        [Console]::Error.WriteLine("WARM_SEND_FAIL exit=$($sendRes.ExitCode): $($sendRes.Error)")
+    }
+    exit $sendRes.ExitCode
+}
+
+# ===========================================================================
 # Live GITL Orchestration Path (Requires Explicit -GameDir & External cp_lock.ps1)
 # ===========================================================================
 if ([string]::IsNullOrWhiteSpace($GameDir)) {
-    [Console]::Error.WriteLine('Live mode requires -GameDir "<GameDir>" (or run -SelfTest for offline verification).')
+    [Console]::Error.WriteLine('Live mode requires -GameDir "<GameDir>" (or run -SelfTest / -WarmStatus / -WarmSend / -StopWarm).')
     exit 2
+}
+
+if ($WarmServe) {
+    $null = Test-CpWarmLeaseHeld
+    $LaunchGame = $true
+    $ExitAfterRun = $true
 }
 
 $GameFull = Normalize-FullDir $GameDir
 $CetModsRoot = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $GameFull 'bin') 'x64') 'plugins') 'cyber_engine_tweaks') 'mods'
+if ($LaunchGame -or $WarmServe) {
+    $null = Sync-CpExclusiveCetHarness -GameDir $GameFull -SourceHarnessDir (Join-Path $PSScriptRoot 'cet_dev_harness') -ActiveCetModName $CetModName
+}
 $CetModDir = Resolve-CetHarnessModDir -CetModsRoot $CetModsRoot -ExplicitModName $CetModName
+if (-not $LaunchGame -and -not $WarmServe -and -not [System.IO.File]::Exists((Join-Path $CetModDir 'init.lua'))) {
+    throw "Attach failed: staged CET harness not found at '$CetModDir\init.lua'. Start a warm session with -WarmServe or deploy with -IncludeCetDevHarness."
+}
 
-Assert-DestructiveGate -RequestedScenarios $ScenariosList -AllowDestructiveFlag ([bool]$AllowDestructive) -HasStagedSaveFixture (-not [string]::IsNullOrWhiteSpace($SaveFixture))
+if (-not $WarmServe) {
+    Assert-DestructiveGate -RequestedScenarios $ScenariosList -AllowDestructiveFlag ([bool]$AllowDestructive) -HasStagedSaveFixture (-not [string]::IsNullOrWhiteSpace($SaveFixture))
+}
 
 $gameProc = $null
 $launchedPid = 0
 $launchedTicks = [long]0
 $stagedJournal = $null
+$currentFixture2079 = $SaveFixture
+$currentStagedSlot2079 = ''
+$prestagedFixtures2079 = [ordered]@{}
 $liveStartedUtc = [DateTime]::UtcNow.ToString('o')
 $liveRunId = "{0}_{1}_{2}" -f ([DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')), $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8))
-$ssOutDir = Join-Path (Join-Path $PSScriptRoot 'test_results') $liveRunId
+$resultsRoot2079 = Join-Path $PSScriptRoot 'test_results'
+$ssOutDir = Join-Path $resultsRoot2079 $liveRunId
 [System.IO.Directory]::CreateDirectory($ssOutDir) | Out-Null
+$sessionOutDirs2079 = New-Object System.Collections.Generic.List[string]
+$sessionOutDirs2079.Add($ssOutDir) | Out-Null
 
 $logPathsToWatch = @(
     (Join-Path (Join-Path (Join-Path $GameFull 'r6') 'logs') 'redscript_rCURRENT.log'),
@@ -1053,9 +1197,18 @@ $beforeLogSnap = Get-LogSnapshot -LogPaths $logPathsToWatch -ReportQueueDir $rep
 
 $scenarioReports = New-Object System.Collections.ArrayList
 $logDiffsFound = @()
+$logDiffComputed = $false
 $liveExitCode = 1
 $liveErrorMsg = ''
-if ($MaxRunSeconds -gt 0) {
+$effLeaseSec2079 = 900
+$envLease2079 = 0
+if (-not [string]::IsNullOrWhiteSpace($env:CP_LOCK_MAX_RUN_SECONDS) -and [int]::TryParse($env:CP_LOCK_MAX_RUN_SECONDS, [ref]$envLease2079) -and $envLease2079 -gt 0) {
+    $effLeaseSec2079 = $envLease2079
+}
+if ($WarmServe) {
+    $MaxRunSeconds = [Math]::Max(120, $effLeaseSec2079 - 75)
+    $script:LiveRunDeadlineUtc = [DateTime]::UtcNow.AddSeconds($MaxRunSeconds)
+} elseif ($MaxRunSeconds -gt 0) {
     $script:LiveRunDeadlineUtc = [DateTime]::UtcNow.AddSeconds($MaxRunSeconds)
 }
 
@@ -1064,8 +1217,10 @@ try {
     $existingGameProcs = @(Get-Process -Name 'Cyberpunk2077' -ErrorAction SilentlyContinue)
     if ($LaunchGame -and $existingGameProcs.Count -gt 0) {
         $unmProc = $existingGameProcs[0]
-        $unmTicks = [long]0
-        try { $unmTicks = $unmProc.StartTime.ToUniversalTime().ToFileTimeUtc() } catch {}
+        $unmTicks = Get-CpProcessCreationTicks -TargetPid $unmProc.Id
+        if ($unmTicks -le 0) {
+            try { $unmTicks = $unmProc.StartTime.ToUniversalTime().ToFileTimeUtc() } catch {}
+        }
         if (-not (Test-ManagedGameOwnership -TargetPid $unmProc.Id -TargetStartUtcTicks $unmTicks -ManagedJsonPath $ManagedGamePath)) {
             $nowUtc = [DateTime]::UtcNow
             try {
@@ -1107,7 +1262,15 @@ try {
         if (-not $ExitAfterRun) {
             $ExitAfterRun = $true
         }
-        $stagedJournal = Stage-DisposableSaveFixture -FixtureDir $SaveFixture -TargetSavedGamesDir $SavedGamesDir
+        $resolvedFixDir = if ([System.IO.Directory]::Exists($SaveFixture)) { $SaveFixture } else { Join-Path (Join-Path $PSScriptRoot 'test_saves') $SaveFixture }
+        $stagedJournal = Stage-DisposableSaveFixture -FixtureDir $resolvedFixDir -TargetSavedGamesDir $SavedGamesDir
+        $currentStagedSlot2079 = [string]$stagedJournal.stagedSlotName
+        $fixKey = [System.IO.Path]::GetFileName($resolvedFixDir.TrimEnd('\', '/'))
+        $currentFixture2079 = $fixKey
+        $prestagedFixtures2079[$fixKey] = $currentStagedSlot2079
+        if ($WarmServe) {
+            $prestagedFixtures2079 = Add-CpWarmPrestagedFixtures -JournalPath $ActiveJournalPath -SavedGamesDir $SavedGamesDir -FixturesRoot (Join-Path $PSScriptRoot 'test_saves') -PrimaryFixtureName $fixKey -PrimarySlotName $currentStagedSlot2079 -MinSlotNum 901 -MaxSlotNum 999
+        }
     }
 
     if ($LaunchGame) {
@@ -1115,14 +1278,16 @@ try {
         $exePath = Join-Path $binX64Dir 'Cyberpunk2077.exe'
         $gameProc = Start-Process -FilePath $exePath -WorkingDirectory $binX64Dir -ArgumentList @('-skipStartScreen', '--launcher-skip') -PassThru
         $launchedPid = $gameProc.Id
-        $launchedTicks = $gameProc.StartTime.ToUniversalTime().ToFileTimeUtc()
-        Write-JsonAtomicHost -DstPath $ManagedGamePath -Obj ([ordered]@{
-            pid                  = $launchedPid
-            start_time_utc_ticks = $launchedTicks
-            start_time_utc       = [DateTime]::UtcNow.ToString('o')
-            exe_path             = $exePath
-            run_id               = $liveRunId
-        })
+        $launchedTicks = Get-CpProcessCreationTicks -TargetPid $launchedPid
+        if ($launchedTicks -le 0) {
+            $launchedTicks = $gameProc.StartTime.ToUniversalTime().ToFileTimeUtc()
+        }
+        Write-CpManagedGameRecord -RecordPath $ManagedGamePath -GamePid $launchedPid -StartFileTimeTicks $launchedTicks -ExePath $exePath -RunId $liveRunId
+        $script:ManagedHeartbeatPid2079 = $launchedPid
+        $script:ManagedHeartbeatTicks2079 = $launchedTicks
+        $script:ManagedHeartbeatExe2079 = $exePath
+        $script:ManagedHeartbeatRunId2079 = $liveRunId
+        $script:LastManagedHeartbeatUtc2079 = [DateTime]::UtcNow
     } else {
         $gameProc = Get-Process -Name 'Cyberpunk2077' -ErrorAction SilentlyContinue | Select-Object -First 1
     }
@@ -1134,6 +1299,11 @@ try {
     $bootDeadline = $bootStartUtc.AddSeconds(180)
     $readyOk = $false
     while ([DateTime]::UtcNow -lt $bootDeadline) {
+        Invoke-MaybeManagedGameHeartbeat2079
+        if ($WarmServe -and [System.IO.File]::Exists($BrokerPaths.HumanPausePath)) {
+            $liveExitCode = 20
+            throw 'HUMAN_PAUSE_TRIGGERED'
+        }
         if ($null -ne $gameProc -and $gameProc.HasExited) { throw 'Cyberpunk2077.exe exited during boot.' }
         if ([System.IO.File]::Exists($readyPath)) {
             try {
@@ -1182,57 +1352,274 @@ try {
     if (-not $readyOk) { throw 'Timed out waiting for fresh Edgerunners2079Dev gitl_ready.json.' }
 
     # Verify live File-RPC ping before load_save / scenarios
-    $pingRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'ping' } -RpcTimeoutSec 20 -GameProc $gameProc -RequireProcessAlive
+    $pingRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'ping' } -RpcTimeoutSec 20 -GameProc $gameProc -RequireProcessAlive -CheckHumanPause:$WarmServe
     if (-not [bool](Get-JsonProp $pingRes 'ok' $false)) {
         throw ("CET RPC ping failed: " + (Get-JsonProp $pingRes 'message' ''))
     }
 
-    if ($null -ne $stagedJournal) {
-        $loadRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'load_save'; saveName = $stagedJournal.stagedSlotName; timeoutSec = 120 } -RpcTimeoutSec 130 -GameProc $gameProc -RequireProcessAlive -AllowLoadingSkipPulse
+    if (-not [string]::IsNullOrWhiteSpace($currentStagedSlot2079)) {
+        $loadRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'load_save'; saveName = $currentStagedSlot2079; timeoutSec = 120 } -RpcTimeoutSec 130 -GameProc $gameProc -RequireProcessAlive -AllowLoadingSkipPulse -CheckHumanPause:$WarmServe
         if (-not [bool](Get-JsonProp $loadRes 'ok' $false)) {
             throw ("load_save failed: " + (Get-JsonProp $loadRes 'message' ''))
         }
     }
 
-    foreach ($sc in $ScenariosList) {
-        $scRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'run_scenario'; scenario = $sc; timeoutSec = $TimeoutSec } -RpcTimeoutSec ($TimeoutSec + 15) -GameProc $gameProc -RequireProcessAlive -ScreenshotOutDir $ssOutDir
-        $scOk = [bool](Get-JsonProp $scRes 'ok' $false)
-        $scMsg = [string](Get-JsonProp $scRes 'message' '')
-        $scLogs = @(Get-JsonProp $scRes 'logs' @())
-        [void]$scenarioReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg; logs = $scLogs })
-        if (-not $scOk) {
-            throw ("Scenario '$sc' failed: " + $scMsg)
+    if ($WarmServe) {
+        Clear-CpWarmIpcDir -BrokerRoot $BrokerRoot
+        $bootModStat2079 = Get-CpWorktreeModStat -WorktreeRoot $RepoRoot -ModFolderName 'Edgerunners2079' -ArchivePrefix 'Edgerunners2079'
+        $myStartTicks2079 = Get-CpProcessCreationTicks -TargetPid $PID
+        $warmSessionData2079 = @{
+            sessionId             = $liveRunId
+            repoName              = 'cb2079'
+            cetModName            = $CetModName
+            worktree              = $RepoRoot
+            gameDir               = $GameFull
+            savedGamesDir         = $SavedGamesDir
+            serverPid             = $PID
+            serverStartUtcTicks   = $myStartTicks2079
+            gamePid               = $launchedPid
+            gameStartUtcTicks     = $launchedTicks
+            currentFixture        = $currentFixture2079
+            currentStagedSlot     = $currentStagedSlot2079
+            prestagedFixtures     = $prestagedFixtures2079
+            leaseDeadlineUtcTicks = $script:LiveRunDeadlineUtc.Ticks
+            idleTimeoutSec        = $IdleTimeoutSec
+            bootModStat           = $bootModStat2079
         }
-        Write-Output ("GITL_SCENARIO_PASS scenario={0}" -f $sc)
-    }
+        Write-CpWarmSessionRecord -BrokerRoot $BrokerRoot -SessionData $warmSessionData2079
+        Write-Host ("[WARM-SERVE] Ready (session={0}, fixture='{1}', slot='{2}', idleTTL={3}s)" -f $liveRunId, $currentFixture2079, $currentStagedSlot2079, $IdleTimeoutSec)
 
-    $logDiffsFound = @(Compare-LogSnapshots -BeforeSnap $beforeLogSnap -LogPaths $logPathsToWatch -ReportQueueDir $reportQueueDir)
-    if ($logDiffsFound.Count -gt 0) {
-        throw ("Log/crash diff detected {0} error(s): {1}" -f $logDiffsFound.Count, ($logDiffsFound -join ' | '))
-    }
+        $lastActivityUtc = [DateTime]::UtcNow
+        $batchNum = 0
+        $srcScen2079 = Join-Path $PSScriptRoot 'cet_dev_harness\scenarios.lua'
+        $liveExitCode = 0
+        while ($true) {
+            Invoke-MaybeManagedGameHeartbeat2079
+            if ([System.IO.File]::Exists($BrokerPaths.HumanPausePath)) {
+                $liveExitCode = 20
+                break
+            }
+            if ($null -ne $gameProc -and $gameProc.HasExited) {
+                $liveExitCode = 1
+                break
+            }
+            $nowUtc = [DateTime]::UtcNow
+            if ($nowUtc -ge $script:LiveRunDeadlineUtc) {
+                break
+            }
+            if ($IdleTimeoutSec -gt 0 -and ($nowUtc - $lastActivityUtc).TotalSeconds -ge $IdleTimeoutSec) {
+                break
+            }
 
-    $liveExitCode = 0
-    Write-Output ("GITL_LIVE_PASS scenarios={0}" -f ($ScenariosList -join ','))
-    exit 0
+            $req = Read-CpNextWarmRequest -BrokerRoot $BrokerRoot
+            if ($null -eq $req) {
+                Start-Sleep -Milliseconds 200
+                continue
+            }
+            $lastActivityUtc = [DateTime]::UtcNow
+            $reqId = [string]$req.reqId
+            $reqAction = [string]$req.action
+
+            if ($reqAction -eq 'stop') {
+                Write-CpWarmResponse -BrokerRoot $BrokerRoot -RequestId $reqId -ResponseObj @{ ok = $true; exitCode = 0; stopped = $true }
+                break
+            }
+
+            if ($reqAction -eq 'run') {
+                $batchNum++
+                $batchId = "{0}_warm_{1:D3}" -f ([DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')), $batchNum
+                $batchOutDir = Join-Path $resultsRoot2079 $batchId
+                [System.IO.Directory]::CreateDirectory($batchOutDir) | Out-Null
+                $sessionOutDirs2079.Add($batchOutDir) | Out-Null
+                $staleWarning = ''
+
+                try {
+                    if ([System.IO.File]::Exists($srcScen2079)) {
+                        $dstScen = Join-Path $CetModDir 'scenarios.lua'
+                        $tmpScen = "{0}.tmp.{1}.{2}" -f $dstScen, $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+                        [System.IO.File]::Copy($srcScen2079, $tmpScen, $true)
+                        if ([System.IO.File]::Exists($dstScen)) {
+                            [System.IO.File]::Replace($tmpScen, $dstScen, [NullString]::Value)
+                        } else {
+                            [System.IO.File]::Move($tmpScen, $dstScen)
+                        }
+                    }
+
+                    $curModStat = Get-CpWorktreeModStat -WorktreeRoot $RepoRoot -ModFolderName 'Edgerunners2079' -ArchivePrefix 'Edgerunners2079'
+                    if (Test-CpWorktreeModStatChanged -BootStat $bootModStat2079 -CurrentStat $curModStat) {
+                        $staleWarning = 'Worktree .reds/.yaml/.archive files changed since warm boot; run -StopWarm, deploy_to_gamedir.ps1, then start a fresh -WarmServe or cold run.'
+                    }
+
+                    $pl = $req.payload
+                    $reqScenarios = [string[]]@(if ($null -ne $pl -and $null -ne $pl.PSObject.Properties['scenarios']) { @($pl.scenarios) } else { @() })
+                    $reqFixture = if ($null -ne $pl -and $null -ne $pl.PSObject.Properties['saveFixture']) { [string]$pl.saveFixture } else { '' }
+                    $reqReload = if ($null -ne $pl -and $null -ne $pl.PSObject.Properties['reloadSave']) { [bool]$pl.reloadSave } else { $false }
+                    $reqAllowDest = if ($null -ne $pl -and $null -ne $pl.PSObject.Properties['allowDestructive']) { [bool]$pl.allowDestructive } else { $false }
+                    $reqTimeout = if ($null -ne $pl -and $null -ne $pl.PSObject.Properties['timeoutSec'] -and [int]$pl.timeoutSec -gt 0) { [int]$pl.timeoutSec } else { $TimeoutSec }
+
+                    Assert-DestructiveGate -RequestedScenarios $reqScenarios -AllowDestructiveFlag $reqAllowDest -HasStagedSaveFixture (-not [string]::IsNullOrWhiteSpace($currentStagedSlot2079))
+
+                    if (-not [string]::IsNullOrWhiteSpace($reqFixture)) {
+                        $reqFixKey = [System.IO.Path]::GetFileName($reqFixture.TrimEnd('\', '/'))
+                        if (-not $reqFixKey.Equals($currentFixture2079, [StringComparison]::OrdinalIgnoreCase)) {
+                            $matchedSlot = ''
+                            foreach ($pk in $prestagedFixtures2079.Keys) {
+                                if ($pk.Equals($reqFixKey, [StringComparison]::OrdinalIgnoreCase)) {
+                                    $matchedSlot = [string]$prestagedFixtures2079[$pk]
+                                    break
+                                }
+                            }
+                            if ([string]::IsNullOrWhiteSpace($matchedSlot)) {
+                                throw ("Fixture '$reqFixKey' was not pre-staged at -WarmServe boot (REDengine 2.51 caches save dirs at boot). Available: {0}." -f ($prestagedFixtures2079.Keys -join ', '))
+                            }
+                            $currentStagedSlot2079 = $matchedSlot
+                            $currentFixture2079 = $reqFixKey
+                            $warmSessionData2079['currentFixture'] = $currentFixture2079
+                            $warmSessionData2079['currentStagedSlot'] = $currentStagedSlot2079
+                            Write-CpWarmSessionRecord -BrokerRoot $BrokerRoot -SessionData $warmSessionData2079
+                            $swLoad = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'load_save'; saveName = $currentStagedSlot2079; timeoutSec = 120 } -RpcTimeoutSec 130 -GameProc $gameProc -RequireProcessAlive -AllowLoadingSkipPulse -CheckHumanPause
+                            if (-not [bool](Get-JsonProp $swLoad 'ok' $false)) { throw ("Warm fixture switch load_save failed: " + (Get-JsonProp $swLoad 'message' '')) }
+                        } elseif ($reqReload -and -not [string]::IsNullOrWhiteSpace($currentStagedSlot2079)) {
+                            $rlLoad = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'load_save'; saveName = $currentStagedSlot2079; timeoutSec = 120 } -RpcTimeoutSec 130 -GameProc $gameProc -RequireProcessAlive -AllowLoadingSkipPulse -CheckHumanPause
+                            if (-not [bool](Get-JsonProp $rlLoad 'ok' $false)) { throw ("Warm -ReloadSave failed: " + (Get-JsonProp $rlLoad 'message' '')) }
+                        }
+                    } elseif ($reqReload -and -not [string]::IsNullOrWhiteSpace($currentStagedSlot2079)) {
+                        $rlLoad = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'load_save'; saveName = $currentStagedSlot2079; timeoutSec = 120 } -RpcTimeoutSec 130 -GameProc $gameProc -RequireProcessAlive -AllowLoadingSkipPulse -CheckHumanPause
+                        if (-not [bool](Get-JsonProp $rlLoad 'ok' $false)) { throw ("Warm -ReloadSave failed: " + (Get-JsonProp $rlLoad 'message' '')) }
+                    }
+
+                    $bLogBefore = Get-LogSnapshot -LogPaths $logPathsToWatch -ReportQueueDir $reportQueueDir
+                    $bReports = New-Object System.Collections.ArrayList
+                    $bOk = $true
+                    $bErr = ''
+                    foreach ($sc in $reqScenarios) {
+                        $scRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'run_scenario'; scenario = $sc; timeoutSec = $reqTimeout } -RpcTimeoutSec ($reqTimeout + 15) -GameProc $gameProc -RequireProcessAlive -ScreenshotOutDir $batchOutDir -CheckHumanPause
+                        $scOk = [bool](Get-JsonProp $scRes 'ok' $false)
+                        $scMsg = [string](Get-JsonProp $scRes 'message' '')
+                        $scLogs = @(Get-JsonProp $scRes 'logs' @())
+                        $scData = Get-JsonProp $scRes 'data' $null
+                        [void]$bReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg; logs = $scLogs; data = $scData })
+                        if ($null -ne $scData) {
+                            $fd = Get-JsonProp $scData 'fitmentDump' $null
+                            if ($null -ne $fd) {
+                                Write-JsonAtomicHost -DstPath (Join-Path $batchOutDir 'fitment_dump.json') -Obj $fd
+                            }
+                            $apiChk = Get-JsonProp $scData 'apiCheck' $null
+                            if ($null -ne $apiChk) {
+                                Write-JsonAtomicHost -DstPath (Join-Path $batchOutDir 'fitment_xform_api_check.json') -Obj $apiChk
+                            }
+                        }
+                        if (-not $scOk) {
+                            $bOk = $false
+                            $bErr = "Scenario '$sc' failed: $scMsg"
+                            break
+                        }
+                    }
+                    $bLogDiffs = @(Compare-LogSnapshots -BeforeSnap $bLogBefore -LogPaths $logPathsToWatch -ReportQueueDir $reportQueueDir)
+                    if ($bLogDiffs.Count -gt 0) {
+                        $bOk = $false
+                        if ([string]::IsNullOrWhiteSpace($bErr)) { $bErr = "Log/crash diff detected $($bLogDiffs.Count) error(s)" }
+                    }
+                    $bShots = @(Get-ChildItem -LiteralPath $batchOutDir -Filter '*.png' -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })
+                    $bReportPath = Join-Path $batchOutDir 'report.json'
+                    Write-JsonAtomicHost -DstPath $bReportPath -Obj ([ordered]@{
+                        runId              = $batchId
+                        mode               = 'warm'
+                        fixture            = $currentFixture2079
+                        stagedSlot         = $currentStagedSlot2079
+                        staleBinaryWarning = $staleWarning
+                        finishedUtc        = [DateTime]::UtcNow.ToString('o')
+                        exitCode           = if ($bOk) { 0 } else { 1 }
+                        error              = $bErr
+                        scenarios          = @($reqScenarios)
+                        results            = @($bReports)
+                        screenshots        = $bShots
+                        logDiffs           = @($bLogDiffs)
+                    })
+                    Write-CpWarmResponse -BrokerRoot $BrokerRoot -RequestId $reqId -ResponseObj @{
+                        ok                 = $bOk
+                        exitCode           = if ($bOk) { 0 } else { 1 }
+                        mode               = 'warm'
+                        reportPath         = $bReportPath
+                        staleBinaryWarning = $staleWarning
+                        error              = $bErr
+                    }
+                } catch {
+                    $bErrEx = $_.Exception.Message
+                    if ($bErrEx -match 'HUMAN_PAUSE_TRIGGERED') {
+                        try { $null = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'cancel' } -RpcTimeoutSec 5 -GameProc $gameProc } catch {}
+                        Write-CpWarmResponse -BrokerRoot $BrokerRoot -RequestId $reqId -ResponseObj @{ ok = $false; exitCode = 20; mode = 'warm'; error = 'Blocked by HUMAN_PAUSE' }
+                        $liveExitCode = 20
+                        break
+                    }
+                    Write-CpWarmResponse -BrokerRoot $BrokerRoot -RequestId $reqId -ResponseObj @{ ok = $false; exitCode = 1; mode = 'warm'; error = $bErrEx; staleBinaryWarning = $staleWarning }
+                    if ($null -ne $gameProc -and $gameProc.HasExited) { $liveExitCode = 1; break }
+                    try { $null = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'cancel' } -RpcTimeoutSec 5 -GameProc $gameProc } catch {}
+                }
+            }
+        }
+    } else {
+        foreach ($sc in $ScenariosList) {
+            $scRes = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'run_scenario'; scenario = $sc; timeoutSec = $TimeoutSec } -RpcTimeoutSec ($TimeoutSec + 15) -GameProc $gameProc -RequireProcessAlive -ScreenshotOutDir $ssOutDir
+            $scOk = [bool](Get-JsonProp $scRes 'ok' $false)
+            $scMsg = [string](Get-JsonProp $scRes 'message' '')
+            $scLogs = @(Get-JsonProp $scRes 'logs' @())
+            $scData = Get-JsonProp $scRes 'data' $null
+            [void]$scenarioReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg; logs = $scLogs; data = $scData })
+            if ($null -ne $scData) {
+                $fd = Get-JsonProp $scData 'fitmentDump' $null
+                if ($null -ne $fd) {
+                    Write-JsonAtomicHost -DstPath (Join-Path $ssOutDir 'fitment_dump.json') -Obj $fd
+                }
+                $apiChk = Get-JsonProp $scData 'apiCheck' $null
+                if ($null -ne $apiChk) {
+                    Write-JsonAtomicHost -DstPath (Join-Path $ssOutDir 'fitment_xform_api_check.json') -Obj $apiChk
+                }
+            }
+            if (-not $scOk) {
+                throw ("Scenario '$sc' failed: " + $scMsg)
+            }
+            Write-Output ("GITL_SCENARIO_PASS scenario={0}" -f $sc)
+        }
+
+        $logDiffsFound = @(Compare-LogSnapshots -BeforeSnap $beforeLogSnap -LogPaths $logPathsToWatch -ReportQueueDir $reportQueueDir)
+        $logDiffComputed = $true
+        if ($logDiffsFound.Count -gt 0) {
+            throw ("Log/crash diff detected {0} error(s): {1}" -f $logDiffsFound.Count, ($logDiffsFound -join ' | '))
+        }
+
+        $liveExitCode = 0
+        Write-Output ("GITL_LIVE_PASS scenarios={0}" -f ($ScenariosList -join ','))
+    }
 } catch {
     $liveErrorMsg = $_.Exception.Message
-    throw
+    if ($liveErrorMsg -notmatch 'HUMAN_PAUSE_TRIGGERED') {
+        throw
+    }
 } finally {
-    if ($ExitAfterRun -and $null -ne $gameProc -and -not $gameProc.HasExited) {
+    if ($WarmServe) {
+        Remove-CpWarmSessionRecord -BrokerRoot $BrokerRoot
+        Clear-CpWarmIpcDir -BrokerRoot $BrokerRoot
+    }
+    if (($ExitAfterRun -or $WarmServe) -and $null -ne $gameProc -and -not $gameProc.HasExited) {
         try { $null = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'exit_game' } -RpcTimeoutSec 10 -GameProc $gameProc } catch {}
         if (-not $gameProc.WaitForExit(15000)) {
             try { $null = Stop-ManagedGameProcess -Proc $gameProc } catch {}
         }
     }
+    if (-not $logDiffComputed) {
+        try { $logDiffsFound = @(Compare-LogSnapshots -BeforeSnap $beforeLogSnap -LogPaths $logPathsToWatch -ReportQueueDir $reportQueueDir) } catch {}
+    }
     $alive = ($null -ne $gameProc -and -not $gameProc.HasExited) -or (@(Get-Process -Name 'Cyberpunk2077' -ErrorAction SilentlyContinue).Count -gt 0)
     if (-not $alive -and $launchedPid -gt 0 -and $launchedTicks -gt 0) {
-        if (Test-ManagedGameOwnership -TargetPid $launchedPid -TargetStartUtcTicks $launchedTicks -ManagedJsonPath $ManagedGamePath) {
-            try { [System.IO.File]::Delete($ManagedGamePath) } catch {}
-        }
+        # Write last_managed_exit.json BEFORE deleting managed_game.json (race-free attribution)
         $nowExitTicks = [DateTime]::UtcNow.Ticks
         try {
             Write-LastManagedExitRecord -RecordPath $LastManagedExitPath -GamePid $launchedPid -StartFileTimeTicks $launchedTicks -CurrentRunId $liveRunId -ExitUtcTicks $nowExitTicks -SavesSettledUtcTicks $nowExitTicks
         } catch {}
+        if (Test-ManagedGameOwnership -TargetPid $launchedPid -TargetStartUtcTicks $launchedTicks -ManagedJsonPath $ManagedGamePath) {
+            try { [System.IO.File]::Delete($ManagedGamePath) } catch {}
+        }
     }
     $activeZip = ''
     if ($null -ne $stagedJournal) {
@@ -1243,11 +1630,19 @@ try {
     }
     if (-not $alive) {
         try { $null = Invoke-PruneSaveBackups -ProtectedZipPath $activeZip -KeepLatest 8 } catch {}
+        if ($LaunchGame -or $ExitAfterRun -or $WarmServe) {
+            foreach ($dumpCand in @(Get-ChildItem -LiteralPath $CetModDir -Filter 'gitl_fitment_*.json' -File -ErrorAction SilentlyContinue)) {
+                try { Copy-Item -LiteralPath $dumpCand.FullName -Destination (Join-Path $ssOutDir $dumpCand.Name) -Force } catch {}
+            }
+            try { $null = Remove-CpAllDevCetHarnesses -GameDir $GameFull -ArchiveLogsToDir $ssOutDir -BrokerRoot $BrokerRoot -IgnoreServerPid $PID } catch {}
+        }
     }
     try {
         $shots = @(Get-ChildItem -LiteralPath $ssOutDir -Filter '*.png' -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })
+        $reportMode2079 = if ($WarmServe) { 'warm' } elseif ($LaunchGame) { 'LaunchGame' } else { 'Attach' }
         $reportObj = [ordered]@{
             runId       = $liveRunId
+            mode        = $reportMode2079
             startedUtc  = $liveStartedUtc
             finishedUtc = [DateTime]::UtcNow.ToString('o')
             exitCode    = $liveExitCode
@@ -1259,4 +1654,8 @@ try {
         }
         Write-JsonAtomicHost -DstPath (Join-Path $ssOutDir 'report.json') -Obj $reportObj
     } catch {}
+    try {
+        $null = Invoke-CpPruneTestResults -ResultsRoot $resultsRoot2079 -KeepLatestRuns 10 -ProtectDirs @($sessionOutDirs2079.ToArray())
+    } catch {}
 }
+exit $liveExitCode

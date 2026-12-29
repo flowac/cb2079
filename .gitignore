@@ -4,6 +4,7 @@ tools/WolvenKit.Console/
 tools/refs/
 tools/test_saves/
 tools/test_results/
+tools/.fitment_cache/
 tools/cet_dev_harness/gitl_*.json
 tools/cet_dev_harness/live_debug.txt
 assets/car_mods/_tmp/

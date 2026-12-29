@@ -60,19 +60,29 @@ def add_polygon_plate(bm, pts_xy, z0, z1, mat_idx=0):
     f_top.material_index = mat_idx
 
 
+def _apply_panel_crown(bm, curv_x=0.045, curv_y=0.065, max_drop=0.0065):
+    """Apply subtle convex panel-conforming backing curvature (-Z droop at outer edges) so decals hug hoods/roofs/doors."""
+    for v in bm.verts:
+        drop = min(max_drop, curv_x * (v.co.x * v.co.x) + curv_y * (v.co.y * v.co.y))
+        v.co.z -= drop
+
+
 def build_decal_01_stripes():
-    """1 = RACING STRIPES: Dual parallel racing stripes + crisp pinstripe borders."""
+    """1 = RACING STRIPES: Dual parallel racing stripes + crisp pinstripe borders with subtle panel-conforming arch."""
     bm = bmesh.new()
     h_base = 0.0022
     h_pin = 0.0026
-    length = 0.88
-    # Two main white stripes (center gap 0.05m, each 0.14m wide)
+    length = 0.30
+    n_seg = 10
+    seg_l = length / n_seg
+    # Subdivide along Y so subtle panel-conforming curvature bends smoothly across hoods/roofs/doors
     for sx in (-1.0, 1.0):
-        add_box(bm, center=(sx * 0.105, 0.0, h_base * 0.5), size=(0.145, length, h_base), mat_idx=0, bevel=0.0008, bevel_segs=1)
-        # Outer crimson pinstripe
-        add_box(bm, center=(sx * 0.205, 0.0, h_pin * 0.5), size=(0.022, length, h_pin), mat_idx=1, bevel=0.0006, bevel_segs=1)
-        # Forward chevron accent notch at +Y end
-        add_box(bm, center=(sx * 0.105, length * 0.42, h_pin * 0.5 + 0.0004), size=(0.140, 0.036, 0.0012), mat_idx=1, bevel=0.0004, bevel_segs=1)
+        for k in range(n_seg):
+            yc = -0.5 * length + (k + 0.5) * seg_l
+            add_box(bm, center=(sx * 0.068, yc, h_base * 0.5), size=(0.088, seg_l + 0.0005, h_base), mat_idx=0, bevel=0.0004, bevel_segs=1)
+            add_box(bm, center=(sx * 0.130, yc, h_pin * 0.5), size=(0.014, seg_l + 0.0005, h_pin), mat_idx=1, bevel=0.0003, bevel_segs=1)
+        add_box(bm, center=(sx * 0.068, length * 0.42, h_pin * 0.5 + 0.0004), size=(0.086, 0.022, 0.0012), mat_idx=1, bevel=0.0004, bevel_segs=1)
+    _apply_panel_crown(bm, curv_x=0.045, curv_y=0.075, max_drop=0.0065)
     mats = [
         make_pbr_mat("decal_primary_white", (0.94, 0.95, 0.97), metallic=0.08, roughness=0.22),
         make_pbr_mat("decal_accent_crimson", (0.86, 0.05, 0.08), metallic=0.18, roughness=0.20),
@@ -85,9 +95,9 @@ def build_decal_02_number79():
     bm = bmesh.new()
     h_plate = 0.0018
     h_ink = 0.0030
-    w, l = 0.44, 0.44
+    w, l = 0.28, 0.28
     # Octagonal chamfered white backing plate
-    ch = 0.055
+    ch = 0.036
     hw, hl = w * 0.5, l * 0.5
     plate_pts = [
         (-hw + ch, -hl), (hw - ch, -hl),
@@ -97,36 +107,31 @@ def build_decal_02_number79():
     ]
     add_polygon_plate(bm, plate_pts, 0.0, h_plate, mat_idx=0)
     # Top and bottom amber motorsport bars
-    add_box(bm, center=(0.0, hl - 0.028, h_plate + 0.0005), size=(w - 2.0 * ch, 0.022, 0.0012), mat_idx=2, bevel=0.0004, bevel_segs=1)
-    add_box(bm, center=(0.0, -hl + 0.028, h_plate + 0.0005), size=(w - 2.0 * ch, 0.022, 0.0012), mat_idx=2, bevel=0.0004, bevel_segs=1)
+    add_box(bm, center=(0.0, hl - 0.018, h_plate + 0.0005), size=(w - 2.0 * ch, 0.015, 0.0012), mat_idx=2, bevel=0.0004, bevel_segs=1)
+    add_box(bm, center=(0.0, -hl + 0.018, h_plate + 0.0005), size=(w - 2.0 * ch, 0.015, 0.0012), mat_idx=2, bevel=0.0004, bevel_segs=1)
 
     # Bold numeral "7" on left (non-overlapping polygons so zero coplanar Z-fighting!)
-    # Single clean L-shaped 7 polygon
     seven_pts = [
-        (-0.162,  0.116),
-        (-0.024,  0.116),
-        (-0.024,  0.082),
-        (-0.092, -0.116),
-        (-0.132, -0.116),
-        (-0.068,  0.080),
-        (-0.162,  0.080),
+        (-0.102,  0.074),
+        (-0.015,  0.074),
+        (-0.015,  0.052),
+        (-0.059, -0.074),
+        (-0.084, -0.074),
+        (-0.043,  0.050),
+        (-0.102,  0.050),
     ]
     add_polygon_plate(bm, seven_pts, h_plate, h_ink, mat_idx=1)
 
     # Bold numeral "9" on right (non-overlapping exact abutting rectangles: zero coplanar overlap!)
     zc = h_plate + (h_ink - h_plate) * 0.5
     hz = h_ink - h_plate
-    # Right full-height vertical stem: x in [0.122, 0.158], y in [-0.116, 0.116]
-    add_box(bm, center=(0.140, 0.000, zc), size=(0.036, 0.232, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
-    # Top bar: x in [0.024, 0.122], y in [0.082, 0.116]
-    add_box(bm, center=(0.073, 0.099, zc), size=(0.098, 0.034, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
-    # Mid bar: x in [0.024, 0.122], y in [-0.010, 0.022]
-    add_box(bm, center=(0.073, 0.006, zc), size=(0.098, 0.032, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
-    # Bottom bar: x in [0.024, 0.122], y in [-0.116, -0.082]
-    add_box(bm, center=(0.073, -0.099, zc), size=(0.098, 0.034, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
-    # Upper-left vertical bar (strictly between mid bar top 0.022 and top bar bottom 0.082): x in [0.024, 0.058]
-    add_box(bm, center=(0.041, 0.052, zc), size=(0.034, 0.060, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
+    add_box(bm, center=(0.088, 0.000, zc), size=(0.023, 0.148, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
+    add_box(bm, center=(0.046, 0.062, zc), size=(0.062, 0.022, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
+    add_box(bm, center=(0.046, 0.003, zc), size=(0.062, 0.021, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
+    add_box(bm, center=(0.046, -0.062, zc), size=(0.062, 0.022, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
+    add_box(bm, center=(0.025, 0.033, zc), size=(0.021, 0.038, hz), mat_idx=1, bevel=0.0003, bevel_segs=1)
 
+    _apply_panel_crown(bm, curv_x=0.045, curv_y=0.065, max_drop=0.0060)
     mats = [
         make_pbr_mat("decal_plate_white", (0.94, 0.94, 0.92), metallic=0.05, roughness=0.28),
         make_pbr_mat("decal_ink_black", (0.025, 0.028, 0.035), metallic=0.10, roughness=0.32),
@@ -138,28 +143,27 @@ def build_decal_02_number79():
 def build_decal_03_cyber_emblem():
     """3 = CYBER EMBLEM: Hexagonal carbon crest + titanium chevrons + emissive cyan rim."""
     bm = bmesh.new()
-    # Outer cyan emissive hex rim (radius 0.22m)
-    r_out = 0.22
-    r_mid = 0.195
+    # Outer cyan emissive hex rim (radius 0.14m)
+    r_out = 0.14
+    r_mid = 0.122
     hex_out = [(r_out * math.cos(math.radians(60 * k + 30)), r_out * math.sin(math.radians(60 * k + 30))) for k in range(6)]
     hex_mid = [(r_mid * math.cos(math.radians(60 * k + 30)), r_mid * math.sin(math.radians(60 * k + 30))) for k in range(6)]
     add_polygon_plate(bm, hex_out, 0.0, 0.0020, mat_idx=2)
     add_polygon_plate(bm, hex_mid, 0.0004, 0.0028, mat_idx=0)
 
-    # Inner brushed titanium dual cyber-chevrons (clean single-polygon V-chevrons, zero apex overlap)
-    for dy in (-0.052, 0.052):
+    for dy in (-0.032, 0.032):
         chev_pts = [
-            (-0.105, dy - 0.032),
-            ( 0.000, dy + 0.024),
-            ( 0.105, dy - 0.032),
-            ( 0.092, dy - 0.054),
-            ( 0.000, dy - 0.004),
-            (-0.092, dy - 0.054),
+            (-0.068, dy - 0.020),
+            ( 0.000, dy + 0.015),
+            ( 0.068, dy - 0.020),
+            ( 0.058, dy - 0.035),
+            ( 0.000, dy - 0.003),
+            (-0.058, dy - 0.035),
         ]
         add_polygon_plate(bm, chev_pts, 0.0028, 0.0040, mat_idx=1)
-    # Center glowing core diamond
-    add_box(bm, center=(0.0, 0.0, 0.0036), size=(0.042, 0.042, 0.0014), mat_idx=2, rot_euler=(0.0, 0.0, math.radians(45.0)), bevel=0.0004, bevel_segs=1)
+    add_box(bm, center=(0.0, 0.0, 0.0036), size=(0.028, 0.028, 0.0014), mat_idx=2, rot_euler=(0.0, 0.0, math.radians(45.0)), bevel=0.0004, bevel_segs=1)
 
+    _apply_panel_crown(bm, curv_x=0.045, curv_y=0.065, max_drop=0.0060)
     mats = [
         make_pbr_mat("decal_carbon", (0.030, 0.034, 0.042), metallic=0.16, roughness=0.38),
         make_pbr_mat("decal_titanium", (0.64, 0.68, 0.74), metallic=0.92, roughness=0.22),
@@ -174,11 +178,11 @@ def build_decal_04_drift_slash():
     # 3 swept tapered slash blades + 2 cyan speed-echo accents
     slash_specs = [
         # (cx, cy, length, width, angle_deg, mat_idx, h)
-        (-0.15,  0.04, 0.44, 0.056, -24.0, 0, 0.0026),
-        ( 0.00,  0.00, 0.52, 0.068, -24.0, 0, 0.0028),
-        ( 0.15, -0.04, 0.44, 0.056, -24.0, 0, 0.0026),
-        (-0.075, 0.02, 0.36, 0.022, -24.0, 1, 0.0030),
-        ( 0.075,-0.02, 0.36, 0.022, -24.0, 1, 0.0030),
+        (-0.085,  0.024, 0.23, 0.036, -24.0, 0, 0.0026),
+        ( 0.000,  0.000, 0.28, 0.042, -24.0, 0, 0.0028),
+        ( 0.085, -0.024, 0.23, 0.036, -24.0, 0, 0.0026),
+        (-0.042,  0.012, 0.20, 0.015, -24.0, 1, 0.0030),
+        ( 0.042, -0.012, 0.20, 0.015, -24.0, 1, 0.0030),
     ]
     for cx, cy, l, w, ang_deg, m_idx, h in slash_specs:
         ang = math.radians(ang_deg)
@@ -195,6 +199,7 @@ def build_decal_04_drift_slash():
         pts = [(cx + x * ca - y * sa, cy + x * sa + y * ca) for (x, y) in raw]
         add_polygon_plate(bm, pts, 0.0, h, mat_idx=m_idx)
 
+    _apply_panel_crown(bm, curv_x=0.016, curv_y=0.018, max_drop=0.0040)
     mats = [
         make_pbr_mat("decal_accent_magenta", (0.96, 0.08, 0.68), metallic=0.14, roughness=0.18, emission=(0.96, 0.08, 0.68), emission_strength=2.6),
         make_pbr_mat("decal_accent_cyan", (0.04, 0.88, 0.98), metallic=0.14, roughness=0.18, emission=(0.04, 0.88, 0.98), emission_strength=2.8),
@@ -224,7 +229,7 @@ def run_large_wheel_clearance_audit(donors_glb, cr2w_dir, glb_dir):
             "arch_clear_r": 0.380,
             "arch_outer_x": 0.855,
             "hub_x": 0.615,
-            "pos_x_m": 6291.0 / 131072.0,
+            "pos_x_m": 11796.0 / 131072.0,
         },
         {
             "key": "galena",
@@ -235,18 +240,18 @@ def run_large_wheel_clearance_audit(donors_glb, cr2w_dir, glb_dir):
             "arch_clear_r": 0.510,
             "arch_outer_x": 0.990,
             "hub_x": 0.775,
-            "pos_x_m": -6816.0 / 131072.0,
+            "pos_x_m": -6554.0 / 131072.0,
         },
         {
             "key": "hella",
-            "rig_json": "v_standard2_archer_hella__basic_01.rig.json",
+            "rig_json": "v_standard2_archer_hella_01__basic_01.rig.json",
             "flare_glb": "cb2079_hella_aero_03_widebody_muscle.glb",
             "base_scale": (0.94, 1.04, 1.04),
             "r_phys": 0.371,
             "arch_clear_r": 0.540,
             "arch_outer_x": 1.080,
             "hub_x": 0.855,
-            "pos_x_m": -1966.0 / 131072.0,
+            "pos_x_m": 0.0,
         },
         {
             "key": "hozuki",
@@ -257,7 +262,7 @@ def run_large_wheel_clearance_audit(donors_glb, cr2w_dir, glb_dir):
             "arch_clear_r": 0.525,
             "arch_outer_x": 1.025,
             "hub_x": 0.805,
-            "pos_x_m": 7209.0 / 131072.0,
+            "pos_x_m": 13827.0 / 131072.0,
         },
     ]
 
@@ -358,25 +363,28 @@ def main():
     for obj in decal_objs:
         export_glb_object(obj, glb_dir)
 
-    # Arrange 4 decals cleanly for 2x2 QA studio render (each isolated in its own quadrant view)
-    offsets = [
-        Vector((-2.0,  0.0, 0.0)),
-        Vector(( 2.0,  0.0, 0.0)),
-        Vector((-2.0, -3.0, 0.0)),
-        Vector(( 2.0, -3.0, 0.0)),
-    ]
-    for obj, off in zip(decal_objs, offsets):
-        obj.location = off
-    bpy.context.view_layer.update()
+    if os.environ.get("CB2079_SKIP_RENDER") != "1":
+        # Arrange 4 decals cleanly for 2x2 QA studio render (each isolated in its own quadrant view)
+        offsets = [
+            Vector((-2.0,  0.0, 0.0)),
+            Vector(( 2.0,  0.0, 0.0)),
+            Vector((-2.0, -3.0, 0.0)),
+            Vector(( 2.0, -3.0, 0.0)),
+        ]
+        for obj, off in zip(decal_objs, offsets):
+            obj.location = off
+        bpy.context.view_layer.update()
 
-    views = [
-        ((-2.0, -0.55, 1.05), (-2.0,  0.0, 0.0), 42.0, None),
-        (( 2.0, -0.45, 0.85), ( 2.0,  0.0, 0.0), 48.0, None),
-        ((-2.0, -3.45, 0.85), (-2.0, -3.0, 0.0), 48.0, None),
-        (( 2.0, -3.55, 0.95), ( 2.0, -3.0, 0.0), 44.0, None),
-    ]
-    out_png = os.path.join(samples_dir, "decals_pack_render.png")
-    render_2x2_grid(views, out_png, ground_z=-0.002, res_x=800, res_y=450, samples=24)
+        views = [
+            ((-2.0, -0.55, 1.05), (-2.0,  0.0, 0.0), 42.0, None),
+            (( 2.0, -0.45, 0.85), ( 2.0,  0.0, 0.0), 48.0, None),
+            ((-2.0, -3.45, 0.85), (-2.0, -3.0, 0.0), 48.0, None),
+            (( 2.0, -3.55, 0.95), ( 2.0, -3.0, 0.0), 44.0, None),
+        ]
+        out_png = os.path.join(samples_dir, "decals_pack_render.png")
+        render_2x2_grid(views, out_png, ground_z=-0.002, res_x=800, res_y=450, samples=24)
+    else:
+        print("[SKIP_RENDER] CB2079_SKIP_RENDER=1 set; skipping decals_pack_render.png.")
 
     # Run 1.10x Large-Wheel clearance audit
     run_large_wheel_clearance_audit(donors_glb, cr2w_dir, glb_dir)

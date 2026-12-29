@@ -40,6 +40,10 @@ The harness deploys only `init.lua` and `scenarios.lua` into `<GameDir>\bin\x64\
 | `beater_tuning_garage_ui` | Yes | `OpenPitStopHub(207901)`, `ExecuteCommandById` shared command bus, clean hub close |
 | `loss_submersion_busted_loaner` | Yes | All 5 NCPD precinct coordinates, trophy re-buy lockout, slot-kind mapping (`Loaner`/`Beater`/`Trophy`) |
 | `blacklist_progression_pinkslip` | Yes | All 10 Blacklist bosses (`#10 Rozar` -> `#1 Yorinobu`) in `bio/` order, trophy slot mapping, `#5 Kiwi` heat-spike flag |
+| `probe_fitment_xform_api_check` | Yes | Tier 3 CET 1.39 transform/slot/ground-raycast API feasibility probe on 1 settled car (0 screenshots) |
+| `probe_fitment_transform_dump` | Yes | Tier 3 warm numeric transform dump across 8 representative chassis (wheel hubs, resting ride height, custom parts, 0 screenshots) -> `fitment_dump.json` |
+
+> **Numeric-First QA Policy**: See [TEST_MATRIX.md](./TEST_MATRIX.md) for the 4-tier verification pyramid (Tier 1 headless BVH, Tier 2 diff-only contact sheets, Tier 3 warm numeric transform dump, Tier 4 live screenshots reserved for shader/lighting/human sign-off).
 
 ## 5. Offline Verification Commands
 

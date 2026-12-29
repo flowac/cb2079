@@ -9,11 +9,72 @@ for Cyberpunk 2079 (Patch 2.51) custom vehicle visual mods.
 import json
 import math
 import os
+import struct
 import tempfile
 import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 from mathutils.bvhtree import BVHTree
+
+
+def collect_gltf_real_meshes(objs):
+    """
+    Filter out Blender glTF importer armature bone-shape placeholder meshes (e.g. 42-vert
+    'Icosphere' objects placed in 'glTF_not_exported' collection or referenced by pose_bone.custom_shape).
+    """
+    custom_shapes = set()
+    for o in objs:
+        if o.type == "ARMATURE" and o.pose is not None:
+            for pb in o.pose.bones:
+                if pb.custom_shape is not None:
+                    custom_shapes.add(pb.custom_shape)
+    out = []
+    for o in objs:
+        if o.type != "MESH" or o.data is None:
+            continue
+        if o in custom_shapes:
+            continue
+        if o.name.startswith("Icosphere") or (o.data.name and o.data.name.startswith("Icosphere")):
+            continue
+        if any(c.name == "glTF_not_exported" for c in o.users_collection):
+            continue
+        out.append(o)
+    return out
+
+
+def assert_gltf_vertex_budget(glb_path, max_verts=58000):
+    """
+    Read the actual exported binary .glb JSON chunk and assert that EVERY primitive
+    POSITION accessor vertex count (true post-UV/sharp-normal/tangent-split count)
+    is strictly < max_verts (default 58,000 < REDengine/WolvenKit 65,535 uint16 cap).
+    """
+    assert os.path.exists(glb_path), f"GLB missing for vertex budget check: {glb_path}"
+    with open(glb_path, "rb") as fh:
+        header = fh.read(12)
+        assert len(header) == 12 and header[:4] == b"glTF", f"Invalid GLB header: {glb_path}"
+        chunk_len, chunk_type = struct.unpack("<II", fh.read(8))
+        assert chunk_type == 0x4E4F534A, f"First GLB chunk is not JSON: {glb_path}"
+        gltf = json.loads(fh.read(chunk_len).decode("utf-8"))
+
+    accessors = gltf.get("accessors", [])
+    meshes = gltf.get("meshes", [])
+    worst = 0
+    worst_name = ""
+    for m_idx, mesh in enumerate(meshes):
+        m_name = mesh.get("name", f"mesh_{m_idx}")
+        for p_idx, prim in enumerate(mesh.get("primitives", [])):
+            pos_acc_idx = prim.get("attributes", {}).get("POSITION")
+            if pos_acc_idx is not None and 0 <= pos_acc_idx < len(accessors):
+                vcnt = int(accessors[pos_acc_idx].get("count", 0))
+                if vcnt > worst:
+                    worst = vcnt
+                    worst_name = f"{m_name}[prim {p_idx}]"
+                assert vcnt < max_verts, (
+                    f"REDengine 16-bit vertex budget EXCEEDED in {os.path.basename(glb_path)} "
+                    f"({m_name}[prim {p_idx}]): {vcnt} verts >= {max_verts}!"
+                )
+    print(f"  [GLTF VERT BUDGET PASS] {os.path.basename(glb_path)}: max_submesh_verts={worst} ({worst_name}) < {max_verts}")
+    return worst
 
 
 def get_paths():
@@ -520,6 +581,7 @@ def export_glb_object(obj, glb_dir):
         me_del = so.data
         bpy.data.objects.remove(so, do_unlink=True)
         bpy.data.meshes.remove(me_del)
+    assert_gltf_vertex_budget(out_p, max_verts=58000)
     print(f"[EXPORT] {obj.name}: verts={len(obj.data.vertices)} submeshes={n_mats} size={os.path.getsize(out_p):,} B")
     return out_p
 

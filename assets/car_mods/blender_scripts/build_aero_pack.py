@@ -145,91 +145,94 @@ def add_rod(bm, p0, p1, radius, mat_idx=1, segments=10):
 # ---------------------------------------------------------------------------
 
 def build_splitter_1(mats):
-    """1 = Street Carbon Lip: sleek contoured OEM+ chin lip with subtle side winglets."""
+    """1 = Street Carbon Lip: sleek contoured OEM+ chin lip harmonized to X=+-0.900 endplates & y_tip=+0.19."""
     bm = bmesh.new()
     pts = [
-        (-0.88, -0.14), (0.88, -0.14),
-        (0.90, 0.04), (0.76, 0.16), (0.42, 0.19),
-        (-0.42, 0.19), (-0.76, 0.16), (-0.90, 0.04),
+        (-0.896, -0.14), (0.896, -0.14),
+        (0.896, 0.05), (0.76, 0.14), (0.42, 0.19),
+        (-0.42, 0.19), (-0.76, 0.14), (-0.896, 0.05),
     ]
     add_extruded_plate_z(bm, -0.012, 0.024, pts, mat_idx=0)
+    # Harmonized upper mounting flange tucked into bumper chin (Y in [-0.04, +0.03], Z in [0, 0.020])
+    add_box(bm, (0.0, -0.005, 0.010), (1.56, 0.07, 0.020), mat_idx=0, bevel=0.003, bevel_segs=2)
     # Center sculpted lip ridge
-    add_box(bm, (0.0, 0.11, 0.008), (1.10, 0.09, 0.016), mat_idx=0, bevel=0.004, bevel_segs=2)
-    # Subtle side winglets
+    add_box(bm, (0.0, 0.11, 0.006), (1.10, 0.08, 0.012), mat_idx=0, bevel=0.003, bevel_segs=2)
+    # Harmonized side winglets (inner face X = +-0.900, Y covers [-0.12, +0.08])
     for sx in (-1.0, 1.0):
-        ep = [(-0.12, -0.02), (0.08, -0.02), (0.04, 0.055), (-0.10, 0.035)]
-        add_extruded_plate_x(bm, sx * 0.895, 0.014, ep, mat_idx=0)
-        add_box(bm, (sx * 0.45, 0.15, 0.012), (0.08, 0.022, 0.010), mat_idx=1, bevel=0.002, bevel_segs=1)
+        ep = [(-0.12, -0.024), (0.08, -0.024), (0.04, 0.060), (-0.11, 0.040)]
+        add_extruded_plate_x(bm, sx * 0.908, 0.016, ep, mat_idx=0)
+        add_box(bm, (sx * 0.45, 0.14, 0.008), (0.08, 0.022, 0.008), mat_idx=1, bevel=0.002, bevel_segs=1)
     return finalize_mesh_object("cb2079_splitter_1", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_splitter_2(mats):
-    """2 = Time-Attack + Struts: deep forward blade, tall endplates, twin titanium turnbuckle rods."""
+    """2 = Time-Attack + Struts: deep forward blade harmonized to X=+-0.900 endplates & y_tip=+0.31."""
     bm = bmesh.new()
     pts = [
-        (-0.90, -0.18), (0.90, -0.18),
-        (0.92, 0.12), (0.78, 0.28), (0.45, 0.31),
-        (-0.45, 0.31), (-0.78, 0.28), (-0.92, 0.12),
+        (-0.896, -0.18), (0.896, -0.18),
+        (0.896, 0.17), (0.76, 0.26), (0.42, 0.31),
+        (-0.42, 0.31), (-0.76, 0.26), (-0.896, 0.17),
     ]
-    add_extruded_plate_z(bm, -0.014, 0.026, pts, mat_idx=0)
-    # Upper mounting flange tucked into bumper chin
-    add_box(bm, (0.0, -0.02, 0.012), (1.56, 0.14, 0.022), mat_idx=0, bevel=0.004, bevel_segs=2)
-    # Tall side endplates + titanium tie-rod struts
+    add_extruded_plate_z(bm, -0.012, 0.024, pts, mat_idx=0)
+    # Harmonized upper mounting flange tucked into bumper chin (Y in [-0.06, +0.03], Z in [0, 0.020])
+    add_box(bm, (0.0, -0.015, 0.010), (1.56, 0.09, 0.020), mat_idx=0, bevel=0.004, bevel_segs=2)
+    # Tall side endplates (inner face X = +-0.900) + titanium tie-rod struts
     for sx in (-1.0, 1.0):
-        ep = [(-0.16, -0.025), (0.14, -0.025), (0.08, 0.105), (-0.14, 0.070)]
-        add_extruded_plate_x(bm, sx * 0.915, 0.016, ep, mat_idx=0)
-        # Titanium support rod from splitter nose up to bumper grille
+        ep = [(-0.16, -0.024), (0.16, -0.024), (0.10, 0.105), (-0.14, 0.070)]
+        add_extruded_plate_x(bm, sx * 0.908, 0.016, ep, mat_idx=0)
         add_rod(bm, (sx * 0.42, 0.25, 0.002), (sx * 0.38, 0.02, 0.23), 0.0085, mat_idx=1)
-        # Clevis brackets top and bottom
         add_box(bm, (sx * 0.42, 0.25, 0.010), (0.028, 0.032, 0.018), mat_idx=1, bevel=0.002, bevel_segs=1)
         add_box(bm, (sx * 0.38, 0.02, 0.23), (0.028, 0.026, 0.024), mat_idx=1, bevel=0.002, bevel_segs=1)
     return finalize_mesh_object("cb2079_splitter_2", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_splitter_3(mats):
-    """3 = Cyber Canard Chin: twin-plane angular splitter with stacked corner dive-plane canards."""
+    """3 = Cyber Canard Chin: twin-plane angular splitter harmonized to X=+-0.900 endplates & y_tip=+0.28."""
     bm = bmesh.new()
-    # Lower main plane
     pts_lo = [
-        (-0.88, -0.16), (0.88, -0.16),
-        (0.90, 0.10), (0.68, 0.26), (0.34, 0.28),
-        (-0.34, 0.28), (-0.68, 0.26), (-0.90, 0.10),
+        (-0.896, -0.16), (0.896, -0.16),
+        (0.896, 0.14), (0.76, 0.23), (0.42, 0.28),
+        (-0.42, 0.28), (-0.76, 0.23), (-0.896, 0.14),
     ]
-    add_extruded_plate_z(bm, -0.016, 0.022, pts_lo, mat_idx=0)
+    add_extruded_plate_z(bm, -0.012, 0.024, pts_lo, mat_idx=0)
+    # Harmonized upper mounting flange tucked into bumper chin
+    add_box(bm, (0.0, -0.015, 0.010), (1.56, 0.09, 0.020), mat_idx=0, bevel=0.003, bevel_segs=2)
     # Center twin intake splitter fins
     for sx in (-0.28, 0.28):
         fin = [(-0.08, -0.01), (0.24, -0.01), (0.18, 0.085), (-0.06, 0.085)]
         add_extruded_plate_x(bm, sx, 0.016, fin, mat_idx=1)
     # Upper center aero bridge
     add_box(bm, (0.0, 0.12, 0.075), (0.60, 0.14, 0.018), mat_idx=0, rot_euler=(math.radians(-8.0), 0.0, 0.0), bevel=0.003, bevel_segs=1)
-    # Dual stacked corner dive-plane canards (negative -X pitch for downforce!)
+    # Dual stacked corner dive-plane canards (negative -X pitch for downforce!) + X=+-0.900 inner endplates
     for sx in (-1.0, 1.0):
         add_box(bm, (sx * 0.84, 0.08, 0.095), (0.16, 0.24, 0.014), mat_idx=0,
                 rot_euler=(math.radians(-16.0), math.radians(sx * 12.0), math.radians(-sx * 14.0)), bevel=0.003, bevel_segs=1)
         add_box(bm, (sx * 0.86, 0.04, 0.185), (0.13, 0.19, 0.012), mat_idx=0,
                 rot_euler=(math.radians(-18.0), math.radians(sx * 14.0), math.radians(-sx * 16.0)), bevel=0.003, bevel_segs=1)
-        ep = [(-0.14, -0.025), (0.12, -0.025), (0.06, 0.12), (-0.12, 0.10)]
-        add_extruded_plate_x(bm, sx * 0.90, 0.015, ep, mat_idx=0)
+        ep = [(-0.14, -0.024), (0.14, -0.024), (0.08, 0.12), (-0.12, 0.10)]
+        add_extruded_plate_x(bm, sx * 0.908, 0.016, ep, mat_idx=0)
     return finalize_mesh_object("cb2079_splitter_3", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_splitter_4(mats):
-    """4 = Pro Diffuser Aero: GT3 undertray splitter with 4 ventral tunnels, fences & titanium brackets."""
+    """4 = Pro Diffuser Aero: GT3 undertray splitter harmonized to X=+-0.900 endplates & y_tip=+0.35."""
     bm = bmesh.new()
     pts = [
-        (-0.92, -0.22), (0.92, -0.22),
-        (0.94, 0.14), (0.80, 0.32), (0.48, 0.35),
-        (-0.48, 0.35), (-0.80, 0.32), (-0.94, 0.14),
+        (-0.896, -0.22), (0.896, -0.22),
+        (0.896, 0.21), (0.76, 0.30), (0.42, 0.35),
+        (-0.42, 0.35), (-0.76, 0.30), (-0.896, 0.21),
     ]
-    add_extruded_plate_z(bm, -0.014, 0.026, pts, mat_idx=0)
+    add_extruded_plate_z(bm, -0.012, 0.024, pts, mat_idx=0)
+    # Harmonized upper mounting flange tucked into bumper chin
+    add_box(bm, (0.0, -0.015, 0.010), (1.56, 0.09, 0.020), mat_idx=0, bevel=0.004, bevel_segs=2)
     # 4 ventral vortex strakes underneath
     for sx in (-0.64, -0.26, 0.26, 0.64):
         strake = [(-0.20, -0.058), (0.26, -0.044), (0.26, -0.012), (-0.20, -0.012)]
         add_extruded_plate_x(bm, sx, 0.016, strake, mat_idx=0)
-    # Outer air-curtain endplates + titanium gussets + 3 front support rods
+    # Outer air-curtain endplates (inner face X = +-0.900) + 3 front support rods
     for sx in (-1.0, 1.0):
-        ep = [(-0.20, -0.055), (0.18, -0.025), (0.12, 0.135), (-0.18, 0.095)]
-        add_extruded_plate_x(bm, sx * 0.935, 0.018, ep, mat_idx=0)
+        ep = [(-0.20, -0.055), (0.20, -0.024), (0.14, 0.135), (-0.18, 0.095)]
+        add_extruded_plate_x(bm, sx * 0.908, 0.016, ep, mat_idx=0)
         add_rod(bm, (sx * 0.52, 0.28, 0.002), (sx * 0.48, 0.04, 0.22), 0.009, mat_idx=1)
         add_box(bm, (sx * 0.52, 0.28, 0.012), (0.032, 0.034, 0.020), mat_idx=1, bevel=0.002, bevel_segs=1)
     add_rod(bm, (0.0, 0.30, 0.002), (0.0, 0.04, 0.20), 0.009, mat_idx=1)
@@ -242,15 +245,15 @@ def build_splitter_4(mats):
 # ---------------------------------------------------------------------------
 
 def build_spoiler_1(mats):
-    """1 = Clean Ducktail: sculpted carbon deck-hugging ducktail (-30 deg downforce pitch)."""
+    """1 = Clean Ducktail: sculpted carbon deck-hugging ducktail harmonized with spoiler_6 sweep."""
     bm = bmesh.new()
-    # Deck base mounting skirt
-    add_box(bm, (0.0, 0.02, 0.014), (1.72, 0.18, 0.028), mat_idx=0, bevel=0.006, bevel_segs=2)
-    # Swept-up ducktail airfoil (-32 deg X pitch -> +Y LE low, -Y TE kicks up!)
-    add_lofted_wing(bm, span_half=0.87, chord=0.22, thickness=0.036, camber=0.018,
-                    aoa_deg=-32.0, z_center=0.072, y_center=-0.055, sweep_y=0.035, arch_z=0.014, mat_idx=0)
+    # Deck base mounting skirt matching spoiler_6 datum (Z in [0, 0.028])
+    add_box(bm, (0.0, 0.02, 0.014), (1.76, 0.16, 0.028), mat_idx=0, bevel=0.006, bevel_segs=2)
+    # Swept-up ducktail airfoil (-32 deg X pitch, sweep_y=+0.045 matching spoiler_6)
+    add_lofted_wing(bm, span_half=0.89, chord=0.22, thickness=0.036, camber=0.018,
+                    aoa_deg=-32.0, z_center=0.072, y_center=-0.055, sweep_y=0.045, arch_z=0.012, mat_idx=0)
     # Subtle titanium trim strip along trailing Gurney edge
-    add_box(bm, (0.0, -0.145, 0.132), (1.66, 0.012, 0.012), mat_idx=1, bevel=0.002, bevel_segs=1)
+    add_box(bm, (0.0, -0.145, 0.132), (1.70, 0.012, 0.012), mat_idx=1, bevel=0.002, bevel_segs=1)
     return finalize_mesh_object("cb2079_spoiler_1", bm, mats[:2], paint_mat_idx=-1)
 
 
@@ -272,81 +275,69 @@ def add_spoiler_endplates(bm, ep_pts, x_center, thickness_x, mat_idx=0, label="s
 
 
 def build_spoiler_2(mats):
-    """2 = Street Low Wing: low-slung curved street wing on twin carbon pedestals."""
+    """2 = Street Low Wing: harmonized to X=+-0.900 inner endplates & X=+-0.48 pedestals."""
     bm = bmesh.new()
-    add_lofted_wing(bm, span_half=0.88, chord=0.24, thickness=0.038, camber=0.020,
-                    aoa_deg=-9.0, z_center=0.145, y_center=-0.06, sweep_y=0.025, arch_z=0.018, mat_idx=0)
+    add_lofted_wing(bm, span_half=0.896, chord=0.26, thickness=0.040, camber=0.020,
+                    aoa_deg=-10.0, z_center=0.145, y_center=-0.08, sweep_y=0.02, arch_z=0.014, mat_idx=0)
     for sx in (-1.0, 1.0):
-        # Pedestal leg
-        leg = [(-0.11, 0.0), (0.07, 0.0), (0.03, 0.14), (-0.09, 0.14)]
-        add_extruded_plate_x(bm, sx * 0.56, 0.028, leg, mat_idx=0)
-        add_box(bm, (sx * 0.56, -0.02, 0.008), (0.07, 0.20, 0.016), mat_idx=1, bevel=0.003, bevel_segs=1)
-    # Compact 4-vert trapezoid side endplates
-    ep = [(-0.20, 0.09), (0.08, 0.08), (0.06, 0.21), (-0.19, 0.23)]
-    add_spoiler_endplates(bm, ep, x_center=0.892, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_2")
+        leg = [(-0.11, 0.0), (0.07, 0.0), (0.02, 0.14), (-0.10, 0.14)]
+        add_extruded_plate_x(bm, sx * 0.48, 0.026, leg, mat_idx=0)
+        add_box(bm, (sx * 0.48, -0.02, 0.008), (0.07, 0.20, 0.016), mat_idx=1, bevel=0.003, bevel_segs=1)
+    ep = [(-0.24, 0.08), (0.08, 0.07), (0.06, 0.22), (-0.23, 0.24)]
+    add_spoiler_endplates(bm, ep, x_center=0.909, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_2")
     return finalize_mesh_object("cb2079_spoiler_2", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_spoiler_3(mats):
-    """3 = GT Carbon High Wing: classic high-mount motorsport GT wing with titanium uprights."""
+    """3 = GT Carbon High Wing: harmonized to X=+-0.900 inner endplates & X=+-0.48 uprights."""
     bm = bmesh.new()
-    add_lofted_wing(bm, span_half=0.90, chord=0.28, thickness=0.044, camber=0.024,
+    add_lofted_wing(bm, span_half=0.896, chord=0.28, thickness=0.044, camber=0.024,
                     aoa_deg=-11.0, z_center=0.34, y_center=-0.10, sweep_y=0.02, arch_z=0.010, mat_idx=0)
     for sx in (-1.0, 1.0):
-        # Swept CNC titanium upright
         up = [(-0.08, 0.0), (0.08, 0.0), (0.01, 0.33), (-0.13, 0.33)]
         add_extruded_plate_x(bm, sx * 0.48, 0.020, up, mat_idx=1)
-        # Deck mount plate
         add_box(bm, (sx * 0.48, 0.0, 0.009), (0.08, 0.22, 0.018), mat_idx=1, bevel=0.003, bevel_segs=1)
-    # Motorsport 4-vert trapezoid carbon endplates
     ep = [(-0.28, 0.24), (0.08, 0.22), (0.06, 0.44), (-0.27, 0.47)]
-    add_spoiler_endplates(bm, ep, x_center=0.912, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_3")
+    add_spoiler_endplates(bm, ep, x_center=0.909, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_3")
     return finalize_mesh_object("cb2079_spoiler_3", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_spoiler_4(mats):
-    """4 = Swan-Neck Chassis Wing: top-mounted swan-neck titanium uprights + dual-element wing."""
+    """4 = Swan-Neck Chassis Wing: harmonized to X=+-0.900 inner endplates & X=+-0.48 swan-necks."""
     bm = bmesh.new()
-    # Mainplane + upper flap
-    add_lofted_wing(bm, span_half=0.92, chord=0.27, thickness=0.042, camber=0.022,
+    add_lofted_wing(bm, span_half=0.896, chord=0.27, thickness=0.042, camber=0.022,
                     aoa_deg=-10.0, z_center=0.40, y_center=-0.08, sweep_y=0.015, arch_z=0.008, mat_idx=0)
-    add_lofted_wing(bm, span_half=0.91, chord=0.11, thickness=0.020, camber=0.012,
+    add_lofted_wing(bm, span_half=0.892, chord=0.11, thickness=0.020, camber=0.012,
                     aoa_deg=-24.0, z_center=0.455, y_center=-0.22, sweep_y=0.015, arch_z=0.008, mat_idx=0)
     for sx in (-1.0, 1.0):
-        # Swan-neck profile arcing forward & OVER the top of the mainplane
         sn = [
             (-0.06, 0.0), (0.06, 0.0),
             (0.09, 0.36), (0.06, 0.47), (-0.08, 0.46), (-0.11, 0.41),
             (-0.04, 0.41), (0.01, 0.42), (0.02, 0.34), (-0.06, 0.08),
         ]
-        add_extruded_plate_x(bm, sx * 0.44, 0.020, sn, mat_idx=1)
-        add_box(bm, (sx * 0.44, 0.0, 0.010), (0.08, 0.20, 0.020), mat_idx=1, bevel=0.003, bevel_segs=1)
-    # Cross tie bar
-    add_box(bm, (0.0, 0.02, 0.22), (0.88, 0.018, 0.018), mat_idx=1, bevel=0.002, bevel_segs=1)
-    # Crisp 4-vert trapezoid swan-neck endplates
+        add_extruded_plate_x(bm, sx * 0.48, 0.020, sn, mat_idx=1)
+        add_box(bm, (sx * 0.48, 0.0, 0.010), (0.08, 0.20, 0.020), mat_idx=1, bevel=0.003, bevel_segs=1)
+    add_box(bm, (0.0, 0.02, 0.22), (0.96, 0.018, 0.018), mat_idx=1, bevel=0.002, bevel_segs=1)
     ep = [(-0.32, 0.30), (0.10, 0.28), (0.07, 0.52), (-0.31, 0.56)]
-    add_spoiler_endplates(bm, ep, x_center=0.932, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_4")
+    add_spoiler_endplates(bm, ep, x_center=0.909, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_4")
     return finalize_mesh_object("cb2079_spoiler_4", bm, mats[:2], paint_mat_idx=-1)
 
 
 def build_spoiler_5(mats):
-    """5 = Cyber Split Aero: twin-blade gullwing with center cutout, V-struts & 4-vert raked endplates."""
+    """5 = Cyber Split Aero: harmonized to X=+-0.900 inner endplates & X=+-0.48 upper V-strut nodes."""
     bm = bmesh.new()
-    # Left & right split main wings with center aero channel
-    add_lofted_wing(bm, span_half=0.90, chord=0.28, thickness=0.042, camber=0.022,
+    add_lofted_wing(bm, span_half=0.896, chord=0.28, thickness=0.042, camber=0.022,
                     aoa_deg=-11.0, z_center=0.28, y_center=-0.10, sweep_y=-0.04, arch_z=0.025,
                     mat_idx=0, cutout_half=0.14)
-    # Lower center diffuser bridge connecting the split
     add_lofted_wing(bm, span_half=0.38, chord=0.20, thickness=0.028, camber=0.014,
                     aoa_deg=-16.0, z_center=0.19, y_center=-0.08, sweep_y=0.0, arch_z=0.0, mat_idx=0)
     for sx in (-1.0, 1.0):
-        # Angled V-struts
-        add_rod(bm, (sx * 0.22, 0.02, 0.01), (sx * 0.34, -0.06, 0.27), 0.014, mat_idx=1, segments=12)
-        add_rod(bm, (sx * 0.52, 0.00, 0.01), (sx * 0.42, -0.08, 0.27), 0.014, mat_idx=1, segments=12)
-        add_box(bm, (sx * 0.37, 0.01, 0.009), (0.36, 0.14, 0.018), mat_idx=1, bevel=0.003, bevel_segs=1)
-    # Crisp 4-vert raked trapezoid cyber endplates
+        # Angled V-struts converging to harmonized upper wing node at X = +-0.48
+        add_rod(bm, (sx * 0.26, 0.02, 0.01), (sx * 0.48, -0.07, 0.27), 0.014, mat_idx=1, segments=12)
+        add_rod(bm, (sx * 0.58, 0.00, 0.01), (sx * 0.48, -0.09, 0.27), 0.014, mat_idx=1, segments=12)
+        add_box(bm, (sx * 0.42, 0.01, 0.009), (0.38, 0.14, 0.018), mat_idx=1, bevel=0.003, bevel_segs=1)
     ep = [(-0.30, 0.16), (0.10, 0.14), (0.05, 0.42), (-0.32, 0.45)]
-    add_spoiler_endplates(bm, ep, x_center=0.912, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_5")
+    add_spoiler_endplates(bm, ep, x_center=0.909, thickness_x=0.018, mat_idx=0, label="cb2079_spoiler_5")
     return finalize_mesh_object("cb2079_spoiler_5", bm, mats[:2], paint_mat_idx=-1)
 
 

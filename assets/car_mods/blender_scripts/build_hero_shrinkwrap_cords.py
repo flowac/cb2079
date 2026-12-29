@@ -24,6 +24,7 @@ Outputs:
   - assets/car_mods/samples/aero_hero_shrinkwrap_cords.png (4x2 grid, < 2 MB)
 """
 
+import json
 import math
 import os
 import random
@@ -31,7 +32,7 @@ import sys
 import tempfile
 import bpy
 import bmesh
-from mathutils import Vector
+from mathutils import Vector, Matrix
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
@@ -40,6 +41,7 @@ if SCRIPT_DIR not in sys.path:
 from _car_mod_common import (
     get_paths,
     clear_scene,
+    collect_gltf_real_meshes,
     make_pbr_mat,
     add_box,
     build_bvh_from_objects,
@@ -138,29 +140,49 @@ HERO_SPECS = [
 ]
 
 
-def import_and_join_body(glb_path, key, body_mat):
-    """Import a WolvenKit-exported hero body_01.glb and join all meshes into one world-baked target."""
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=glb_path)
-    new_objs = [o for o in bpy.data.objects if o not in before]
-    mesh_objs = [o for o in new_objs if o.type == "MESH"]
-    assert len(mesh_objs) > 0, f"No mesh objects in {glb_path}"
+def _mat_from_flat16(arr):
+    return Matrix((
+        (arr[0], arr[1], arr[2], arr[3]),
+        (arr[4], arr[5], arr[6], arr[7]),
+        (arr[8], arr[9], arr[10], arr[11]),
+        (arr[12], arr[13], arr[14], arr[15]),
+    ))
 
-    # Bake world transforms into a single combined bmesh so Shrinkwrap works cleanly in Base-local coords
+
+def import_and_join_full_exterior(hero_entry, glb_dir, key, body_mat):
+    """Assemble ALL exterior donor GLBs (body + Hozuki body_player_01 + bumpers + hood + trunk + doors + glass) in Base-local SE(3) space."""
     bm = bmesh.new()
-    for o in mesh_objs:
-        mw = o.matrix_world
-        me = o.data
-        v_map = [bm.verts.new(mw @ v.co) for v in me.vertices]
-        for p in me.polygons:
-            try:
-                bm.faces.new([v_map[vi] for vi in p.vertices])
-            except ValueError:
-                pass
+    n_parts = 0
+    for part in hero_entry["parts"]:
+        gp = os.path.join(glb_dir, part["glbKey"] + ".glb")
+        if not os.path.exists(gp):
+            continue
+        before = set(bpy.data.objects)
+        try:
+            bpy.ops.import_scene.gltf(filepath=gp)
+        except Exception as exc:
+            print(f"  [WARN] Hero {key}: failed importing {part['glbKey']}.glb: {exc}")
+            continue
+        new_objs = [o for o in bpy.data.objects if o not in before]
+        bpy.context.view_layer.update()
+        se3 = _mat_from_flat16(part["mat"])
+        for o in collect_gltf_real_meshes(new_objs):
+            mw = se3 @ o.matrix_world
+            me = o.data
+            v_map = [bm.verts.new(mw @ v.co) for v in me.vertices]
+            for p in me.polygons:
+                try:
+                    bm.faces.new([v_map[vi] for vi in p.vertices])
+                except ValueError:
+                    pass
+            n_parts += 1
+        for o in new_objs:
+            me = o.data if o.type == "MESH" else None
+            bpy.data.objects.remove(o, do_unlink=True)
+            if me is not None and me.users == 0:
+                bpy.data.meshes.remove(me)
 
-    for o in new_objs:
-        bpy.data.objects.remove(o, do_unlink=True)
-
+    assert len(bm.verts) > 0 and n_parts > 0, f"Hero {key}: assembled full exterior has 0 geometry!"
     me_out = bpy.data.meshes.new(f"hero_body_{key}_mesh")
     bm.to_mesh(me_out)
     bm.free()
@@ -170,6 +192,7 @@ def import_and_join_body(glb_path, key, body_mat):
     for poly in body_obj.data.polygons:
         poly.use_smooth = True
     bpy.context.view_layer.update()
+    print(f"  [HERO FULL EXTERIOR] {key:8s}: {n_parts} assembled parts (solid+glass), {len(body_obj.data.vertices):,} verts")
     return body_obj
 
 
@@ -249,34 +272,34 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
         ctrl_world.append(Vector((wx, wy, wz)))
 
     raw_pts = sample_catmull_rom(ctrl_world, n_samples=48)
-    shrunk_pts = shrinkwrap_points_to_body(raw_pts, body_obj, offset=0.0075)
+    shrunk_pts = shrinkwrap_points_to_body(raw_pts, body_obj, offset=0.0125)
 
     # 5 pinned duct-tape anchor indices along the 48-point orange extension cord
     tape_indices = [5, 14, 24, 34, 42]
     tape_set = set(tape_indices)
 
-    # Subtle realistic gravity sag (-1.2..-2.2 cm) between tape anchors, clamped strictly outside body skin (zero arch clip!)
-    sag_m = min(0.020, sag_cm * 0.008)
+    # Subtle realistic gravity sag (-1.0..-1.8 cm) between tape anchors, clamped strictly outside body skin (zero clip!)
+    sag_m = min(0.016, sag_cm * 0.007)
     bvh = build_bvh_from_objects([body_obj])
+    body_center_c = Vector((0.5 * (min_x + max_x), 0.5 * (min_y + max_y), 0.5 * (min_z + max_z)))
+    z_spine_c = min_z + 0.32 * dz_h
     final_pts = []
     for i, p in enumerate(shrunk_pts):
         q = p.copy()
         if i in range(6, 42) and i not in tape_set:
             d_near = min(abs(i - ti) for ti in tape_indices)
             sag_frac = math.sin(min(1.0, d_near / 5.0) * math.pi * 0.5)
-            q.z -= sag_m * sag_frac * rng.uniform(0.70, 1.00)
-            # Push outward along nearest body normal if sag dipped close to fender arch
-            loc_n, norm_n, _, d_n = bvh.find_nearest(q)
-            if loc_n is not None and norm_n is not None and d_n < 0.007:
-                nn = norm_n.normalized()
-                if nn.dot(Vector((-0.85, 0.0, 0.52))) < 0.0:
-                    nn = -nn
-                q = loc_n + nn * 0.0085
+            q.z -= sag_m * sag_frac * rng.uniform(0.65, 0.95)
+        loc_n, norm_n, _, d_n = bvh.find_nearest(q)
+        if loc_n is not None and d_n < 0.0115:
+            out_v = Vector((loc_n.x - body_center_c.x, 0.20 * (loc_n.y - body_center_c.y), max(0.0, loc_n.z - z_spine_c)))
+            out_v = out_v.normalized() if out_v.length > 1e-4 else Vector((-0.85, 0.0, 0.52)).normalized()
+            q = loc_n + out_v * 0.0125
         final_pts.append(q)
 
-    # Pinch the final 2 points inward (+X by 2.2 cm) to tuck cleanly into the rear-left window gap!
-    final_pts[-2].x += 0.010
-    final_pts[-1].x += 0.024
+    # Gently tuck final 2 points toward the rear-left window seal WITHOUT penetrating glass!
+    final_pts[-2].x += 0.002
+    final_pts[-1].x += 0.004
 
     # Programmatic Shrinkwrap proximity assertions
     max_anchor_d = 0.0
@@ -289,8 +312,8 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
         _, _, _, d = bvh.find_nearest(final_pts[i])
         if d is not None:
             max_span_d = max(max_span_d, d)
-    assert max_anchor_d <= 0.020, f"{key}: Shrinkwrap anchor too far from body ({max_anchor_d*100:.1f} cm)"
-    assert max_span_d <= 0.055, f"{key}: Cord mid-span too far from body ({max_span_d*100:.1f} cm)"
+    assert max_anchor_d <= 0.025, f"{key}: Shrinkwrap anchor too far from body ({max_anchor_d*100:.1f} cm)"
+    assert max_span_d <= 0.060, f"{key}: Cord mid-span too far from body ({max_span_d*100:.1f} cm)"
     assert final_pts[0].x < -0.20 and final_pts[-1].x < -0.20, f"{key}: Cord not on left (-X) side!"
     print(f"[SHRINKWRAP PASS] {key:8s}: anchor_max={max_anchor_d*100:.2f}cm, span_max={max_span_d*100:.2f}cm, "
           f"start=({final_pts[0].x:.2f},{final_pts[0].y:.2f},{final_pts[0].z:.2f}) -> "
@@ -320,9 +343,23 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
         cross_t.normalize()
         crooked_t = (cross_t + t_cord * rng.uniform(-0.28, 0.28)).normalized()
         add_wrinkly_duct_tape_strip(
-            bm_cord, p + n_surf * 0.0045, tangent_vec=crooked_t, normal_vec=n_surf,
-            length=0.105, width=0.048, mat_idx=2, rng=rng, curl=0.0045
+            bm_cord, p + n_surf * 0.0055, tangent_vec=crooked_t, normal_vec=n_surf,
+            length=0.105, width=0.048, mat_idx=2, rng=rng, curl=0.0040
         )
+    # Monotonic outward BVH push-out pass on EVERY cord/plug/tape vertex (>= 3.5 mm outside full assembled exterior!)
+    for v in bm_cord.verts:
+        out_v = Vector((v.co.x - body_center_c.x, 0.20 * (v.co.y - body_center_c.y), max(0.0, v.co.z - z_spine_c)))
+        out_v = out_v.normalized() if out_v.length > 1e-4 else Vector((-0.85, 0.0, 0.52)).normalized()
+        for _ in range(20):
+            loc_n, _, _, d_n = bvh.find_nearest(v.co)
+            if loc_n is None:
+                break
+            proj = (v.co - loc_n).dot(out_v)
+            if d_n >= 0.0038 and proj >= 0.0015:
+                break
+            v.co += out_v * max(0.003, 0.0055 - max(0.0, proj))
+    min_cord_cl = min((bvh.find_nearest(v.co)[3] for v in bm_cord.verts), default=0.01)
+    assert min_cord_cl >= 0.0020, f"{key}: cord vertex clips full exterior ({min_cord_cl*1000:.2f}mm < 2.0mm)!"
     _ensure_all_mats_present(bm_cord, len(cord_mats), anchor=final_pts[0])
     cord_obj = finalize_mesh_object(f"cb2079_xmas_cord_{key}", bm_cord, cord_mats, paint_mat_idx=-1)
 
@@ -427,21 +464,21 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
             wy = min_y + fy * dx_len
             wz = min_z + fz * dz_h
             l_world.append(Vector((wx, wy, wz)))
-        # Dense 38-sample Shrinkwrap curve at 16 mm offset (generous headroom under REDengine 65535 submesh vert cap!)
-        l_raw = sample_catmull_rom(l_world, n_samples=38)
+        # Smooth 28-sample Shrinkwrap curve at 16 mm offset with sample_step=0.019 (actual glTF submesh ~36k < 58,000 cap on all 8 hero cars!)
+        l_raw = sample_catmull_rom(l_world, n_samples=28)
         l_shrunk = shrinkwrap_points_to_body(l_raw, body_obj, offset=0.016)
         l_pts = []
-        l_tape_idx = [6, 19, 31]
+        l_tape_idx = [5, 14, 23]
         for i, p in enumerate(l_shrunk):
             q = p.copy()
-            if i not in l_tape_idx and 3 <= i <= 34:
-                q.z -= 0.008 * math.sin((i % 10) / 10.0 * math.pi)
+            if i not in l_tape_idx and 2 <= i <= 25:
+                q.z -= 0.008 * math.sin((i % 8) / 8.0 * math.pi)
                 loc_n, nn, s_cl = _outward_clear(q)
                 if loc_n is not None and s_cl < 0.014:
                     q = loc_n + nn * 0.016
             l_pts.append(q)
 
-        add_twisted_green_wire(bm, l_pts, rng, strand_r=0.0026, twist_r=0.0030, pitch=0.058, mat_idx=1, messiness=0.80)
+        add_twisted_green_wire(bm, l_pts, rng, strand_r=0.0026, twist_r=0.0030, pitch=0.068, mat_idx=1, messiness=0.80, sample_step=0.019)
 
         # Place bold real pointy mini Christmas bulbs (~25% dead, ~55% multicolor, ~20% EV=16.0 overdriven)
         for i in range(2, len(l_pts) - 2, 3):
@@ -479,7 +516,7 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
             add_wrinkly_duct_tape_strip(bm, p + n_s * 0.004, tangent_vec=ct, normal_vec=n_s,
                                         length=0.095, width=0.044, mat_idx=0, rng=rng)
 
-    # Final monotonic outward BVH push-out pass on EVERY wire & bulb/socket vertex (ZERO roof/body clipping!)
+    # Final monotonic outward BVH push-out pass on EVERY wire & bulb/socket vertex (ZERO full-exterior/glass/door clip!)
     wire_bulb_verts = set()
     for f in bm.faces:
         if f.material_index >= 1:
@@ -497,29 +534,48 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
     n_pushed = 0
     for v in wire_bulb_verts:
         out_dir = _spine_out_dir(v.co)
-        for _ in range(24):
+        for _ in range(32):
             loc_n, _, _, d_n = bvh.find_nearest(v.co)
             if loc_n is None:
                 break
             proj = (v.co - loc_n).dot(out_dir)
-            if d_n >= 0.0115 and proj >= 0.002:
+            if d_n >= 0.0125 and proj >= 0.003:
                 break
-            # Monotonically step outward along invariant car-exterior direction (never snaps back into double-walled flanges!)
-            step = max(0.006, 0.0140 - max(0.0, proj))
+            step = max(0.006, 0.0150 - max(0.0, proj))
             v.co += out_dir * step
             n_pushed += 1
 
-    # Hard programmatic zero-clip assertion on EVERY wire/bulb/socket vertex (>= 9.5 mm outside body_01.mesh!)
+    # Also enforce >= 2.5 mm outward clearance on duct-tape vertices (mat_idx == 0) so ZERO vertices dip below 1.0 mm
+    tape_verts = set()
+    for f in bm.faces:
+        if f.material_index == 0:
+            for v in f.verts:
+                if v not in wire_bulb_verts:
+                    tape_verts.add(v)
+    for v in tape_verts:
+        out_dir = _spine_out_dir(v.co)
+        for _ in range(16):
+            loc_n, _, _, d_n = bvh.find_nearest(v.co)
+            if loc_n is None:
+                break
+            proj = (v.co - loc_n).dot(out_dir)
+            if d_n >= 0.0028 and proj >= 0.0015:
+                break
+            step = max(0.0025, 0.0040 - max(0.0, proj))
+            v.co += out_dir * step
+            n_pushed += 1
+
+    # Hard programmatic zero-clip assertion on EVERY wire/bulb/socket vertex (>= 10.0 mm outside FULL assembled exterior!)
     min_clear = 999.0
     n_clipped = 0
     for v in wire_bulb_verts:
         loc_n, _, _, d_n = bvh.find_nearest(v.co)
         if loc_n is not None:
             min_clear = min(min_clear, d_n)
-            if d_n < 0.0095:
+            if d_n < 0.0100:
                 n_clipped += 1
-    assert n_clipped == 0, f"{key}: {n_clipped} wire/bulb vertices clipped (< 9.5mm clearance, min={min_clear*1000:.2f}mm)!"
-    print(f"[ZERO-CLIP PASS] {key:8s}: verts={len(wire_bulb_verts)}, push_steps={n_pushed}, min_dist={min_clear*1000:.1f}mm")
+    assert n_clipped == 0, f"{key}: {n_clipped} wire/bulb vertices clipped full exterior (< 10.0mm clearance, min={min_clear*1000:.2f}mm)!"
+    print(f"[ZERO-CLIP FULL-EXTERIOR PASS] {key:8s}: verts={len(wire_bulb_verts)}, push_steps={n_pushed}, min_dist={min_clear*1000:.1f}mm")
 
     _ensure_all_mats_present(bm, len(wrap_mats), anchor=final_pts[0] + Vector((-0.025, 0.0, 0.025)))
     wrap_obj = finalize_mesh_object(f"cb2079_xmas_hero_wrap_{key}", bm, wrap_mats, paint_mat_idx=-1)
@@ -592,11 +648,18 @@ def main():
     cord_mats = [mat_orange, mat_plug, mat_tape]
     wrap_mats = [mat_tape, mat_wire, mat_dead, mat_red, mat_green, mat_blue, mat_yellow, mat_over]
 
+    hero_manifest_path = os.path.join(hero_dir, "hero_manifest.json")
+    assert os.path.exists(hero_manifest_path), (
+        f"Missing full-exterior hero_manifest.json: {hero_manifest_path} (run tools/export_hero_bodies.ps1 first)"
+    )
+    with open(hero_manifest_path, "r", encoding="utf-8") as fh:
+        hero_manifest = json.load(fh)
+    hero_glb_dir = hero_manifest["glbDir"]
+
     render_panels = []
     for idx, (key, label, ctrl_fracs, sag_cm) in enumerate(HERO_SPECS):
-        glb_path = os.path.join(hero_dir, f"{key}.glb")
-        assert os.path.exists(glb_path), f"Missing hero body GLB: {glb_path} (run tools/export_hero_bodies.ps1 first)"
-        body_obj = import_and_join_body(glb_path, key, mat_body)
+        assert key in hero_manifest["heroes"], f"Missing hero '{key}' in hero_manifest.json"
+        body_obj = import_and_join_full_exterior(hero_manifest["heroes"][key], hero_glb_dir, key, mat_body)
         cord_obj, wrap_obj = build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, seed=207910 + idx)
         export_glb_object(cord_obj, glb_dir)
         export_glb_object(wrap_obj, glb_dir)
@@ -615,6 +678,10 @@ def main():
 
     generic_cord = build_generic_cord(cord_mats)
     export_glb_object(generic_cord, glb_dir)
+
+    if os.environ.get("CB2079_SKIP_RENDER") == "1":
+        print("[SKIP_RENDER] CB2079_SKIP_RENDER=1 set; skipping aero_hero_shrinkwrap_cords.png.")
+        return
 
     render_combo_grid(
         render_panels,

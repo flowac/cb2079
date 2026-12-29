@@ -731,7 +731,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_drv_slowmo'
     )
     foreach ($fName in $usedFacts) {
-        if ($fName -match '^cb2079_(spinner_[56]_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-7]|spoiler_[1-9]|stack_sleeve|stack_wing_[1-5]|weld_(front|plow|rear_lip|rear_wing|rear_clk)|xmas_(front|plow|lip|wing)_[ab]|xmas_tail_[1-3]|xmas_(cord|light|hero_wrap))$') {
+        if ($fName -match '^cb2079_(spinner_[56]_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-7]|spoiler_[1-9]|stack_sleeve|stack_wing_[1-5]|weld_(front|plow|rail_f|rail_r|rear_lip|rear_wing|rear_clk)|xmas_(front|plow|rail_f|rail_r|lip|wing|clk)_[ab]|xmas_tail_[1-3]|xmas_(cord|light|hero_wrap))$') {
             continue
         }
         if ($nonFactCNames -contains $fName) {
@@ -852,7 +852,7 @@ if (-not [System.IO.File]::Exists($hoodEcuFile)) {
     Add-Failure 'Check2' "Missing hood ECU file: $hoodEcuFile"
 } else {
     $hTxt = [System.IO.File]::ReadAllText($hoodEcuFile)
-    foreach ($reqTok in @('Cb2079OpenEcuLaptopAction', 'GetHoodActions', 'GetTrunkActions', 'OnOpenHood', 'OnCloseHood', 'cb2079_ecu_laptop', 'Cb2079SetEcuLaptopVisible')) {
+    foreach ($reqTok in @('Cb2079OpenEcuLaptopAction', 'GetHoodActions', 'GetTrunkActions', 'OnOpenHood', 'OnCloseHood', 'OnOpenTrunk', 'OnCloseTrunk', 'cb2079_ecu_laptop', 'Cb2079SetEcuLaptopVisible')) {
         if ($hTxt -notmatch [regex]::Escape($reqTok)) {
             Add-Failure 'Check2' "Edgerunners2079HoodEcu.reds missing required token: $reqTok"
         }
@@ -938,8 +938,38 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
     }
 }
 
+# 2.8 Packed Archive Component CName Parity (round-trip unpacked manifests)
+$archiveModDir = Join-Path (Join-Path (Join-Path $RepoRoot 'archive') 'pc') 'mod'
+$carModsManifest = Join-Path $archiveModDir 'cb2079_carmods_cnames.txt'
+$allCarsManifest = Join-Path $archiveModDir 'cb2079_allcars_cnames.txt'
+$archiveCompSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+$manifestsPresent = ([System.IO.File]::Exists($carModsManifest) -and [System.IO.File]::Exists($allCarsManifest))
+if ($manifestsPresent) {
+    foreach ($mf in @($carModsManifest, $allCarsManifest)) {
+        foreach ($ln in [System.IO.File]::ReadAllLines($mf)) {
+            $t = $ln.Trim()
+            if (-not [string]::IsNullOrWhiteSpace($t)) { [void]$archiveCompSet.Add($t) }
+        }
+    }
+    $pursuitCompAllow = @('cb2079_spike_strip_f', 'cb2079_spike_strip_b', 'cb2079_spike_light_f', 'cb2079_spike_light_b')
+    $scriptCompRefs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($rf in $redsFiles) {
+        $rcTxt = [System.IO.File]::ReadAllText($rf.FullName)
+        $mComp = [regex]::Matches($rcTxt, '(?:FindComponentByName|Cb2079ToggleCompByName|Cb2079SetCompLocalPos(?:PitchX)?|Cb2079GetSpinnerComponent)\s*\(\s*n"(cb2079_[a-z0-9_]+)"')
+        foreach ($mc in $mComp) {
+            [void]$scriptCompRefs.Add($mc.Groups[1].Value)
+        }
+    }
+    foreach ($cnRef in $scriptCompRefs) {
+        if ($pursuitCompAllow -contains $cnRef) { continue }
+        if (-not $archiveCompSet.Contains($cnRef)) {
+            Add-Failure 'Check2' "Archive CName parity fail: script references component '$cnRef' which is absent from CarMods & AllCars packed archives."
+        }
+    }
+}
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 vehicle_list records, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, and Browser/ECU Stance UI parity verified.'
+    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 vehicle_list records, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, Archive CName parity (Check 2.8), and Browser/ECU Stance UI parity verified.'
 }
 
 # ===========================================================================

@@ -66,6 +66,14 @@ resource:
       - base\vehicles\cb2079\aero\cb2079_weld_plow.mesh
       - base\vehicles\cb2079\aero\cb2079_xmas_plow_a.mesh
       - base\vehicles\cb2079\aero\cb2079_xmas_plow_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_rail_f.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_rail_f_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_rail_f_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_weld_rail_r.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_rail_r_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_rail_r_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_clk_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_clk_b.mesh
       - base\vehicles\cb2079\textures\cb2079_bad_weld_d.xbm
       - base\vehicles\cb2079\textures\cb2079_bad_weld_n.xbm
       - base\vehicles\cb2079\textures\cb2079_bad_weld_r.xbm
