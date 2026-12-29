@@ -1,5 +1,7 @@
 # Cyberpunk 2079 — Master Plan: Aero Styling (Welded + Flickering Xmas Lights + Shrinkwrap Hero Lore Cars + Whipping Tail), CLK GTR `+30 cm/side`, & Double Rear Wing (`+20..+100 cm`)
 
+> **[COMPLETED HISTORICAL SPEC]** — Archived design record; for active vehicle visual architecture and fitment QA gates see [CAR_VISUAL_MOD_DESIGN.md](./CAR_VISUAL_MOD_DESIGN.md) and [TEST_MATRIX.md](./TEST_MATRIX.md).
+
 *Persistent design specification stored on disk so context compaction never loses requirements or budgets. Grounded in Patch 2.51 guardrails (`../cp-devkit/docs/REDENGINE_251_QUIRKS.md`) and `cb2079` commit `a6f80b1`.*
 
 ---

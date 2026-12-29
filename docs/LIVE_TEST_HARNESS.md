@@ -4,7 +4,7 @@
 
 ## 1. Architecture & File-RPC v2 (`2.0.0`)
 
-The harness deploys only `init.lua` and `scenarios.lua` into `<GameDir>\bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2079Dev\` via `tools/deploy_to_gamedir.ps1`.
+`tools/deploy_to_gamedir.ps1` omits the CET dev harness by default so end-user installs stay clean (`-IncludeCetDevHarness` is explicit opt-in). During live runs (`-LaunchGame` or `-WarmServe`), `tools/run_live_tests.ps1` exclusively stages `init.lua` and `scenarios.lua` from the active worktree into `<GameDir>\bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2079Dev\`, purges sibling `Edgerunners207*Dev` directories, archives `*.log` + `live_debug.txt` into `test_results\<runId>\` before purging all `Edgerunners207*Dev` directories on teardown, and prunes `test_results\` to the newest `10` timestamped runs.
 
 - **`gitl_cmd.json`** (host -> Lua): Polled every `0.15s` in `onUpdate` (`dt` clamped to `<= 0.25s`), consumed and deleted atomically.
 - **`gitl_result.json`** (Lua -> host): Atomic `.tmp` rename containing `{ id, ok, message, timestamp, snapshot, logs, data }`.
@@ -29,6 +29,16 @@ The harness deploys only `init.lua` and `scenarios.lua` into `<GameDir>\bin\x64\
     -AcquireTimeoutSeconds 600 -MaxRunSeconds 900 `
     -Command @('powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\tools\run_live_tests.ps1', '-GameDir', '<GameDir>', '-LaunchGame', '-ExitAfterRun', '-Scenarios', 'smoke_systems,zero_ammo_melee')
   ```
+
+## 3.5. Single-Lease Warm Keep-Alive Mode (`-WarmServe` / `-WarmSend` / `-WarmStatus` / `-StopWarm`)
+
+For fast inner-loop scenario/Lua iteration (`~2-8s` per batch vs cold boot), launch one warm session inside a single outer `cp_lock.ps1 run -LockProfile gitl_live_test` lease:
+
+- **`-WarmServe [-IdleTimeoutSec 600] [-SaveFixture <Name>]`**: Reserves a `75s` graceful teardown margin before lease expiry, polls `HUMAN_PAUSE` every `<= 1.0s` (exit `20`), pre-stages repo save fixtures into distinct boot-cached `^ManualSave-9\d\d$` slots recorded in `active_save_journal.json`'s additive `stagedSlotDirs`, and keeps `Cyberpunk2077.exe` running while serving FIFO IPC requests from `%LOCALAPPDATA%\cp_broker\state\warm_ipc\`.
+- **`-WarmStatus`**: Reads `%LOCALAPPDATA%\cp_broker\state\warm_gitl_session.json` locally (`0` IPC) without touching `<GameDir>` or `<SavedGames>`.
+- **`-WarmSend [-ReloadSave] [-SaveFixture <Name>] -Scenarios <list>`**: Dispatches a warm batch (tagging results `"mode": "warm"`); the CET harness hot-reloads `scenarios.lua` via pure `loadfile("scenarios.lua")` + `pcall` on `run_scenario` / `reload_scenarios` (clearing `Scenarios = nil` on syntax error so stale code never false-greens).
+- **`-StopWarm`**: Requests graceful shutdown, log archival, `Edgerunners207*Dev` purge, and `test_results` retention pruning (`10` newest runs).
+- **Binary Changes & Final Sign-Off**: Any `.reds`, `.yaml`, or `.archive` change requires `-StopWarm` -> `tools/deploy_to_gamedir.ps1` -> fresh `-WarmServe` or cold run. Final verification sign-off always requires a cold one-shot `-LaunchGame -ExitAfterRun` run.
 
 ## 4. Automated Scenario Catalog (`scenarios.lua`)
 
