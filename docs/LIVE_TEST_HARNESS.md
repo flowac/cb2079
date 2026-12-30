@@ -10,13 +10,19 @@
 - **`gitl_result.json`** (Lua -> host): Atomic `.tmp` rename containing `{ id, ok, message, timestamp, snapshot, logs, data }`.
 - **`gitl_ready.json`** (Lua -> host): Heartbeat tracking `inEngagement`, `inInitUser`, `inInitialLoading`, `loadingSkipReady`, `onMainMenu`, `simAdvancing`, `isPreGame`, `inMenu`.
 - **`gitl_screenshot_req.json` / `gitl_screenshot_ack.json`**: Pre-cleanup DPI-aware screenshot handshake with 8x8 (64-pixel) black-frame rejection. Whenever a warm batch or cold run captures `>= 4` raw screenshots, `run_live_tests.ps1` automatically stitches labeled `< 2 MB` contact sheets (`contact_sheet_01.png`, ... via `New-CpContactSheetPng`, max 9 tiles/sheet) while leaving all raw full-res PNGs untouched, excludes `contact_sheet_*.png` from `report.json`'s `screenshots` array, and surfaces them in `report.json`'s `contactSheets` array.
-- **Zero-`UserSettings` Visual-QA Traffic & Crowd Suppression (`init.lua`)**: Road-staged visual-QA probes (`QA_TRAFFIC_SUPPRESS_SCENARIOS` plus auto-match for `probe_*` and `*showcase*` scenarios outside `QA_TRAFFIC_NEVER_SUPPRESS`, overridable via `cmd.params.suppressTraffic` or `helpers.setTrafficSuppressed(bool)`) run pure in-RAM traffic/crowd suppression with zero `UserSettings.json` mutations: idempotent `exEntitySpawner` wrapping + player/owner/occupant guards (`helpers.protectEntity`), player-only `Invulnerable`, best-effort `TogglePreventionCrowdSpawns(false)` + in-RAM `GameOptions` snapshot/restore, and `0.25s` + post-teleport (`> 10m`) `85m` spatial sweeps (`TargetingSystem.GetTargetParts` + clean unmount + `EntityGameInterface.Destroy`), all restored in `cleanupActiveTaskState()` and surfaced via `qaTrafficSuppressed` / `qaTrafficWasSuppressed` / `qaTrafficSweeps` / `qaClearedVehicles` / `qaClearedPeds` in `snapshot`.
+- **Zero-`UserSettings` Visual-QA Traffic, Crowd & NCPD Heat Suppression (`init.lua`)**: Road-staged visual-QA probes (`QA_TRAFFIC_SUPPRESS_SCENARIOS` plus auto-match for `probe_*` and `*showcase*` scenarios outside `QA_TRAFFIC_NEVER_SUPPRESS`, overridable via `cmd.params.suppressTraffic` or `helpers.setTrafficSuppressed(bool)`) run pure in-RAM traffic/crowd and NCPD wanted-heat suppression with zero `UserSettings.json` mutations: idempotent `exEntitySpawner` wrapping + player/owner/occupant guards (`helpers.protectEntity`), player-only `Invulnerable`, best-effort `TogglePreventionCrowdSpawns(false)` + in-RAM `GameOptions` snapshot/restore, conditional wanted-heat clear (`heat > 0 || chasing || pursuitActive`, `>= 1.0s` throttled during sweeps) + balanced `TogglePreventionSystem(..., "cb2079_qa_suppress")` hold guarded by `not isPreGameNow()`, and `0.25s` + post-teleport (`> 10m`) `85m` spatial sweeps (`TargetingSystem.GetTargetParts` + clean unmount + `EntityGameInterface.Destroy`), all restored in `cleanupActiveTaskState()` and surfaced via `qaTrafficSuppressed` / `qaTrafficWasSuppressed` / `qaTrafficSweeps` / `qaClearedVehicles` / `qaClearedPeds` / `qaPreventionDisabled` / `qaPreventionWasDisabled` / `qaClearedWantedCount` in `snapshot`.
 
 ## 2. Start-Screen Dismissal & Readiness Barrier
 
 - **Observers**: `EngagementScreenGameController`, `InitializeUserScreenGameController`, `InitialLoadingScreenLogicController` (`OnAnimReadyForLoadingSkipEvent`), `PatchNotesGameController` (`Close()`), `gameuiInGameMenuGameController` (native RTTI name), and `SingleplayerMenuGameController` / `LoadGameMenuGameController` (`OnSavesForLoadReady` only; never overwritten by `OnQuickLoadSavesReady`).
 - **Foreground-Guarded `VK_SPACE`**: During engagement or `loadingSkipReady`, `run_live_tests.ps1` invokes `Cb2079WindowCaptureV2.SendSpacePulse(hWnd, true)` which verifies `GetForegroundWindow() == hWnd` **before** calling `SendInput` with scancode `0x39` ("Press Space to Continue"), preventing keystroke leaks into other apps.
-- **Readiness Barrier**: Tracks post-load simulation progress via `EngineTime.ToFloat(Game.GetSimTime())` (requiring 3 advancing ticks with `UI_System.IsInMenu == false`).
+- **Readiness Barrier**: Tracks post-load simulation progress via `EngineTime.ToFloat(Game.GetSimTime())` (requiring 3 advancing ticks with `UI_System.IsInMenu == false`). Always run `helpers.waitGameplayReadyStep(...)` both at step 1 AND immediately after every `PrepareShowcaseStage()` or cross-district teleport (`> 10 m`).
+- **Vehicle GITL Staging & Anti-Flake Rules** *(see `../cp-devkit/docs/VEHICLE_251_QUIRKS.md` §1 & §5)*:
+  - **Park-lock release & brake clear**: Call `ForceBrakesUntilStoppedOrFor(0.01)` (never `0.0`) AND inject a physical `W` throttle hold (`1200–1800 ms`) so freshly mounted summoned player vehicles exit park-lock cleanly.
+  - **Live-body calm gate & single launch pulse**: Require `|vf| >= 0.9` + `>= 1.5 s` `simTime` calm (`spd <= 0.25, |vz| <= 0.20, |pitchRate| <= 3.0` for `>= 0.5 s`), fire **at most 1** launch `PhysicalImpulseEvent`, and **abort** on gate/mount timeout (`validTupleCount <= 0 -> abort`).
+  - **Spawn path & `burnt_01` wreck guard**: `exEntitySpawner` blocks `MountPlayerInVehicle` (`mount_timeout`) — use player-vehicle summon when mounting V; prefer `*_player`/`*_urban`/non-`_poor` records in wheel probes and guard dynamic spawns (`kaukaz_bratsk_dumpster`, `*_poor`) against `burnt_01` wheel-less rolls via `FindComponentByName` + `ScheduleAppearanceChange`.
+  - **2-phase `Z = 22.0` pre-stage teleport & cold-boot LOD wheel re-snapshot**: Teleport to `Z = 22.0` (`|Z - roadZ| > 8 m`) + `0.8 s` wait **before** `PrepareShowcaseStage()`, assert `relPitch = worldPitch - pitch0`, and re-poll `snapshotVehicleWheels` up to `2.0 s` while `wheelOn == 0 && tireOn == 0 && flatOn == 0` on cold stream-in.
+  - **Unconditional abort teardown & known flake**: Run `DespawnShowcaseVehicle` + `Reset*ForTest` unconditionally on every abort/timeout exit. *Known open flake*: `rg_nos_real_keys_and_javelina_wheelie` has an uninvestigated physical `LCTRL` standstill purge timing flake (`count=2 (before=2)` after `stage_and_mount_hella_nos`).
 
 ## 3. Save Safety & Multi-Agent Timeshare (`cp_lock.ps1`)
 
@@ -39,20 +45,27 @@ For fast inner-loop scenario/Lua iteration (`~2-8s` per batch vs cold boot), lau
 - **`-WarmStatus`**: Reads `%LOCALAPPDATA%\cp_broker\state\warm_gitl_session.json` locally (`0` IPC) without touching `<GameDir>` or `<SavedGames>`.
 - **`-WarmSend [-ReloadSave] [-SaveFixture <Name>] -Scenarios <list>`**: Dispatches a warm batch (tagging results `"mode": "warm"`, emitting `WARM_CONTACT_SHEETS=...` when `>= 4` raw shots are stitched); the CET harness hot-reloads `scenarios.lua` via pure `loadfile("scenarios.lua")` + `pcall` on `run_scenario` / `reload_scenarios` (clearing `Scenarios = nil` on syntax error so stale code never false-greens). When switching from a traffic-suppressed visual probe to a traffic/pursuit scenario (e.g. `burnout_street_race_and_ncpd_star`), pass `-ReloadSave` so ambient traffic repopulates immediately.
 - **`-StopWarm`**: Requests graceful shutdown, log archival, `Edgerunners207*Dev` purge, and `test_results` retention pruning (`10` newest runs).
-- **Binary Changes & Final Sign-Off**: Any `.reds`, `.yaml`, or `.archive` change requires `-StopWarm` -> `tools/deploy_to_gamedir.ps1` -> fresh `-WarmServe` or cold run. Final verification sign-off always requires a cold one-shot `-LaunchGame -ExitAfterRun` run.
+- **Binary Changes, Focused-Probe-First & Final Sign-Off**: Any `.reds`, `.yaml`, or `.archive` change requires `-StopWarm` -> `tools/deploy_to_gamedir.ps1` -> fresh `-WarmServe` or cold run. Final verification sign-off always requires a cold one-shot `-LaunchGame -ExitAfterRun` run — **never re-run multi-scenario cold sign-off suites back-to-back** on a sub-case failure (drop back immediately to the single failing focused probe until 100% green, and archive milestone warm `report.json`s before 10-run `test_results` retention prunes them).
 
-## 4. Automated Scenario Catalog (`scenarios.lua`)
+## 4. Automated Scenario Catalog (`scenarios.lua` — 13 Submodules, 47 Scenarios)
 
-| Scenario | Destructive | Coverage |
+`scenarios.lua` loads 13 submodules under `tools/cet_dev_harness/scenarios/*.lua` via pure `loadfile` + `pcall` and enforces a fail-closed 1:1 builder/catalog completeness check across all **47 registered scenarios**:
+
+| Submodule (`scenarios/*.lua`) | Count | Scenarios & Coverage |
 | :--- | :---: | :--- |
-| `smoke_systems` | No | All 8 `Edgerunners2079.*` systems, HUD overlay attachment (`GetRootHops() > 0`), unified driving tick loop |
-| `zero_ammo_melee` | No | Player ammo strip (`== 0`), `v_militech_basilisk` quest exemption, `caliburn_mordred` non-exempt, NPC melee dedupe counters |
-| `drift_nitrous_hud` | No | Live Grip/Drift toggle, Nitrous test charge & trigger, `ShowBanner` & HUD telemetry verification |
-| `beater_tuning_garage_ui` | Yes | `OpenPitStopHub(207901)`, `ExecuteCommandById` shared command bus, clean hub close |
-| `loss_submersion_busted_loaner` | Yes | All 5 NCPD precinct coordinates, trophy re-buy lockout, slot-kind mapping (`Loaner`/`Beater`/`Trophy`) |
-| `blacklist_progression_pinkslip` | Yes | All 10 Blacklist bosses (`#10 Rozar` -> `#1 Yorinobu`) in `bio/` order, trophy slot mapping, `#5 Kiwi` heat-spike flag |
-| `probe_fitment_xform_api_check` | Yes | Tier 3 CET 1.39 transform/slot/ground-raycast API feasibility probe on 1 settled car (0 screenshots) |
-| `probe_fitment_transform_dump` | Yes | Tier 3 warm numeric transform dump across 8 representative chassis (wheel hubs, resting ride height, custom parts, 0 screenshots) -> `fitment_dump.json` |
+| `core_gameplay` | 8 | `smoke_systems`, `zero_ammo_melee`, `drift_nitrous_hud`, `beater_tuning_garage_ui`, `loss_submersion_busted_loaner`, `blacklist_progression_pinkslip`, `apartment_browser_modular_shop`, `perf_scaling_and_routes` |
+| `ecu_and_appearances` | 3 | `hood_ecu_laptop_tuning`, `car_mods_16_appearances_ecu_prop`, `ai_rival_drift_prototype` |
+| `visual_showcase_and_decals` | 3 | `car_mods_visual_showcase`, `neon_underglow_and_nos_purge`, `decals_and_wheel_size_ecu` |
+| `street_and_sidewalls` | 2 | `burnout_street_race_and_ncpd_star`, `wheel_offset_and_tire_sidewalls_ecu` |
+| `pursuit_and_cyberware` | 3 | `pursuit_hud_roadblock_spikes`, `police_db_and_chase_cam`, `cyberware_barrier_hop_and_spike_reflex` |
+| `e2e_and_allcars_aero` | 5 | `car_overhaul_e2e`, `fix10_real_play_e2e`, `phase0_allcars_probe`, `allcars_aero_dual_axle_street_ecu`, `phase0_xform_probe` |
+| `aero_and_hero_probes` | 2 | `aero_styling_double_wing_e2e`, `qa3_hero_lore_probe` |
+| `nos_and_stance_probes` | 4 | `phase0_nos_stance_probe`, `probe_nos_zero_bursts`, `probe_nos_wheelie_20_30_camber`, `probe_traffic_wheel_size_and_rake` |
+| `rg_ecu_and_driving` | 3 | `rg_ecu_guards_and_aero_ui`, `rg_stolen_traffic_drive_and_spinner_20m`, `rg_nos_real_keys_and_javelina_wheelie` |
+| `rg_race_pursuit_cyberware` | 3 | `rg_street_race_burnout_and_rivals`, `rg_pursuit_drive_spikes_knobby_and_db`, `rg_cyberware_hop_reflex_cam_hp_coinstall` |
+| `fitment_probes` | 5 | `probe_visual_fitment_audit`, `probe_fitment_xform_api_check`, `probe_fitment_transform_dump`, `probe_spinner_lineup_maimai_type66`, `probe_wheel_fitment_closeup` |
+| `wheel_combo_probes` | 5 | `probe_phase0_ent_appearance_size`, `probe_ws1_ecu_presets_3tier`, `probe_ws3_wheelie_sweep`, `probe_wheel_combo_garbage_truck`, `probe_dual_axle_full_unlink` |
+| `ws1_wheel_probes` | 1 | `probe_maimai_default_wheels` |
 
 > **Numeric-First QA Policy**: See [TEST_MATRIX.md](./TEST_MATRIX.md) for the 4-tier verification pyramid (Tier 1 headless BVH, Tier 2 diff-only contact sheets, Tier 3 warm numeric transform dump, Tier 4 live screenshots reserved for shader/lighting/human sign-off).
 

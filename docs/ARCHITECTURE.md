@@ -34,11 +34,11 @@ Zero-extra-dependency runtime stack: `RED4ext 1.32.0+`, `REDscript 1.0.5+`, `Twe
 - `Edgerunners2079AiDriftSystem.reds` — Approach C AI drift rival spawning, `cb2079_ai_rival` attitude isolation, and 40ms rear-axle drift impulse controller.
 - `Edgerunners2079MeleeWorldSystem.reds` — Opt-in melee-only world runtime (`cb2079_melee_only`: ammo strip, ranged lockout, NPC melee conversion).
 
-#### Dev-Only CET Harness (`tools/cet_dev_harness/`, 14 files)
-- `init.lua`, `scenarios.lua` — CET 1.39 File-RPC v2 runner (`-WarmServe`/`-WarmSend`), input/screenshot helpers, 45-scenario catalog, and completeness validator.
+#### Dev-Only CET Harness (`tools/cet_dev_harness/`, 15 files)
+- `init.lua`, `scenarios.lua` — CET 1.39 File-RPC v2 runner (`-WarmServe`/`-WarmSend`), input/screenshot helpers, 47-scenario catalog, and completeness validator.
 - Core & gameplay suites: `scenarios/core_gameplay.lua` (systems/melee/drift/garage/loss/blacklist/browser), `scenarios/ecu_and_appearances.lua` (hood ECU, 16 appearances, AI drift), `scenarios/pursuit_and_cyberware.lua` (pursuit/spikes/DB/chase-cam/cyberware hop), `scenarios/street_and_sidewalls.lua` (burnout street race, wheel offset/sidewalls).
 - Visual, aero & E2E suites: `scenarios/e2e_and_allcars_aero.lua` (full car overhaul & all-cars aero E2E), `scenarios/aero_and_hero_probes.lua` (double-wing & hero lore probes), `scenarios/visual_showcase_and_decals.lua` (showcase, underglow/purge, decals/wheel-size).
-- Fitment, stance & wheel probes: `scenarios/fitment_probes.lua` (visual fitment, Tier 3 transform dump, spinner lineup, wheel close-up), `scenarios/nos_and_stance_probes.lua` (NOS/wheelie/camber/traffic rake), `scenarios/wheel_combo_probes.lua` (ENT size, ECU presets, wheelie sweep, garbage-truck combos).
+- Fitment, stance & wheel probes: `scenarios/fitment_probes.lua` (visual fitment, Tier 3 transform dump, spinner lineup, wheel close-up), `scenarios/nos_and_stance_probes.lua` (NOS/wheelie/camber/traffic rake), `scenarios/wheel_combo_probes.lua` (ENT size, ECU presets, wheelie sweep, garbage-truck combos, dual-axle unlink), `scenarios/ws1_wheel_probes.lua` (default stock-wheel & flat-tire regression probes).
 - Real-gameplay (`rg_*`) regression suites: `scenarios/rg_ecu_and_driving.lua` (ECU guards, traffic drive/spinner 20m, real-key NOS/wheelie), `scenarios/rg_race_pursuit_cyberware.lua` (burnout race, pursuit/spikes/knobby, cyberware/co-install).
 
 #### Fitment Pipeline, Blender Builders & Tooling (`assets/car_mods/blender_scripts/`, `tools/`)
