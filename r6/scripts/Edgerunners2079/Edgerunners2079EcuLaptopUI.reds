@@ -25,7 +25,8 @@ public class Cb2079EcuActionData extends inkUserData {
     // 40=SetRideHeightDirect (paramA=slot, paramB=step -25..+50),
     // 41=SetSpinnerStyle (paramA=slot, paramB=0..6),
     // 42=AdjustSpinnerSpeed (paramA=slot, paramB=deltaPct),
-    // 43=SetSpinnerSpeedDirect (paramA=slot, paramB=pct 25..300)
+    // 43=SetSpinnerSpeedDirect (paramA=slot, paramB=pct 25..300),
+    // 44..55=AxleUnlink/AeroStyling/DoubleWing/Festive, 56=ToggleUnlimitedNos
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -922,7 +923,9 @@ private func Cb2079RenderEcuConsole() -> Void {
     if this.m_cb2079EcuTab == 0 {
         // TAB 0: DRIVE & HANDLING (Unlocked on ALL cars: Beaters, Trophies, Pool 17..63 & Street!)
         let chaseCamOn: Bool = stateSys.IsChaseCamAutoFollow();
-        let chaseLabel: String = chaseCamOn ? "[CHASE CAM: ON]" : "[CHASE CAM: OFF]";
+        let chaseLabel: String = chaseCamOn ? "[X] NFS CAM (ON)" : "[ ] NFS CAM (OFF)";
+        let unlimitedNosOn: Bool = stateSys.IsUnlimitedNosEnabled();
+        let unlimitedNosLabel: String = unlimitedNosOn ? "[X] UNLIMITED NOS (ON)" : "[ ] UNLIMITED NOS (OFF)";
         let requireHoodOn: Bool = stateSys.IsHoodRequiredForEcu();
         let requireHoodLabel: String = requireHoodOn ? "[REQ HOOD: ON]" : "[REQ HOOD: OFF]";
         let meleeOnlyOn: Bool = stateSys.IsMeleeOnlyEnabled();
@@ -954,12 +957,15 @@ private func Cb2079RenderEcuConsole() -> Void {
         this.Cb2079AddSliderRow(canvas, "DRIFT BALANCE", "TIGHT / GRIP", "LOOSE / ANGLE", driftReadout, 0, tDrift, 20.0, 204.0);
         this.Cb2079AddSliderRow(canvas, "AERO DOWNFORCE", "LOW DRAG", "HIGH DOWNFORCE", aeroReadout, 2, tAero, 20.0, 300.0);
 
-        this.Cb2079AddText(canvas, "NOS: 10s BURN (STRENGTH SCALES WITH NITROUS & ENGINE PARTS)", 20.0, 398.0, 14, muted);
-        this.Cb2079AddButton(canvas, "RESET HANDLING (0 / 0)", 20.0, 428.0, 314.0, 38.0, btnBg, yellow, 5, slot, 0);
-        this.Cb2079AddButton(canvas, chaseLabel, 346.0, 428.0, 314.0, 38.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 31, 0, 0);
+        this.Cb2079AddText(canvas, unlimitedNosOn ? "NOS: UNLIMITED (STRENGTH SCALES WITH NITROUS & ENGINE PARTS)" : "NOS: 10s BURN (STRENGTH SCALES WITH NITROUS & ENGINE PARTS)", 20.0, 398.0, 14, muted);
+        this.Cb2079AddButton(canvas, chaseLabel, 20.0, 428.0, 314.0, 38.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 31, 0, 0);
+        if chaseCamOn { this.Cb2079AddOutline(canvas, 20.0, 428.0, 314.0, 38.0, 2.0, cyan); }
+        this.Cb2079AddButton(canvas, unlimitedNosLabel, 346.0, 428.0, 314.0, 38.0, unlimitedNosOn ? activeBg : btnBg, unlimitedNosOn ? cyan : white, 56, 0, 0);
+        if unlimitedNosOn { this.Cb2079AddOutline(canvas, 346.0, 428.0, 314.0, 38.0, 2.0, cyan); }
         this.Cb2079AddButton(canvas, requireHoodLabel, 20.0, 476.0, 314.0, 38.0, requireHoodOn ? activeBg : btnBg, requireHoodOn ? yellow : white, 32, 0, 0);
         this.Cb2079AddButton(canvas, meleeOnlyLabel, 346.0, 476.0, 314.0, 38.0, meleeOnlyOn ? activeBg : btnBg, meleeOnlyOn ? yellow : white, 33, 0, 0);
-        this.Cb2079AddText(canvas, "Click any bar segment directly or tap [-] / [+] for fine steps.", 20.0, 532.0, 14, white);
+        this.Cb2079AddButton(canvas, "RESET HANDLING (0 / 0)", 20.0, 524.0, 640.0, 38.0, btnBg, yellow, 5, slot, 0);
+        this.Cb2079AddText(canvas, "Click any bar segment directly or tap [-] / [+] for fine steps.", 20.0, 576.0, 14, white);
     } else if this.m_cb2079EcuTab == 1 {
         // TAB 1: DUAL-AXLE STANCE & UNIVERSAL WHEELS (fits cleanly inside 680x880!)
         let linkLbl: String = axlesUnlinked ? "[LINK AXLES: OFF]" : "[LINK AXLES: ON]";
@@ -2057,6 +2063,13 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 let en55: Bool = paramB != 0;
                 garageSys.SetTuneEvenMoreFestive(veh, slot, en55);
                 this.m_cb2079EcuToast = en55 ? "HERO WRAP: [EVEN MORE FESTIVE] ON" : "HERO WRAP: [EVEN MORE FESTIVE] OFF";
+            }
+            break;
+        case 56:
+            if IsDefined(stateSys) {
+                let nextUnlNos: Bool = !stateSys.IsUnlimitedNosEnabled();
+                stateSys.SetUnlimitedNosEnabled(nextUnlNos);
+                this.m_cb2079EcuToast = nextUnlNos ? "UNLIMITED NOS: ON (ZERO DRAIN ON BOOST & PURGE)" : "UNLIMITED NOS: OFF (10s FULL-TANK BURN & REGEN)";
             }
             break;
         default:

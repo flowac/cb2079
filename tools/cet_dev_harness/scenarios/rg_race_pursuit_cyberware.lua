@@ -862,7 +862,12 @@ return function(register, shared)
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     if driftSys then driftSys:StopDriveSlowMoForTest() end
+                    if stateSys then
+                        stateSys:SetChaseCamAutoFollow(false)
+                        stateSys:SetUnlimitedNosEnabled(true)
+                    end
                     if ctx.data.veh and ctx.data.veh:IsAttached() then
                         garageSys:DespawnShowcaseVehicle(3)
                     end

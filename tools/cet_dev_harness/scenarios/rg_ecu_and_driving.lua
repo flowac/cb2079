@@ -760,15 +760,28 @@ return function(register, shared)
                         ctx.data.mT = ctx.stepElapsed
                         return "wait"
                     end
-                    if not v:IsPlayerMounted() or (ctx.stepElapsed - ctx.data.mT) < 0.8 then return "wait" end
+                    if not v:IsPlayerDriver() or not driftSys:IsDrivingInputRegistered() or (ctx.stepElapsed - ctx.data.mT) < 0.8 then return "wait" end
+                    local velH = v:GetLinearVelocity()
+                    local spdH = math.sqrt(velH.x^2 + velH.y^2)
+                    if spdH > 0.5 and (ctx.stepElapsed - ctx.data.mT) < 4.0 then
+                        v:ForceBrakesUntilStoppedOrFor(0.5)
+                        return "wait"
+                    end
+                    if not stateSys:IsUnlimitedNosEnabled() or not driftSys:IsUnlimitedNosActive() then
+                        return "abort", string.format("Unlimited NOS should default ON! state=%s drift=%s", tostring(stateSys:IsUnlimitedNosEnabled()), tostring(driftSys:IsUnlimitedNosActive()))
+                    end
+                    driftSys:StopNosPurge()
                     driftSys:SetNitrousChargeForTest(100.0)
+                    ctx.data.nosBeforePurge = driftSys:GetNitrousCharge()
                     ctx.data.purgeBefore = driftSys:GetNosPurgeCount()
-                    return "done", "Mounted Slot 3 Hella at standstill with 100% NOS"
+                    ctx.data.anomalyReason = nil
+                    return "done", "Mounted Slot 3 Hella at standstill (input registered, Unlimited NOS=ON, 100% NOS)"
                 end
             },
+            helpers.waitGameplayReadyStep("wait_hella_nos_ready", 0.5),
             helpers.requestKeyPulseStep("rg_nos_standstill_purge_lctrl", "LCTRL", { holdMs = 900 }),
             {
-                name = "assert_standstill_purge_no_surge",
+                name = "assert_standstill_purge_no_surge_and_unlimited_on",
                 timeoutSec = 6.0,
                 fn = function(ctx, _)
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
@@ -776,39 +789,61 @@ return function(register, shared)
                     local vel = v:GetLinearVelocity()
                     local spd = math.sqrt(vel.x^2 + vel.y^2)
                     local purgeNow = driftSys:GetNosPurgeCount()
+                    local nosAfterPurge = driftSys:GetNitrousCharge()
                     if purgeNow <= (ctx.data.purgeBefore or 0) then
-                        return "abort", string.format("Physical LCTRL standstill purge did not trigger! count=%d (before=%d)", purgeNow, ctx.data.purgeBefore or 0)
+                        return "abort", string.format("Physical LCTRL standstill purge did not trigger! count=%d (before=%d) drv=%s inp=%s spd=%.2f", purgeNow, ctx.data.purgeBefore or 0, tostring(v:IsPlayerDriver()), tostring(driftSys:IsDrivingInputRegistered()), spd)
                     end
                     if spd > 2.5 then
+                        ctx.data.anomalyReason = string.format("standstill_purge_surge(spd=%.2f)", spd)
+                        helpers.requestAnomalyScreenshotAsync(ctx, name, "wheelie_anomaly")
                         return "abort", string.format("Standstill NOS purge caused forward surge! speed=%.2f m/s", spd)
                     end
-                    return "done", string.format("Physical LCTRL standstill purge PASS (count=%d, speed=%.2f m/s)", purgeNow, spd)
+                    if nosAfterPurge < (ctx.data.nosBeforePurge or 100.0) - 0.1 then
+                        return "abort", string.format("Unlimited NOS ON drained charge on standstill purge! before=%.1f now=%.1f", ctx.data.nosBeforePurge or 100.0, nosAfterPurge)
+                    end
+                    driftSys:StopNosPurge()
+                    driftSys:SetNitrousChargeForTest(100.0)
+                    ctx.data.nosBeforeUnlMove = driftSys:GetNitrousCharge()
+                    return "done", string.format("Physical LCTRL standstill purge PASS with Unlimited NOS ON (count=%d, speed=%.2f m/s, nos=%.1f)", purgeNow, spd, nosAfterPurge)
                 end
             },
-            helpers.requestScreenshotStep(name, "standstill_purge", { requireCapture = true }),
+            helpers.requestChordHoldStep("rg_nos_moving_unlimited_on", { "W", "LCTRL" }, 1200, { staggerMs = 350 }),
             {
-                name = "prep_moving_nos_burn",
+                name = "assert_unlimited_nos_moving_no_drain_then_toggle_off",
                 fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
+                    local nosAfterUnl = driftSys:GetNitrousCharge()
+                    if nosAfterUnl < (ctx.data.nosBeforeUnlMove or 100.0) - 0.1 then
+                        return "abort", string.format("Unlimited NOS ON drained charge during moving W+LCTRL! before=%.1f now=%.1f", ctx.data.nosBeforeUnlMove or 100.0, nosAfterUnl)
+                    end
+                    if hudSys and not hudSys:IsNosBarVisible() then
+                        return "abort", "NOS bar not visible during Unlimited NOS ON moving burn!"
+                    end
+                    stateSys:SetUnlimitedNosEnabled(false)
                     driftSys:SetNitrousChargeForTest(100.0)
                     ctx.data.nosBefore = driftSys:GetNitrousCharge()
-                    return "done", "Reset NOS to 100% before moving W+LCTRL burn"
+                    return "done", string.format("Unlimited NOS ON moving burn PASS (nos=%.1f unchanged); toggled OFF for drain check", nosAfterUnl)
                 end
             },
             helpers.requestChordHoldStep("rg_nos_moving_w_lctrl", { "W", "LCTRL" }, 1600, { staggerMs = 400 }),
             {
-                name = "assert_moving_nos_and_5s_zero_burst_coast",
+                name = "assert_moving_nos_drain_off_and_5s_zero_burst_coast",
                 timeoutSec = 10.0,
                 fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local hudSys = helpers.getSystem("Edgerunners2079HudSystem")
                     local v = ctx.data.veh
                     if not ctx.data.coastStart then
                         local nosNow = driftSys:GetNitrousCharge()
                         if nosNow >= (ctx.data.nosBefore or 100.0) - 0.5 then
-                            return "abort", string.format("Physical W+LCTRL did not burn NOS! before=%.1f now=%.1f", ctx.data.nosBefore or 100.0, nosNow)
+                            stateSys:SetUnlimitedNosEnabled(true)
+                            return "abort", string.format("Physical W+LCTRL with Unlimited NOS OFF did not burn NOS! before=%.1f now=%.1f", ctx.data.nosBefore or 100.0, nosNow)
                         end
                         if hudSys and not hudSys:IsNosBarVisible() then
+                            stateSys:SetUnlimitedNosEnabled(true)
                             return "abort", "NOS bar was not visible after moving W+LCTRL burn!"
                         end
                         ctx.data.coastStart = ctx.stepElapsed
@@ -828,10 +863,13 @@ return function(register, shared)
                         ctx.data.prevSpd = spd
                     end
                     if cEl >= 5.0 then
+                        stateSys:SetUnlimitedNosEnabled(true)
                         if ctx.data.maxBurstDelta > 1.8 then
+                            ctx.data.anomalyReason = string.format("coast_burst_anomaly(maxDelta=%.2f)", ctx.data.maxBurstDelta)
+                            helpers.requestAnomalyScreenshotAsync(ctx, name, "wheelie_anomaly")
                             return "abort", string.format("Phantom post-release NOS burst detected during 5s coast! maxTickDelta=%.2f m/s", ctx.data.maxBurstDelta)
                         end
-                        return "done", string.format("Moving W+LCTRL NOS burn (100 -> %.1f) + 5s zero-burst coast PASS (maxDelta=%.2f)", ctx.data.nosAfterBurn, ctx.data.maxBurstDelta)
+                        return "done", string.format("Unlimited NOS OFF drain (100 -> %.1f) + 5s zero-burst coast PASS (maxDelta=%.2f); restored ON", ctx.data.nosAfterBurn, ctx.data.maxBurstDelta)
                     end
                     return "wait"
                 end
@@ -931,8 +969,22 @@ return function(register, shared)
                             end
                             driftSys:SetNitrousChargeForTest(100.0)
                             ctx.data.wCountBefore = driftSys:GetNosWheelieImpulseCount()
+                            ctx.data.jTrigBefore = driftSys:GetNosWheelieTriggerCount()
                             ctx.data.jPurgeBefore = driftSys:GetNosPurgeCount()
-                            return "done", "Seated as driver in Slot 15 Javelina via physical [F] (grounded settle PASS)"
+                            ctx.data.jPitch0 = jvPitch
+                            ctx.data.jMaxRelPitch = -999.0
+                            ctx.data.jMaxAbsRoll = 0.0
+                            ctx.data.jMaxSpd = 0.0
+                            ctx.data.jCurStreak8 = 0.0
+                            ctx.data.jMaxStreak8 = 0.0
+                            ctx.data.jTotalAbove8 = 0.0
+                            ctx.data.jReached10 = false
+                            ctx.data.jDroppedBelow5 = false
+                            ctx.data.jReclimbed = false
+                            ctx.data.jHoldPts = {}
+                            ctx.data.jPrevT = nil
+                            ctx.data.jLastSampT = -1.0
+                            return "done", string.format("Seated as driver in Slot 15 Javelina via physical [F] (grounded settle PASS p0=%+.1f)", jvPitch)
                         end
                         if dEl >= 6.0 then
                             return "abort", string.format("Javelina grounded settle gate timed out (vf=%.2f spd=%.2f vz=%.2f p=%.1f)", jvVfMag, jvSpd, jvVel.z, jvPitch)
@@ -947,8 +999,72 @@ return function(register, shared)
                 end
             },
             helpers.waitGameplayReadyStep("wait_javelina_stream_ready", 0.5),
-            helpers.requestChordHoldStep("rg_javelina_moving_wheelie", { "W", "LCTRL" }, 2200, { staggerMs = 1000 }),
-            helpers.requestScreenshotStep(name, "javelina_wheelie", { requireCapture = true }),
+            helpers.requestChordHoldStep("rg_javelina_moving_wheelie", { "W", "LCTRL" }, 3000, {
+                staggerMs = 450,
+                onTick = function(ctx, el)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local jv = ctx.data.jVeh
+                    if not driftSys or not jv or not jv:IsAttached() then return end
+                    local dtF = ctx.data.jPrevT and math.max(0.0, math.min(0.15, el - ctx.data.jPrevT)) or 0.0
+                    ctx.data.jPrevT = el
+                    local vf = jv:GetWorldForward()
+                    local vfMag = math.sqrt(vf.x^2 + vf.y^2 + vf.z^2)
+                    local vr = jv:GetWorldRight()
+                    local vrMag = math.sqrt(vr.x^2 + vr.y^2 + vr.z^2)
+                    local vel = jv:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x^2 + vel.y^2)
+                    local worldPitch = vfMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z / vfMag)))) or 0.0
+                    local relPitch = worldPitch - (ctx.data.jPitch0 or 0.0)
+                    local rollDeg = vrMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vr.z / vrMag)))) or 0.0
+                    local rate = driftSys:GetNosWheeliePitchRate()
+                    local actNow = driftSys:IsNosWheelieActive()
+                    local trigDelta = driftSys:GetNosWheelieTriggerCount() - (ctx.data.jTrigBefore or 0)
+                    if relPitch > (ctx.data.jMaxRelPitch or -999.0) then ctx.data.jMaxRelPitch = relPitch end
+                    if math.abs(rollDeg) > (ctx.data.jMaxAbsRoll or 0.0) then ctx.data.jMaxAbsRoll = math.abs(rollDeg) end
+                    if spd > (ctx.data.jMaxSpd or 0.0) then ctx.data.jMaxSpd = spd end
+                    if relPitch >= 8.0 then
+                        ctx.data.jTotalAbove8 = (ctx.data.jTotalAbove8 or 0.0) + dtF
+                        ctx.data.jCurStreak8 = (ctx.data.jCurStreak8 or 0.0) + dtF
+                        if ctx.data.jCurStreak8 > (ctx.data.jMaxStreak8 or 0.0) then ctx.data.jMaxStreak8 = ctx.data.jCurStreak8 end
+                    else
+                        ctx.data.jCurStreak8 = 0.0
+                    end
+                    if relPitch >= 10.0 then ctx.data.jReached10 = true end
+                    local nosEl = math.max(0.0, el - 0.45)
+                    if ctx.data.jReached10 and relPitch < 5.0 and nosEl < 1.3 and spd < 24.6 then
+                        ctx.data.jDroppedBelow5 = true
+                    end
+                    if ctx.data.jDroppedBelow5 and relPitch >= 8.5 then
+                        ctx.data.jReclimbed = true
+                    end
+                    if not ctx.data.anomalyReason then
+                        if relPitch > 22.5 or relPitch < -6.0 or jv:IsFlippedOver() then
+                            ctx.data.anomalyReason = string.format("jav_pitch_anomaly(rel=%.1f,flip=%s)", relPitch, tostring(jv:IsFlippedOver()))
+                        elseif math.abs(rollDeg) > 12.0 then
+                            ctx.data.anomalyReason = string.format("jav_roll_anomaly(roll=%.1f)", rollDeg)
+                        elseif math.abs(rate) > 95.0 or vel.z > 4.2 or vel.z < -5.5 then
+                            ctx.data.anomalyReason = string.format("jav_rate_heave(rate=%.1f,vz=%.2f)", rate, vel.z)
+                        elseif trigDelta > 1 then
+                            ctx.data.anomalyReason = string.format("jav_retrigger(trigDelta=%d)", trigDelta)
+                        elseif ctx.data.jReclimbed then
+                            ctx.data.anomalyReason = string.format("jav_rebounce(el=%.2f,rel=%.1f)", el, relPitch)
+                        end
+                        if ctx.data.anomalyReason then
+                            helpers.requestAnomalyScreenshotAsync(ctx, name, "wheelie_anomaly")
+                        end
+                    end
+                    if (el - (ctx.data.jLastSampT or -1.0)) >= 0.05 then
+                        ctx.data.jLastSampT = el
+                        table.insert(ctx.data.jHoldPts, {
+                            t = el, worldPitch = worldPitch, relPitch = relPitch, roll = rollDeg,
+                            rate = rate, spd = spd, vz = vel.z, active = actNow, trigCnt = trigDelta,
+                            aT = driftSys:GetNosWheelieLastAppliedAcc(), trim = driftSys:GetNosWheelieTrimDv(),
+                            ceil = driftSys:GetNosWheelieLastCeilScale(), air = jv:IsInAir() and 1 or 0
+                        })
+                    end
+                end
+            }),
+            helpers.requestScreenshotStep(name, "wheelie_anomaly", { requireCapture = false, when = function(ctx) return ctx.data.anomalyReason ~= nil end }),
             {
                 name = "assert_javelina_wheelie_and_camber_preserved",
                 timeoutSec = 8.0,
@@ -958,18 +1074,52 @@ return function(register, shared)
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local jv = ctx.data.jVeh
                     local wCount = driftSys:GetNosWheelieImpulseCount()
-                    local pitch = driftSys:GetNosWheelieActualPitchDeg()
+                    local trigDelta = driftSys:GetNosWheelieTriggerCount() - (ctx.data.jTrigBefore or 0)
                     local vel = jv:GetLinearVelocity()
                     local spd = math.sqrt(vel.x^2 + vel.y^2)
+                    local jSamp = {}
+                    local nj = #(ctx.data.jHoldPts or {})
+                    for k = 1, 8 do
+                        local si = math.max(1, math.min(nj, math.floor(1 + (k - 1) * math.max(0, nj - 1) / 7)))
+                        if ctx.data.jHoldPts[si] then
+                            local pt = ctx.data.jHoldPts[si]
+                            table.insert(jSamp, string.format("%.1f(r%.1f@%.0f)", pt.relPitch, pt.roll, pt.spd))
+                        end
+                    end
+                    local jDiag = string.format("imp=%d trig=%d maxRel=%.1f sustain8=%.2fs(tot=%.2fs) maxRoll=%.1f maxSpd=%.1f tr=%s",
+                        wCount - (ctx.data.wCountBefore or 0), trigDelta, ctx.data.jMaxRelPitch or -99,
+                        ctx.data.jMaxStreak8 or 0.0, ctx.data.jTotalAbove8 or 0.0, ctx.data.jMaxAbsRoll or 0.0,
+                        ctx.data.jMaxSpd or spd, table.concat(jSamp, ","))
+                    local jH1 = {}
+                    for _, pt in ipairs(ctx.data.jHoldPts or {}) do
+                        table.insert(jH1, string.format("%.2f:%.1f/%.0f/%.1f/%.1f/%.1f/%.1f/%.2f",
+                            pt.t or 0, pt.relPitch or 0, pt.rate or 0, pt.spd or 0, pt.vz or 0, pt.aT or 0, pt.trim or 0, pt.ceil or 1))
+                    end
+                    table.insert(ctx.logs, "h1_javelina[t:rel/rate/spd/vz/aT/trim/ceil]=" .. table.concat(jH1, " "))
                     if wCount <= (ctx.data.wCountBefore or 0) then
-                        return "abort", string.format("Slot 15 Javelina moving W+LCTRL wheelie did not fire! count=%d (before=%d) pitch=%.1f spd=%.1f nos=%.1f purge=%d->%d drv=%s eng=%s inMenu=%s tier=%d", wCount, ctx.data.wCountBefore or 0, pitch, spd, driftSys:GetNitrousCharge(), ctx.data.jPurgeBefore or 0, driftSys:GetNosPurgeCount(), tostring(jv:IsPlayerDriver()), tostring(jv:IsEngineTurnedOn()), tostring(helpers.isInMenuNow()), stateSys and stateSys:GetPlayerSceneTier() or -1)
+                        return "abort", string.format("Slot 15 Javelina moving W+LCTRL wheelie did not fire! %s nos=%.1f purge=%d->%d drv=%s eng=%s inMenu=%s tier=%d", jDiag, driftSys:GetNitrousCharge(), ctx.data.jPurgeBefore or 0, driftSys:GetNosPurgeCount(), tostring(jv:IsPlayerDriver()), tostring(jv:IsEngineTurnedOn()), tostring(helpers.isInMenuNow()), stateSys and stateSys:GetPlayerSceneTier() or -1)
+                    end
+                    if trigDelta ~= 1 then
+                        return "abort", "Javelina wheelie must trigger strictly ONCE per press! " .. jDiag
+                    end
+                    if (ctx.data.jMaxRelPitch or 0.0) < 11.0 or (ctx.data.jMaxRelPitch or 0.0) > 21.5 then
+                        return "abort", "Javelina peak relPitch out of [11.0, 21.5] bounds! " .. jDiag
+                    end
+                    if (ctx.data.jMaxStreak8 or 0.0) <= 1.0 then
+                        return "abort", "Javelina wheelie did not sustain > 1.0s continuous >= 8 deg! " .. jDiag
+                    end
+                    if (ctx.data.jMaxAbsRoll or 0.0) > 12.0 then
+                        return "abort", "Javelina roll angle exceeded 12.0 deg! " .. jDiag
+                    end
+                    if ctx.data.anomalyReason then
+                        return "abort", "Javelina body-movement anomaly: " .. tostring(ctx.data.anomalyReason) .. " | " .. jDiag
                     end
                     local fc = garageSys:GetTuneFrontCamber(jv, 15)
                     local rc = garageSys:GetTuneRearCamber(jv, 15)
                     if fc ~= -15 or rc ~= -20 then
-                        return "abort", string.format("Javelina camber wiped after wheelie! got %d/%d (expected -15/-20)", fc, rc)
+                        return "abort", string.format("Javelina camber wiped after wheelie! got %d/%d (expected -15/-20) | %s", fc, rc, jDiag)
                     end
-                    return "done", string.format("Slot 15 Javelina moving wheelie PASS (impulses=%d, pitch=%.1f deg, camber=%d/%d preserved)", wCount, pitch, fc, rc)
+                    return "done", string.format("Slot 15 Javelina 2.55s wheelie PASS (0 screenshots): %s camber=%d/%d", jDiag, fc, rc)
                 end
             },
             {
@@ -995,6 +1145,8 @@ return function(register, shared)
                         return "abort", "N2O bar remained visible after unmount!"
                     end
                     if driftSys then driftSys:ResetWheelieTuneForTest() end
+                    local stateSysC = helpers.getSystem("Edgerunners2079StateSystem")
+                    if stateSysC then stateSysC:SetUnlimitedNosEnabled(true) end
                     Game.GetVehicleSystem():DespawnPlayerVehicle(GarageVehicleID.Resolve("Vehicle.v_sport2_quadra_type66_nomad_player"))
                     return "done", "Unmount failsafe (N2O bar hidden + NOS cancelled) & cleanup PASS"
                 end

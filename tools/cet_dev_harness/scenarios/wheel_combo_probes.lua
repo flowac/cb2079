@@ -483,27 +483,38 @@ return function(register, shared)
         local cars = {
             { key = "hella", rec = "Vehicle.cb2079_hella_t0", slot = 3, useBeater = true },
             { key = "javelina", rec = "Vehicle.v_sport2_quadra_type66_nomad_player", slot = 15, useBeater = false },
-            { key = "maimai", rec = "Vehicle.cb2079_maimai_t0", slot = 1, useBeater = true },
         }
         local tuples = {
-            -- Diagnostic A1..A6: Actuator radius/lead + EnableAirControl A/B + open-loop 3.0s ramp proof
-            { id = "A1_r05_acOff",  airOff = true,  kz = 4.0, kp = 3.2, kd = 1.90, ki = 1.40, kFF = 15.0, rise = 22.0, up = 34.0, tail = -0.65, sKp = 2.6, sKd = 2.20, sBase = 1.15, sRate = 3.8, sFloor = 0.0, sTrack = 6.0, lead = 0.0, rad = 0.50, constAcc = -1.0 },
-            { id = "A2_r15_acOff",  airOff = true,  kz = 4.0, kp = 2.8, kd = 1.60, ki = 1.00, kFF =  9.5, rise = 22.0, up = 22.0, tail = -0.50, sKp = 2.6, sKd = 2.00, sBase = 1.25, sRate = 3.5, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 1.50, constAcc = -1.0 },
-            { id = "A3_r25_acOff",  airOff = true,  kz = 4.0, kp = 2.4, kd = 1.50, ki = 0.80, kFF =  7.5, rise = 22.0, up = 18.0, tail = -0.50, sKp = 2.4, sKd = 1.90, sBase = 1.25, sRate = 3.5, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 2.50, constAcc = -1.0 },
-            { id = "A4_r25_acOn",   airOff = false, kz = 4.0, kp = 2.4, kd = 1.50, ki = 0.80, kFF =  7.5, rise = 22.0, up = 18.0, tail = -0.50, sKp = 2.4, sKd = 1.90, sBase = 1.25, sRate = 3.5, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 2.50, constAcc = -1.0 },
-            { id = "A5_r15_hiBase", airOff = true,  kz = 4.0, kp = 2.8, kd = 1.60, ki = 1.00, kFF = 10.5, rise = 22.0, up = 24.0, tail = -0.45, sKp = 2.6, sKd = 2.00, sBase = 1.60, sRate = 3.0, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 1.50, constAcc = -1.0 },
-            { id = "A6_r25_const",  airOff = true,  kz = 4.0, kp = 2.4, kd = 1.50, ki = 0.80, kFF =  7.5, rise = 22.0, up = 18.0, tail = -0.45, sKp = 2.4, sKd = 1.90, sBase = 1.25, sRate = 3.5, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 2.50, constAcc = 10.0 },
+            -- 3 fast zero-heave pure-couple tuples (all tailMul <= -0.95 + Kz=4.0, per-tuple W wake!)
+            { id = "A_kff20_t100", useDefault = true },
+            { id = "B_kff23_t105", useDefault = false, kp = 0.85, kd = 0.20, ki = 1.60, kFF = 23.0, rise = 22.0, sRate = 12.0, up = 36.0, tail = -1.05 },
+            { id = "C_kff18_t95",  useDefault = false, kp = 0.85, kd = 0.20, ki = 1.60, kFF = 18.0, rise = 22.0, sRate = 12.0, up = 30.0, tail = -0.95 },
         }
 
         local function analyzeSeries(holdPts, settlePts)
             local maxP = -999.0
+            local maxAbsRoll = 0.0
+            local maxSpd = 0.0
             local holdMin, holdMax = 999.0, -999.0
             local bounceCount = 0
             local prevDir = 0
             local prevP = nil
+            local curS8, maxS8, totS8 = 0.0, 0.0, 0.0
+            local prevT = nil
             for _, pt in ipairs(holdPts) do
                 local rp = pt.rel or pt.p
+                local dtP = prevT and math.max(0.0, math.min(0.15, pt.t - prevT)) or 0.0
+                prevT = pt.t
                 if rp > maxP then maxP = rp end
+                if math.abs(pt.roll or 0.0) > maxAbsRoll then maxAbsRoll = math.abs(pt.roll or 0.0) end
+                if (pt.spd or 0.0) > maxSpd then maxSpd = pt.spd or 0.0 end
+                if rp >= 8.0 then
+                    totS8 = totS8 + dtP
+                    curS8 = curS8 + dtP
+                    if curS8 > maxS8 then maxS8 = curS8 end
+                else
+                    curS8 = 0.0
+                end
                 if pt.t >= 0.65 then
                     if rp < holdMin then holdMin = rp end
                     if rp > holdMax then holdMax = rp end
@@ -523,6 +534,7 @@ return function(register, shared)
             local touched = false
             for _, pt in ipairs(settlePts) do
                 local rp = pt.rel or pt.p
+                if math.abs(pt.roll or 0.0) > maxAbsRoll then maxAbsRoll = math.abs(pt.roll or 0.0) end
                 if not t12 and rp <= 12.0 then t12 = pt.t end
                 if t12 and not t2 and rp <= 2.0 then t2 = pt.t; touched = true; minAfter2 = rp end
                 if touched then
@@ -533,6 +545,10 @@ return function(register, shared)
             local dur12to2 = (t12 and t2) and (t2 - t12) or -1.0
             return {
                 maxP = maxP,
+                maxAbsRoll = maxAbsRoll,
+                maxSpd = maxSpd,
+                maxS8 = maxS8,
+                totS8 = totS8,
                 holdMin = holdMin,
                 holdMax = holdMax,
                 ripple = math.max(0.0, holdMax - holdMin),
@@ -668,8 +684,56 @@ return function(register, shared)
                 if not tup.hellaOnly or car.key == "hella" then
                 local runKey = car.key .. "_" .. tup.id
                 table.insert(steps, {
+                    name = "prep_" .. runKey,
+                    timeoutSec = 10.0,
+                    fn = function(ctx, _)
+                        local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                        local v = ctx.data.curCar
+                        if not driftSys or not v or not v:IsAttached() then
+                            return "done", runKey .. ": SKIP(no_car)"
+                        end
+                        if not ctx.data["prep_" .. runKey] then
+                            ctx.data["prep_" .. runKey] = ctx.stepElapsed
+                            driftSys:StopNosWheelie()
+                            driftSys:ResetWheelieTuneForTest()
+                            local p0 = ctx.data.carStartPos or ctx.data.swPos
+                            local y0 = ctx.data.carStartYaw or ctx.data.swYaw
+                            if p0 then
+                                Game.GetTeleportationFacility():Teleport(v, Vector4.new(p0.x, p0.y, p0.z, 1.0), EulerAngles.new(0.0, 0.0, y0 or 0.0))
+                            end
+                            v:ForceBrakesUntilStoppedOrFor(0.20)
+                            if not tup.useDefault then
+                                if tup.kp then
+                                    driftSys:SetWheelieTuneForTest(tup.kp, tup.kd, tup.ki, tup.kFF, tup.rise, tup.sRate or 12.0, tup.up)
+                                end
+                                if tup.tail then
+                                    driftSys:SetWheelieTailMulForTest(tup.tail)
+                                end
+                                if tup.lead then
+                                    driftSys:SetWheelieImpulseGeomForTest(tup.lead, 0.50, -1.0)
+                                end
+                                if tup.taper or tup.cutoff or tup.hFloor or tup.fwdMul then
+                                    driftSys:SetWheelieEnvelopeForTest(tup.taper or 22.35, tup.cutoff or 26.82, tup.hFloor or 0.96, tup.fwdMul or 0.95)
+                                end
+                            end
+                            driftSys:EnsureTickLoopStarted()
+                            driftSys:SetNitrousChargeForTest(100.0)
+                            v:TurnEngineOn(true)
+                            return "wait"
+                        end
+                        if (ctx.stepElapsed - ctx.data["prep_" .. runKey]) < 0.75 then return "wait" end
+                        local vfP = v:GetWorldForward()
+                        local vfPMag = math.sqrt(vfP.x^2 + vfP.y^2 + vfP.z^2)
+                        ctx.data["p0_" .. runKey] = vfPMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vfP.z / vfPMag)))) or 0.0
+                        v:TurnEngineOn(true)
+                        v:ForceBrakesUntilStoppedOrFor(0.01)
+                        return "done", "Prepped " .. runKey
+                    end
+                })
+                table.insert(steps, helpers.requestKeyPulseStep("wake_w_" .. runKey, "W", { holdMs = 1200 }))
+                table.insert(steps, {
                     name = "sweep_" .. runKey,
-                    timeoutSec = 22.0,
+                    timeoutSec = 14.0,
                     fn = function(ctx, _)
                         local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                         local v = ctx.data.curCar
@@ -678,160 +742,55 @@ return function(register, shared)
                         end
                         local st = ctx.data["st_" .. runKey]
                         if not st then
-                            st = { phase = "gate", holdPts = {}, settlePts = {}, maxZLift = 0.0, liveFrames = 0 }
-                            ctx.data["st_" .. runKey] = st
-                            driftSys:StopNosWheelie()
-                            driftSys:ResetWheelieTuneForTest()
-                            local p0 = ctx.data.carStartPos or ctx.data.swPos
-                            local y0 = ctx.data.carStartYaw or ctx.data.swYaw
-                            if p0 then
-                                Game.GetTeleportationFacility():Teleport(v, Vector4.new(p0.x, p0.y, p0.z, 1.0), EulerAngles.new(0.0, 0.0, y0 or 0.0))
+                            local velI = v:GetLinearVelocity()
+                            local spdI = math.sqrt(velI.x^2 + velI.y^2)
+                            if spdI < 2.0 then
+                                local msg = string.format("%s: INVALID(no_launch_after_W spd=%.2f)", runKey, spdI)
+                                table.insert(ctx.data.sweepSummary, msg)
+                                return "done", msg
                             end
-                            v:ForceBrakesUntilStoppedOrFor(0.25)
-                            driftSys:SetWheelieTuneForTest(tup.kp, tup.kd, tup.ki, tup.kFF, tup.rise, tup.sRate, tup.up)
-                            driftSys:SetWheelieTailMulForTest(tup.tail or -0.50)
-                            driftSys:SetWheelieSettleTuneForTest(tup.sKp, tup.sKd, tup.sBase, tup.sRate, tup.sFloor, tup.sTrack)
-                            driftSys:SetWheelieImpulseGeomForTest(tup.lead or 0.0, tup.rad or 0.50, tup.constAcc or -1.0)
-                            driftSys:SetWheelieHeaveGainForTest(tup.kz or 4.0)
-                            driftSys:SetWheelieAirControlForTest(tup.airOff ~= false)
-                            driftSys:SetWheeliePlantIdForTest(-999.0, 0.0)
-                            driftSys:EnsureTickLoopStarted()
-                            driftSys:SetNitrousChargeForTest(100.0)
-                            v:TurnEngineOn(true)
-                            st.t0 = ctx.stepElapsed
-                            st.sim0 = helpers.getSimTimeSec()
-                            st.gndStart = nil
-                            st.prevPitch = nil
-                            st.prevT = nil
+                            st = {
+                                phase = "hold", holdPts = {}, settlePts = {}, maxZLift = 0.0,
+                                pitch0 = ctx.data["p0_" .. runKey] or 0.0, spd0 = spdI,
+                                z0 = v:GetWorldPosition().z,
+                                imp0 = driftSys:GetNosWheelieImpulseCount(),
+                                trig0 = driftSys:GetNosWheelieTriggerCount(),
+                                tHold = ctx.stepElapsed
+                            }
+                            ctx.data["st_" .. runKey] = st
+                            driftSys:SetNosHoldForTest(true)
                             return "wait"
                         end
                         local vf = v:GetWorldForward()
                         local vfMag = math.sqrt(vf.x * vf.x + vf.y * vf.y + vf.z * vf.z)
                         local pitch = vfMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z / vfMag)))) or 0.0
-                        local dtFrame = (st.prevT and (ctx.stepElapsed - st.prevT) > 0.002) and (ctx.stepElapsed - st.prevT) or 0.033
-                        local pitchRateFrame = st.prevPitch and ((pitch - st.prevPitch) / dtFrame) or 0.0
-                        st.prevPitch = pitch
-                        st.prevT = ctx.stepElapsed
-
-                        if st.phase == "gate" then
-                            -- H2: Require live simulating rigid body (|vf|>=0.9, simTime advancing, >=10 frames) +
-                            -- >= 1.5s post-teleport/load AND calm grounded (spd<=0.25, |vz|<=0.20, |pitchRate|<=3.0) for >= 0.5s!
-                            local vel0 = v:GetLinearVelocity()
-                            local spdPre = math.sqrt(vel0.x * vel0.x + vel0.y * vel0.y)
-                            local simNow = helpers.getSimTimeSec()
-                            if vfMag >= 0.9 and simNow > (st.sim0 or 0.0) then
-                                st.liveFrames = (st.liveFrames or 0) + 1
-                            end
-                            local isCalm = (vfMag >= 0.9) and ((st.liveFrames or 0) >= 10) and (spdPre <= 0.30) and (math.abs(vel0.z) <= 0.25) and (math.abs(pitchRateFrame) <= 6.5)
-                            if isCalm then
-                                if not st.gndStart then st.gndStart = ctx.stepElapsed end
-                            else
-                                st.gndStart = nil
-                                if spdPre > 0.30 then v:ForceBrakesUntilStoppedOrFor(0.15) end
-                            end
-                            local el0 = ctx.stepElapsed - st.t0
-                            local gndHeld = st.gndStart and (ctx.stepElapsed - st.gndStart) or 0.0
-                            if el0 >= 6.0 then
-                                local msg = string.format("%s: INVALID(gate_timeout vf=%.2f spd=%.2f vz=%.2f pr=%.1f)", runKey, vfMag, spdPre, vel0.z, pitchRateFrame)
-                                table.insert(ctx.data.sweepSummary, msg)
-                                return "done", msg
-                            end
-                            if el0 < 1.25 or gndHeld < 0.45 then
-                                return "wait"
-                            end
-                            st.pitch0 = pitch
-                            v:TurnEngineOn(true)
-                            v:ForceBrakesUntilStoppedOrFor(0.01)
-                            st.phase = "brake_clear"
-                            st.tClr = ctx.stepElapsed
-                            return "wait"
-                        elseif st.phase == "brake_clear" then
-                            v:TurnEngineOn(true)
-                            if (ctx.stepElapsed - st.tClr) < 0.45 then return "wait" end
-                            -- H1: Fire EXACTLY ONE launch impulse at z+0.35 (matches probe_nos_zero_bursts; NEVER re-pulse!)
-                            local vp = v:GetWorldPosition()
-                            local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
-                            local evt = PhysicalImpulseEvent.new()
-                            evt.radius = 1.5
-                            evt.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.35)
-                            evt.worldImpulse = Vector3.new(vf.x * 10.5 * mass, vf.y * 10.5 * mass, 0.0)
-                            v:QueueEvent(evt)
-                            st.phase = "engage"
-                            st.tEng = ctx.stepElapsed
-                            return "wait"
-                        elseif st.phase == "engage" then
-                            local vel = v:GetLinearVelocity()
-                            local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
-                            local engEl = ctx.stepElapsed - st.tEng
-                            if engEl < 0.12 then return "wait" end
-                            if vfMag < 0.9 or (spd < 4.5 and engEl >= 0.65) then
-                                local msg = string.format("%s: INVALID(no_launch spd=%.2f vf=%.2f)", runKey, spd, vfMag)
-                                table.insert(ctx.data.sweepSummary, msg)
-                                return "done", msg
-                            end
-                            if spd < 4.5 then return "wait" end
-                            st.spd0 = spd
-                            st.z0 = v:GetWorldPosition().z
-                            st.imp0 = driftSys:GetNosWheelieImpulseCount()
-                            driftSys:SetNosHoldForTest(true)
-                            st.phase = "hold"
-                            st.tHold = ctx.stepElapsed
-                            return "wait"
-                        elseif st.phase == "hold" then
+                        if st.phase == "hold" then
                             local ht = ctx.stepElapsed - st.tHold
                             local dz = v:GetWorldPosition().z - (st.z0 or v:GetWorldPosition().z)
                             if dz > (st.maxZLift or 0.0) then st.maxZLift = dz end
                             local velH = v:GetLinearVelocity()
                             local spdH = math.sqrt(velH.x * velH.x + velH.y * velH.y)
                             local relH = pitch - (st.pitch0 or 0.0)
+                            local vrH = v:GetWorldRight()
+                            local vrHMag = math.sqrt(vrH.x^2 + vrH.y^2 + vrH.z^2)
+                            local rollH = vrHMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vrH.z / vrHMag)))) or 0.0
                             local rateH = driftSys:GetNosWheeliePitchRate()
-                            -- H4: Log EVERY frame (zero 0.04 throttle!)
-                            table.insert(st.holdPts, { t = ht, p = pitch, rel = relH, rate = rateH, aN = driftSys:GetNosWheelieLastAppliedAcc(), spd = spdH, vz = velH.z })
-
-                            if tup.plantId then
-                                -- Open-loop plant-ID sequence: aTheta=10 (0..0.10), 20 (0.10..0.20), 30 (0.20..0.30),
-                                -- aHeave=+3 (0.30..0.40), -3 (0.40..0.50), zero (0.50..0.90)
-                                if ht < 0.10 then
-                                    driftSys:SetWheeliePlantIdForTest(10.0, 0.0)
-                                elseif ht < 0.20 then
-                                    driftSys:SetWheeliePlantIdForTest(20.0, 0.0)
-                                elseif ht < 0.30 then
-                                    driftSys:SetWheeliePlantIdForTest(30.0, 0.0)
-                                elseif ht < 0.40 then
-                                    driftSys:SetWheeliePlantIdForTest(0.0, 3.0)
-                                elseif ht < 0.50 then
-                                    driftSys:SetWheeliePlantIdForTest(0.0, -3.0)
-                                elseif ht < 0.90 then
-                                    driftSys:SetWheeliePlantIdForTest(0.0, 0.0)
-                                else
-                                    driftSys:SetWheeliePlantIdForTest(-999.0, 0.0)
-                                    driftSys:SetNosHoldForTest(false)
-                                    driftSys:StopNosWheelie()
-                                    v:ForceBrakesUntilStoppedOrFor(0.45)
-                                    local ptsStr = {}
-                                    for idx = 1, #st.holdPts, 2 do
-                                        local pt = st.holdPts[idx]
-                                        table.insert(ptsStr, string.format("%.2f:%.1f/%.0f/%.1f", pt.t, pt.rel, pt.rate, pt.vz))
-                                    end
-                                    local line = string.format("%s: p0=%+.1f spd0=%.1f frames=%d [t:rel/rate/vz]=%s",
-                                        runKey, st.pitch0 or 0.0, st.spd0 or 0.0, #st.holdPts, table.concat(ptsStr, " "))
-                                    ctx.data.validTupleCount = (ctx.data.validTupleCount or 0) + 1
-                                    table.insert(ctx.data.sweepSummary, line)
-                                    return "done", line
-                                end
-                                return "wait"
+                            local actH = driftSys:IsNosWheelieActive()
+                            local trigH = driftSys:GetNosWheelieTriggerCount() - (st.trig0 or 0)
+                            -- Log EVERY frame (pitch + roll + speed + active + triggers)
+                            table.insert(st.holdPts, { t = ht, p = pitch, rel = relH, roll = rollH, rate = rateH, aN = driftSys:GetNosWheelieLastAppliedAcc(), spd = spdH, vz = velH.z, active = actH, trig = trigH })
+                            if (relH > 22.5 or relH < -6.0 or math.abs(rollH) > 12.0 or trigH > 1 or v:IsFlippedOver()) and not ctx.data.anomalyReason then
+                                ctx.data.anomalyReason = string.format("%s_anomaly(rel=%.1f,roll=%.1f,trig=%d)", runKey, relH, rollH, trigH)
+                                helpers.requestAnomalyScreenshotAsync(ctx, name, "sweep_anomaly")
                             end
 
-                            -- H3: Release at steady phase (ht >= 1.2 && |rate| < 5 && |vz| < 0.5), fallback ht >= 2.4;
-                            -- worst-case row releases at fixed ht >= 1.5 regardless of phase!
-                            local readyRel = tup.fixedRel
-                                and (ht >= 1.5)
-                                or ((ht >= 1.2 and math.abs(rateH) < 5.0 and math.abs(velH.z) < 0.5) or ht >= 2.4)
-                            if readyRel then
+                            -- Continuous >= 2.0s hold (2.50s)
+                            if ht >= 2.50 then
                                 st.relPitchAtRel = relH
                                 st.rateAtRel = rateH
                                 st.vzAtRel = velH.z
                                 st.holdAccRel = driftSys:GetNosWheelieLastHoldAcc()
+                                st.trigDelta = trigH
                                 driftSys:SetNosHoldForTest(false)
                                 st.activeOnRel = driftSys:IsNosWheelieActive()
                                 st.settlingOnRel = driftSys:IsNosWheelieSettling()
@@ -846,9 +805,12 @@ return function(register, shared)
                             local velS = v:GetLinearVelocity()
                             local spdS = math.sqrt(velS.x * velS.x + velS.y * velS.y)
                             local relS = pitch - (st.pitch0 or 0.0)
+                            local vrS = v:GetWorldRight()
+                            local vrSMag = math.sqrt(vrS.x^2 + vrS.y^2 + vrS.z^2)
+                            local rollS = vrSMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vrS.z / vrSMag)))) or 0.0
                             local rateS = driftSys:GetNosWheeliePitchRate()
-                            table.insert(st.settlePts, { t = stT, p = pitch, rel = relS, rate = rateS, aN = driftSys:GetNosWheelieLastAppliedAcc(), spd = spdS, vz = velS.z })
-                            if stT >= 4.2 then
+                            table.insert(st.settlePts, { t = stT, p = pitch, rel = relS, roll = rollS, rate = rateS, aN = driftSys:GetNosWheelieLastAppliedAcc(), spd = spdS, vz = velS.z })
+                            if stT >= 2.4 then
                                 driftSys:StopNosWheelie()
                                 v:ForceBrakesUntilStoppedOrFor(0.45)
                                 local m = analyzeSeries(st.holdPts, st.settlePts)
@@ -856,28 +818,19 @@ return function(register, shared)
                                 local nh = #st.holdPts
                                 for k = 1, 6 do
                                     local idx = math.max(1, math.min(nh, math.floor(1 + (k - 1) * math.max(0, nh - 1) / 5)))
-                                    if st.holdPts[idx] then table.insert(hSamp, string.format("%.0f", st.holdPts[idx].rel)) end
+                                    if st.holdPts[idx] then table.insert(hSamp, string.format("%.0f@%.0f", st.holdPts[idx].rel, st.holdPts[idx].spd)) end
                                 end
                                 local sSamp = {}
                                 local ns = #st.settlePts
-                                for k = 1, 7 do
-                                    local idx = math.max(1, math.min(ns, math.floor(1 + (k - 1) * math.max(0, ns - 1) / 6)))
+                                for k = 1, 6 do
+                                    local idx = math.max(1, math.min(ns, math.floor(1 + (k - 1) * math.max(0, ns - 1) / 5)))
                                     if st.settlePts[idx] then table.insert(sSamp, string.format("%.1f", st.settlePts[idx].rel)) end
                                 end
-                                local dvzSettle = 0.0
-                                if ns >= 6 then
-                                    local pA = st.settlePts[1]
-                                    local pB = st.settlePts[math.min(ns, 6)]
-                                    local dtAB = math.max(0.03, (pB.t or 0.20) - (pA.t or 0.03))
-                                    dvzSettle = ((pB.vz or 0.0) - (pA.vz or 0.0)) / dtAB
-                                end
                                 local line = string.format(
-                                    "%s: p0=%+.1f spd0=%.1f imp=%d max=%.1f relR=%.1f(r=%.0f,vz=%.1f) hold=[%.1f..%.1f] bnc=%d zL=%.2fm hAcc=%.1f sB0=%.1f dvzS=%+.1f d12_2=%.2fs reb=%.1f tr=%s|%s",
-                                    runKey, st.pitch0 or 0.0, st.spd0 or 0.0, st.impDelta or 0, m.maxP,
-                                    st.relPitchAtRel or -99, st.rateAtRel or 0, st.vzAtRel or 0,
-                                    m.holdMin, m.holdMax, m.bounces,
-                                    st.maxZLift or 0.0, st.holdAccRel or -1, st.settleBaseRel or -1,
-                                    dvzSettle, m.dur12to2, m.rebound,
+                                    "%s: p0=%+.1f spd0=%.1f maxSpd=%.1f trig=%d max=%.1f s8=%.2fs(tot=%.2fs) roll=%.1f relR=%.1f bnc=%d zL=%.2fm reb=%.1f tr=%s|%s",
+                                    runKey, st.pitch0 or 0.0, st.spd0 or 0.0, m.maxSpd, st.trigDelta or -1, m.maxP,
+                                    m.maxS8, m.totS8, m.maxAbsRoll, st.relPitchAtRel or -99,
+                                    m.bounces, st.maxZLift or 0.0, m.rebound,
                                     table.concat(hSamp, ","), table.concat(sSamp, ",")
                                 )
                                 ctx.data.validTupleCount = (ctx.data.validTupleCount or 0) + 1
@@ -928,6 +881,7 @@ return function(register, shared)
             })
         end
 
+        table.insert(steps, helpers.requestScreenshotStep(name, "sweep_anomaly", { requireCapture = false, when = function(ctx) return ctx.data.anomalyReason ~= nil end }))
         table.insert(steps, {
             name = "summarize_ws3_sweep",
             fn = function(ctx, _)

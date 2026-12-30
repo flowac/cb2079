@@ -10,7 +10,7 @@ public class Cb2079ShopActionData extends inkUserData {
     // 15=OpenPopup (0..11), 16=SetCamber, 17=SetStance, 18=SetBodykit, 19=SetLightCh, 20=ApplyDriveModePreset,
     // 21=ToggleStockDecals, 22=SetDecalStyle, 23=SetDecalSize, 24=SetDecalZone, 25=NudgeDecal, 26=ResetDecalPos,
     // 27=SetWheelSize, 28=ResummonPhysics, 29=AdjustWheelOffset, 30=ResetWheelOffset, 31=SetTireSidewall, 32=SetRimStyle,
-    // 33=ToggleChaseCam
+    // 33=ToggleChaseCam, 34=ToggleRequireHood, 35=ToggleMeleeOnly, 36=SetAxlesUnlinked, 37=SelectEditAxle, 38=ToggleUnlimitedNos
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -783,12 +783,15 @@ private func Cb2079RenderShopPage() -> Void {
         this.Cb2079AddSliderRow(root, "DRIFT BALANCE", "TIGHT / GRIP", "LOOSE / ANGLE", driftReadout, 0, tDrift, 380.0, 206.0);
         this.Cb2079AddSliderRow(root, "AERO DOWNFORCE", "LOW DRAG / TOP", "HIGH DOWNFORCE", aeroReadout, 2, tAero, 380.0, 336.0);
 
-        this.Cb2079AddText(root, "NITROUS: FIXED 10.0s FULL-TANK BURN (SCALES WITH NITROUS & ENGINE PARTS)", 380.0, 466.0, 15, this.Cb2079MakeColor(0.65, 0.72, 0.80, 1.0));
-        this.Cb2079AddButton(root, "[RESET HANDLING TO STOCK (0 / 0)]", 380.0, 504.0, 380.0, 40.0, btnBg, yellow, 13, sel, 0);
         let chaseCamOn: Bool = stateSys.IsChaseCamAutoFollow();
-        let chaseLabel: String = chaseCamOn ? "[NFS CHASE CAM: ON]" : "[NFS CHASE CAM: OFF]";
-        this.Cb2079AddButton(root, chaseLabel, 780.0, 504.0, 470.0, 40.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 33, 0, 0);
-        if chaseCamOn { this.Cb2079AddOutline(root, 780.0, 504.0, 470.0, 40.0, 2.0, cyan); }
+        let chaseLabel: String = chaseCamOn ? "[X] NFS CHASE CAM (ON)" : "[ ] NFS CHASE CAM (OFF)";
+        let unlimitedNosOn: Bool = stateSys.IsUnlimitedNosEnabled();
+        let unlimitedNosLabel: String = unlimitedNosOn ? "[X] UNLIMITED NOS (ON)" : "[ ] UNLIMITED NOS (OFF)";
+        this.Cb2079AddText(root, unlimitedNosOn ? "NITROUS: UNLIMITED (STRENGTH SCALES WITH NITROUS & ENGINE PARTS)" : "NITROUS: FIXED 10.0s FULL-TANK BURN (SCALES WITH NITROUS & ENGINE PARTS)", 380.0, 466.0, 15, this.Cb2079MakeColor(0.65, 0.72, 0.80, 1.0));
+        this.Cb2079AddButton(root, chaseLabel, 380.0, 504.0, 424.0, 40.0, chaseCamOn ? activeBg : btnBg, chaseCamOn ? cyan : white, 33, 0, 0);
+        if chaseCamOn { this.Cb2079AddOutline(root, 380.0, 504.0, 424.0, 40.0, 2.0, cyan); }
+        this.Cb2079AddButton(root, unlimitedNosLabel, 826.0, 504.0, 424.0, 40.0, unlimitedNosOn ? activeBg : btnBg, unlimitedNosOn ? cyan : white, 38, 0, 0);
+        if unlimitedNosOn { this.Cb2079AddOutline(root, 826.0, 504.0, 424.0, 40.0, 2.0, cyan); }
         let requireHoodOn: Bool = stateSys.IsHoodRequiredForEcu();
         let requireHoodLabel: String = requireHoodOn ? "[ECU REQUIRE HOOD: ON]" : "[ECU REQUIRE HOOD: OFF]";
         this.Cb2079AddButton(root, requireHoodLabel, 380.0, 556.0, 424.0, 40.0, requireHoodOn ? activeBg : btnBg, requireHoodOn ? yellow : white, 34, 0, 0);
@@ -797,6 +800,7 @@ private func Cb2079RenderShopPage() -> Void {
         let meleeOnlyLabel: String = meleeOnlyOn ? "[MELEE-ONLY WORLD: ON]" : "[MELEE-ONLY WORLD: OFF]";
         this.Cb2079AddButton(root, meleeOnlyLabel, 826.0, 556.0, 424.0, 40.0, meleeOnlyOn ? activeBg : btnBg, meleeOnlyOn ? yellow : white, 35, 0, 0);
         if meleeOnlyOn { this.Cb2079AddOutline(root, 826.0, 556.0, 424.0, 40.0, 2.0, yellow); }
+        this.Cb2079AddButton(root, "[RESET HANDLING TO STOCK (0 / 0)]", 380.0, 608.0, 870.0, 40.0, btnBg, yellow, 13, sel, 0);
     } else if this.m_cb2079SelectedTab == 4 {
         // Tab 4: NCPD CrimeNet Police Violations DB & Rolling 5-Case Rap Sheet
         let muted: HDRColor = this.Cb2079MakeColor(0.62, 0.70, 0.78, 1.0);
@@ -1214,6 +1218,13 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             this.m_cb2079EditAxle = Clamp(data.paramA, 0, 1);
             this.m_cb2079ToastMsg = this.m_cb2079EditAxle == 1 ? "EDITING: REAR AXLE" : "EDITING: FRONT AXLE";
             break;
+        case 38:
+            if IsDefined(stateSys) {
+                let nextUnlNos: Bool = !stateSys.IsUnlimitedNosEnabled();
+                stateSys.SetUnlimitedNosEnabled(nextUnlNos);
+                this.m_cb2079ToastMsg = nextUnlNos ? "UNLIMITED NOS: ON (ZERO DRAIN ON BOOST & PURGE)" : "UNLIMITED NOS: OFF (10s FULL-TANK BURN & REGEN)";
+            }
+            break;
         default:
             break;
     }
@@ -1221,6 +1232,38 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
     evt.Handle();
     this.Cb2079RenderShopPage();
     return true;
+}
+
+@addMethod(BrowserController)
+public func Cb2079ExecuteShopActionForTest(actionType: Int32, paramA: Int32, paramB: Int32) -> Bool {
+    if !this.m_cb2079ShopActive {
+        return false;
+    }
+    let owner: ref<Computer> = this.GetOwnerGameObject();
+    if !IsDefined(owner) {
+        return false;
+    }
+    let gi: GameInstance = owner.GetGame();
+    let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+    if actionType == 33 {
+        if IsDefined(stateSys) {
+            let nextCam: Bool = !stateSys.IsChaseCamAutoFollow();
+            stateSys.SetChaseCamAutoFollow(nextCam);
+            this.m_cb2079ToastMsg = nextCam ? "NFS CHASE FOLLOW CAMERA: ON (SMOOTH AUTO-ALIGN)" : "NFS CHASE FOLLOW CAMERA: OFF (MANUAL FREE-LOOK)";
+        }
+        this.Cb2079RenderShopPage();
+        return true;
+    }
+    if actionType == 38 {
+        if IsDefined(stateSys) {
+            let nextUnl: Bool = !stateSys.IsUnlimitedNosEnabled();
+            stateSys.SetUnlimitedNosEnabled(nextUnl);
+            this.m_cb2079ToastMsg = nextUnl ? "UNLIMITED NOS: ON (ZERO DRAIN ON BOOST & PURGE)" : "UNLIMITED NOS: OFF (10s FULL-TANK BURN & REGEN)";
+        }
+        this.Cb2079RenderShopPage();
+        return true;
+    }
+    return false;
 }
 
 // Intercept NETdir://2079garage.nc before TryGetWebsiteData (avoids page_not_found)

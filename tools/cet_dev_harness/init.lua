@@ -266,6 +266,7 @@ local function buildLiveSnapshot()
             snap.activeVehSlot = stateSys:GetActivePlayerVehicleSlot()
             snap.sceneTier = stateSys:GetPlayerSceneTier()
             snap.chaseCamAutoFollow = stateSys:IsChaseCamAutoFollow()
+            snap.unlimitedNos = stateSys:IsUnlimitedNosEnabled()
             snap.meleeOnly = stateSys:IsMeleeOnlyEnabled()
         end)
     end
@@ -277,6 +278,7 @@ local function buildLiveSnapshot()
             snap.nosPurgeActive = driftSys:IsNosPurgeActive()
             snap.nosWheelieActive = driftSys:IsNosWheelieActive()
             snap.nosWheeliePitch = driftSys:GetNosWheelieActualPitchDeg()
+            snap.nosWheelieTriggers = driftSys:GetNosWheelieTriggerCount()
             snap.slowMoActive = driftSys:IsDriveSlowMoActive()
             snap.slowMoDilation = driftSys:GetDriveSlowMoDilationForTest()
         end)
@@ -1036,14 +1038,36 @@ local function makeHelpers()
         resetFppCamera = function()
             return resetFppCameraInternal()
         end,
+        requestAnomalyScreenshotAsync = function(ctx, scenarioName, phase)
+            if not ctx or not ctx.data then return false end
+            if ctx.data._anomalyShotSent then return false end
+            ctx.data._anomalyShotSent = true
+            ctx.data._anomalyShotId = tostring(ctx.id) .. "_" .. tostring(phase or "anomaly")
+            os.remove(FILE_SS_ACK)
+            writeJsonAtomic(FILE_SS_REQ, {
+                id = ctx.data._anomalyShotId,
+                scenario = tostring(scenarioName),
+                phase = tostring(phase or "anomaly")
+            })
+            return true
+        end,
         requestScreenshotStep = function(scenarioName, phase, opts)
             local requireCapture = (opts == true) or (type(opts) == "table" and opts.requireCapture == true)
+            local whenFn = (type(opts) == "table" and type(opts.when) == "function") and opts.when or nil
             return {
                 name = "screenshot_" .. tostring(phase),
                 timeoutSec = 10.0,
                 abortOnTimeout = requireCapture,
                 fn = function(ctx, _)
                     if not ctx.data._ssReqSent then
+                        if whenFn and (not whenFn(ctx)) then
+                            return "done", "screenshot skipped (no anomaly)"
+                        end
+                        if ctx.data._anomalyShotSent and ctx.data._anomalyShotId then
+                            ctx.data._ssReqSent = true
+                            ctx.data._ssReqId = ctx.data._anomalyShotId
+                            return "wait"
+                        end
                         ctx.data._ssReqSent = true
                         ctx.data._ssReqId = tostring(ctx.id) .. "_" .. tostring(phase)
                         os.remove(FILE_SS_ACK)
@@ -1075,8 +1099,10 @@ local function makeHelpers()
         end,
         requestKeyPulseStep = function(label, keySpec, opts)
             local requireAck = true
-            if type(opts) == "table" and opts.requireAck == false then
-                requireAck = false
+            local onTick = nil
+            if type(opts) == "table" then
+                if opts.requireAck == false then requireAck = false end
+                if type(opts.onTick) == "function" then onTick = opts.onTick end
             end
             local keyName = type(keySpec) == "string" and keySpec or (type(keySpec) == "table" and tostring(keySpec.key or "") or "")
             local vkNum = type(keySpec) == "table" and tonumber(keySpec.vk) or 0
@@ -1102,6 +1128,7 @@ local function makeHelpers()
                         })
                         return "wait"
                     end
+                    if onTick then onTick(ctx, ctx.stepElapsed) end
                     local ack = readAndConsumeJsonFile(FILE_INPUT_ACK)
                     if ack and tostring(ack.id) == ctx.data._inReqId then
                         ctx.data._inReqSent = nil
@@ -1124,9 +1151,11 @@ local function makeHelpers()
         requestChordHoldStep = function(label, keysList, holdMs, opts)
             local requireAck = true
             local staggerMs = 0
+            local onTick = nil
             if type(opts) == "table" then
                 if opts.requireAck == false then requireAck = false end
                 if opts.staggerMs then staggerMs = tonumber(opts.staggerMs) or 0 end
+                if type(opts.onTick) == "function" then onTick = opts.onTick end
             end
             holdMs = tonumber(holdMs) or 300
             return {
@@ -1147,6 +1176,7 @@ local function makeHelpers()
                         })
                         return "wait"
                     end
+                    if onTick then onTick(ctx, ctx.stepElapsed) end
                     local ack = readAndConsumeJsonFile(FILE_INPUT_ACK)
                     if ack and tostring(ack.id) == ctx.data._inReqId then
                         ctx.data._inReqSent = nil

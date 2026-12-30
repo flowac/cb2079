@@ -330,14 +330,19 @@ return function(register, shared)
                     end
                     pursuitSys:ClearWantedLevelForTest()
                     stateSys:ClearPoliceDbForTest()
-                    stateSys:SetChaseCamAutoFollow(true)
+                    if stateSys:IsChaseCamAutoFollow() or driftSys:IsChaseCamAssistEnabled() then
+                        return "abort", string.format("Expected NFS Chase Cam default OFF! state=%s drift=%s", tostring(stateSys:IsChaseCamAutoFollow()), tostring(driftSys:IsChaseCamAssistEnabled()))
+                    end
+                    if (not stateSys:IsUnlimitedNosEnabled()) or (not driftSys:IsUnlimitedNosActive()) then
+                        return "abort", string.format("Expected Unlimited NOS default ON! state=%s drift=%s", tostring(stateSys:IsUnlimitedNosEnabled()), tostring(driftSys:IsUnlimitedNosActive()))
+                    end
                     stateSys:ResetSlotCustomFacts(3)
                     if not garageSys:PrepareShowcaseStage() then
                         return "abort", "PrepareShowcaseStage() failed"
                     end
                     garageSys:SetShowcaseTime(14, 0)
                     driftSys:EnsureTickLoopStarted()
-                    return "done", "Police DB cleared, Chase Cam ON, showcase road staged"
+                    return "done", "Police DB cleared, verified defaults (Chase Cam=OFF, Unlimited NOS=ON), showcase road staged"
                 end
             },
             helpers.waitDelayStep("wait_stage_stream", 1.2),
@@ -463,7 +468,16 @@ return function(register, shared)
                     if not uiSys:HasActiveEcuController() then
                         return "wait"
                     end
-                    -- Toggle NFS Chase Cam OFF then ON via ECU Tab 0 action 31
+                    -- Toggle NFS Chase Cam ON -> OFF -> ON via ECU Tab 0 action 31 (starts OFF by default!)
+                    if stateSys:IsChaseCamAutoFollow() or driftSys:IsChaseCamAssistEnabled() then
+                        return "abort", "Chase Cam was unexpectedly ON before ECU toggle"
+                    end
+                    if not uiSys:InvokeEcuAction(31, 0, 0) then
+                        return "abort", "ECU Chase Cam toggle ON (action 31) failed"
+                    end
+                    if not stateSys:IsChaseCamAutoFollow() or not driftSys:IsChaseCamAssistEnabled() then
+                        return "abort", "Chase Cam remained OFF after ECU toggle ON"
+                    end
                     if not uiSys:InvokeEcuAction(31, 0, 0) then
                         return "abort", "ECU Chase Cam toggle OFF (action 31) failed"
                     end
@@ -471,10 +485,26 @@ return function(register, shared)
                         return "abort", "Chase Cam remained ON after ECU toggle OFF"
                     end
                     if not uiSys:InvokeEcuAction(31, 0, 0) then
-                        return "abort", "ECU Chase Cam toggle ON (action 31) failed"
+                        return "abort", "ECU Chase Cam re-enable ON (action 31) failed"
                     end
                     if not stateSys:IsChaseCamAutoFollow() or not driftSys:IsChaseCamAssistEnabled() then
-                        return "abort", "Chase Cam remained OFF after ECU toggle ON"
+                        return "abort", "Chase Cam remained OFF after ECU re-enable ON"
+                    end
+                    -- Toggle Unlimited NOS OFF -> ON via ECU Tab 0 action 56 (starts ON by default!)
+                    if not stateSys:IsUnlimitedNosEnabled() or not driftSys:IsUnlimitedNosActive() then
+                        return "abort", "Unlimited NOS was unexpectedly OFF before ECU action 56"
+                    end
+                    if not uiSys:InvokeEcuAction(56, 0, 0) then
+                        return "abort", "ECU Unlimited NOS toggle OFF (action 56) failed"
+                    end
+                    if stateSys:IsUnlimitedNosEnabled() or driftSys:IsUnlimitedNosActive() then
+                        return "abort", "Unlimited NOS remained ON after ECU action 56 OFF"
+                    end
+                    if not uiSys:InvokeEcuAction(56, 0, 0) then
+                        return "abort", "ECU Unlimited NOS toggle ON (action 56) failed"
+                    end
+                    if not stateSys:IsUnlimitedNosEnabled() or not driftSys:IsUnlimitedNosActive() then
+                        return "abort", "Unlimited NOS remained OFF after ECU action 56 ON"
                     end
                     -- Switch to ECU Tab 3 ([3] RAP SHEET)
                     if not uiSys:InvokeEcuAction(1, 3, 0) then
@@ -487,7 +517,7 @@ return function(register, shared)
                     if tab ~= 3 or not vis or op < 0.9 or ch < 25 then
                         return "abort", string.format("ECU Tab 3 render assert failed: tab=%d vis=%s op=%.2f children=%d", tab, tostring(vis), op, ch)
                     end
-                    return "done", string.format("ECU Chase Cam toggle OFF/ON OK; Tab 3 RAP SHEET rendered (vis=true op=%.2f children=%d)", op, ch)
+                    return "done", string.format("ECU Chase Cam (31) & Unlimited NOS (56) toggles OK; Tab 3 RAP SHEET rendered (vis=true op=%.2f children=%d)", op, ch)
                 end
             },
             helpers.waitDelayStep("wait_ecu_rap_sheet_frame", 0.6),
@@ -628,6 +658,26 @@ return function(register, shared)
                     if not uiSys:HasActiveBrowserShop() then
                         return "wait"
                     end
+                    if not ctx.data.tab3Checked then
+                        local stateSysB = helpers.getSystem("Edgerunners2079StateSystem")
+                        if not uiSys:SelectBrowserShopTab(3) then
+                            return "abort", "SelectBrowserShopTab(3) failed"
+                        end
+                        if not uiSys:InvokeBrowserShopAction(38, 0, 0) then
+                            return "abort", "Browser Tab 3 Unlimited NOS toggle OFF (action 38) failed"
+                        end
+                        if stateSysB and stateSysB:IsUnlimitedNosEnabled() then
+                            return "abort", "Unlimited NOS remained ON after Browser action 38 OFF"
+                        end
+                        if not uiSys:InvokeBrowserShopAction(38, 0, 0) then
+                            return "abort", "Browser Tab 3 Unlimited NOS toggle ON (action 38) failed"
+                        end
+                        if stateSysB and (not stateSysB:IsUnlimitedNosEnabled()) then
+                            return "abort", "Unlimited NOS remained OFF after Browser action 38 ON"
+                        end
+                        ctx.data.tab3Checked = true
+                        return "wait"
+                    end
                     if not ctx.data.tab4Selected then
                         if not uiSys:SelectBrowserShopTab(4) then
                             return "abort", "SelectBrowserShopTab(4) failed"
@@ -669,7 +719,8 @@ return function(register, shared)
                     end
                     if stateSys then
                         stateSys:ResetSlotCustomFacts(3)
-                        stateSys:SetChaseCamAutoFollow(true)
+                        stateSys:SetChaseCamAutoFollow(false)
+                        stateSys:SetUnlimitedNosEnabled(true)
                     end
                     if pl and ctx.data.savedPos then
                         Game.GetTeleportationFacility():Teleport(pl, ctx.data.savedPos, EulerAngles.new(0.0, 0.0, ctx.data.savedYaw or 0.0))

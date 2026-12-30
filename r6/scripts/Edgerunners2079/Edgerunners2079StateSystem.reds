@@ -22,7 +22,8 @@ public class Cb2079Facts {
     public static func BestCostToState() -> CName { return n"cb2079_best_cost_to_state"; }
     public static func TotalInfractions() -> CName { return n"cb2079_total_infractions"; }
     public static func TotalRoadblocksBreached() -> CName { return n"cb2079_total_roadblocks_breached"; }
-    public static func ChaseCamOff() -> CName { return n"cb2079_chase_cam_off"; }
+    public static func ChaseCamOn() -> CName { return n"cb2079_chase_cam_on"; }
+    public static func UnlimitedNosOff() -> CName { return n"cb2079_unlimited_nos_off"; }
     public static func RequireHoodForEcu() -> CName { return n"cb2079_ecu_require_hood"; }
     public static func MeleeOnlyEnabled() -> CName { return n"cb2079_melee_only"; }
 
@@ -698,11 +699,19 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     }
 
     public func IsChaseCamAutoFollow() -> Bool {
-        return this.GetFact(Cb2079Facts.ChaseCamOff()) <= 0;
+        return this.GetFact(Cb2079Facts.ChaseCamOn()) > 0;
     }
 
     public func SetChaseCamAutoFollow(enabled: Bool) -> Void {
-        this.SetFact(Cb2079Facts.ChaseCamOff(), enabled ? 0 : 1);
+        this.SetFact(Cb2079Facts.ChaseCamOn(), enabled ? 1 : 0);
+    }
+
+    public func IsUnlimitedNosEnabled() -> Bool {
+        return this.GetFact(Cb2079Facts.UnlimitedNosOff()) <= 0;
+    }
+
+    public func SetUnlimitedNosEnabled(enabled: Bool) -> Void {
+        this.SetFact(Cb2079Facts.UnlimitedNosOff(), enabled ? 0 : 1);
     }
 
     public func IsHoodRequiredForEcu() -> Bool {

@@ -108,6 +108,14 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         return ctrl.Cb2079SelectTabForTest(tabIdx);
     }
 
+    public func InvokeBrowserShopAction(actionType: Int32, paramA: Int32, paramB: Int32) -> Bool {
+        let ctrl: ref<BrowserController> = this.m_browserController;
+        if !IsDefined(ctrl) {
+            return false;
+        }
+        return ctrl.Cb2079ExecuteShopActionForTest(actionType, paramA, paramB);
+    }
+
     public func OpenApartmentBrowserShopForTest() -> Bool {
         let comp: ref<ComputerInkGameController> = this.m_computerController;
         if IsDefined(comp) {

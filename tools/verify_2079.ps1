@@ -1511,19 +1511,25 @@ if ([System.IO.File]::Exists($packedAuditFile)) {
     }
 }
 
-# Test 3k: Standstill NOS Purge vs Moving NOS Boost & Channel 3 Neon Underglow
+# Test 3k: Standstill NOS Purge vs Moving NOS Boost, Unlimited NOS & Channel 3 Neon Underglow
 function Eval-NosTrigger {
-    param([double]$SpeedMps, [double]$Charge, [bool]$PurgeActive)
+    param([double]$SpeedMps, [double]$Charge, [bool]$PurgeActive, [bool]$UnlimitedNos = $false)
     if ($SpeedMps -lt 1.5) {
-        if ($PurgeActive -or $Charge -lt 10.0) {
+        if ($PurgeActive -or ((-not $UnlimitedNos) -and $Charge -lt 10.0)) {
             return @{ Mode = 'REJECTED'; NewCharge = $Charge; Thrust = $false; ExhaustLight = $false; PurgeLight = $false; PurgeTimer = 0.0 }
         }
-        return @{ Mode = 'PURGE'; NewCharge = ($Charge - 10.0); Thrust = $false; ExhaustLight = $false; PurgeLight = $true; PurgeTimer = 1.4 }
+        $nextCharge = if ($UnlimitedNos) { $Charge } else { ($Charge - 10.0) }
+        return @{ Mode = 'PURGE'; NewCharge = $nextCharge; Thrust = $false; ExhaustLight = $false; PurgeLight = $true; PurgeTimer = 1.4 }
     }
-    if ($Charge -lt 20.0) {
+    if ((-not $UnlimitedNos) -and $Charge -lt 20.0) {
         return @{ Mode = 'REJECTED'; NewCharge = $Charge; Thrust = $false; ExhaustLight = $false; PurgeLight = $false; PurgeTimer = 0.0 }
     }
     return @{ Mode = 'BOOST'; NewCharge = $Charge; Thrust = $true; ExhaustLight = $true; PurgeLight = $false; PurgeTimer = 0.0 }
+}
+function Step-NosBoostCharge {
+    param([double]$Charge, [double]$MaxNos, [double]$Dt, [bool]$UnlimitedNos)
+    if ($UnlimitedNos) { return [Math]::Max($Charge, $MaxNos) }
+    return [Math]::Max(0.0, $Charge - ($Dt * ($MaxNos / 10.0)))
 }
 function Step-NosPurgeCancel {
     param([double]$PurgeTimer, [double]$Dt, [double]$SpeedMps)
@@ -1538,41 +1544,58 @@ function Eval-UnderglowChannel {
     return 'UNDERGLOW_ON'
 }
 
-$nPurge = Eval-NosTrigger 0.2 25.0 $false
+$nPurge = Eval-NosTrigger 0.2 25.0 $false $false
 Assert-Eq $nPurge.Mode 'PURGE' '3k.1 Speed < 1.5 m/s with >= 10 charge triggers standstill NOS purge'
-Assert-Eq $nPurge.NewCharge 15.0 '3k.2 Standstill NOS purge drains 10.0 flat'
+Assert-Eq $nPurge.NewCharge 15.0 '3k.2 Standstill NOS purge drains 10.0 flat when Unlimited NOS is OFF'
 Assert-Eq ($nPurge.Thrust -eq $false -and $nPurge.PurgeLight -eq $true -and $nPurge.ExhaustLight -eq $false) $true '3k.3 Standstill purge applies zero thrust and turns on purge light only'
 
-$nPurgeLow = Eval-NosTrigger 0.0 9.5 $false
-Assert-Eq $nPurgeLow.Mode 'REJECTED' '3k.4 Standstill purge rejected below 10.0 charge'
+$nPurgeLow = Eval-NosTrigger 0.0 9.5 $false $false
+Assert-Eq $nPurgeLow.Mode 'REJECTED' '3k.4 Standstill purge rejected below 10.0 charge when Unlimited NOS is OFF'
 
-$nPurgeDup = Eval-NosTrigger 0.0 50.0 $true
+$nPurgeDup = Eval-NosTrigger 0.0 50.0 $true $false
 Assert-Eq $nPurgeDup.Mode 'REJECTED' '3k.5 Standstill purge rejected while already purging'
 
-$nBoost = Eval-NosTrigger 18.0 40.0 $false
+$nBoost = Eval-NosTrigger 18.0 40.0 $false $false
 Assert-Eq ($nBoost.Mode -eq 'BOOST' -and $nBoost.Thrust -eq $true -and $nBoost.ExhaustLight -eq $true) $true '3k.6 Speed >= 1.5 m/s with >= 20 charge triggers moving NOS boost + exhaust light'
 
-$nBoostLow = Eval-NosTrigger 18.0 15.0 $false
-Assert-Eq $nBoostLow.Mode 'REJECTED' '3k.7 Moving NOS boost rejected below 20.0 charge'
+$nBoostLow = Eval-NosTrigger 18.0 15.0 $false $false
+Assert-Eq $nBoostLow.Mode 'REJECTED' '3k.7 Moving NOS boost rejected below 20.0 charge when Unlimited NOS is OFF'
 
 Assert-Eq ([Math]::Abs((Step-NosPurgeCancel 1.4 0.5 0.0) - 0.9) -lt 0.0001) $true '3k.8 Standstill purge ticks down cleanly while parked'
 Assert-Eq (Step-NosPurgeCancel 0.9 0.04 2.6) 0.0 '3k.9 Standstill purge cancels immediately when accelerating >= 2.5 m/s'
 Assert-Eq (Eval-UnderglowChannel 3 0) 'UNDERGLOW_OFF' '3k.10 Channel 3 preset 0 turns underglow OFF'
 Assert-Eq (Eval-UnderglowChannel 3 2) 'UNDERGLOW_ON' '3k.11 Channel 3 preset 1..6 turns underglow ON'
 
-# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Select Muscle Car NOS Wheelie (<40 mph -> 80 mph release)
+$nUnlPurge = Eval-NosTrigger 0.0 0.0 $false $true
+Assert-Eq ($nUnlPurge.Mode -eq 'PURGE' -and $nUnlPurge.NewCharge -eq 0.0) $true '3k.12 Unlimited NOS ON allows standstill purge with zero charge drain'
+$nUnlPurgeDup = Eval-NosTrigger 0.0 100.0 $true $true
+Assert-Eq $nUnlPurgeDup.Mode 'REJECTED' '3k.13 Unlimited NOS ON still preserves 1.4s purge anti-spam rejection'
+Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $true) 100.0 '3k.14 Unlimited NOS ON keeps charge topped up during boost'
+Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $false) 90.0 '3k.15 Unlimited NOS OFF drains 10% per second (10s full tank)'
+
+# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Drag Wheelie (<40 mph latch, 50..60 mph taper, 60 mph cutoff, once per press)
 function Eval-KbmLeanFbNos {
-    param([double]$AxisVal, [bool]$Latched)
-    if ([Math]::Abs($AxisVal) -gt 0.5 -and (-not $Latched)) { return $true }
+    param([double]$AxisVal, [bool]$PhysicalKeyDown)
+    if ([Math]::Abs($AxisVal) -gt 0.5 -and (-not $PhysicalKeyDown)) { return $true }
     return $false
 }
 function Eval-WheelieLatch {
-    param([bool]$IsMuscle, [double]$SpeedMps)
-    return ($IsMuscle -and $SpeedMps -ge 1.5 -and $SpeedMps -lt 17.88)
+    param([bool]$IsNonFwd, [double]$SpeedMps, [bool]$ConsumedForPress = $false)
+    return ($IsNonFwd -and (-not $ConsumedForPress) -and $SpeedMps -ge 1.5 -and $SpeedMps -lt 17.88)
+}
+function Eval-WheelieTargetDeg {
+    param([double]$SpeedMps, [double]$TaperStart = 22.35, [double]$Cutoff = 26.82)
+    if ($SpeedMps -le $TaperStart) { return 15.0 }
+    if ($SpeedMps -lt $Cutoff) {
+        $t = ($SpeedMps - $TaperStart) / ($Cutoff - $TaperStart)
+        $s = $t * $t * (3.0 - 2.0 * $t)
+        return (15.0 - (12.5 * $s))
+    }
+    return 0.0
 }
 function Step-WheeliePitch {
     param([bool]$Active, [double]$SpeedMps, [double]$PitchSin, [double]$Dt)
-    if (-not $Active -or $SpeedMps -ge 35.76) {
+    if (-not $Active -or $SpeedMps -ge 26.82) {
         return @{ Active = $false; PitchDv = 0.0 }
     }
     $dv = 0.0
@@ -1586,19 +1609,24 @@ function Step-WheeliePitch {
 
 Assert-Eq (Eval-KbmLeanFbNos -1.0 $false) $true '3l.1 Left Ctrl (-1.0) triggers NOS on KBM'
 Assert-Eq (Eval-KbmLeanFbNos  1.0 $false) $true '3l.2 Left Shift (+1.0) triggers NOS on KBM'
-Assert-Eq (Eval-KbmLeanFbNos -1.0 $true)  $false '3l.3 Latched Left Ctrl does not spam NOS'
-Assert-Eq (Eval-WheelieLatch $true  10.0) $true '3l.4 Eligible muscle car latches wheelie at 10 m/s (22 mph < 40 mph)'
-Assert-Eq (Eval-WheelieLatch $true  20.0) $false '3l.5 Eligible muscle car does not latch wheelie at 20 m/s (45 mph >= 40 mph)'
-Assert-Eq (Eval-WheelieLatch $false 10.0) $false '3l.6 Non-muscle compact (MaiMai) rejected for wheelie'
+Assert-Eq (Eval-KbmLeanFbNos -1.0 $true)  $false '3l.3 Held physical Left Ctrl does not re-trigger NOS'
+Assert-Eq (Eval-WheelieLatch $true  10.0 $false) $true '3l.4 Eligible non-FWD car latches wheelie at 10 m/s (22 mph < 40 mph)'
+Assert-Eq (Eval-WheelieLatch $true  20.0 $false) $false '3l.5 Eligible car does not latch wheelie at 20 m/s (45 mph >= 40 mph)'
+Assert-Eq (Eval-WheelieLatch $false 10.0 $false) $false '3l.6 Pure FWD car rejected for wheelie'
+Assert-Eq (Eval-WheelieLatch $true  10.0 $true)  $false '3l.7 Once-per-press latch blocks second wheelie while physical NOS remains held'
 
 $wLift = Step-WheeliePitch $true 18.0 0.05 0.04
-Assert-Eq ($wLift.Active -and $wLift.PitchDv -gt 0.0) $true '3l.7 Low nose (pitchSin=0.05) applies positive lift couple'
+Assert-Eq ($wLift.Active -and $wLift.PitchDv -gt 0.0) $true '3l.8 Low nose (pitchSin=0.05) applies positive lift couple below 60 mph'
 
 $wDamp = Step-WheeliePitch $true 22.0 0.32 0.04
-Assert-Eq ($wDamp.Active -and $wDamp.PitchDv -lt 0.0) $true '3l.8 High nose (pitchSin=0.32) applies negative anti-flip damper'
+Assert-Eq ($wDamp.Active -and $wDamp.PitchDv -lt 0.0) $true '3l.9 High nose (pitchSin=0.32) applies negative anti-flip damper'
 
-$wRel = Step-WheeliePitch $true 36.0 0.15 0.04
-Assert-Eq $wRel.Active $false '3l.9 Wheelie releases cleanly at >= 35.76 m/s (80 mph)'
+$wRel = Step-WheeliePitch $true 26.85 0.15 0.04
+Assert-Eq $wRel.Active $false '3l.10 Wheelie releases cleanly at >= 26.82 m/s (60 mph)'
+Assert-Eq (Eval-WheelieTargetDeg 22.35) 15.0 '3l.11 Wheelie holds 15.0 deg plateau up to 50 mph (22.35 m/s)'
+$wMidTaper = Eval-WheelieTargetDeg 24.585
+Assert-Eq ([Math]::Abs($wMidTaper - 8.75) -lt 0.05) $true '3l.12 Wheelie smoothstep tapers smoothly across 50..60 mph (22.35..26.82 m/s)'
+Assert-Eq (Eval-WheelieTargetDeg 26.82) 0.0 '3l.13 Wheelie target reaches 0.0 deg at 60 mph (26.82 m/s)'
 
 # Test 3m: Hot-Path Performance & Quest/Shop Regression Invariants
 function Eval-BustedRaceAbort {
@@ -1838,8 +1866,12 @@ function Eval-UnpackCaseHeat    { param([int]$Meta) if ($Meta -le 0) { return 0 
 function Eval-UnpackCaseVehSlot { param([int]$Meta) if ($Meta -le 0) { return 16 } return ([Math]::Floor($Meta / 32) % 32) }
 function Eval-UnpackCaseSeq     { param([int]$Meta) if ($Meta -le 0) { return 0 } return [int][Math]::Floor($Meta / 1024) }
 function Eval-ChaseCamEnabled {
-    param([int]$ChaseCamOffFact)
-    return ($ChaseCamOffFact -le 0)
+    param([int]$ChaseCamOnFact)
+    return ($ChaseCamOnFact -gt 0)
+}
+function Eval-UnlimitedNosEnabled {
+    param([int]$UnlimitedNosOffFact)
+    return ($UnlimitedNosOffFact -le 0)
 }
 function Eval-ChaseCamShouldSoftReset {
     param(
@@ -1894,14 +1926,16 @@ for ($vc = 0; $vc -lt 10; $vc++) {
 }
 Assert-Eq $sumFines 28000 '3q.9 All 10 violation categories reconcile 1:1 with exact property cost ($28000)'
 
-# 3q.10..3q.14 NFS Chase Cam opt-out default-ON + 0.45s manual free-look grace + cadence gating
-Assert-Eq (Eval-ChaseCamEnabled 0) $true '3q.10 cb2079_chase_cam_off=0 defaults ON for new and existing saves'
-Assert-Eq (Eval-ChaseCamEnabled 1) $false '3q.11 cb2079_chase_cam_off=1 disables Chase Cam cleanly'
-Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.20 10.00 $true $false 20.0 25.0 12.0 9.00) $false '3q.12 Manual free-look grace (<0.45s) pauses soft-reset'
-Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $false 20.0 25.0 12.0 10.30) $true '3q.13 Turning/drifting (>=0.16s cadence) triggers soft-reset after 0.45s grace'
-Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $false 20.0 2.0 1.0 10.30) $false '3q.14 Straight cruise respects 0.40s cadence (0.20s elapsed stays quiet)'
-Assert-Eq (Eval-ChaseCamShouldSoftReset $true $true 10.50 10.00 $true $false 20.0 25.0 12.0 9.00) $false '3q.15 VehicleInverseCameraToggle hold blocks soft-reset'
-Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $true 20.0 25.0 12.0 9.00) $false '3q.16 DriverCombat perspective blocks soft-reset'
+# 3q.10..3q.18 NFS Chase Cam opt-in default-OFF + Unlimited NOS opt-out default-ON + 0.45s manual free-look grace + cadence gating
+Assert-Eq (Eval-ChaseCamEnabled 0) $false '3q.10 cb2079_chase_cam_on=0 defaults OFF for new and existing saves'
+Assert-Eq (Eval-ChaseCamEnabled 1) $true '3q.11 cb2079_chase_cam_on=1 enables Chase Cam cleanly'
+Assert-Eq (Eval-UnlimitedNosEnabled 0) $true '3q.12 cb2079_unlimited_nos_off=0 defaults Unlimited NOS ON for new and existing saves'
+Assert-Eq (Eval-UnlimitedNosEnabled 1) $false '3q.13 cb2079_unlimited_nos_off=1 disables Unlimited NOS cleanly'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.20 10.00 $true $false 20.0 25.0 12.0 9.00) $false '3q.14 Manual free-look grace (<0.45s) pauses soft-reset'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $false 20.0 25.0 12.0 10.30) $true '3q.15 Turning/drifting (>=0.16s cadence) triggers soft-reset after 0.45s grace'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $false 20.0 2.0 1.0 10.30) $false '3q.16 Straight cruise respects 0.40s cadence (0.20s elapsed stays quiet)'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $true 10.50 10.00 $true $false 20.0 25.0 12.0 9.00) $false '3q.17 VehicleInverseCameraToggle hold blocks soft-reset'
+Assert-Eq (Eval-ChaseCamShouldSoftReset $true $false 10.50 10.00 $true $true 20.0 25.0 12.0 9.00) $false '3q.18 DriverCombat perspective blocks soft-reset'
 
 # 3r. Cyberware-Gated Driving Slow-Mo, Spike-Strip Auto-Kerenzikov & 3-Ray Anime Barrier/Car Hop
 function Eval-HasReflexCyberware {
