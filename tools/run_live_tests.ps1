@@ -1107,11 +1107,91 @@ if ($SelfTest) {
             }
         }
 
+        # Check 13: New-CpContactSheetPng (<4 no-sheet, >=4 multi-page <2MB, non-black, unlocked raw PNGs, idempotency)
+        $cs3Dir = Join-Path $stRoot 'cs_3'
+        $cs10Dir = Join-Path $stRoot 'cs_10'
+        [System.IO.Directory]::CreateDirectory($cs3Dir) | Out-Null
+        [System.IO.Directory]::CreateDirectory($cs10Dir) | Out-Null
+        $csPalette = @(
+            [System.Drawing.Color]::FromArgb(200, 60, 60),
+            [System.Drawing.Color]::FromArgb(60, 180, 90),
+            [System.Drawing.Color]::FromArgb(70, 120, 220),
+            [System.Drawing.Color]::FromArgb(220, 170, 50),
+            [System.Drawing.Color]::FromArgb(180, 80, 200),
+            [System.Drawing.Color]::FromArgb(50, 190, 190),
+            [System.Drawing.Color]::FromArgb(230, 110, 40),
+            [System.Drawing.Color]::FromArgb(120, 190, 60),
+            [System.Drawing.Color]::FromArgb(90, 90, 210),
+            [System.Drawing.Color]::FromArgb(210, 90, 150)
+        )
+        for ($ci = 1; $ci -le 3; $ci++) {
+            $p3 = Join-Path $cs3Dir ("probe_three_shot_{0:D2}.png" -f $ci)
+            $bmp3 = New-Object System.Drawing.Bitmap(320, 180)
+            $g3 = [System.Drawing.Graphics]::FromImage($bmp3)
+            $g3.Clear($csPalette[$ci - 1])
+            $g3.Dispose()
+            $bmp3.Save($p3, [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp3.Dispose()
+        }
+        $sheets3 = @(New-CpContactSheetPng -ImageDir $cs3Dir -MinScreenshots 4 -MaxTilesPerSheet 9 -MaxBytes 2000000)
+        $diskSheets3 = @(Get-ChildItem -LiteralPath $cs3Dir -Filter 'contact_sheet_*.png' -File -ErrorAction SilentlyContinue)
+        if ($sheets3.Count -ne 0 -or $diskSheets3.Count -ne 0) {
+            [void]$stFailures.Add("ST13.1 Expected 0 contact sheets for 3 PNGs, got returned=$($sheets3.Count) disk=$($diskSheets3.Count)")
+        }
+        for ($ci = 1; $ci -le 10; $ci++) {
+            $p10 = Join-Path $cs10Dir ("probe_fitment_shot_{0:D2}.png" -f $ci)
+            $bmp10 = New-Object System.Drawing.Bitmap(640, 360)
+            $g10 = [System.Drawing.Graphics]::FromImage($bmp10)
+            $g10.Clear($csPalette[$ci - 1])
+            $accBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(245, 245, 245))
+            $g10.FillRectangle($accBrush, 40, 40, 160, 90)
+            $accBrush.Dispose()
+            $g10.Dispose()
+            $bmp10.Save($p10, [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp10.Dispose()
+        }
+        $sheets10 = @(New-CpContactSheetPng -ImageDir $cs10Dir -MinScreenshots 4 -MaxTilesPerSheet 9 -MaxBytes 2000000)
+        if ($sheets10.Count -ne 2 -or $sheets10[0] -ne 'contact_sheet_01.png' -or $sheets10[1] -ne 'contact_sheet_02.png') {
+            [void]$stFailures.Add("ST13.2 Expected contact_sheet_01.png + contact_sheet_02.png for 10 PNGs, got [$($sheets10 -join ',')]")
+        } else {
+            foreach ($sn in $sheets10) {
+                $sp = Join-Path $cs10Dir $sn
+                if (-not [System.IO.File]::Exists($sp)) {
+                    [void]$stFailures.Add("ST13.3 Missing contact sheet file: $sn")
+                } else {
+                    $fi = Get-Item -LiteralPath $sp
+                    if ($fi.Length -le 0 -or $fi.Length -ge 2000000) {
+                        [void]$stFailures.Add("ST13.3 Contact sheet $sn out of size bounds: $($fi.Length) bytes")
+                    }
+                    if ([CpGitlNativeV1]::IsPngFileNearBlack($sp)) {
+                        [void]$stFailures.Add("ST13.3 Contact sheet $sn unexpectedly near-black")
+                    }
+                }
+            }
+        }
+        $rawFiltered10 = @(Get-ChildItem -LiteralPath $cs10Dir -Filter '*.png' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^contact_sheet_.*\.png$' } | Sort-Object Name)
+        if ($rawFiltered10.Count -ne 10) {
+            [void]$stFailures.Add("ST13.4 Expected 10 raw PNGs excluding contact_sheet_*.png, got $($rawFiltered10.Count)")
+        }
+        foreach ($rf10 in $rawFiltered10) {
+            try {
+                $fsLockChk = [System.IO.File]::Open($rf10.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+                $fsLockChk.Close()
+            } catch {
+                [void]$stFailures.Add("ST13.4 Raw PNG remained locked after contact sheet stitch: $($rf10.Name)")
+            }
+        }
+        $sheets10Re = @(New-CpContactSheetPng -ImageDir $cs10Dir -MinScreenshots 4 -MaxTilesPerSheet 9 -MaxBytes 2000000)
+        $rawFiltered10Re = @(Get-ChildItem -LiteralPath $cs10Dir -Filter '*.png' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^contact_sheet_.*\.png$' })
+        if ($sheets10Re.Count -ne 2 -or $sheets10Re[0] -ne 'contact_sheet_01.png' -or $sheets10Re[1] -ne 'contact_sheet_02.png' -or $rawFiltered10Re.Count -ne 10) {
+            [void]$stFailures.Add("ST13.5 Contact sheet re-run idempotency failed (sheets=$($sheets10Re.Count), raw=$($rawFiltered10Re.Count))")
+        }
+
         if ($stFailures.Count -gt 0) {
             foreach ($f in $stFailures) { [Console]::Error.WriteLine("SELFTEST_FAIL: $f") }
             exit 1
         }
-        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11,12 failures=0'
+        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11,12,13 failures=0'
         exit 0
     } finally {
         if ([System.IO.Directory]::Exists($stRoot)) {
@@ -1155,6 +1235,12 @@ if ($WarmSend) {
         }
         if ($null -ne $resp.PSObject.Properties['reportPath'] -and -not [string]::IsNullOrWhiteSpace([string]$resp.reportPath)) {
             Write-Output ("WARM_REPORT={0}" -f [string]$resp.reportPath)
+        }
+        if ($null -ne $resp.PSObject.Properties['contactSheets']) {
+            $wCsList = @($resp.contactSheets | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+            if ($wCsList.Count -gt 0) {
+                Write-Output ("WARM_CONTACT_SHEETS={0}" -f ($wCsList -join ','))
+            }
         }
     }
     if ($sendRes.ExitCode -eq 0) {
@@ -1562,7 +1648,8 @@ try {
                         $scMsg = [string](Get-JsonProp $scRes 'message' '')
                         $scLogs = @(Get-JsonProp $scRes 'logs' @())
                         $scData = Get-JsonProp $scRes 'data' $null
-                        [void]$bReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg; logs = $scLogs; data = $scData })
+                        $scSnap = Get-JsonProp $scRes 'snapshot' $null
+                        [void]$bReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg; logs = $scLogs; data = $scData; snapshot = $scSnap })
                         if ($null -ne $scData) {
                             $fd = Get-JsonProp $scData 'fitmentDump' $null
                             if ($null -ne $fd) {
@@ -1584,7 +1671,15 @@ try {
                         $bOk = $false
                         if ([string]::IsNullOrWhiteSpace($bErr)) { $bErr = "Log/crash diff detected $($bLogDiffs.Count) error(s)" }
                     }
-                    $bShots = @(Get-ChildItem -LiteralPath $batchOutDir -Filter '*.png' -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })
+                    $bShots = @(Get-ChildItem -LiteralPath $batchOutDir -Filter '*.png' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^contact_sheet_.*\.png$' } | Sort-Object Name | ForEach-Object { $_.Name })
+                    $bContactSheets = @()
+                    if ($bShots.Count -ge 4) {
+                        try {
+                            $bContactSheets = @(New-CpContactSheetPng -ImageDir $batchOutDir -MinScreenshots 4 -MaxTilesPerSheet 9 -MaxBytes 2000000)
+                        } catch {
+                            Write-Warning ("Contact sheet stitch failed in {0}: {1}" -f $batchOutDir, $_.Exception.Message)
+                        }
+                    }
                     $bReportPath = Join-Path $batchOutDir 'report.json'
                     Write-JsonAtomicHost -DstPath $bReportPath -Obj ([ordered]@{
                         runId              = $batchId
@@ -1598,6 +1693,7 @@ try {
                         scenarios          = @($reqScenarios)
                         results            = @($bReports)
                         screenshots        = $bShots
+                        contactSheets      = @($bContactSheets)
                         logDiffs           = @($bLogDiffs)
                     })
                     Write-CpWarmResponse -BrokerRoot $BrokerRoot -RequestId $reqId -ResponseObj @{
@@ -1605,6 +1701,7 @@ try {
                         exitCode           = if ($bOk) { 0 } else { 1 }
                         mode               = 'warm'
                         reportPath         = $bReportPath
+                        contactSheets      = @($bContactSheets)
                         staleBinaryWarning = $staleWarning
                         error              = $bErr
                     }
@@ -1629,7 +1726,8 @@ try {
             $scMsg = [string](Get-JsonProp $scRes 'message' '')
             $scLogs = @(Get-JsonProp $scRes 'logs' @())
             $scData = Get-JsonProp $scRes 'data' $null
-            [void]$scenarioReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg; logs = $scLogs; data = $scData })
+            $scSnap = Get-JsonProp $scRes 'snapshot' $null
+            [void]$scenarioReports.Add([ordered]@{ scenario = $sc; ok = $scOk; message = $scMsg; logs = $scLogs; data = $scData; snapshot = $scSnap })
             if ($null -ne $scData) {
                 $fd = Get-JsonProp $scData 'fitmentDump' $null
                 if ($null -ne $fd) {
@@ -1702,21 +1800,33 @@ try {
         }
     }
     try {
-        $shots = @(Get-ChildItem -LiteralPath $ssOutDir -Filter '*.png' -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.Name })
+        $shots = @(Get-ChildItem -LiteralPath $ssOutDir -Filter '*.png' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^contact_sheet_.*\.png$' } | Sort-Object Name | ForEach-Object { $_.Name })
+        $contactSheets = @()
+        if ($shots.Count -ge 4) {
+            try {
+                $contactSheets = @(New-CpContactSheetPng -ImageDir $ssOutDir -MinScreenshots 4 -MaxTilesPerSheet 9 -MaxBytes 2000000)
+            } catch {
+                Write-Warning ("Contact sheet stitch failed in {0}: {1}" -f $ssOutDir, $_.Exception.Message)
+            }
+        }
         $reportMode2079 = if ($WarmServe) { 'warm' } elseif ($LaunchGame) { 'LaunchGame' } else { 'Attach' }
         $reportObj = [ordered]@{
-            runId       = $liveRunId
-            mode        = $reportMode2079
-            startedUtc  = $liveStartedUtc
-            finishedUtc = [DateTime]::UtcNow.ToString('o')
-            exitCode    = $liveExitCode
-            error       = $liveErrorMsg
-            scenarios   = @($ScenariosList)
-            results     = @($scenarioReports)
-            screenshots = $shots
-            logDiffs    = @($logDiffsFound)
+            runId         = $liveRunId
+            mode          = $reportMode2079
+            startedUtc    = $liveStartedUtc
+            finishedUtc   = [DateTime]::UtcNow.ToString('o')
+            exitCode      = $liveExitCode
+            error         = $liveErrorMsg
+            scenarios     = @($ScenariosList)
+            results       = @($scenarioReports)
+            screenshots   = $shots
+            contactSheets = @($contactSheets)
+            logDiffs      = @($logDiffsFound)
         }
         Write-JsonAtomicHost -DstPath (Join-Path $ssOutDir 'report.json') -Obj $reportObj
+        if ($contactSheets.Count -gt 0) {
+            Write-Output ("GITL_CONTACT_SHEETS={0}" -f ($contactSheets -join ','))
+        }
     } catch {}
     try {
         $null = Invoke-CpPruneTestResults -ResultsRoot $resultsRoot2079 -KeepLatestRuns 10 -ProtectDirs @($sessionOutDirs2079.ToArray())
