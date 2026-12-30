@@ -1573,7 +1573,7 @@ Assert-Eq $nUnlPurgeDup.Mode 'REJECTED' '3k.13 Unlimited NOS ON still preserves 
 Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $true) 100.0 '3k.14 Unlimited NOS ON keeps charge topped up during boost'
 Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $false) 90.0 '3k.15 Unlimited NOS OFF drains 10% per second (10s full tank)'
 
-# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Drag Wheelie (<40 mph latch, 50..60 mph taper, 60 mph cutoff, once per press)
+# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Kinematic Drag Wheelie (<40 mph latch, 30/48/60 mph curve, 60 mph cutoff, once per press, rear-hub pivot)
 function Eval-KbmLeanFbNos {
     param([double]$AxisVal, [bool]$PhysicalKeyDown)
     if ([Math]::Abs($AxisVal) -gt 0.5 -and (-not $PhysicalKeyDown)) { return $true }
@@ -1584,27 +1584,84 @@ function Eval-WheelieLatch {
     return ($IsNonFwd -and (-not $ConsumedForPress) -and $SpeedMps -ge 1.5 -and $SpeedMps -lt 17.88)
 }
 function Eval-WheelieTargetDeg {
-    param([double]$SpeedMps, [double]$TaperStart = 22.35, [double]$Cutoff = 26.82)
-    if ($SpeedMps -le $TaperStart) { return 15.0 }
+    param([double]$SpeedMps, [double]$TaperStart = 13.41, [double]$Cutoff = 26.82)
+    $t2 = $TaperStart + 0.60 * ($Cutoff - $TaperStart)
+    if ($SpeedMps -le $TaperStart) { return 20.0 }
+    if ($SpeedMps -lt $t2) {
+        $u1 = ($SpeedMps - $TaperStart) / [Math]::Max(0.5, ($t2 - $TaperStart))
+        $s1 = $u1 * $u1 * (3.0 - 2.0 * $u1)
+        return (20.0 - (6.0 * $s1))
+    }
     if ($SpeedMps -lt $Cutoff) {
-        $t = ($SpeedMps - $TaperStart) / ($Cutoff - $TaperStart)
-        $s = $t * $t * (3.0 - 2.0 * $t)
-        return (15.0 - (12.5 * $s))
+        $u2 = ($SpeedMps - $t2) / [Math]::Max(0.5, ($Cutoff - $t2))
+        $s2 = $u2 * $u2 * (3.0 - 2.0 * $u2)
+        return (14.0 * (1.0 - $s2))
     }
     return 0.0
 }
-function Step-WheeliePitch {
-    param([bool]$Active, [double]$SpeedMps, [double]$PitchSin, [double]$Dt)
-    if (-not $Active -or $SpeedMps -ge 26.82) {
-        return @{ Active = $false; PitchDv = 0.0 }
+function Sim-KinematicWheelie {
+    param([double]$HoldSec, [double]$SpeedMps, [double]$SettleSec, [double]$SettleRate = 13.0)
+    $dt = 0.01
+    $pitch = 0.0
+    $vel = 0.0
+    $maxHold = 0.0
+    $sustain12 = 0.0
+    $t = 0.0
+    $omegaR = 10.5; $zetaR = 0.92
+    $kR = $omegaR * $omegaR; $cR = 2.0 * $zetaR * $omegaR
+    while ($t -lt $HoldSec) {
+        $tgt = Eval-WheelieTargetDeg $SpeedMps
+        $shFade = [Math]::Max(0.0, [Math]::Min(1.0, ($pitch - 12.0) / 4.0))
+        $shimmer = (0.38 * [Math]::Sin($t * 11.5) + 0.14 * [Math]::Sin($t * 18.5)) * $shFade
+        $cmd = [Math]::Max(0.0, [Math]::Min(21.0, $tgt + $shimmer))
+        $acc = $kR * ($cmd - $pitch) - $cR * $vel
+        $vel = [Math]::Max(-32.0, [Math]::Min(68.0, $vel + $acc * $dt))
+        $pitch = [Math]::Max(-1.5, [Math]::Min(21.5, $pitch + $vel * $dt))
+        if ($pitch -gt $maxHold) { $maxHold = $pitch }
+        if ($pitch -ge 12.0) { $sustain12 += $dt }
+        $t += $dt
     }
-    $dv = 0.0
-    if ($PitchSin -lt 0.24) {
-        $dv = [Math]::Min(0.95, [Math]::Max(0.0, (0.26 - $PitchSin) * 14.0 * $Dt))
-    } elseif ($PitchSin -gt 0.28) {
-        $dv = -[Math]::Min(0.85, [Math]::Max(0.0, ($PitchSin - 0.26) * 18.0 * $Dt))
+    $cmdS = [Math]::Max(0.0, [Math]::Min(21.5, $pitch))
+    $omegaS = 11.5; $zetaS = 0.74
+    $kS = $omegaS * $omegaS; $cS = 2.0 * $zetaS * $omegaS
+    $st = 0.0
+    $tHit2 = -1.0
+    $minSettle = 999.0
+    $maxRebound = 0.0
+    $touched = $false
+    while ($st -lt $SettleSec) {
+        $cmdS = [Math]::Max(0.0, $cmdS - $SettleRate * $dt)
+        $accS = $kS * ($cmdS - $pitch) - $cS * $vel
+        $vel = [Math]::Max(-32.0, [Math]::Min(24.0, $vel + $accS * $dt))
+        $pitch = [Math]::Max(-1.5, [Math]::Min(21.5, $pitch + $vel * $dt))
+        if (-not $touched -and $pitch -le 2.0) { $touched = $true; $tHit2 = $st; $minSettle = $pitch }
+        if ($touched) {
+            if ($pitch -lt $minSettle) { $minSettle = $pitch }
+            if (($pitch - $minSettle) -gt $maxRebound) { $maxRebound = $pitch - $minSettle }
+        }
+        $st += $dt
     }
-    return @{ Active = $true; PitchDv = $dv }
+    return @{ MaxHold = $maxHold; Sustain12 = $sustain12; SettleTo2Sec = $tHit2; MinSettle = $minSettle; MaxRebound = $maxRebound; EndPitch = $pitch }
+}
+function Eval-WheelieRigPivot {
+    param([double]$YRear, [double]$ZRear, [double]$WbM, [double]$P0Rad, [double]$ThetaDeg, [double]$AvgLift = 0.0, [double]$BumperClearZ = 0.0, [double]$RearPlantGain = 1.0)
+    $theta = $ThetaDeg * [Math]::PI / 180.0
+    $p = $P0Rad + $theta
+    $rigY = $YRear * ([Math]::Cos($P0Rad) - [Math]::Cos($p)) + $ZRear * ([Math]::Sin($p) - [Math]::Sin($P0Rad))
+    $rigZ = $AvgLift + $YRear * ([Math]::Sin($P0Rad) - [Math]::Sin($p)) + $ZRear * ([Math]::Cos($P0Rad) - [Math]::Cos($p)) + $BumperClearZ
+    $baseRearY = $YRear * [Math]::Cos($P0Rad) - $ZRear * [Math]::Sin($P0Rad)
+    $baseRearZ = $AvgLift + $YRear * [Math]::Sin($P0Rad) + $ZRear * [Math]::Cos($P0Rad)
+    $newRearY = $rigY + $YRear * [Math]::Cos($p) - $ZRear * [Math]::Sin($p)
+    $newRearZ = $rigZ + $YRear * [Math]::Sin($p) + $ZRear * [Math]::Cos($p) - ($RearPlantGain * $BumperClearZ)
+    $yFront = $YRear + $WbM
+    $baseFrontZ = $AvgLift + $yFront * [Math]::Sin($P0Rad) + $ZRear * [Math]::Cos($P0Rad)
+    $newFrontZ = $rigZ + $yFront * [Math]::Sin($p) + $ZRear * [Math]::Cos($p)
+    return @{
+        RearErrY = [Math]::Abs($newRearY - $baseRearY)
+        RearErrZ = [Math]::Abs($newRearZ - $baseRearZ)
+        FrontLiftZ = ($newFrontZ - $baseFrontZ)
+        ExpectedFrontLiftZ = ($WbM * ([Math]::Sin($p) - [Math]::Sin($P0Rad)) + $BumperClearZ)
+    }
 }
 
 Assert-Eq (Eval-KbmLeanFbNos -1.0 $false) $true '3l.1 Left Ctrl (-1.0) triggers NOS on KBM'
@@ -1615,18 +1672,27 @@ Assert-Eq (Eval-WheelieLatch $true  20.0 $false) $false '3l.5 Eligible car does 
 Assert-Eq (Eval-WheelieLatch $false 10.0 $false) $false '3l.6 Pure FWD car rejected for wheelie'
 Assert-Eq (Eval-WheelieLatch $true  10.0 $true)  $false '3l.7 Once-per-press latch blocks second wheelie while physical NOS remains held'
 
-$wLift = Step-WheeliePitch $true 18.0 0.05 0.04
-Assert-Eq ($wLift.Active -and $wLift.PitchDv -gt 0.0) $true '3l.8 Low nose (pitchSin=0.05) applies positive lift couple below 60 mph'
+Assert-Eq (Eval-WheelieTargetDeg 10.0) 20.0 '3l.8 Wheelie holds 20.0 deg plateau up to 30 mph (13.41 m/s)'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 17.433) - 17.0) -lt 0.05) $true '3l.9 Wheelie smoothstep tapers 20 -> 14 deg across 30..48 mph (mid=17.0 deg)'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 21.456) - 14.0) -lt 0.05) $true '3l.10 Wheelie target hits 14.0 deg at 48 mph (21.46 m/s)'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 24.138) - 7.0) -lt 0.05) $true '3l.11 Wheelie smoothstep tapers 14 -> 0 deg across 48..60 mph (mid=7.0 deg)'
+Assert-Eq (Eval-WheelieTargetDeg 26.82) 0.0 '3l.12 Wheelie target reaches 0.0 deg at 60 mph (26.82 m/s)'
 
-$wDamp = Step-WheeliePitch $true 22.0 0.32 0.04
-Assert-Eq ($wDamp.Active -and $wDamp.PitchDv -lt 0.0) $true '3l.9 High nose (pitchSin=0.32) applies negative anti-flip damper'
+$wSim = Sim-KinematicWheelie 2.50 10.0 2.50 13.0
+Assert-Eq ($wSim.MaxHold -ge 18.0 -and $wSim.MaxHold -le 21.5) $true '3l.13 Kinematic wheelie reaches smooth 18..21.5 deg apex'
+Assert-Eq ($wSim.Sustain12 -ge 1.8) $true '3l.14 Kinematic wheelie sustains >= 12 deg cleanly over 2.5s hold'
+Assert-Eq ($wSim.SettleTo2Sec -ge 1.0 -and $wSim.SettleTo2Sec -le 2.0) $true '3l.15 Kinematic wheelie lowers smoothly to 2 deg over >= 1.0s'
+Assert-Eq ($wSim.MinSettle -lt 0.0 -and $wSim.MinSettle -gt -1.5 -and $wSim.MaxRebound -le 1.5) $true '3l.16 Touchdown cushion dips softly (< 0, > -1.5 deg) with <= 1.5 deg rebound'
 
-$wRel = Step-WheeliePitch $true 26.85 0.15 0.04
-Assert-Eq $wRel.Active $false '3l.10 Wheelie releases cleanly at >= 26.82 m/s (60 mph)'
-Assert-Eq (Eval-WheelieTargetDeg 22.35) 15.0 '3l.11 Wheelie holds 15.0 deg plateau up to 50 mph (22.35 m/s)'
-$wMidTaper = Eval-WheelieTargetDeg 24.585
-Assert-Eq ([Math]::Abs($wMidTaper - 8.75) -lt 0.05) $true '3l.12 Wheelie smoothstep tapers smoothly across 50..60 mph (22.35..26.82 m/s)'
-Assert-Eq (Eval-WheelieTargetDeg 26.82) 0.0 '3l.13 Wheelie target reaches 0.0 deg at 60 mph (26.82 m/s)'
+$pivGnd = Eval-WheelieRigPivot -1.35 0.35 2.70 0.0 20.0 0.0 0.0 1.0
+Assert-Eq ($pivGnd.RearErrY -lt 0.0001 -and $pivGnd.RearErrZ -lt 0.0001) $true '3l.17 Rear-hub pivot invariant (ground-origin zRear=+0.35m) holds to < 0.1mm'
+Assert-Eq ([Math]::Abs($pivGnd.FrontLiftZ - $pivGnd.ExpectedFrontLiftZ) -lt 0.0001) $true '3l.18 Front wheel lift equals exact wbM*sin(theta) under rear-hub pivot'
+
+$pivCtr = Eval-WheelieRigPivot -1.35 -0.44 2.70 0.0 20.0 0.0 0.020 1.0
+Assert-Eq ($pivCtr.RearErrY -lt 0.0001 -and $pivCtr.RearErrZ -lt 0.0001) $true '3l.19 Rear-hub pivot invariant (center-origin zRear=-0.44m + bumperClearZ) holds to < 0.1mm'
+
+$pivRake = Eval-WheelieRigPivot -1.35 -0.40 2.70 0.10 20.0 0.08 0.020 1.0
+Assert-Eq ($pivRake.RearErrY -lt 0.0001 -and $pivRake.RearErrZ -lt 0.0001) $true '3l.20 Rear-hub pivot invariant with user ECU rake (p0=0.10, avgLift=0.08) holds to < 0.1mm'
 
 # Test 3m: Hot-Path Performance & Quest/Shop Regression Invariants
 function Eval-BustedRaceAbort {

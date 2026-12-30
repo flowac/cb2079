@@ -485,11 +485,18 @@ return function(register, shared)
             { key = "javelina", rec = "Vehicle.v_sport2_quadra_type66_nomad_player", slot = 15, useBeater = false },
         }
         local tuples = {
-            -- 3 fast zero-heave pure-couple tuples (all tailMul <= -0.95 + Kz=4.0, per-tuple W wake!)
-            { id = "A_kff20_t100", useDefault = true },
-            { id = "B_kff23_t105", useDefault = false, kp = 0.85, kd = 0.20, ki = 1.60, kFF = 23.0, rise = 22.0, sRate = 12.0, up = 36.0, tail = -1.05 },
-            { id = "C_kff18_t95",  useDefault = false, kp = 0.85, kd = 0.20, ki = 1.60, kFF = 18.0, rise = 22.0, sRate = 12.0, up = 30.0, tail = -0.95 },
+            -- Kinematic rig/settle sweep tuples (rear-hub pivot + bumper clearance + settle rate)
+            { id = "A_default_kin", useDefault = true },
+            { id = "B_bumper35mm",  useDefault = false, frontLift = 0.0, rearPlant = 1.0, bumperM = 0.035 },
+            { id = "C_settle11",    useDefault = false, sRate = 11.0, frontLift = 0.0, rearPlant = 1.0, bumperM = 0.020 },
         }
+        local function getRigPitchDeg(v)
+            local dr = v:FindComponentByName(CName.new("deformation_rig"))
+            if not dr then return 0.0 end
+            local ok, q = pcall(function() return dr:GetLocalOrientation() end)
+            if not ok or not q then return 0.0 end
+            return math.deg(2.0 * math.atan2(q.i, q.r))
+        end
 
         local function analyzeSeries(holdPts, settlePts)
             local maxP = -999.0
@@ -704,16 +711,15 @@ return function(register, shared)
                             v:ForceBrakesUntilStoppedOrFor(0.20)
                             if not tup.useDefault then
                                 if tup.kp then
-                                    driftSys:SetWheelieTuneForTest(tup.kp, tup.kd, tup.ki, tup.kFF, tup.rise, tup.sRate or 12.0, tup.up)
+                                    driftSys:SetWheelieTuneForTest(tup.kp, tup.kd, tup.ki, tup.kFF, tup.rise, tup.sRate or 13.0, tup.up)
+                                elseif tup.sRate then
+                                    driftSys:SetWheelieTuneForTest(0.85, 0.22, 1.60, 18.0, 22.0, tup.sRate, 29.0)
                                 end
-                                if tup.tail then
-                                    driftSys:SetWheelieTailMulForTest(tup.tail)
-                                end
-                                if tup.lead then
-                                    driftSys:SetWheelieImpulseGeomForTest(tup.lead, 0.50, -1.0)
+                                if tup.frontLift ~= nil or tup.rearPlant ~= nil or tup.bumperM ~= nil then
+                                    driftSys:SetWheelieRigTuneForTest(tup.frontLift or 0.0, tup.rearPlant or 1.0, tup.bumperM or 0.020)
                                 end
                                 if tup.taper or tup.cutoff or tup.hFloor or tup.fwdMul then
-                                    driftSys:SetWheelieEnvelopeForTest(tup.taper or 22.35, tup.cutoff or 26.82, tup.hFloor or 0.96, tup.fwdMul or 0.95)
+                                    driftSys:SetWheelieEnvelopeForTest(tup.taper or 13.41, tup.cutoff or 26.82, tup.hFloor or 0.96, tup.fwdMul or 0.95)
                                 end
                             end
                             driftSys:EnsureTickLoopStarted()
@@ -761,26 +767,24 @@ return function(register, shared)
                             driftSys:SetNosHoldForTest(true)
                             return "wait"
                         end
-                        local vf = v:GetWorldForward()
-                        local vfMag = math.sqrt(vf.x * vf.x + vf.y * vf.y + vf.z * vf.z)
-                        local pitch = vfMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z / vfMag)))) or 0.0
+                        local relNow = driftSys:GetNosWheelieRelPitchDeg()
+                        local rigNow = getRigPitchDeg(v)
                         if st.phase == "hold" then
                             local ht = ctx.stepElapsed - st.tHold
                             local dz = v:GetWorldPosition().z - (st.z0 or v:GetWorldPosition().z)
                             if dz > (st.maxZLift or 0.0) then st.maxZLift = dz end
                             local velH = v:GetLinearVelocity()
                             local spdH = math.sqrt(velH.x * velH.x + velH.y * velH.y)
-                            local relH = pitch - (st.pitch0 or 0.0)
+                            local relH = relNow
                             local vrH = v:GetWorldRight()
                             local vrHMag = math.sqrt(vrH.x^2 + vrH.y^2 + vrH.z^2)
                             local rollH = vrHMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vrH.z / vrHMag)))) or 0.0
                             local rateH = driftSys:GetNosWheeliePitchRate()
                             local actH = driftSys:IsNosWheelieActive()
                             local trigH = driftSys:GetNosWheelieTriggerCount() - (st.trig0 or 0)
-                            -- Log EVERY frame (pitch + roll + speed + active + triggers)
-                            table.insert(st.holdPts, { t = ht, p = pitch, rel = relH, roll = rollH, rate = rateH, aN = driftSys:GetNosWheelieLastAppliedAcc(), spd = spdH, vz = velH.z, active = actH, trig = trigH })
-                            if (relH > 22.5 or relH < -6.0 or math.abs(rollH) > 12.0 or trigH > 1 or v:IsFlippedOver()) and not ctx.data.anomalyReason then
-                                ctx.data.anomalyReason = string.format("%s_anomaly(rel=%.1f,roll=%.1f,trig=%d)", runKey, relH, rollH, trigH)
+                            table.insert(st.holdPts, { t = ht, p = rigNow, rel = relH, roll = rollH, rate = rateH, aN = 0.0, spd = spdH, vz = velH.z, active = actH, trig = trigH })
+                            if (relH > 22.5 or relH < -3.0 or math.abs(rollH) > 8.0 or trigH > 1 or v:IsFlippedOver()) and not ctx.data.anomalyReason then
+                                ctx.data.anomalyReason = string.format("%s_anomaly(rel=%.1f,rig=%.1f,roll=%.1f,trig=%d)", runKey, relH, rigNow, rollH, trigH)
                                 helpers.requestAnomalyScreenshotAsync(ctx, name, "sweep_anomaly")
                             end
 
@@ -789,12 +793,12 @@ return function(register, shared)
                                 st.relPitchAtRel = relH
                                 st.rateAtRel = rateH
                                 st.vzAtRel = velH.z
-                                st.holdAccRel = driftSys:GetNosWheelieLastHoldAcc()
+                                st.holdAccRel = 0.0
                                 st.trigDelta = trigH
                                 driftSys:SetNosHoldForTest(false)
                                 st.activeOnRel = driftSys:IsNosWheelieActive()
                                 st.settlingOnRel = driftSys:IsNosWheelieSettling()
-                                st.settleBaseRel = driftSys:GetNosWheelieSettleBaseAcc()
+                                st.settleBaseRel = 0.0
                                 st.impDelta = driftSys:GetNosWheelieImpulseCount() - (st.imp0 or 0)
                                 st.phase = "settle"
                                 st.tSettle = ctx.stepElapsed
@@ -804,12 +808,12 @@ return function(register, shared)
                             local stT = ctx.stepElapsed - st.tSettle
                             local velS = v:GetLinearVelocity()
                             local spdS = math.sqrt(velS.x * velS.x + velS.y * velS.y)
-                            local relS = pitch - (st.pitch0 or 0.0)
+                            local relS = relNow
                             local vrS = v:GetWorldRight()
                             local vrSMag = math.sqrt(vrS.x^2 + vrS.y^2 + vrS.z^2)
                             local rollS = vrSMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vrS.z / vrSMag)))) or 0.0
                             local rateS = driftSys:GetNosWheeliePitchRate()
-                            table.insert(st.settlePts, { t = stT, p = pitch, rel = relS, roll = rollS, rate = rateS, aN = driftSys:GetNosWheelieLastAppliedAcc(), spd = spdS, vz = velS.z })
+                            table.insert(st.settlePts, { t = stT, p = rigNow, rel = relS, roll = rollS, rate = rateS, aN = 0.0, spd = spdS, vz = velS.z })
                             if stT >= 2.4 then
                                 driftSys:StopNosWheelie()
                                 v:ForceBrakesUntilStoppedOrFor(0.45)

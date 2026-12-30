@@ -70,7 +70,86 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         sys.ApplyWheelStanceToVehicleDualWithWheelieDelta(veh, fCam, rCam, fOff, rOff, fRide, rRide, wheelieFrontZ, wheelieRearZ);
     }
 
+    public static func ApplyDualStanceForVehicleWithWheeliePitch(
+        sys: ref<Edgerunners2079GarageTuningSystem>,
+        veh: ref<VehicleObject>,
+        slot: Int32,
+        wheeliePitchDeg: Float,
+        rearAxleY: Float,
+        rearAxleZ: Float,
+        frontDroopZ: Float,
+        frontLiftGain: Float,
+        rearPlantGain: Float,
+        bumperClearM: Float
+    ) -> Void {
+        if !IsDefined(veh) { return; }
+        let fCam: Int32 = sys.GetTuneFrontCamber(veh, slot);
+        let rCam: Int32 = sys.GetTuneRearCamber(veh, slot);
+        let fOff: Int32 = sys.GetTuneFrontOffset(veh, slot);
+        let rOff: Int32 = sys.GetTuneRearOffset(veh, slot);
+        let fRide: Int32 = sys.GetTuneFrontRideHeight(veh, slot);
+        let rRide: Int32 = sys.GetTuneRearRideHeight(veh, slot);
+        sys.ApplyWheelStanceToVehicleDualWithWheeliePitch(
+            veh, fCam, rCam, fOff, rOff, fRide, rRide,
+            wheeliePitchDeg, rearAxleY, rearAxleZ, frontDroopZ, frontLiftGain, rearPlantGain, bumperClearM
+        );
+    }
+
     public static func ApplyWheelStanceToVehicleDualWithWheelieDelta(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, fCamDeg: Int32, rCamDeg: Int32, fOffStep: Int32, rOffStep: Int32, fRideStep10mm: Int32, rRideStep10mm: Int32, wheelieFrontZ: Float, wheelieRearZ: Float) -> Void {
+        Edgerunners2079GarageTuningStanceOps.ApplyWheelStanceCore(
+            sys, veh, fCamDeg, rCamDeg, fOffStep, rOffStep, fRideStep10mm, rRideStep10mm,
+            wheelieFrontZ, wheelieRearZ, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0
+        );
+    }
+
+    public static func ApplyWheelStanceToVehicleDualWithWheeliePitch(
+        sys: ref<Edgerunners2079GarageTuningSystem>,
+        veh: ref<VehicleObject>,
+        fCamDeg: Int32,
+        rCamDeg: Int32,
+        fOffStep: Int32,
+        rOffStep: Int32,
+        fRideStep10mm: Int32,
+        rRideStep10mm: Int32,
+        wheeliePitchDeg: Float,
+        rearAxleY: Float,
+        rearAxleZ: Float,
+        frontDroopZ: Float,
+        frontLiftGain: Float,
+        rearPlantGain: Float,
+        bumperClearM: Float
+    ) -> Void {
+        if AbsF(wheeliePitchDeg) < 0.001 {
+            Edgerunners2079GarageTuningStanceOps.ApplyWheelStanceCore(
+                sys, veh, fCamDeg, rCamDeg, fOffStep, rOffStep, fRideStep10mm, rRideStep10mm,
+                0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0
+            );
+            return;
+        }
+        Edgerunners2079GarageTuningStanceOps.ApplyWheelStanceCore(
+            sys, veh, fCamDeg, rCamDeg, fOffStep, rOffStep, fRideStep10mm, rRideStep10mm,
+            frontDroopZ, 0.0, wheeliePitchDeg, rearAxleY, rearAxleZ, frontLiftGain, rearPlantGain, bumperClearM
+        );
+    }
+
+    private static func ApplyWheelStanceCore(
+        sys: ref<Edgerunners2079GarageTuningSystem>,
+        veh: ref<VehicleObject>,
+        fCamDeg: Int32,
+        rCamDeg: Int32,
+        fOffStep: Int32,
+        rOffStep: Int32,
+        fRideStep10mm: Int32,
+        rRideStep10mm: Int32,
+        wheelieFrontZ: Float,
+        wheelieRearZ: Float,
+        wheeliePitchDeg: Float,
+        rearAxleY: Float,
+        rearAxleZ: Float,
+        frontLiftGain: Float,
+        rearPlantGain: Float,
+        bumperClearM: Float
+    ) -> Void {
         if !IsDefined(veh) {
             return;
         }
@@ -187,27 +266,56 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         let rLift: Float = ClampF(Cast<Float>(cRRide) * 0.010, minRearLift, 0.50);
         let appliedBodyF: Float = ClampF(fLift + deltaRFront, minFrontLift, 0.65);
         let appliedBodyR: Float = ClampF(rLift + deltaRRear, minRearLift, 0.65);
+        let hasWheeliePitch: Bool = AbsF(wheeliePitchDeg) >= 0.001;
+        let thetaRad: Float = hasWheeliePitch ? Deg2Rad(ClampF(wheeliePitchDeg, -3.0, 24.0)) : 0.0;
+        let bumperClearZ: Float = 0.0;
+        if hasWheeliePitch && thetaRad > 0.0 {
+            let slamComp: Float = MaxF(0.0, -appliedBodyR * SinF(thetaRad) * 1.4);
+            let hiAngleGuard: Float = bumperClearM * ClampF((wheeliePitchDeg - 14.0) / 6.0, 0.0, 1.0);
+            bumperClearZ = slamComp + hiAngleGuard;
+        }
         let rig: wref<IPlacedComponent> = veh.FindComponentByName(n"deformation_rig") as IPlacedComponent;
         if IsDefined(rig) {
             let rigPos: Vector4;
             let rigRot: Quaternion;
-            if AbsF(appliedBodyF) < 0.0005 && AbsF(appliedBodyR) < 0.0005 {
-                rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = 0.0; rigPos.W = 1.0;
-                rigRot.i = 0.0; rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = 1.0;
+            if !hasWheeliePitch {
+                if AbsF(appliedBodyF) < 0.0005 && AbsF(appliedBodyR) < 0.0005 {
+                    rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = 0.0; rigPos.W = 1.0;
+                    rigRot.i = 0.0; rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = 1.0;
+                } else {
+                    let avgLift: Float = (appliedBodyF + appliedBodyR) * 0.5;
+                    let pitchRad: Float = ClampF(AtanF(appliedBodyF - appliedBodyR, wbM), -0.28, 0.28);
+                    let halfP: Float = pitchRad * 0.5;
+                    rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = avgLift; rigPos.W = 1.0;
+                    rigRot.i = SinF(halfP); rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = CosF(halfP);
+                }
             } else {
-                let avgLift: Float = (appliedBodyF + appliedBodyR) * 0.5;
-                let pitchRad: Float = ClampF(AtanF(appliedBodyF - appliedBodyR, wbM), -0.28, 0.28);
-                let halfP: Float = pitchRad * 0.5;
-                rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = avgLift; rigPos.W = 1.0;
-                rigRot.i = SinF(halfP); rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = CosF(halfP);
+                // Kinematic rear-hub pivot SE(3) invariant across chassis Z-origins:
+                // Keeps rear hub (0, yRear, zRear) pinned on asphalt while lifting nose & front wheels cleanly!
+                let avgLiftW: Float = (AbsF(appliedBodyF) < 0.0005 && AbsF(appliedBodyR) < 0.0005) ? 0.0 : ((appliedBodyF + appliedBodyR) * 0.5);
+                let p0: Float = (AbsF(appliedBodyF) < 0.0005 && AbsF(appliedBodyR) < 0.0005) ? 0.0 : ClampF(AtanF(appliedBodyF - appliedBodyR, wbM), -0.28, 0.28);
+                let pTotal: Float = ClampF(p0 + thetaRad, -0.35, 0.52);
+                let halfPW: Float = pTotal * 0.5;
+                let yRear: Float = rearAxleY < -0.20 ? ClampF(rearAxleY, -wbM * 0.85, -wbM * 0.25) : (-wbM * 0.50);
+                let zRear: Float = ClampF(rearAxleZ, -1.20, 1.20);
+                rigPos.X = 0.0;
+                rigPos.Y = yRear * (CosF(p0) - CosF(pTotal)) + zRear * (SinF(pTotal) - SinF(p0));
+                rigPos.Z = avgLiftW + yRear * (SinF(p0) - SinF(pTotal)) + zRear * (CosF(p0) - CosF(pTotal)) + bumperClearZ;
+                rigPos.W = 1.0;
+                rigRot.i = SinF(halfPW); rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = CosF(halfPW);
             }
             rig.SetLocalTransform(rigPos, rigRot);
         }
 
         // Compensate wheel bones in wheel_data so world tire bottom == 0.000m across all lift/slam/sidewall modes
-        // (at fLift == 0 & deltaR >= 0, wheelOffZ == 0.000m so wheels stay concentric in arches!)
-        let wheelOffZF: Float = deltaRFront - appliedBodyF + wheelieFrontZ;
-        let wheelOffZR: Float = deltaRRear - appliedBodyR + wheelieRearZ;
+        // During kinematic wheelie: front wheels lift with fenders (+ frontDroopZ + tunable frontLiftGain),
+        // while rear wheels stay planted (- rearPlantGain * bumperClearZ).
+        let wheelOffZF: Float = hasWheeliePitch
+            ? ((deltaRFront - appliedBodyF) + wheelieFrontZ + (frontLiftGain * wbM * SinF(MaxF(0.0, thetaRad))))
+            : (deltaRFront - appliedBodyF + wheelieFrontZ);
+        let wheelOffZR: Float = hasWheeliePitch
+            ? ((deltaRRear - appliedBodyR) - (rearPlantGain * bumperClearZ))
+            : (deltaRRear - appliedBodyR + wheelieRearZ);
         rfOff.Z += wheelOffZF;
         lfOff.Z += wheelOffZF;
         rbOff.Z += wheelOffZR;

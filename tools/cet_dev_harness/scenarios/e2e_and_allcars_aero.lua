@@ -227,11 +227,11 @@ return function(register, shared)
                     if not driftSys or not v or not v:IsAttached() then
                         return "abort", "Missing Javelina before wheelie"
                     end
-                    ctx.data.javInitFwdZ = v:GetWorldForward().z
-                    ctx.data.javInitPosZ = v:GetWorldPosition().z
+                    ctx.data.javPeakRelPitch = 0.0
+                    ctx.data.javPeakRigPitch = 0.0
                     ctx.data.javWheelieImp = driftSys:GetNosWheelieImpulseCount()
                     driftSys:TriggerNosWheelieForTest(v)
-                    return "done", string.format("Javelina wheelie triggered (initFwdZ=%.3f mass=%.0f)", ctx.data.javInitFwdZ, v:GetTotalMass())
+                    return "done", string.format("Javelina kinematic wheelie triggered (mass=%.0f)", v:GetTotalMass())
                 end
             },
             {
@@ -243,24 +243,25 @@ return function(register, shared)
                     if not driftSys or not v or not v:IsAttached() then
                         return "abort", "Missing Javelina during wheelie check"
                     end
-                    local curZ = v:GetWorldForward().z
-                    local deltaZ = curZ - (ctx.data.javInitFwdZ or 0.0)
-                    if deltaZ > (ctx.data.javPeakDeltaZ or -1.0) then
-                        ctx.data.javPeakDeltaZ = deltaZ
-                    end
-                    local posDz = v:GetWorldPosition().z - (ctx.data.javInitPosZ or 0.0)
-                    if posDz > (ctx.data.javPeakPosDz or -1.0) then
-                        ctx.data.javPeakPosDz = posDz
+                    local relP = driftSys:GetNosWheelieRelPitchDeg()
+                    if relP > (ctx.data.javPeakRelPitch or 0.0) then ctx.data.javPeakRelPitch = relP end
+                    local dr = v:FindComponentByName(CName.new("deformation_rig"))
+                    if dr then
+                        local okQ, q = pcall(function() return dr:GetLocalOrientation() end)
+                        if okQ and q then
+                            local rigP = math.deg(2.0 * math.atan2(q.i, q.r))
+                            if rigP > (ctx.data.javPeakRigPitch or 0.0) then ctx.data.javPeakRigPitch = rigP end
+                        end
                     end
                     if ctx.stepElapsed < 0.65 then
                         return "wait"
                     end
                     local impAfter = driftSys:GetNosWheelieImpulseCount()
-                    if impAfter <= (ctx.data.javWheelieImp or 0) or (ctx.data.javPeakDeltaZ or 0.0) < 0.08 then
+                    if impAfter <= (ctx.data.javWheelieImp or 0) or (ctx.data.javPeakRelPitch or 0.0) < 12.0 or (ctx.data.javPeakRigPitch or 0.0) < 10.0 then
                         driftSys:StopNosWheelie()
-                        return "abort", string.format("Javelina wheelie lift too weak: peakDeltaZ=%.3f peakPosDz=%.3f imp=%d->%d", ctx.data.javPeakDeltaZ or 0.0, ctx.data.javPeakPosDz or 0.0, ctx.data.javWheelieImp or 0, impAfter)
+                        return "abort", string.format("Javelina kinematic wheelie too weak: peakRel=%.1f peakRig=%.1f imp=%d->%d", ctx.data.javPeakRelPitch or 0.0, ctx.data.javPeakRigPitch or 0.0, ctx.data.javWheelieImp or 0, impAfter)
                     end
-                    return "done", string.format("Javelina mid-wheelie apex reached: pitch=+%.3f (posDz=+%.2fm imp=%d->%d)", ctx.data.javPeakDeltaZ, ctx.data.javPeakPosDz or 0.0, ctx.data.javWheelieImp or 0, impAfter)
+                    return "done", string.format("Javelina mid-wheelie apex reached: rel=%.1f deg rig=%.1f deg imp=%d->%d", ctx.data.javPeakRelPitch or 0.0, ctx.data.javPeakRigPitch or 0.0, ctx.data.javWheelieImp or 0, impAfter)
                 end
             },
             helpers.requestScreenshotStep(name, "overhaul_javelina_wheelie", { requireCapture = true }),
@@ -733,15 +734,24 @@ return function(register, shared)
                 name = "monitor_moving_wheelie_mid",
                 timeoutSec = 5.0,
                 fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local v = ctx.data.javVeh
                     if not v or not v:IsAttached() then return "abort", "Missing Javelina during wheelie" end
-                    local dz = v:GetWorldForward().z - (ctx.data.wInitFwdZ or 0.0)
-                    if dz > (ctx.data.wPeakDeltaZ or 0.0) then ctx.data.wPeakDeltaZ = dz end
+                    local relP = driftSys and driftSys:GetNosWheelieRelPitchDeg() or 0.0
+                    if relP > (ctx.data.wPeakRelPitch or 0.0) then ctx.data.wPeakRelPitch = relP end
+                    local dr = v:FindComponentByName(CName.new("deformation_rig"))
+                    if dr then
+                        local okQ, q = pcall(function() return dr:GetLocalOrientation() end)
+                        if okQ and q then
+                            local rigP = math.deg(2.0 * math.atan2(q.i, q.r))
+                            if rigP > (ctx.data.wPeakRigPitch or 0.0) then ctx.data.wPeakRigPitch = rigP end
+                        end
+                    end
                     local vel = v:GetLinearVelocity()
                     local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
                     if spd > (ctx.data.wPeakSpd or 0.0) then ctx.data.wPeakSpd = spd end
                     if ctx.stepElapsed < 0.85 then return "wait" end
-                    return "done", string.format("Mid-wheelie at 0.85s: peakDeltaZ=%.3f peakSpd=%.1f m/s", ctx.data.wPeakDeltaZ, ctx.data.wPeakSpd)
+                    return "done", string.format("Mid-wheelie at 0.85s: peakRel=%.1f deg peakRig=%.1f deg peakSpd=%.1f m/s", ctx.data.wPeakRelPitch or 0.0, ctx.data.wPeakRigPitch or 0.0, ctx.data.wPeakSpd or 0.0)
                 end
             },
             helpers.requestScreenshotStep(name, "fix10_javelina_moving_wheelie", { requireCapture = true }),
@@ -752,8 +762,8 @@ return function(register, shared)
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local v = ctx.data.javVeh
                     if not v or not v:IsAttached() then return "abort", "Missing Javelina" end
-                    local dz = v:GetWorldForward().z - (ctx.data.wInitFwdZ or 0.0)
-                    if dz > (ctx.data.wPeakDeltaZ or 0.0) then ctx.data.wPeakDeltaZ = dz end
+                    local relP = driftSys and driftSys:GetNosWheelieRelPitchDeg() or 0.0
+                    if relP > (ctx.data.wPeakRelPitch or 0.0) then ctx.data.wPeakRelPitch = relP end
                     local vel = v:GetLinearVelocity()
                     local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
                     if spd > (ctx.data.wPeakSpd or 0.0) then ctx.data.wPeakSpd = spd end
@@ -766,10 +776,10 @@ return function(register, shared)
                     driftSys:StopNosWheelie()
                     local avgSpd = dist / math.max(0.85 + ctx.stepElapsed, 0.5)
                     local effSpd = math.max(ctx.data.wPeakSpd or 0.0, avgSpd)
-                    if impCnt <= 0 or effSpd < 12.0 or effSpd > 65.0 or dist < 25.0 then
-                        return "abort", string.format("Moving wheelie FAIL: imp=%d peakDeltaZ=%.3f effSpd=%.1f m/s (peakVel=%.1f avg=%.1f) dist=%.1fm", impCnt, ctx.data.wPeakDeltaZ or 0.0, effSpd, ctx.data.wPeakSpd or 0.0, avgSpd, dist)
+                    if impCnt <= 0 or (ctx.data.wPeakRelPitch or 0.0) < 12.0 or effSpd < 12.0 or effSpd > 65.0 or dist < 25.0 then
+                        return "abort", string.format("Moving wheelie FAIL: imp=%d peakRel=%.1f peakRig=%.1f effSpd=%.1f m/s (peakVel=%.1f avg=%.1f) dist=%.1fm", impCnt, ctx.data.wPeakRelPitch or 0.0, ctx.data.wPeakRigPitch or 0.0, effSpd, ctx.data.wPeakSpd or 0.0, avgSpd, dist)
                     end
-                    return "done", string.format("Moving wheelie PASS: imp=%d peakDeltaZ=%.3f effSpd=%.1f m/s (avg=%.1f) dist=%.1fm", impCnt, ctx.data.wPeakDeltaZ or 0.0, effSpd, avgSpd, dist)
+                    return "done", string.format("Moving wheelie PASS: imp=%d peakRel=%.1f peakRig=%.1f effSpd=%.1f m/s (avg=%.1f) dist=%.1fm", impCnt, ctx.data.wPeakRelPitch or 0.0, ctx.data.wPeakRigPitch or 0.0, effSpd, avgSpd, dist)
                 end
             },
             {
