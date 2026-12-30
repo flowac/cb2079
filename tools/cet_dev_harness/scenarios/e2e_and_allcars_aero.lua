@@ -820,10 +820,11 @@ return function(register, shared)
                 name = "stage_road",
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    if garageSys then garageSys:PrepareShowcaseStage() end
-                    return "done", "Staged on open road"
+                    if garageSys then garageSys:PrepareShowcaseLotStage() end
+                    return "done", "Staged on open parking lot"
                 end
             },
+            helpers.waitGameplayReadyStep("wait_post_stage_p0all", 2.5),
             {
                 name = "probe_alvarado_spawn_and_check",
                 timeoutSec = 25.0,
@@ -993,15 +994,16 @@ return function(register, shared)
                     if not garageSys or not stateSys then return "abort", "Missing systems" end
                     if not ctx.data.stagePrepped then
                         ctx.data.stagePrepped = true
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                         stateSys:ResetSlotCustomFacts(3)
                         stateSys:AwardMoney(250000)
                         return "wait"
                     end
                     if ctx.stepElapsed < 1.2 then return "wait" end
-                    return "done", "Stage prepped and traffic settled"
+                    return "done", "Parking-lot stage prepped"
                 end
             },
+            helpers.waitGameplayReadyStep("wait_post_stage_allcars", 2.5),
             {
                 name = "stage_alvarado_6w_dynamic_pool",
                 timeoutSec = 25.0,
@@ -1368,14 +1370,15 @@ return function(register, shared)
                     if not garageSys or not stateSys then return "abort", "Missing systems" end
                     if not ctx.data.prepped then
                         ctx.data.prepped = true
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                         stateSys:ResetSlotCustomFacts(3)
                         return "wait"
                     end
                     if ctx.stepElapsed < 1.2 then return "wait" end
-                    return "done", "Prepared showcase stage"
+                    return "done", "Prepared parking-lot showcase stage"
                 end
             },
+            helpers.waitGameplayReadyStep("wait_post_stage_p0xf", 2.5),
             {
                 name = "spawn_hella_probe",
                 timeoutSec = 25.0,

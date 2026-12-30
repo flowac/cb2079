@@ -66,9 +66,9 @@ return function(register, shared)
     local function isAlreadyOnShowcaseStage(pl)
         if not pl then return false end
         local pp = pl:GetWorldPosition()
-        local dx = pp.x - (-1206.0)
-        local dy = pp.y - (-960.0)
-        return (dx * dx + dy * dy) < (120.0 * 120.0)
+        local dx = pp.x - (-2263.2)
+        local dy = pp.y - (-1962.3)
+        return (dx * dx + dy * dy) < (45.0 * 45.0)
     end
 
     local function tryWorldPosFromComp(comp)
@@ -137,10 +137,10 @@ return function(register, shared)
                     if not garageSys or not stateSys or not pl then return "abort", "Missing systems" end
                     stateSys:ResetSlotCustomFacts(3)
                     if not isAlreadyOnShowcaseStage(pl) then
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                     end
                     garageSys:SetShowcaseTime(13, 30)
-                    return "done", "Phase 0 daylight stage requested"
+                    return "done", "Phase 0 daylight parking-lot stage requested"
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_p0", 2.5),
@@ -460,9 +460,9 @@ return function(register, shared)
                     local pl = Game.GetPlayer()
                     if not garageSys or not pl then return "abort", "Missing systems" end
                     if not isAlreadyOnShowcaseStage(pl) then
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                     end
-                    return "done", "Stage prepped for WS1 3-tier ECU preset probe"
+                    return "done", "Parking-lot stage prepped for WS1 3-tier ECU preset probe"
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_ws1", 2.0),
@@ -1004,10 +1004,10 @@ return function(register, shared)
                     local pl = Game.GetPlayer()
                     if not garageSys or not stateSys or not pl then return "abort", "Missing systems" end
                     stateSys:ResetSlotCustomFacts(3)
-                    -- ALWAYS re-run PrepareShowcaseStage() so a preceding driving scenario never leaves us next to a wall!
-                    garageSys:PrepareShowcaseStage()
+                    -- ALWAYS re-run PrepareShowcaseLotStage() so a preceding driving scenario never leaves us next to a wall!
+                    garageSys:PrepareShowcaseLotStage()
                     garageSys:SetShowcaseTime(13, 30)
-                    return "done", "Daylight stage requested for wheel combo probe"
+                    return "done", "Daylight parking-lot stage requested for wheel combo probe"
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_wc", 2.0),
@@ -1277,9 +1277,9 @@ return function(register, shared)
                     end)
                     local stray = garageSys:GetLastAttachedVehicle()
                     if stray and stray:IsAttached() then despawnDirect(stray) end
-                    garageSys:PrepareShowcaseStage()
+                    garageSys:PrepareShowcaseLotStage()
                     garageSys:SetShowcaseTime(13, 30)
-                    return "done", "Daylight showcase stage requested for WS2 full dual-axle unlink probe"
+                    return "done", "Daylight parking-lot showcase stage requested for WS2 full dual-axle unlink probe"
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_ws2", 2.0),

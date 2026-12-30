@@ -288,10 +288,10 @@ return function(register, shared)
                     stateSys:ResetSlotCustomFacts(0)
                     stateSys:ResetSlotCustomFacts(1)
                     stateSys:ResetSlotCustomFacts(3)
-                    garageSys:PrepareShowcaseStage()
+                    garageSys:PrepareShowcaseLotStage()
                     garageSys:SetShowcaseTime(13, 30)
                     ctx.data.p0Diag = {}
-                    return "done", "Daylight showcase stage requested for WS1 MaiMai default-wheel regression"
+                    return "done", "Daylight parking-lot showcase stage requested for WS1 MaiMai default-wheel regression"
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_teleport", 2.5),
@@ -304,14 +304,22 @@ return function(register, shared)
                         ctx.data.p0Sim0 = nil
                         return "wait"
                     end
+                    local pp = pl:GetWorldPosition()
+                    local sqs = Game.GetSpatialQueriesSystem()
+                    if sqs and type(sqs.SyncRaycastByCollisionGroup) == "function" then
+                        local hitS = sqs:SyncRaycastByCollisionGroup(Vector4.new(pp.x, pp.y, pp.z + 5.0, 1.0), Vector4.new(pp.x, pp.y, pp.z - 5.0, 1.0), CName.new("Static"), false, false)
+                        if not hitS then
+                            ctx.data.p0Sim0 = nil
+                            return "wait"
+                        end
+                    end
                     local simNow = helpers.getSimTimeSec()
                     if simNow <= 0.0 then return "wait" end
                     if not ctx.data.p0Sim0 then ctx.data.p0Sim0 = simNow; return "wait" end
-                    if (simNow - ctx.data.p0Sim0) < 1.2 then return "wait" end
-                    local pp = pl:GetWorldPosition()
+                    if (simNow - ctx.data.p0Sim0) < 1.5 then return "wait" end
                     ctx.data.p0StagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
                     ctx.data.p0StageYaw = pl:GetWorldYaw()
-                    return "done", string.format("Stage settled at (%.1f,%.1f,%.1f)", pp.x, pp.y, pp.z)
+                    return "done", string.format("Parking-lot stage settled at (%.1f,%.1f,%.1f)", pp.x, pp.y, pp.z)
                 end
             },
             {
@@ -504,57 +512,89 @@ return function(register, shared)
                     v:ForceBrakesUntilStoppedOrFor(15.0)
                     local vel = v:GetLinearVelocity()
                     local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
-                    if spd <= 0.35 then
+                    if spd <= 0.15 then
                         if not st.stoppedSince then st.stoppedSince = ctx.stepElapsed end
                     else
                         st.stoppedSince = nil
                     end
-                    local settled = st.stoppedSince and ((ctx.stepElapsed - st.stoppedSince) >= 0.45)
-                    if settled or (ctx.stepElapsed - st.tPark) >= 3.5 then
+                    local settled = st.stoppedSince and ((ctx.stepElapsed - st.stoppedSince) >= 0.55)
+                    if settled or (ctx.stepElapsed - st.tPark) >= 4.0 then
                         Game.GetTeleportationFacility():Teleport(pl, ctx.data.p0StagePos, EulerAngles.new(0.0, 0.0, ctx.data.p0StageYaw or 0.0))
-                        -- Pass kitIdx = -1 so ZERO artificial ScheduleAppearanceChange occurs (tests exact organic V-key summon!)
-                        garageSys:StageShowcaseVehicle(v, 1, -1, 4.5, 95.0)
-                        st.phase = "stage_settle"
-                        st.tStage = ctx.stepElapsed
-                        st.nearSince = nil
-                        st.lastRetry = ctx.stepElapsed
+                        st.phase = "return_to_lot"
+                        st.tRet = ctx.stepElapsed
+                        st.lastRetTp = ctx.stepElapsed
                     end
+                    return "wait"
+                elseif st.phase == "return_to_lot" then
+                    local v = st.veh
+                    if not v or not v:IsAttached() then return "abort", "Summoned MaiMai detached during lot return" end
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    local pp = pl:GetWorldPosition()
+                    local sp = ctx.data.p0StagePos
+                    local dRet = math.sqrt((pp.x - sp.x)^2 + (pp.y - sp.y)^2 + (pp.z - sp.z)^2)
+                    if dRet > 2.5 then
+                        if (ctx.stepElapsed - (st.lastRetTp or 0)) >= 0.45 then
+                            st.lastRetTp = ctx.stepElapsed
+                            Game.GetTeleportationFacility():Teleport(pl, sp, EulerAngles.new(0.0, 0.0, ctx.data.p0StageYaw or 0.0))
+                        end
+                        if (ctx.stepElapsed - st.tRet) < 4.0 then return "wait" end
+                        return "abort", string.format("Player failed to return to GIM lot stage (dRet=%.1fm)", dRet)
+                    end
+                    if (ctx.stepElapsed - st.tRet) < 0.35 then return "wait" end
+                    -- Pass kitIdx = -1 so ZERO artificial ScheduleAppearanceChange occurs (tests exact organic V-key summon!)
+                    garageSys:StageShowcaseVehicle(v, 1, -1, 4.5, 95.0)
+                    v:TurnEngineOn(false)
+                    v:ForceBrakesUntilStoppedOrFor(30.0)
+                    st.phase = "stage_settle"
+                    st.tStage = ctx.stepElapsed
+                    st.nearSince = nil
+                    st.lastRetry = ctx.stepElapsed
                     return "wait"
                 elseif st.phase == "stage_settle" then
                     local v = st.veh
                     if not v or not v:IsAttached() then return "abort", "Summoned MaiMai detached during stage" end
                     v:TurnEngineOn(false)
-                    v:ForceBrakesUntilStoppedOrFor(15.0)
+                    v:ForceBrakesUntilStoppedOrFor(30.0)
                     local vp = v:GetWorldPosition()
-                    local pp = pl:GetWorldPosition()
-                    local dist2D = math.sqrt((vp.x - pp.x)^2 + (vp.y - pp.y)^2)
-                    -- Guard against Patch 2.51 >60m wheel distance-LOD culling if summon AI ignored initial teleport
-                    if dist2D > 10.0 then
+                    local sp = ctx.data.p0StagePos
+                    local dist2D = math.sqrt((vp.x - sp.x)^2 + (vp.y - sp.y)^2)
+                    local distZ = math.abs(vp.z - sp.z)
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z)
+                    -- Require MaiMai actually arrived UP ON the GIM lot deck (not left on the lower road) and is fully stopped
+                    if dist2D > 10.0 or distZ > 2.0 then
                         st.nearSince = nil
                         if (ctx.stepElapsed - (st.lastRetry or 0)) >= 0.5 then
                             st.lastRetry = ctx.stepElapsed
-                            Game.GetTeleportationFacility():Teleport(pl, ctx.data.p0StagePos, EulerAngles.new(0.0, 0.0, ctx.data.p0StageYaw or 0.0))
+                            Game.GetTeleportationFacility():Teleport(pl, sp, EulerAngles.new(0.0, 0.0, ctx.data.p0StageYaw or 0.0))
                             garageSys:StageShowcaseVehicle(v, 1, -1, 4.5, 95.0)
                         end
                         if (ctx.stepElapsed - st.tStage) < 6.0 then return "wait" end
+                        return "abort", string.format("Summoned MaiMai failed to stage onto GIM lot deck (dist2D=%.1fm distZ=%.1fm)", dist2D, distZ)
                     else
+                        if spd > 0.15 then
+                            st.nearSince = nil
+                            return "wait"
+                        end
                         if not st.nearSince then st.nearSince = ctx.stepElapsed end
-                        if (ctx.stepElapsed - st.nearSince) < 1.1 then return "wait" end
+                        if (ctx.stepElapsed - st.nearSince) < 1.0 then return "wait" end
                     end
                     local isPl = false
                     pcall(function() isPl = v:IsPlayerVehicle() end)
                     local snap = snapshotVehicleWheels(v, "Vehicle.v_standard2_makigai_maimai_player[VS]", 1)
                     snap.isPlayerVehicle = isPl
                     snap.playerDistM = dist2D
+                    snap.lotDeltaZ = distZ
                     ctx.data.p0Diag.maimai_vs_player = snap
                     st.vsSnap = snap
-                    st.summary = snap.summary .. string.format(" isPlayerVeh=%s dist=%.1fm", tostring(isPl), dist2D)
+                    st.summary = snap.summary .. string.format(" isPlayerVeh=%s dist=%.1fm dZ=%.2fm spd=%.2f", tostring(isPl), dist2D, distZ, spd)
                     aimWheelCloseUp(pl, v, anchorsFL, 1.25, 0.22, -1.24, 44.0)
                     st.phase = "frame_wait"
                     st.tFrame = ctx.stepElapsed
                     return "wait"
                 else
-                    if (ctx.stepElapsed - st.tFrame) < 0.6 then return "wait" end
+                    if (ctx.stepElapsed - st.tFrame) < 0.65 then return "wait" end
                     local okVs, errVs = assertStockWheelsClean(st.vsSnap, "VS_SUMMON maimai_player")
                     if not okVs then return "abort", errVs end
                     return "done", "VS_SUMMON maimai_player PASS: " .. tostring(st.summary)
@@ -571,6 +611,8 @@ return function(register, shared)
                 local st = ctx.data.p0VsPlayer
                 if not st or not st.veh or not st.veh:IsAttached() then return "abort", "Missing VS MaiMai" end
                 local v = st.veh
+                v:TurnEngineOn(false)
+                v:ForceBrakesUntilStoppedOrFor(30.0)
                 if not st.kitPhase then
                     st.kitPhase = "ws_sm"
                     garageSys:SetTuneWheelSize(v, 1, 1)
@@ -635,6 +677,496 @@ return function(register, shared)
                     stateSys:ResetSlotCustomFacts(3)
                 end
                 return "done", "WS1 MaiMai & cohort default-wheel regression complete (HUD & FPP restored)"
+            end
+        })
+        return steps
+    end)
+
+    register("probe_parking_lot_survey", function(helpers, params)
+        local name = "probe_parking_lot_survey"
+        local candidates = {
+            { id = "lot1_pacifica_gim",        label = "Pacifica GIM Main Lot",   x = -2278.2, y = -1992.3, z = 20.6,  yaw = 135.0 },
+            { id = "lot2_badlands_sunset_mtl", label = "Badlands Sunset Motel",   x = 3602.9,  y = -879.5,  z = 119.5, yaw = 180.0 },
+            { id = "lot4_rancho_north_lot",    label = "Rancho Coronado North",   x = -498.2,  y = -1850.8, z = 7.4,   yaw = 0.0   },
+            { id = "lot5_watson_northside",    label = "Watson Northside Yard",   x = -1465.0, y = 2235.0,  z = 22.3,  yaw = 45.0  },
+        }
+
+        local GROUPS_GROUND = { "Static", "Terrain" }
+        local GROUPS_OBST   = { "Static", "Terrain", "PlayerBlocker", "Collider" }
+
+        local function despawnCur(ctx)
+            if ctx.data.lotCurVeh and exEntitySpawner and exEntitySpawner.Despawn then
+                pcall(function() exEntitySpawner.Despawn(ctx.data.lotCurVeh) end)
+            end
+            ctx.data.lotCurVeh = nil
+        end
+
+        local function raycastHit(fromPos, toPos, groups)
+            local bestDist = nil
+            local bestPos = nil
+            local sqs = Game.GetSpatialQueriesSystem()
+            if not sqs or type(sqs.SyncRaycastByCollisionGroup) ~= "function" then
+                return false, nil, nil
+            end
+            for _, grpName in ipairs(groups) do
+                local okCall, hit, tr = pcall(function()
+                    return sqs:SyncRaycastByCollisionGroup(fromPos, toPos, CName.new(grpName), false, false)
+                end)
+                if okCall and hit == true and tr ~= nil then
+                    local isVal = true
+                    pcall(function()
+                        if TraceResult and type(TraceResult.IsValid) == "function" then
+                            isVal = TraceResult.IsValid(tr)
+                        end
+                    end)
+                    if isVal and tr.position then
+                        local tp = tr.position
+                        local dx = tp.x - fromPos.x
+                        local dy = tp.y - fromPos.y
+                        local dz = tp.z - fromPos.z
+                        local d = math.sqrt(dx * dx + dy * dy + dz * dz)
+                        if bestDist == nil or d < bestDist then
+                            bestDist = d
+                            bestPos = { x = tp.x, y = tp.y, z = tp.z }
+                        end
+                    end
+                end
+            end
+            if bestPos ~= nil then
+                return true, bestDist, bestPos
+            end
+            return false, nil, nil
+        end
+
+        local function raycastGroundZ(gx, gy, refZ, halfSpan)
+            local span = halfSpan or 40.0
+            local hit, _, pos = raycastHit(
+                Vector4.new(gx, gy, refZ + span, 1.0),
+                Vector4.new(gx, gy, refZ - span, 1.0),
+                GROUPS_GROUND
+            )
+            if hit and pos then
+                return pos.z, true
+            end
+            return nil, false
+        end
+
+        local function probeClearance360(cx, cy, gz)
+            local min08, min16 = 20.0, 20.0
+            local bestYaw, bestClear = 0.0, -1.0
+            local skyHit, skyHitDist = raycastHit(
+                Vector4.new(cx, cy, gz + 1.5, 1.0),
+                Vector4.new(cx, cy, gz + 40.0, 1.0),
+                GROUPS_GROUND
+            )
+            local skyClear = (not skyHit)
+            local skyDist = skyHit and skyHitDist or 38.5
+            for k = 0, 7 do
+                local ang = math.rad(k * 45.0)
+                local dx = math.cos(ang)
+                local dy = math.sin(ang)
+                local h08, d08 = raycastHit(
+                    Vector4.new(cx, cy, gz + 0.8, 1.0),
+                    Vector4.new(cx + dx * 20.0, cy + dy * 20.0, gz + 0.8, 1.0),
+                    GROUPS_OBST
+                )
+                local c08 = h08 and d08 or 20.0
+                if c08 < min08 then min08 = c08 end
+
+                local h16, d16 = raycastHit(
+                    Vector4.new(cx, cy, gz + 1.6, 1.0),
+                    Vector4.new(cx + dx * 20.0, cy + dy * 20.0, gz + 1.6, 1.0),
+                    GROUPS_OBST
+                )
+                local c16 = h16 and d16 or 20.0
+                if c16 < min16 then min16 = c16 end
+                if c16 > bestClear then
+                    bestClear = c16
+                    bestYaw = math.deg(math.atan2(dy, dx)) - 90.0
+                end
+            end
+            return min08, min16, skyClear, skyDist, bestYaw, bestClear
+        end
+
+        local function measureFlatness12m(cx, cy, gz)
+            local gridOffsets = {
+                { -6, -6 }, { 0, -6 }, { 6, -6 },
+                { -6,  0 }, { 0,  0 }, { 6,  0 },
+                { -6,  6 }, { 0,  6 }, { 6,  6 },
+                {  5,  0 }, { -5, 0 }, { 0,  5 }, { 0, -5 }
+            }
+            local minGz, maxGz = gz, gz
+            local maxAbsDz = 0.0
+            local hitCount = 0
+            for _, off in ipairs(gridOffsets) do
+                local gVal, gHit = raycastGroundZ(cx + off[1], cy + off[2], gz, 12.0)
+                if gHit and gVal then
+                    hitCount = hitCount + 1
+                    if gVal < minGz then minGz = gVal end
+                    if gVal > maxGz then maxGz = gVal end
+                    local adz = math.abs(gVal - gz)
+                    if adz > maxAbsDz then maxAbsDz = adz end
+                end
+            end
+            return hitCount, (maxGz - minGz), maxAbsDz
+        end
+
+        local function findBestOpenSpotNear(seedX, seedY, seedZ)
+            -- Evaluate 5x5 neighborhood (-30..+30m, 15m step) to slide into the dead-center
+            -- of the flattest, widest-open sunlit asphalt pad near each landmark.
+            local best = nil
+            local offsets = { 0, -15, 15, -30, 30 }
+            for _, ox in ipairs(offsets) do
+                for _, oy in ipairs(offsets) do
+                    local px = seedX + ox
+                    local py = seedY + oy
+                    local gz, hit = raycastGroundZ(px, py, seedZ, 40.0)
+                    if hit and gz and math.abs(gz - seedZ) <= 20.0 then
+                        local skyHit = raycastHit(
+                            Vector4.new(px, py, gz + 1.5, 1.0),
+                            Vector4.new(px, py, gz + 40.0, 1.0),
+                            GROUPS_GROUND
+                        )
+                        local skyClear = (not skyHit)
+                        local cHit = 0
+                        local maxDz = 0.0
+                        for _, co in ipairs({ { -6, -6 }, { 6, -6 }, { -6, 6 }, { 6, 6 } }) do
+                            local cg, ch = raycastGroundZ(px + co[1], py + co[2], gz, 10.0)
+                            if ch and cg then
+                                cHit = cHit + 1
+                                local adz = math.abs(cg - gz)
+                                if adz > maxDz then maxDz = adz end
+                            end
+                        end
+                        if cHit == 4 then
+                            local min08 = 20.0
+                            local min16 = 20.0
+                            for k = 0, 7 do
+                                local ang = math.rad(k * 45.0)
+                                local dx = math.cos(ang)
+                                local dy = math.sin(ang)
+                                local h08, d08 = raycastHit(
+                                    Vector4.new(px, py, gz + 0.8, 1.0),
+                                    Vector4.new(px + dx * 20.0, py + dy * 20.0, gz + 0.8, 1.0),
+                                    GROUPS_OBST
+                                )
+                                local v08 = h08 and d08 or 20.0
+                                if v08 < min08 then min08 = v08 end
+                                local h16, d16 = raycastHit(
+                                    Vector4.new(px, py, gz + 1.6, 1.0),
+                                    Vector4.new(px + dx * 20.0, py + dy * 20.0, gz + 1.6, 1.0),
+                                    GROUPS_OBST
+                                )
+                                local v16 = h16 and d16 or 20.0
+                                if v16 < min16 then min16 = v16 end
+                            end
+                            local score = (skyClear and 120.0 or 0.0)
+                                + math.min(min08, 20.0) * 2.5
+                                + math.min(min16, 20.0) * 2.0
+                                - maxDz * 100.0
+                                - (maxDz > 0.12 and 60.0 or 0.0)
+                            if best == nil or score > best.score then
+                                best = { x = px, y = py, gz = gz, score = score, skyClear = skyClear, min08 = min08, min16 = min16, maxDz = maxDz }
+                            end
+                        end
+                    end
+                end
+            end
+            return best
+        end
+
+        local function aimWideLotShot(pl, v, groundZ, fovDeg)
+            local vp = v:GetWorldPosition()
+            local vf = v:GetWorldForward()
+            local vr = v:GetWorldRight()
+            local quads = {
+                { fwd =  5.4, side = -5.2 },
+                { fwd =  5.4, side =  5.2 },
+                { fwd = -5.4, side = -5.2 },
+                { fwd = -5.4, side =  5.2 },
+            }
+            local chosen = quads[1]
+            local camGz = groundZ
+            for _, q in ipairs(quads) do
+                local tx = vp.x + vf.x * q.fwd + vr.x * q.side
+                local ty = vp.y + vf.y * q.fwd + vr.y * q.side
+                local gVal, gHit = raycastGroundZ(tx, ty, groundZ, 8.0)
+                local useZ = (gHit and gVal) and gVal or groundZ
+                local eyeFrom = Vector4.new(tx, ty, useZ + 2.35, 1.0)
+                local carTarget = Vector4.new(vp.x, vp.y, vp.z + 0.85, 1.0)
+                local totalDist = math.sqrt((carTarget.x - eyeFrom.x)^2 + (carTarget.y - eyeFrom.y)^2 + (carTarget.z - eyeFrom.z)^2)
+                local losHit, losDist = raycastHit(eyeFrom, carTarget, GROUPS_OBST)
+                if (not losHit) or (losDist and losDist >= totalDist - 1.8) then
+                    chosen = q
+                    camGz = useZ
+                    break
+                end
+            end
+            local cx = vp.x + vf.x * chosen.fwd + vr.x * chosen.side
+            local cy = vp.y + vf.y * chosen.fwd + vr.y * chosen.side
+            local cz = camGz + 0.15
+            local dx = vp.x - cx
+            local dy = vp.y - cy
+            local lookYaw = math.deg(math.atan2(dy, dx)) - 90.0
+            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(cx, cy, cz, 1.0), EulerAngles.new(0.0, 0.0, lookYaw))
+            pcall(function()
+                local cam = pl:GetFPPCameraComponent()
+                if cam then
+                    local camLift = 0.85
+                    cam:SetLocalPosition(Vector4.new(0.0, 0.0, camLift, 0.0))
+                    local eyeZ = cz + 1.60 + camLift
+                    local hDist = math.max(0.5, math.sqrt(dx * dx + dy * dy))
+                    local pitchRad = math.atan2((vp.z + 0.70) - eyeZ, hDist)
+                    local hp = pitchRad * 0.5
+                    cam:SetLocalOrientation(Quaternion.new(math.sin(hp), 0.0, 0.0, math.cos(hp)))
+                    cam:SetFOV(fovDeg)
+                    helpers.markFppCameraDirty()
+                end
+            end)
+        end
+
+        local steps = {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "init_lot_survey",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not garageSys then return "abort", "Missing GarageTuningSystem" end
+                    garageSys:SetShowcaseTime(13, 30)
+                    ctx.data.lotSurvey = {}
+                    ctx.data.lotShots = 0
+                    ctx.data.lotValid = 0
+                    local okHud, rootHops, hudSysForced = helpers.setHudHidden(true)
+                    if okHud ~= true or hudSysForced ~= true or (rootHops or 0) <= 0 then
+                        if ctx.stepElapsed < 4.0 then return "wait" end
+                        return "abort", string.format("Failed in-RAM HUD hide (ok=%s hops=%s forced=%s)", tostring(okHud), tostring(rootHops), tostring(hudSysForced))
+                    end
+                    return "done", "Lot survey initialized (13:30 daylight, HUD hidden in-RAM)"
+                end
+            }
+        }
+
+        for idx, cand in ipairs(candidates) do
+            table.insert(steps, {
+                name = "tp_" .. cand.id,
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not pl then return "abort", "Missing player/garageSys" end
+                    despawnCur(ctx)
+                    helpers.resetFppCamera()
+                    garageSys:SetShowcaseTime(13, 30)
+                    Game.GetTeleportationFacility():Teleport(
+                        pl,
+                        Vector4.new(cand.x, cand.y, cand.z + 1.5, 1.0),
+                        EulerAngles.new(0.0, 0.0, cand.yaw)
+                    )
+                    ctx.data["stream_" .. cand.id] = nil
+                    return "done", string.format("Teleported to %s (%.1f, %.1f, %.1f)", cand.id, cand.x, cand.y, cand.z)
+                end
+            })
+            table.insert(steps, helpers.waitGameplayReadyStep("ready_" .. cand.id, 2.5))
+            table.insert(steps, {
+                name = "wait_stream_" .. cand.id,
+                timeoutSec = 16.0,
+                abortOnTimeout = false,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    if not pl or helpers.isPreGameNow() or helpers.isInMenuNow() then
+                        ctx.data["stream_" .. cand.id] = nil
+                        return "wait"
+                    end
+                    local pp = pl:GetWorldPosition()
+                    local d2 = math.sqrt((pp.x - cand.x)^2 + (pp.y - cand.y)^2)
+                    if d2 > 40.0 then
+                        ctx.data["stream_" .. cand.id] = nil
+                        return "wait"
+                    end
+                    local gz, gHit = raycastGroundZ(cand.x, cand.y, cand.z, 40.0)
+                    if not gHit then
+                        ctx.data["stream_" .. cand.id] = nil
+                        return "wait"
+                    end
+                    local simNow = helpers.getSimTimeSec()
+                    if simNow <= 0.0 then return "wait" end
+                    local st = ctx.data["stream_" .. cand.id]
+                    if not st then
+                        st = { sim0 = simNow, gz = gz }
+                        ctx.data["stream_" .. cand.id] = st
+                        return "wait"
+                    end
+                    if (simNow - st.sim0) < 2.2 then return "wait" end
+                    -- Re-verify HUD hidden after any cross-district loading screen fade
+                    helpers.setHudHidden(true)
+                    return "done", string.format("Sector streamed for %s (seedGz=%.2f, playerDist=%.1fm)", cand.id, gz, d2)
+                end
+            })
+            table.insert(steps, {
+                name = "survey_" .. cand.id,
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not pl then return "abort", "Missing player/garageSys" end
+                    local stKey = "lotst_" .. cand.id
+                    local st = ctx.data[stKey]
+                    if not st then
+                        local best = findBestOpenSpotNear(cand.x, cand.y, cand.z)
+                        if not best then
+                            ctx.data.lotSurvey[cand.id] = { id = cand.id, label = cand.label, ok = false, reason = "no_ground_hit" }
+                            return "done", "WARN " .. cand.id .. ": no valid ground raycast hit in 60x60m neighborhood"
+                        end
+                        local hitCount, spanZ, maxAbsDz = measureFlatness12m(best.x, best.y, best.gz)
+                        local min08, min16, skyClear, skyDist, bestYaw, bestClear = probeClearance360(best.x, best.y, best.gz)
+                        local stageYaw = (bestClear and bestClear > 0) and bestYaw or cand.yaw
+
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(best.x, best.y, best.gz + 0.20, 1.0), EulerAngles.new(0.0, 0.0, stageYaw))
+                        local halfYaw = math.rad(stageYaw) * 0.5
+                        local xf = WorldTransform.new()
+                        WorldTransform.SetPosition(xf, Vector4.new(best.x, best.y, best.gz + 0.25, 1.0))
+                        WorldTransform.SetOrientation(xf, Quaternion.new(0.0, 0.0, math.sin(halfYaw), math.cos(halfYaw)))
+                        if not exEntitySpawner or not exEntitySpawner.SpawnRecord then
+                            return "abort", "exEntitySpawner.SpawnRecord unavailable"
+                        end
+                        local okSp, eid = pcall(function() return exEntitySpawner.SpawnRecord("Vehicle.v_standard2_archer_hella_player", xf) end)
+                        if not okSp or not eid then
+                            ctx.data.lotSurvey[cand.id] = { id = cand.id, label = cand.label, ok = false, reason = "spawn_failed" }
+                            return "done", "WARN " .. cand.id .. ": spawn_failed"
+                        end
+                        st = {
+                            eid = eid,
+                            phase = "wait_attach",
+                            t0 = ctx.stepElapsed,
+                            optX = best.x,
+                            optY = best.y,
+                            centerGz = best.gz,
+                            gridHitCount = hitCount,
+                            gridSpanZ = spanZ,
+                            maxAbsDz = maxAbsDz,
+                            minClear08 = min08,
+                            minClear16 = min16,
+                            skyClear = skyClear,
+                            skyDist = skyDist,
+                            stageYaw = stageYaw,
+                            bestClearDist = bestClear,
+                        }
+                        ctx.data[stKey] = st
+                        return "wait"
+                    end
+                    local v = Game.FindEntityByID(st.eid)
+                    if st.phase == "wait_attach" then
+                        if not v or not v:IsAttached() then
+                            if (ctx.stepElapsed - st.t0) > 8.0 then
+                                ctx.data.lotSurvey[cand.id] = { id = cand.id, label = cand.label, ok = false, reason = "attach_timeout" }
+                                return "done", "WARN " .. cand.id .. ": attach_timeout"
+                            end
+                            return "wait"
+                        end
+                        ctx.data.lotCurVeh = v
+                        st.veh = v
+                        Game.GetTeleportationFacility():Teleport(
+                            v,
+                            Vector4.new(st.optX, st.optY, st.centerGz + 0.25, 1.0),
+                            EulerAngles.new(0.0, 0.0, st.stageYaw)
+                        )
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(30.0)
+                        st.phase = "settle_phys"
+                        st.tSettle = ctx.stepElapsed
+                        return "wait"
+                    elseif st.phase == "settle_phys" then
+                        if not v or not v:IsAttached() then
+                            ctx.data.lotSurvey[cand.id] = { id = cand.id, label = cand.label, ok = false, reason = "detached_during_settle" }
+                            return "done", "WARN " .. cand.id .. ": detached"
+                        end
+                        if (ctx.stepElapsed - st.tSettle) < 1.2 then return "wait" end
+                        local vp = v:GetWorldPosition()
+                        local vf = v:GetWorldForward()
+                        local vr = v:GetWorldRight()
+                        local pitchDeg = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
+                        local rollDeg = math.deg(math.asin(math.max(-1.0, math.min(1.0, vr.z))))
+                        local vehDzFromGround = math.abs(vp.z - st.centerGz)
+                        local vehDist2D = math.sqrt((vp.x - st.optX)^2 + (vp.y - st.optY)^2)
+                        local inTrafficLane = nil
+                        local onPavement = nil
+                        local wheelOk = false
+                        pcall(function() inTrafficLane = v:IsInTrafficLane() end)
+                        pcall(function() onPavement = v:IsOnPavement() end)
+                        pcall(function()
+                            local wc = v:FindComponentByName(CName.new("wheel_01_fl_a"))
+                            wheelOk = (wc ~= nil and wc:IsEnabled() == true)
+                        end)
+                        local groundedOk = (vehDzFromGround <= 0.55) and (vehDist2D <= 3.0)
+                        local rec = {
+                            id = cand.id,
+                            label = cand.label,
+                            ok = groundedOk,
+                            seedX = cand.x,
+                            seedY = cand.y,
+                            seedZ = cand.z,
+                            optX = st.optX,
+                            optY = st.optY,
+                            groundZ = st.centerGz,
+                            stageYaw = st.stageYaw,
+                            vehX = vp.x,
+                            vehY = vp.y,
+                            vehZ = vp.z,
+                            vehDzFromGround = vehDzFromGround,
+                            vehDist2D = vehDist2D,
+                            gridHitCount = st.gridHitCount,
+                            gridSpanZ = st.gridSpanZ,
+                            maxAbsDz = st.maxAbsDz,
+                            pitchDeg = pitchDeg,
+                            rollDeg = rollDeg,
+                            inTrafficLane = inTrafficLane,
+                            onPavement = onPavement,
+                            wheelOk = wheelOk,
+                            minClear08 = st.minClear08,
+                            minClear16 = st.minClear16,
+                            skyClear = st.skyClear,
+                            skyDist = st.skyDist,
+                            bestClearDist = st.bestClearDist,
+                        }
+                        ctx.data.lotSurvey[cand.id] = rec
+                        st.rec = rec
+                        if groundedOk and st.skyClear and st.maxAbsDz <= 0.15 and inTrafficLane == false then
+                            ctx.data.lotValid = (ctx.data.lotValid or 0) + 1
+                        end
+                        aimWideLotShot(pl, v, st.centerGz, 68.0)
+                        st.phase = "frame_wait"
+                        st.tFrame = ctx.stepElapsed
+                        return "wait"
+                    else
+                        if (ctx.stepElapsed - st.tFrame) < 0.75 then return "wait" end
+                        ctx.data.lotShots = (ctx.data.lotShots or 0) + 1
+                        local r = st.rec
+                        return "done", string.format(
+                            "%s opt=(%.1f,%.1f,gz=%.2f,yaw=%.0f): maxDz=%.3fm span=%.3fm hits=%d/13 vehDz=%.2fm pitch=%.2f roll=%.2f lane=%s pav=%s c08=%.1f c16=%.1f sky=%s ok=%s",
+                            cand.id, r.optX, r.optY, r.groundZ, r.stageYaw, r.maxAbsDz, r.gridSpanZ, r.gridHitCount,
+                            r.vehDzFromGround, r.pitchDeg, r.rollDeg, tostring(r.inTrafficLane), tostring(r.onPavement),
+                            r.minClear08 or -1, r.minClear16 or -1, tostring(r.skyClear), tostring(r.ok)
+                        )
+                    end
+                end
+            })
+            table.insert(steps, helpers.requestScreenshotStep(name, string.format("lot_%02d_%s", idx, cand.id), { requireCapture = true }))
+        end
+
+        table.insert(steps, {
+            name = "cleanup_lot_survey",
+            fn = function(ctx, _)
+                despawnCur(ctx)
+                helpers.resetFppCamera()
+                helpers.setHudHidden(false)
+                if (ctx.data.lotShots or 0) < 4 then
+                    return "abort", string.format("Lot survey captured too few screenshots (%d < 4)", tonumber(ctx.data.lotShots or 0))
+                end
+                if (ctx.data.lotValid or 0) < 1 then
+                    return "abort", string.format("Lot survey found 0 grounded open-sky flat off-lane candidates (shots=%d)", tonumber(ctx.data.lotShots or 0))
+                end
+                return "done", string.format("Lot survey complete (%d/%d captured, %d valid open flat lots)", tonumber(ctx.data.lotShots or 0), #candidates, tonumber(ctx.data.lotValid or 0))
             end
         })
         return steps

@@ -210,15 +210,23 @@ function Test-ManagedGameOwnership {
 function Stop-ManagedGameProcess {
     param(
         [System.Diagnostics.Process]$Proc,
-        [string]$ManagedJsonPath = $ManagedGamePath
+        [string]$ManagedJsonPath = $ManagedGamePath,
+        [long]$ExpectedStartUtcTicks = 0,
+        [string]$RunId = '',
+        [string]$LastManagedExitPath = $LastManagedExitPath
     )
     if ($null -eq $Proc -or $Proc.HasExited) { return $true }
-    $ticks = [int64]$Proc.StartTime.ToUniversalTime().ToFileTimeUtc()
+    $ticks = Get-CpProcessCreationTicks -TargetPid $Proc.Id
+    if ($ticks -le 0 -and $ExpectedStartUtcTicks -gt 0) {
+        $ticks = $ExpectedStartUtcTicks
+    }
+    if ($ticks -le 0) {
+        try { $ticks = [int64]$Proc.StartTime.ToUniversalTime().ToFileTimeUtc() } catch {}
+    }
     if (-not (Test-CpManagedGameOwnership -TargetPid $Proc.Id -TargetStartUtcTicks $ticks -RecordPath $ManagedJsonPath)) {
         throw "Refusing to kill unmanaged Cyberpunk2077.exe PID $($Proc.Id) (not recorded in managed_game.json with matching start_time_utc_ticks)."
     }
-    Stop-CpManagedCyberpunkProcess -ExpectedPid $Proc.Id -ExpectedFileTimeTicks $ticks -RecordPath $ManagedJsonPath
-    return $true
+    return [bool](Stop-CpManagedCyberpunkProcess -ExpectedPid $Proc.Id -ExpectedFileTimeTicks $ticks -RecordPath $ManagedJsonPath -RunId $RunId -LastManagedExitPath $LastManagedExitPath)
 }
 
 # ===========================================================================
@@ -276,7 +284,8 @@ function Stage-DisposableSaveFixture {
         [string]$FixtureDir,
         [string]$TargetSavedGamesDir,
         [string]$JournalPath = $ActiveJournalPath,
-        [string]$BackupsDir = ''
+        [string]$BackupsDir = '',
+        [string]$RunId = ''
     )
     if ([System.IO.File]::Exists($JournalPath)) {
         throw "Refusing save staging: existing active_save_journal.json found at $JournalPath (recover first)."
@@ -305,7 +314,7 @@ function Stage-DisposableSaveFixture {
         throw "No unused ManualSave-9xx slot available in $sgNorm"
     }
 
-    $runId = "{0}_{1}" -f ([DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')), ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $runId = if (-not [string]::IsNullOrWhiteSpace($RunId)) { $RunId } else { "{0}_{1}" -f ([DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')), ([Guid]::NewGuid().ToString('N').Substring(0, 8)) }
     if ([string]::IsNullOrWhiteSpace($BackupsDir)) {
         $BackupsDir = Join-Path ([System.IO.Path]::GetDirectoryName($JournalPath)) 'backups'
     }
@@ -1373,7 +1382,7 @@ try {
             $ExitAfterRun = $true
         }
         $resolvedFixDir = if ([System.IO.Directory]::Exists($SaveFixture)) { $SaveFixture } else { Join-Path (Join-Path $PSScriptRoot 'test_saves') $SaveFixture }
-        $stagedJournal = Stage-DisposableSaveFixture -FixtureDir $resolvedFixDir -TargetSavedGamesDir $SavedGamesDir
+        $stagedJournal = Stage-DisposableSaveFixture -FixtureDir $resolvedFixDir -TargetSavedGamesDir $SavedGamesDir -RunId $liveRunId
         $currentStagedSlot2079 = [string]$stagedJournal.stagedSlotName
         $fixKey = [System.IO.Path]::GetFileName($resolvedFixDir.TrimEnd('\', '/'))
         $currentFixture2079 = $fixKey
@@ -1480,6 +1489,7 @@ try {
         $myStartTicks2079 = Get-CpProcessCreationTicks -TargetPid $PID
         $warmSessionData2079 = @{
             sessionId             = $liveRunId
+            journalRunId          = if ($null -ne $stagedJournal) { [string](Get-JsonProp $stagedJournal 'runId' $liveRunId) } else { '' }
             repoName              = 'cb2079'
             cetModName            = $CetModName
             worktree              = $RepoRoot
@@ -1759,14 +1769,14 @@ try {
         throw
     }
 } finally {
-    if ($WarmServe) {
-        Remove-CpWarmSessionRecord -BrokerRoot $BrokerRoot
-        Clear-CpWarmIpcDir -BrokerRoot $BrokerRoot
-    }
     if (($ExitAfterRun -or $WarmServe) -and $null -ne $gameProc -and -not $gameProc.HasExited) {
         try { $null = Invoke-CetRpc -CetModDir $CetModDir -Payload @{ action = 'exit_game' } -RpcTimeoutSec 10 -GameProc $gameProc } catch {}
         if (-not $gameProc.WaitForExit(15000)) {
-            try { $null = Stop-ManagedGameProcess -Proc $gameProc } catch {}
+            try {
+                $null = Stop-ManagedGameProcess -Proc $gameProc -ExpectedStartUtcTicks $launchedTicks -RunId $liveRunId -LastManagedExitPath $LastManagedExitPath
+            } catch {
+                Write-Warning ("Stop-ManagedGameProcess failed during teardown: {0}" -f $_.Exception.Message)
+            }
         }
     }
     if (-not $logDiffComputed) {
@@ -1788,7 +1798,19 @@ try {
         $activeZip = [string](Get-JsonProp $stagedJournal 'backupZipPath' '')
     }
     if ([System.IO.File]::Exists($ActiveJournalPath) -and -not [string]::IsNullOrWhiteSpace($SavedGamesDir)) {
-        try { $null = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $SavedGamesDir -JournalPath $ActiveJournalPath -AssumeGameAlive $alive -WitnessedManagedCleanup ($null -ne $stagedJournal) } catch {}
+        try {
+            $null = Invoke-SaveJournalRecovery -ExpectedSavedGamesDir $SavedGamesDir -JournalPath $ActiveJournalPath -AssumeGameAlive $alive -WitnessedManagedCleanup ($null -ne $stagedJournal)
+        } catch {
+            $recErr = "Save journal recovery failed during teardown: $($_.Exception.Message)"
+            Write-Warning $recErr
+            [Console]::Error.WriteLine($recErr)
+            if ([string]::IsNullOrWhiteSpace($liveErrorMsg)) {
+                $liveErrorMsg = $recErr
+            } else {
+                $liveErrorMsg = "$liveErrorMsg | $recErr"
+            }
+            $liveExitCode = 23
+        }
     }
     if (-not $alive) {
         try { $null = Invoke-PruneSaveBackups -ProtectedZipPath $activeZip -KeepLatest 8 } catch {}
@@ -1831,5 +1853,9 @@ try {
     try {
         $null = Invoke-CpPruneTestResults -ResultsRoot $resultsRoot2079 -KeepLatestRuns 10 -ProtectDirs @($sessionOutDirs2079.ToArray())
     } catch {}
+    if ($WarmServe) {
+        try { Clear-CpWarmIpcDir -BrokerRoot $BrokerRoot } catch {}
+        try { Remove-CpWarmSessionRecord -BrokerRoot $BrokerRoot } catch {}
+    }
 }
 exit $liveExitCode

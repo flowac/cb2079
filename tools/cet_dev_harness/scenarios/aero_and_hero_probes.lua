@@ -559,11 +559,12 @@ return function(register, shared)
                 timeoutSec = 10.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    garageSys:PrepareShowcaseStage()
+                    garageSys:PrepareShowcaseLotStage()
                     Game.GetTimeSystem():SetGameTimeByHMS(13, 30, 0)
-                    return "done", "Staged showcase for QA-3 hero lore probe"
+                    return "done", "Staged parking-lot showcase for QA-3 hero lore probe"
                 end
             },
+            helpers.waitGameplayReadyStep("wait_post_stage_qa3", 2.5),
             {
                 name = "qa3_panam",
                 timeoutSec = 25.0,

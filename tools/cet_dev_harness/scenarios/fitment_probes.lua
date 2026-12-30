@@ -51,12 +51,12 @@ return function(register, shared)
                         ctx.data.mPrep = true
                         stateSys:ResetSlotCustomFacts(1)
                         stateSys:ResetSlotCustomFacts(3)
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                         garageSys:SetShowcaseTime(13, 30)
                         ctx.data.mPrepT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.mPrepT) < 0.8 then return "wait" end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() or (ctx.stepElapsed - ctx.data.mPrepT) < 2.5 then return "wait" end
                     if not ctx.data.mSpawn then
                         ctx.data.mSpawn = true
                         garageSys:SpawnBeaterForShowcase(1)
@@ -493,11 +493,11 @@ return function(register, shared)
                     if not ctx.data.prep then
                         ctx.data.prep = true
                         stateSys:ResetSlotCustomFacts(3)
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                         ctx.data.prepT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.prepT) < 0.8 then return "wait" end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() or (ctx.stepElapsed - ctx.data.prepT) < 2.5 then return "wait" end
                     if not ctx.data.spReq then
                         ctx.data.spReq = true
                         garageSys:SpawnBeaterForShowcase(3)
@@ -766,20 +766,24 @@ return function(register, shared)
                     if not ctx.data.dPrep then
                         ctx.data.dPrep = true
                         for sl = 1, 4 do stateSys:ResetSlotCustomFacts(sl) end
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                         garageSys:SetShowcaseTime(13, 30)
                         ctx.data.fitmentDump = { schemaVersion = 1, chassis = {} }
                         ctx.data.dPrepT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.dPrepT) < 0.8 then return "wait" end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() or (ctx.stepElapsed - ctx.data.dPrepT) < 2.5 then return "wait" end
                     local pl = Game.GetPlayer()
-                    if pl then
-                        local pp = pl:GetWorldPosition()
-                        ctx.data.dStagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
-                        ctx.data.dStageYaw = pl:GetWorldYaw()
+                    if not pl then return "wait" end
+                    local pp = pl:GetWorldPosition()
+                    local sqs = Game.GetSpatialQueriesSystem()
+                    if sqs and type(sqs.SyncRaycastByCollisionGroup) == "function" then
+                        local hitS = sqs:SyncRaycastByCollisionGroup(Vector4.new(pp.x, pp.y, pp.z + 5.0, 1.0), Vector4.new(pp.x, pp.y, pp.z - 5.0, 1.0), CName.new("Static"), false, false)
+                        if not hitS then return "wait" end
                     end
-                    return "done", "Showcase stage ready for 8-chassis numeric dump"
+                    ctx.data.dStagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
+                    ctx.data.dStageYaw = pl:GetWorldYaw()
+                    return "done", "Parking-lot showcase stage ready for 8-chassis numeric dump"
                 end
             }
         }
@@ -851,23 +855,31 @@ return function(register, shared)
                             if ctx.data.dStagePos then
                                 Game.GetTeleportationFacility():Teleport(pl, ctx.data.dStagePos, EulerAngles.new(0.0, 0.0, ctx.data.dStageYaw or 0.0))
                             end
-                            garageSys:StageShowcaseVehicle(v, spec.beaterSlot, 0, 5.5, 0.0)
-                            v:TurnEngineOn(false)
-                            v:ForceBrakesUntilStoppedOrFor(30.0)
-                            garageSys:SetTuneFrontSplitter(v, spec.beaterSlot, 2)
-                            garageSys:SetTuneRearSpoiler(v, spec.beaterSlot, 3)
-                            st.parkPhase = "stage_verify"
-                            st.stageT0 = ctx.stepElapsed
-                            st.lastRetry = ctx.stepElapsed
+                            st.parkPhase = "return_stage"
+                            st.retT0 = ctx.stepElapsed
                         end
+                        return "wait"
+                    elseif spec.beaterSlot and st.parkPhase == "return_stage" then
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(30.0)
+                        if (ctx.stepElapsed - (st.retT0 or 0)) < 0.35 then return "wait" end
+                        garageSys:StageShowcaseVehicle(v, spec.beaterSlot, 0, 5.5, 0.0)
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(30.0)
+                        garageSys:SetTuneFrontSplitter(v, spec.beaterSlot, 2)
+                        garageSys:SetTuneRearSpoiler(v, spec.beaterSlot, 3)
+                        st.parkPhase = "stage_verify"
+                        st.stageT0 = ctx.stepElapsed
+                        st.lastRetry = ctx.stepElapsed
                         return "wait"
                     elseif spec.beaterSlot and st.parkPhase == "stage_verify" then
                         v:TurnEngineOn(false)
                         v:ForceBrakesUntilStoppedOrFor(30.0)
                         local vp = v:GetWorldPosition()
-                        local pp = pl:GetWorldPosition()
+                        local pp = ctx.data.dStagePos or pl:GetWorldPosition()
                         local dist2D = math.sqrt((vp.x - pp.x)^2 + (vp.y - pp.y)^2)
-                        if dist2D > 10.0 then
+                        local distZ = math.abs(vp.z - pp.z)
+                        if dist2D > 10.0 or distZ > 2.0 then
                             if (ctx.stepElapsed - (st.lastRetry or 0)) >= 0.5 then
                                 st.lastRetry = ctx.stepElapsed
                                 if ctx.data.dStagePos then
@@ -1021,16 +1033,16 @@ return function(register, shared)
                         ctx.data.spPrep = true
                         stateSys:ResetSlotCustomFacts(1)
                         stateSys:ResetSlotCustomFacts(15)
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                         garageSys:SetShowcaseTime(13, 30)
                         ctx.data.spPrepT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.spPrepT) < 0.8 then return "wait" end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() or (ctx.stepElapsed - ctx.data.spPrepT) < 2.5 then return "wait" end
                     local pp = pl:GetWorldPosition()
                     ctx.data.spStagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
                     ctx.data.spStageYaw = pl:GetWorldYaw()
-                    return "done", "Daylight showcase stage ready for MaiMai & Type-66 Javelina spinner lineup"
+                    return "done", "Daylight parking-lot stage ready for MaiMai & Type-66 Javelina spinner lineup"
                 end
             },
             -- Part A: Slot 1 MaiMai (0.66x compact)
@@ -1340,16 +1352,9 @@ return function(register, shared)
                     stateSys:ResetSlotCustomFacts(1)
                     stateSys:ResetSlotCustomFacts(2)
                     stateSys:ResetSlotCustomFacts(15)
-                    garageSys:PrepareShowcaseStage()
+                    garageSys:PrepareShowcaseLotStage()
                     garageSys:SetShowcaseTime(13, 30)
-                    local okHud, rootHops, hudSysForced = helpers.setHudHidden(true)
-                    if okHud ~= true or hudSysForced ~= true or (rootHops or 0) <= 0 then
-                        return "abort", string.format("Failed to hide HUD in-RAM for close-up capture (okHud=%s rootHops=%s hudSysForced=%s)", tostring(okHud), tostring(rootHops), tostring(hudSysForced))
-                    end
-                    ctx.data.wcHudHidden = true
-                    ctx.data.wcHudRootHops = rootHops
-                    ctx.data.wcHudSysForced = hudSysForced == true
-                    return "done", string.format("Teleported to daylight showcase stage (wcHudHidden=%s rootHops=%d hudSysForced=%s)", tostring(ctx.data.wcHudHidden), tonumber(ctx.data.wcHudRootHops or 0), tostring(ctx.data.wcHudSysForced))
+                    return "done", "Teleported to daylight parking-lot showcase stage"
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_teleport", 2.5),
@@ -1363,19 +1368,34 @@ return function(register, shared)
                         ctx.data.wcSettleSim0 = nil
                         return "wait"
                     end
+                    local pp = pl:GetWorldPosition()
+                    local sqs = Game.GetSpatialQueriesSystem()
+                    if sqs and type(sqs.SyncRaycastByCollisionGroup) == "function" then
+                        local hitS = sqs:SyncRaycastByCollisionGroup(Vector4.new(pp.x, pp.y, pp.z + 5.0, 1.0), Vector4.new(pp.x, pp.y, pp.z - 5.0, 1.0), CName.new("Static"), false, false)
+                        if not hitS then
+                            ctx.data.wcSettleSim0 = nil
+                            return "wait"
+                        end
+                    end
                     local simNow = helpers.getSimTimeSec()
                     if simNow <= 0.0 then return "wait" end
                     if not ctx.data.wcSettleSim0 then
                         ctx.data.wcSettleSim0 = simNow
                         return "wait"
                     end
-                    if (simNow - ctx.data.wcSettleSim0) < 1.2 then
+                    if (simNow - ctx.data.wcSettleSim0) < 1.5 then
                         return "wait"
                     end
-                    local pp = pl:GetWorldPosition()
+                    local okHud, rootHops, hudSysForced = helpers.setHudHidden(true)
+                    if okHud ~= true or hudSysForced ~= true or (rootHops or 0) <= 0 then
+                        return "abort", string.format("Failed to hide HUD in-RAM for close-up capture (okHud=%s rootHops=%s hudSysForced=%s)", tostring(okHud), tostring(rootHops), tostring(hudSysForced))
+                    end
+                    ctx.data.wcHudHidden = true
+                    ctx.data.wcHudRootHops = rootHops
+                    ctx.data.wcHudSysForced = hudSysForced == true
                     ctx.data.wcStagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
                     ctx.data.wcStageYaw = pl:GetWorldYaw()
-                    return "done", string.format("Post-teleport streaming settled (simDelta=%.2fs pos=(%.1f,%.1f,%.1f))", simNow - ctx.data.wcSettleSim0, pp.x, pp.y, pp.z)
+                    return "done", string.format("Post-teleport lot settled (simDelta=%.2fs pos=(%.1f,%.1f,%.1f) hudHidden=true hops=%d)", simNow - ctx.data.wcSettleSim0, pp.x, pp.y, pp.z, tonumber(rootHops or 0))
                 end
             },
             -- Part A: Type-66 Javelina (Slot 15) FL & BL DUB Spinner + Stock Off-Road Tire

@@ -114,13 +114,13 @@ return function(register, shared)
                 name = "prepare_daylight_stage_for_ecu",
                 fn = function(_, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    if not garageSys or not garageSys:PrepareShowcaseStage() then
-                        return "abort", "PrepareShowcaseStage() failed for hood_ecu_laptop_tuning"
+                    if not garageSys or not garageSys:PrepareShowcaseLotStage() then
+                        return "abort", "PrepareShowcaseLotStage() failed for hood_ecu_laptop_tuning"
                     end
-                    return "done", "daylight stage prepared"
+                    return "done", "daylight parking-lot stage prepared"
                 end
             },
-            helpers.waitDelayStep("wait_ecu_stage_settle", 0.8),
+            helpers.waitGameplayReadyStep("wait_ecu_stage_settle", 2.5),
             {
                 name = "spawn_stock_maimai_for_ecu",
                 timeoutSec = 12.0,
@@ -597,12 +597,12 @@ return function(register, shared)
                 fn = function(_, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     if garageSys then
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                     end
-                    return "done", "stage prepared for live ECU prop test"
+                    return "done", "parking-lot stage prepared for live ECU prop test"
                 end
             },
-            helpers.waitDelayStep("wait_ecu_prop_stage_settle", 0.8),
+            helpers.waitGameplayReadyStep("wait_ecu_prop_stage_settle", 2.5),
             {
                 name = "spawn_live_maimai_for_stock_and_custom_ecu_prop",
                 timeoutSec = 12.0,

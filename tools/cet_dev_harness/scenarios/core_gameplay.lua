@@ -268,10 +268,10 @@ return function(register, shared)
                     if not garageSys or not stateSys then
                         return "abort", "Missing GarageTuningSystem or StateSystem"
                     end
-                    garageSys:PrepareShowcaseStage()
+                    garageSys:PrepareShowcaseLotStage()
                     stateSys:ResetSlotCustomFacts(1)
                     stateSys:AwardMoney(5000)
-                    return "done", "Teleported to Pit-Stop showcase stage"
+                    return "done", "Teleported to Pit-Stop parking-lot showcase stage"
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_teleport", 2.5),
@@ -448,13 +448,13 @@ return function(register, shared)
                 name = "prepare_hp_clamp_stage",
                 fn = function(_, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    if not garageSys or not garageSys:PrepareShowcaseStage() then
-                        return "abort", "PrepareShowcaseStage failed for HP clamp test"
+                    if not garageSys or not garageSys:PrepareShowcaseLotStage() then
+                        return "abort", "PrepareShowcaseLotStage failed for HP clamp test"
                     end
-                    return "done", "stage prepared for live HP clamp smoke/fire test"
+                    return "done", "parking-lot stage prepared for live HP clamp smoke/fire test"
                 end
             },
-            helpers.waitDelayStep("wait_hp_stage_settle", 1.0),
+            helpers.waitGameplayReadyStep("wait_hp_stage_settle", 2.5),
             {
                 name = "spawn_beater_for_hp_clamp",
                 timeoutSec = 10.0,

@@ -15,13 +15,13 @@ return function(register, shared)
                     if not garageSys then
                         return "abort", "Missing Edgerunners2079GarageTuningSystem"
                     end
-                    if not garageSys:PrepareShowcaseStage() then
-                        return "abort", "PrepareShowcaseStage() returned false"
+                    if not garageSys:PrepareShowcaseLotStage() then
+                        return "abort", "PrepareShowcaseLotStage() returned false"
                     end
-                    return "done", "daylight stage (13:30) prepared on clear road"
+                    return "done", "daylight stage (13:30) prepared on open parking lot"
                 end
             },
-            helpers.waitDelayStep("wait_daylight_settle", 1.0)
+            helpers.waitGameplayReadyStep("wait_daylight_settle", 2.5)
         }
 
         local beaters = {
@@ -814,13 +814,13 @@ return function(register, shared)
                     end
                     stateSys:ResetSlotCustomFacts(3)
                     garageSys:SetShowcaseTime(13, 30)
-                    if not garageSys:PrepareShowcaseStage() then
-                        return "abort", "PrepareShowcaseStage() failed"
+                    if not garageSys:PrepareShowcaseLotStage() then
+                        return "abort", "PrepareShowcaseLotStage() failed"
                     end
-                    return "done", "daylight stage prepared for decals & wheel size"
+                    return "done", "daylight parking-lot stage prepared for decals & wheel size"
                 end
             },
-            helpers.waitDelayStep("wait_decals_stage_settle", 0.9),
+            helpers.waitGameplayReadyStep("wait_decals_stage_settle", 2.5),
             {
                 name = "stage_hella_for_decals_and_ecu",
                 timeoutSec = 20.0,

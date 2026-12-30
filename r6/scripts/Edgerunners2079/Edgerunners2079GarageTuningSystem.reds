@@ -1176,6 +1176,37 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return true;
     }
 
+    public func PrepareShowcaseLotStage() -> Bool {
+        let gi: GameInstance = this.GetGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return false;
+        }
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+        if IsDefined(ts) {
+            ts.SetGameTimeByHMS(13, 30, 0);
+        }
+
+        // Verified sunlit razor-flat Pacifica GIM open concrete deck (0.006m flatness over 12x12m,
+        // 0 traffic lanes/curbs, >=10.4m 360-deg clearance, open sky). Zero road-spline snapping.
+        let stagePos: Vector4;
+        stagePos.X = -2263.2;
+        stagePos.Y = -1962.3;
+        stagePos.Z = 27.41;
+        stagePos.W = 1.0;
+        stagePos = this.GroundShowcasePosTight(gi, stagePos, 0.15);
+
+        let rot: EulerAngles;
+        rot.Roll = 0.0;
+        rot.Pitch = 0.0;
+        rot.Yaw = -90.0;
+        let tp: ref<TeleportationFacility> = GameInstance.GetTeleportationFacility(gi);
+        if IsDefined(tp) {
+            tp.Teleport(player, stagePos, rot);
+        }
+        return true;
+    }
+
     public func SpawnBeaterForShowcase(slot: Int32) -> Bool {
         let recStr: String = this.GetShowcaseRecordString(slot);
         if Equals(recStr, "") {

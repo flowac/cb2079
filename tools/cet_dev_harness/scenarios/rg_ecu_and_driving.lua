@@ -32,12 +32,12 @@ return function(register, shared)
                         if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
                         stateSys:ResetSlotCustomFacts(3)
                         stateSys:SetHoodRequiredForEcu(false)
-                        if not garageSys:PrepareShowcaseStage() then return "abort", "PrepareShowcaseStage failed" end
+                        if not garageSys:PrepareShowcaseLotStage() then return "abort", "PrepareShowcaseLotStage failed" end
                         garageSys:SetShowcaseTime(13, 30)
                         ctx.data.stT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.stT) < 0.8 then return "wait" end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() or (ctx.stepElapsed - ctx.data.stT) < 2.5 then return "wait" end
                     if not ctx.data.spawned then
                         ctx.data.spawned = true
                         if not garageSys:SpawnBeaterForShowcase(3) then return "abort", "SpawnBeaterForShowcase(3) failed" end
@@ -58,9 +58,15 @@ return function(register, shared)
                         return "wait"
                     end
                     if (ctx.stepElapsed - (ctx.data.arrT or 0)) < 0.7 then return "wait" end
+                    if not ctx.data.restageTp then
+                        ctx.data.restageTp = true
+                        garageSys:PrepareShowcaseLotStage()
+                        ctx.data.rsTpT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.rsTpT) < 0.35 then return "wait" end
                     if not ctx.data.restaged then
                         ctx.data.restaged = true
-                        garageSys:PrepareShowcaseStage()
                         garageSys:StageShowcaseVehicle(v, 3, 0, 5.0, 0.0)
                         v:ForceBrakesUntilStoppedOrFor(15.0)
                         ctx.data.rsT = ctx.stepElapsed
@@ -258,7 +264,7 @@ return function(register, shared)
                         ctx.data.pDesp = true
                         garageSys:DespawnShowcaseVehicle(3)
                         ctx.data.veh = nil
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                         local cands = { "Vehicle.v_standard3_thorton_mackinaw_nomad_panam", "Vehicle.q103_panam_vehicle", "Vehicle.panam_vehicle", "Vehicle.q114_panam_vehicle" }
                         local chosen = nil
                         for _, r in ipairs(cands) do
@@ -335,7 +341,7 @@ return function(register, shared)
                     if not ctx.data.jSpawn then
                         ctx.data.jSpawn = true
                         if ctx.data.pVeh then pcall(function() exEntitySpawner.Despawn(ctx.data.pVeh) end); ctx.data.pVeh = nil end
-                        garageSys:PrepareShowcaseStage()
+                        garageSys:PrepareShowcaseLotStage()
                         local cands = { "Vehicle.v_standard3_chevalier_emperor_judy", "Vehicle.q105_judy_van", "Vehicle.judy_van", "Vehicle.v_standard25_villefort_columbus_judy" }
                         local chosen = nil
                         for _, r in ipairs(cands) do
