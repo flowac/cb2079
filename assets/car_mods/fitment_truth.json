@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedUtc": "2026-12-29T17:51:50.029021+00:00",
+  "generatedUtc": "2026-12-29T20:54:55.438548+00:00",
   "tolerancePosMm": 2.0,
   "toleranceRotDeg": 0.5,
   "chassisCount": 8,
@@ -29,7 +29,14 @@
         "br",
         "fl",
         "fr"
-      ]
+      ],
+      "tiresDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ],
+      "flatTiresChecked": 0
     },
     "panam_vehicle": {
       "restingRideHeightM": null,
@@ -55,7 +62,14 @@
         "br",
         "fl",
         "fr"
-      ]
+      ],
+      "tiresDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ],
+      "flatTiresChecked": 0
     },
     "v_sport2_quadra_type66__basic_01": {
       "restingRideHeightM": null,
@@ -81,7 +95,14 @@
         "br",
         "fl",
         "fr"
-      ]
+      ],
+      "tiresDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ],
+      "flatTiresChecked": 0
     },
     "v_sport2_villefort_alvarado__basic_01": {
       "restingRideHeightM": null,
@@ -109,7 +130,16 @@
         "flb",
         "fr",
         "frb"
-      ]
+      ],
+      "tiresDumped": [
+        "bl",
+        "br",
+        "fl",
+        "flb",
+        "fr",
+        "frb"
+      ],
+      "flatTiresChecked": 2
     },
     "v_standard2_archer_hella__basic_01": {
       "restingRideHeightM": null,
@@ -135,7 +165,14 @@
         "br",
         "fl",
         "fr"
-      ]
+      ],
+      "tiresDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ],
+      "flatTiresChecked": 0
     },
     "v_standard2_makigai_maimai_01_basic_01": {
       "restingRideHeightM": null,
@@ -161,7 +198,14 @@
         "br",
         "fl",
         "fr"
-      ]
+      ],
+      "tiresDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ],
+      "flatTiresChecked": 4
     },
     "v_standard2_mizutani_hozuki__basic_01": {
       "restingRideHeightM": null,
@@ -187,7 +231,14 @@
         "br",
         "fl",
         "fr"
-      ]
+      ],
+      "tiresDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ],
+      "flatTiresChecked": 0
     },
     "v_standard2_thorton_galena_01__basic_01": {
       "restingRideHeightM": null,
@@ -213,7 +264,14 @@
         "br",
         "fl",
         "fr"
-      ]
+      ],
+      "tiresDumped": [
+        "bl",
+        "br",
+        "fl",
+        "fr"
+      ],
+      "flatTiresChecked": 0
     }
   }
 }

@@ -34,6 +34,9 @@ private let m_cb2079ShopPopup: Int32; // 0=none, 1=Paint, 2=Camber, 3=Stance, 4=
 @addField(BrowserController)
 private let m_cb2079ToastMsg: String;
 
+@addField(BrowserController)
+private let m_cb2079EditAxle: Int32; // 0=Front, 1=Rear when axles unlinked
+
 @addMethod(BrowserController)
 private func Cb2079MakeColor(r: Float, g: Float, b: Float, a: Float) -> HDRColor {
     let c: HDRColor;
@@ -382,13 +385,27 @@ private func Cb2079RenderShopPage() -> Void {
             cat += 1;
         }
     } else if this.m_cb2079SelectedTab == 1 {
+        let axlesUnlinked: Bool = stateSys.GetSlotAxlesUnlinked(sel);
+        let editAxle: Int32 = axlesUnlinked ? Clamp(this.m_cb2079EditAxle, 0, 1) : 0;
+        let isRearEdit: Bool = axlesUnlinked && editAxle == 1;
         let curPaint: Int32 = stateSys.GetSlotPaint(sel);
-        let curCamber: Int32 = stateSys.GetSlotCamber(sel);
-        let curWheelOff: Int32 = stateSys.GetSlotWheelOffset(sel);
+        let fCamber: Int32 = stateSys.GetSlotCamber(sel);
+        let rCamber: Int32 = stateSys.GetSlotRearCamber(sel);
+        let curCamber: Int32 = isRearEdit ? rCamber : fCamber;
+        let fWheelOff: Int32 = stateSys.GetSlotWheelOffset(sel);
+        let rWheelOff: Int32 = stateSys.GetSlotRearWheelOffset(sel);
+        let curWheelOff: Int32 = isRearEdit ? rWheelOff : fWheelOff;
         let curStance: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotStance(sel) : 0;
         let curKit: Int32 = stateSys.GetSlotBodykit(sel);
-        let curWs: Int32 = stateSys.GetSlotWheelSize(sel);
-        let curSw: Int32 = stateSys.GetSlotTireSidewall(sel);
+        let fWs: Int32 = stateSys.GetSlotWheelSize(sel);
+        let rWs: Int32 = stateSys.GetSlotRearWheelSize(sel);
+        let curWs: Int32 = isRearEdit ? rWs : fWs;
+        let fSw: Int32 = stateSys.GetSlotTireSidewall(sel);
+        let rSw: Int32 = stateSys.GetSlotRearTireSidewall(sel);
+        let curSw: Int32 = isRearEdit ? rSw : fSw;
+        let fRs: Int32 = stateSys.GetSlotRimStyle(sel);
+        let rRs: Int32 = stateSys.GetSlotRearRimStyle(sel);
+        let curRs: Int32 = isRearEdit ? rRs : fRs;
         let curStockDecals: Bool = stateSys.GetSlotStockDecalsEnabled(sel);
         let curDecalStyle: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotDecalStyle(sel) : 0;
         let curDecalSize: Int32 = (sel >= 1 && sel <= 4) ? stateSys.GetSlotDecalSize(sel) : 0;
@@ -396,7 +413,16 @@ private func Cb2079RenderShopPage() -> Void {
         let muted: HDRColor = this.Cb2079MakeColor(0.65, 0.72, 0.80, 1.0);
 
         if this.m_cb2079ShopPopup == 0 {
-            this.Cb2079AddText(root, "BODY, STANCE, DECALS & WHEELS (CLICK SELECT TO CHOOSE)", 380.0, 100.0, 16, yellow);
+            this.Cb2079AddText(root, "BODY, STANCE & WHEELS", 380.0, 99.0, 15, yellow);
+            let linkLblB: String = axlesUnlinked ? "[AXLES: UNLINKED]" : "[AXLES: LINKED]";
+            this.Cb2079AddButton(root, linkLblB, 660.0, 94.0, 210.0, 26.0, axlesUnlinked ? activeBg : btnBg, axlesUnlinked ? yellow : cyan, 36, sel, axlesUnlinked ? 0 : 1);
+            if axlesUnlinked {
+                this.Cb2079AddOutline(root, 660.0, 94.0, 210.0, 26.0, 2.0, yellow);
+                this.Cb2079AddButton(root, "[EDIT: FRONT]", 880.0, 94.0, 180.0, 26.0, editAxle == 0 ? activeBg : btnBg, editAxle == 0 ? cyan : white, 37, 0, 0);
+                if editAxle == 0 { this.Cb2079AddOutline(root, 880.0, 94.0, 180.0, 26.0, 2.0, cyan); }
+                this.Cb2079AddButton(root, "[EDIT: REAR]", 1070.0, 94.0, 180.0, 26.0, editAxle == 1 ? activeBg : btnBg, editAxle == 1 ? yellow : white, 37, 1, 0);
+                if editAxle == 1 { this.Cb2079AddOutline(root, 1070.0, 94.0, 180.0, 26.0, 2.0, yellow); }
+            }
 
             // Paint row
             this.Cb2079AddRect(root, 380.0, 124.0, 870.0, 31.0, panelBg);
@@ -409,14 +435,20 @@ private func Cb2079RenderShopPage() -> Void {
 
             // Camber row
             this.Cb2079AddRect(root, 380.0, 159.0, 870.0, 31.0, panelBg);
-            this.Cb2079AddText(root, "CAMBER", 394.0, 165.0, 15, yellow);
-            this.Cb2079AddText(root, garageSys.GetCamberDisplayName(curCamber), 540.0, 165.0, 15, white);
+            this.Cb2079AddText(root, axlesUnlinked ? (isRearEdit ? "REAR CAMBER" : "FRONT CAMBER") : "CAMBER", 394.0, 165.0, 15, axlesUnlinked ? (isRearEdit ? yellow : cyan) : yellow);
+            let camSumB: String = axlesUnlinked
+                ? ("F:" + IntToString(fCamber) + " / R:" + IntToString(rCamber) + " DEG")
+                : garageSys.GetCamberDisplayName(curCamber);
+            this.Cb2079AddText(root, camSumB, 540.0, 165.0, 15, white);
             this.Cb2079AddButton(root, "SELECT >", 1094.0, 161.0, 144.0, 27.0, btnBg, cyan, 15, 2, 0);
 
             // Wheel Offset row (ALL slots 0..15 incl. Javelina)
             this.Cb2079AddRect(root, 380.0, 194.0, 870.0, 31.0, panelBg);
-            this.Cb2079AddText(root, "WHEEL OFFSET", 394.0, 200.0, 15, yellow);
-            this.Cb2079AddText(root, garageSys.GetWheelOffsetDisplayName(curWheelOff), 540.0, 200.0, 15, curWheelOff == 0 ? white : cyan);
+            this.Cb2079AddText(root, axlesUnlinked ? (isRearEdit ? "REAR OFFSET" : "FRONT OFFSET") : "WHEEL OFFSET", 394.0, 200.0, 15, axlesUnlinked ? (isRearEdit ? yellow : cyan) : yellow);
+            let offSumB: String = axlesUnlinked
+                ? ("F:" + IntToString(fWheelOff * 5) + " / R:" + IntToString(rWheelOff * 5) + "mm")
+                : garageSys.GetWheelOffsetDisplayName(curWheelOff);
+            this.Cb2079AddText(root, offSumB, 540.0, 200.0, 15, curWheelOff == 0 ? white : cyan);
             this.Cb2079AddButton(root, "[-]", 978.0, 196.0, 74.0, 27.0, btnBg, yellow, 29, sel, -1);
             this.Cb2079AddButton(root, "[+]", 1060.0, 196.0, 74.0, 27.0, btnBg, yellow, 29, sel, 1);
             this.Cb2079AddButton(root, "RST", 1142.0, 196.0, 96.0, 27.0, activeBg, white, 30, sel, 0);
@@ -447,21 +479,23 @@ private func Cb2079RenderShopPage() -> Void {
             this.Cb2079AddText(root, sdSum, 540.0, 305.0, 15, white);
             this.Cb2079AddButton(root, "SELECT >", 1094.0, 301.0, 144.0, 27.0, btnBg, cyan, 15, 9, 0);
 
-            // Wheel Size row (ALL slots 0..63)
+            // Wheel Size & Rim Style row (ALL slots 0..63)
             this.Cb2079AddRect(root, 380.0, 334.0, 870.0, 31.0, panelBg);
-            this.Cb2079AddText(root, "WHEEL SIZE", 394.0, 340.0, 15, yellow);
-            this.Cb2079AddText(root, garageSys.GetWheelSizeDisplayName(curWs), 540.0, 340.0, 15, white);
+            this.Cb2079AddText(root, axlesUnlinked ? (isRearEdit ? "REAR WHEELS" : "FRONT WHEELS") : "WHEEL / RIM", 394.0, 340.0, 15, axlesUnlinked ? (isRearEdit ? yellow : cyan) : yellow);
+            let wsSumB: String = axlesUnlinked
+                ? ("F:" + garageSys.GetWheelSizeDisplayName(fWs) + "/" + garageSys.GetRimStyleDisplayName(fRs) + " | R:" + garageSys.GetWheelSizeDisplayName(rWs) + "/" + garageSys.GetRimStyleDisplayName(rRs))
+                : (garageSys.GetWheelSizeDisplayName(curWs) + " | " + garageSys.GetRimStyleDisplayName(curRs));
+            this.Cb2079AddText(root, wsSumB, 540.0, 340.0, 14, white);
             this.Cb2079AddButton(root, "SELECT >", 1094.0, 336.0, 144.0, 27.0, btnBg, yellow, 15, 10, 0);
 
-            // Tire Sidewall row
+            // Tire Sidewall row (ALL slots 0..63)
             this.Cb2079AddRect(root, 380.0, 369.0, 870.0, 31.0, panelBg);
-            this.Cb2079AddText(root, "TIRE SIDEWALL", 394.0, 375.0, 15, yellow);
-            if sel >= 1 && sel <= 4 {
-                this.Cb2079AddText(root, garageSys.GetTireSidewallDisplayName(curSw), 540.0, 375.0, 15, curSw > 0 ? cyan : white);
-                this.Cb2079AddButton(root, "SELECT >", 1094.0, 371.0, 144.0, 27.0, btnBg, yellow, 15, 11, 0);
-            } else {
-                this.Cb2079AddText(root, "BEATERS 1-4 ONLY", 540.0, 375.0, 14, muted);
-            }
+            this.Cb2079AddText(root, axlesUnlinked ? (isRearEdit ? "REAR TIRE" : "FRONT TIRE") : "TIRE SIDEWALL", 394.0, 375.0, 15, axlesUnlinked ? (isRearEdit ? yellow : cyan) : yellow);
+            let swSumB: String = axlesUnlinked
+                ? ("F:" + garageSys.GetTireSidewallDisplayName(fSw) + " | R:" + garageSys.GetTireSidewallDisplayName(rSw))
+                : garageSys.GetTireSidewallDisplayName(curSw);
+            this.Cb2079AddText(root, swSumB, 540.0, 375.0, 14, curSw > 0 ? cyan : white);
+            this.Cb2079AddButton(root, "SELECT >", 1094.0, 371.0, 144.0, 27.0, btnBg, yellow, 15, 11, 0);
 
             // Independent Light Channels
             this.Cb2079AddText(root, "INDEPENDENT LIGHT CHANNELS", 380.0, 408.0, 15, yellow);
@@ -647,7 +681,6 @@ private func Cb2079RenderShopPage() -> Void {
                     this.Cb2079AddText(root, "CUSTOM 3D DECAL PLATES ARE AVAILABLE ON BEATERS 1-4.", 380.0, 224.0, 16, muted);
                 }
             } else if this.m_cb2079ShopPopup == 10 {
-                let curRs10: Int32 = stateSys.GetSlotRimStyle(sel);
                 let wsOrder: array<Int32>;
                 ArrayPush(wsOrder, 1);
                 ArrayPush(wsOrder, 0);
@@ -655,38 +688,53 @@ private func Cb2079RenderShopPage() -> Void {
                 let wi: Int32 = 0;
                 while wi < 3 {
                     let wv: Int32 = wsOrder[wi];
-                    let wy: Float = 164.0 + Cast<Float>(wi) * 66.0;
+                    let wx10: Float = 380.0 + Cast<Float>(wi) * 294.0;
                     let isSelW: Bool = curWs == wv;
-                    this.Cb2079AddButton(root, garageSys.GetWheelSizeDisplayName(wv), 380.0, wy, 870.0, 52.0, isSelW ? activeBg : btnBg, isSelW ? yellow : white, 27, sel, wv);
-                    if isSelW { this.Cb2079AddOutline(root, 380.0, wy, 870.0, 52.0, 3.0, yellow); }
+                    this.Cb2079AddButton(root, garageSys.GetWheelSizeDisplayName(wv), wx10, 164.0, 282.0, 46.0, isSelW ? activeBg : btnBg, isSelW ? yellow : white, 27, sel, wv);
+                    if isSelW { this.Cb2079AddOutline(root, wx10, 164.0, 282.0, 46.0, 3.0, yellow); }
                     wi += 1;
                 }
-                this.Cb2079AddText(root, "SMALL RIM STYLE (SMALL 0.88x & ROCK-CRAWLER KNOBBIES):", 380.0, 376.0, 15, cyan);
-                let isKit10: Bool = curRs10 == 0;
-                let isStl10: Bool = curRs10 == 1;
-                this.Cb2079AddButton(root, "[KIT RIM]", 380.0, 404.0, 425.0, 46.0, isKit10 ? activeBg : btnBg, isKit10 ? yellow : white, 32, sel, 0);
-                if isKit10 { this.Cb2079AddOutline(root, 380.0, 404.0, 425.0, 46.0, 3.0, yellow); }
-                this.Cb2079AddButton(root, "[STEELIE (HOLES)]", 825.0, 404.0, 425.0, 46.0, isStl10 ? activeBg : btnBg, isStl10 ? yellow : white, 32, sel, 1);
-                if isStl10 { this.Cb2079AddOutline(root, 825.0, 404.0, 425.0, 46.0, 3.0, yellow); }
-                this.Cb2079AddText(root, "SUMMON OUTDOORS TO APPLY UPDATED TIRE RADIUS PHYSICS.", 380.0, 466.0, 15, muted);
+                let rimHdr10: String = axlesUnlinked
+                    ? ((isRearEdit ? "REAR" : "FRONT") + " WHEEL STYLE (3x3 - ALL CARS):")
+                    : "WHEEL STYLE (3x3 - ALL CARS):";
+                this.Cb2079AddText(root, rimHdr10, 380.0, 226.0, 15, axlesUnlinked ? (isRearEdit ? yellow : cyan) : cyan);
+                let rs10: Int32 = 0;
+                while rs10 <= 8 {
+                    let rc10: Int32 = rs10 % 3;
+                    let rr10: Int32 = rs10 / 3;
+                    let rx10: Float = 380.0 + Cast<Float>(rc10) * 294.0;
+                    let ry10: Float = 254.0 + Cast<Float>(rr10) * 52.0;
+                    let isSelR10: Bool = curRs == rs10;
+                    this.Cb2079AddButton(root, garageSys.GetRimStyleDisplayName(rs10), rx10, ry10, 282.0, 42.0, isSelR10 ? activeBg : btnBg, isSelR10 ? cyan : white, 32, sel, rs10);
+                    if isSelR10 { this.Cb2079AddOutline(root, rx10, ry10, 282.0, 42.0, 2.0, cyan); }
+                    rs10 += 1;
+                }
+                this.Cb2079AddText(root, "SUMMON OUTDOORS TO APPLY UPDATED TIRE RADIUS PHYSICS.", 380.0, 426.0, 15, muted);
             } else if this.m_cb2079ShopPopup == 11 {
-                let curRs11: Int32 = stateSys.GetSlotRimStyle(sel);
                 let swi: Int32 = 0;
                 while swi < 4 {
-                    let sy: Float = 164.0 + Cast<Float>(swi) * 64.0;
+                    let sy: Float = 164.0 + Cast<Float>(swi) * 54.0;
                     let isSelSw: Bool = curSw == swi;
-                    this.Cb2079AddButton(root, garageSys.GetTireSidewallDisplayName(swi), 380.0, sy, 870.0, 50.0, isSelSw ? activeBg : btnBg, isSelSw ? yellow : white, 31, sel, swi);
-                    if isSelSw { this.Cb2079AddOutline(root, 380.0, sy, 870.0, 50.0, 3.0, yellow); }
+                    this.Cb2079AddButton(root, garageSys.GetTireSidewallDisplayName(swi), 380.0, sy, 870.0, 44.0, isSelSw ? activeBg : btnBg, isSelSw ? yellow : white, 31, sel, swi);
+                    if isSelSw { this.Cb2079AddOutline(root, 380.0, sy, 870.0, 44.0, 3.0, yellow); }
                     swi += 1;
                 }
-                this.Cb2079AddText(root, "SMALL RIM STYLE (ROCK-CRAWLER KNOBBIES & SMALL STREET):", 380.0, 434.0, 15, cyan);
-                let isKit11: Bool = curRs11 == 0;
-                let isStl11: Bool = curRs11 == 1;
-                this.Cb2079AddButton(root, "[KIT RIM]", 380.0, 462.0, 425.0, 46.0, isKit11 ? activeBg : btnBg, isKit11 ? yellow : white, 32, sel, 0);
-                if isKit11 { this.Cb2079AddOutline(root, 380.0, 462.0, 425.0, 46.0, 3.0, yellow); }
-                this.Cb2079AddButton(root, "[STEELIE (HOLES)]", 825.0, 462.0, 425.0, 46.0, isStl11 ? activeBg : btnBg, isStl11 ? yellow : white, 32, sel, 1);
-                if isStl11 { this.Cb2079AddOutline(root, 825.0, 462.0, 425.0, 46.0, 3.0, yellow); }
-                this.Cb2079AddText(root, "KNOBBIES: SMALL RIM + HIGH CRAWLER LIFT + REDUCED ASPHALT GRIP + 100% SPIKE-STRIP IMMUNITY.", 380.0, 524.0, 15, muted);
+                let rimHdr11: String = axlesUnlinked
+                    ? ((isRearEdit ? "REAR" : "FRONT") + " WHEEL STYLE (3x3 - ALL CARS):")
+                    : "WHEEL STYLE (3x3 - ALL CARS):";
+                this.Cb2079AddText(root, rimHdr11, 380.0, 388.0, 15, axlesUnlinked ? (isRearEdit ? yellow : cyan) : cyan);
+                let rs11: Int32 = 0;
+                while rs11 <= 8 {
+                    let rc11: Int32 = rs11 % 3;
+                    let rr11: Int32 = rs11 / 3;
+                    let rx11: Float = 380.0 + Cast<Float>(rc11) * 294.0;
+                    let ry11: Float = 414.0 + Cast<Float>(rr11) * 48.0;
+                    let isSelR11: Bool = curRs == rs11;
+                    this.Cb2079AddButton(root, garageSys.GetRimStyleDisplayName(rs11), rx11, ry11, 282.0, 40.0, isSelR11 ? activeBg : btnBg, isSelR11 ? cyan : white, 32, sel, rs11);
+                    if isSelR11 { this.Cb2079AddOutline(root, rx11, ry11, 282.0, 40.0, 2.0, cyan); }
+                    rs11 += 1;
+                }
+                this.Cb2079AddText(root, "KNOBBIES: HIGH CRAWLER LIFT + REDUCED ASPHALT GRIP + PER-AXLE SPIKE-STRIP IMMUNITY.", 380.0, 568.0, 14, muted);
             }
         }
     } else if this.m_cb2079SelectedTab == 2 {
@@ -905,6 +953,9 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
     let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
     let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
 
+    let axlesUnlinkedClick: Bool = IsDefined(stateSys) && stateSys.GetSlotAxlesUnlinked(this.m_cb2079SelectedSlot);
+    let editAxleClick: Int32 = axlesUnlinkedClick ? Clamp(this.m_cb2079EditAxle, 0, 1) : 0;
+
     switch data.actionType {
         case 1:
             this.m_cb2079SelectedSlot = data.paramA;
@@ -936,9 +987,9 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 6:
             if IsDefined(stateSys) && IsDefined(garageSys) {
-                let curC: Int32 = stateSys.GetSlotCamber(data.paramA);
+                let curC: Int32 = (axlesUnlinkedClick && editAxleClick == 1) ? stateSys.GetSlotRearCamber(data.paramA) : stateSys.GetSlotCamber(data.paramA);
                 let nextC: Int32 = curC == 0 ? -3 : (curC == -3 ? -6 : (curC == -6 ? -10 : 0));
-                garageSys.SetSlotCamberLevel(data.paramA, nextC);
+                garageSys.SetTuneCamber(null, data.paramA, editAxleClick, nextC);
                 this.m_cb2079ToastMsg = "CAMBER: " + garageSys.GetCamberDisplayName(nextC);
             }
             break;
@@ -993,7 +1044,10 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
         case 14:
             if data.paramA >= 1 && data.paramA <= 4 && IsDefined(stateSys) && IsDefined(garageSys) {
                 let nextS: Int32 = (stateSys.GetSlotStance(data.paramA) + 1) % 3;
-                if garageSys.SetSlotStancePreset(data.paramA, nextS) {
+                let okS14: Bool = axlesUnlinkedClick
+                    ? garageSys.SetSlotAxleStancePreset(null, data.paramA, editAxleClick, nextS)
+                    : garageSys.SetSlotStancePreset(data.paramA, nextS);
+                if okS14 {
                     this.m_cb2079ToastMsg = "RIDE HEIGHT STANCE: " + garageSys.GetStanceDisplayName(nextS) + " (AUTO-CAMBER PAIRED)";
                 } else {
                     this.m_cb2079ToastMsg = "STANCE CHANGE BLOCKED (SLOT UNAVAILABLE)";
@@ -1006,14 +1060,17 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
         case 16:
             if IsDefined(garageSys) {
                 let cVal: Int32 = Clamp(data.paramB, -30, 30);
-                garageSys.SetSlotCamberLevel(data.paramA, cVal);
+                garageSys.SetTuneCamber(null, data.paramA, editAxleClick, cVal);
                 this.m_cb2079ToastMsg = "CAMBER: " + garageSys.GetCamberDisplayName(cVal);
             }
             break;
         case 17:
             if data.paramA >= 1 && data.paramA <= 4 && IsDefined(garageSys) {
                 let sVal: Int32 = Clamp(data.paramB, 0, 2);
-                if garageSys.SetSlotStancePreset(data.paramA, sVal) {
+                let okS17: Bool = axlesUnlinkedClick
+                    ? garageSys.SetSlotAxleStancePreset(null, data.paramA, editAxleClick, sVal)
+                    : garageSys.SetSlotStancePreset(data.paramA, sVal);
+                if okS17 {
                     this.m_cb2079ToastMsg = "STANCE: " + garageSys.GetStanceDisplayName(sVal) + " (AUTO-CAMBER PAIRED)";
                 } else {
                     this.m_cb2079ToastMsg = "STANCE CHANGE BLOCKED";
@@ -1084,33 +1141,35 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
         case 27:
             if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
                 let wsVal: Int32 = Clamp(data.paramB, 0, 2);
-                garageSys.SetSlotWheelSizePreset(data.paramA, wsVal);
+                garageSys.SetSlotAxleWheelSizePreset(data.paramA, editAxleClick, wsVal);
                 this.m_cb2079ToastMsg = "WHEEL SIZE: " + garageSys.GetWheelSizeDisplayName(wsVal);
             }
             break;
         case 29:
-            if IsDefined(garageSys) {
-                let nextOff: Int32 = garageSys.AdjustSlotWheelOffset(data.paramA, data.paramB);
+            if IsDefined(stateSys) && IsDefined(garageSys) {
+                let curOff: Int32 = (axlesUnlinkedClick && editAxleClick == 1) ? stateSys.GetSlotRearWheelOffset(data.paramA) : stateSys.GetSlotWheelOffset(data.paramA);
+                let nextOff: Int32 = Clamp(curOff + data.paramB, -10, 20);
+                garageSys.SetTuneOffset(null, data.paramA, editAxleClick, nextOff);
                 this.m_cb2079ToastMsg = "WHEEL OFFSET: " + garageSys.GetWheelOffsetDisplayName(nextOff);
             }
             break;
         case 30:
             if IsDefined(garageSys) {
-                garageSys.SetSlotWheelOffset(data.paramA, 0);
+                garageSys.SetTuneOffset(null, data.paramA, editAxleClick, 0);
                 this.m_cb2079ToastMsg = "WHEEL OFFSET RESET: 0mm (STOCK)";
             }
             break;
         case 31:
             if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
                 let swVal: Int32 = Clamp(data.paramB, 0, 3);
-                garageSys.SetSlotTireSidewallPreset(data.paramA, swVal);
+                garageSys.SetSlotAxleTireSidewallPreset(data.paramA, editAxleClick, swVal);
                 this.m_cb2079ToastMsg = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(swVal);
             }
             break;
         case 32:
             if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
                 let rsVal: Int32 = Clamp(data.paramB, 0, 8);
-                garageSys.SetSlotRimStyle(data.paramA, rsVal);
+                garageSys.SetSlotAxleRimStyle(data.paramA, editAxleClick, rsVal);
                 this.m_cb2079ToastMsg = "WHEEL STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
             }
             break;
@@ -1143,6 +1202,17 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
                     this.m_cb2079ToastMsg = "MELEE-ONLY WORLD: OFF (VANILLA GUNPLAY RESTORED)";
                 }
             }
+            break;
+        case 36:
+            if IsDefined(garageSys) {
+                let wantUnlinkB: Bool = data.paramB != 0;
+                garageSys.SetTuneAxlesUnlinked(null, data.paramA, wantUnlinkB);
+                this.m_cb2079ToastMsg = wantUnlinkB ? "AXLES UNLINKED: FULL FRONT & REAR STANCE + WHEELS" : "AXLES LINKED: SYNCED FRONT & REAR";
+            }
+            break;
+        case 37:
+            this.m_cb2079EditAxle = Clamp(data.paramA, 0, 1);
+            this.m_cb2079ToastMsg = this.m_cb2079EditAxle == 1 ? "EDITING: REAR AXLE" : "EDITING: FRONT AXLE";
             break;
         default:
             break;

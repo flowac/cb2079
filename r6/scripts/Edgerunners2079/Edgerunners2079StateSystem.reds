@@ -312,6 +312,26 @@ public class Cb2079Facts {
         return StringToName("cb2079_s" + IntToString(slot) + "_rrheight_mm10");
     }
 
+    public static func SlotRearWheelSize(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rwheel_size");
+    }
+
+    public static func SlotRearTireSidewall(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rtire_sidewall");
+    }
+
+    public static func SlotRearRimStyle(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rrim_style");
+    }
+
+    public static func SlotRearSpinnerStyle(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rspinner_style");
+    }
+
+    public static func SlotRearSpinnerSpeedPct(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_rspinner_spd");
+    }
+
     public static func SlotAxlesUnlinked(slot: Int32) -> CName {
         return StringToName("cb2079_s" + IntToString(slot) + "_axles_unlink");
     }
@@ -1228,6 +1248,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotDecalN(slot), 0);
         this.SetFact(Cb2079Facts.SlotDecalRot(slot), 0);
         this.SetFact(Cb2079Facts.SlotWheelSize(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRearWheelSize(slot), 0);
         this.SetFact(Cb2079Facts.SlotWheelOffset(slot), 0);
         this.SetFact(Cb2079Facts.SlotWheelOffsetMm5(slot), 0);
         this.SetFact(Cb2079Facts.SlotRearWheelOffsetMm5(slot), 0);
@@ -1235,9 +1256,13 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotRearRideHeightMm5(slot), 0);
         this.SetFact(Cb2079Facts.SlotAxlesUnlinked(slot), 0);
         this.SetFact(Cb2079Facts.SlotSpinnerStyle(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRearSpinnerStyle(slot), 0);
         this.SetFact(Cb2079Facts.SlotSpinnerSpeedPct(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRearSpinnerSpeedPct(slot), 0);
         this.SetFact(Cb2079Facts.SlotTireSidewall(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRearTireSidewall(slot), 0);
         this.SetFact(Cb2079Facts.SlotRimStyle(slot), 0);
+        this.SetFact(Cb2079Facts.SlotRearRimStyle(slot), 0);
     }
 
     public func RevokeAllRecordsForSlot(slot: Int32) -> Void {
@@ -1430,10 +1455,15 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func SetSlotAxlesUnlinked(slot: Int32, unlinked: Bool) -> Void {
         if slot < 0 || slot > 63 { return; }
         if unlinked && !this.GetSlotAxlesUnlinked(slot) {
-            // Seed rear channels from front on initial unlink so car doesn't jump
+            // Seed ALL 8 rear channels from front on initial unlink so car doesn't jump
             this.SetSlotRearCamberDeg(slot, this.GetSlotCamber(slot));
             this.SetSlotRearWheelOffset(slot, this.GetSlotWheelOffset(slot));
             this.SetSlotRearRideHeightMm5(slot, this.GetSlotRideHeightMm5(slot));
+            this.SetSlotRearWheelSize(slot, this.GetSlotWheelSize(slot));
+            this.SetSlotRearTireSidewall(slot, this.GetSlotTireSidewall(slot));
+            this.SetSlotRearRimStyle(slot, this.GetSlotRimStyle(slot));
+            this.SetSlotRearSpinnerStyle(slot, this.GetSlotSpinnerStyle(slot));
+            this.SetSlotRearSpinnerSpeedPct(slot, this.GetSlotSpinnerSpeedPct(slot));
         }
         this.SetFact(Cb2079Facts.SlotAxlesUnlinked(slot), unlinked ? 1 : 0);
     }
@@ -1801,6 +1831,80 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func SetSlotRimStyle(slot: Int32, rimStyle: Int32) -> Void {
         if slot < 0 || slot > 63 { return; }
         this.SetFact(Cb2079Facts.SlotRimStyle(slot), Clamp(rimStyle, 0, 8));
+    }
+
+    // Per-slot Rear Axle Wheel/Tire/Rim/Spinner Facts (biased storage -> legacy saves cleanly fall back to front until edited)
+    public func GetSlotRearWheelSize(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 63 { return 0; }
+        if !this.GetSlotAxlesUnlinked(slot) { return this.GetSlotWheelSize(slot); }
+        let raw: Int32 = this.GetFact(Cb2079Facts.SlotRearWheelSize(slot));
+        if raw >= 1 && raw <= 3 { return Clamp(raw - 1, 0, 2); }
+        return this.GetSlotWheelSize(slot);
+    }
+
+    public func SetSlotRearWheelSize(slot: Int32, wheelSize: Int32) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotRearWheelSize(slot), Clamp(wheelSize, 0, 2) + 1);
+    }
+
+    public func GetSlotRearTireSidewall(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 63 { return 0; }
+        if !this.GetSlotAxlesUnlinked(slot) { return this.GetSlotTireSidewall(slot); }
+        let raw: Int32 = this.GetFact(Cb2079Facts.SlotRearTireSidewall(slot));
+        if raw >= 1 && raw <= 4 { return Clamp(raw - 1, 0, 3); }
+        return this.GetSlotTireSidewall(slot);
+    }
+
+    public func SetSlotRearTireSidewall(slot: Int32, sidewall: Int32) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotRearTireSidewall(slot), Clamp(sidewall, 0, 3) + 1);
+    }
+
+    public func GetSlotRearRimStyle(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 63 { return 0; }
+        if !this.GetSlotAxlesUnlinked(slot) { return this.GetSlotRimStyle(slot); }
+        let raw: Int32 = this.GetFact(Cb2079Facts.SlotRearRimStyle(slot));
+        if raw >= 1 && raw <= 9 { return Clamp(raw - 1, 0, 8); }
+        return this.GetSlotRimStyle(slot);
+    }
+
+    public func SetSlotRearRimStyle(slot: Int32, rimStyle: Int32) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotRearRimStyle(slot), Clamp(rimStyle, 0, 8) + 1);
+    }
+
+    public func GetSlotRearSpinnerStyle(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 63 { return 0; }
+        if !this.GetSlotAxlesUnlinked(slot) { return this.GetSlotSpinnerStyle(slot); }
+        let raw: Int32 = this.GetFact(Cb2079Facts.SlotRearSpinnerStyle(slot));
+        if raw >= 1 && raw <= 7 { return Clamp(raw - 1, 0, 6); }
+        return this.GetSlotSpinnerStyle(slot);
+    }
+
+    public func SetSlotRearSpinnerStyle(slot: Int32, style: Int32) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotRearSpinnerStyle(slot), Clamp(style, 0, 6) + 1);
+    }
+
+    public func GetSlotRearSpinnerSpeedPct(slot: Int32) -> Int32 {
+        if slot < 0 || slot > 63 { return 100; }
+        if !this.GetSlotAxlesUnlinked(slot) { return this.GetSlotSpinnerSpeedPct(slot); }
+        let raw: Int32 = this.GetFact(Cb2079Facts.SlotRearSpinnerSpeedPct(slot));
+        if raw >= 1 && raw <= 601 { return Clamp(raw - 301, -300, 300); }
+        return this.GetSlotSpinnerSpeedPct(slot);
+    }
+
+    public func SetSlotRearSpinnerSpeedPct(slot: Int32, pct: Int32) -> Void {
+        if slot < 0 || slot > 63 { return; }
+        this.SetFact(Cb2079Facts.SlotRearSpinnerSpeedPct(slot), Clamp(pct, -300, 300) + 301);
+    }
+
+    public func HasAnySlotWheelCustom(slot: Int32) -> Bool {
+        if slot < 0 || slot > 63 { return false; }
+        return this.GetSlotWheelSize(slot) > 0 || this.GetSlotRearWheelSize(slot) > 0
+            || this.GetSlotTireSidewall(slot) > 0 || this.GetSlotRearTireSidewall(slot) > 0
+            || this.GetSlotRimStyle(slot) > 0 || this.GetSlotRearRimStyle(slot) > 0
+            || this.GetSlotSpinnerStyle(slot) > 0 || this.GetSlotRearSpinnerStyle(slot) > 0;
     }
 
     // Per-slot Decals (Stock decals toggle works on all slots 0..63; custom plates on Beaters 1..4)

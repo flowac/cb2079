@@ -13,7 +13,12 @@ public class Cb2079ReapplyCamberCallback extends DelayCallback {
             let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(veh.GetGame());
             if IsDefined(garageSys) {
                 if this.slot >= 0 && this.slot <= 63 {
-                    garageSys.ApplyWheelSizeForSlotToVehicle(veh, this.slot);
+                    let stCb: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(veh.GetGame());
+                    if IsDefined(stCb) && stCb.HasAnySlotWheelCustom(this.slot) {
+                        garageSys.ApplyWheelSizeForSlotToVehicle(veh, this.slot);
+                    } else {
+                        garageSys.ApplyDualStanceForVehicle(veh, this.slot);
+                    }
                     garageSys.ApplyAllLightChannelsForSlot(veh, this.slot);
                     garageSys.ApplyDecalsForSlotToVehicle(veh, this.slot);
                     garageSys.ApplyAeroForVehicle(veh, this.slot);
@@ -62,10 +67,15 @@ public class Cb2079StreetTuneEntry {
     public let light2: Int32;
     public let light3: Int32;
     public let wheelSize: Int32;
+    public let rearWheelSize: Int32;
     public let rimStyle: Int32;
+    public let rearRimStyle: Int32;
     public let tireSidewall: Int32;
+    public let rearTireSidewall: Int32;
     public let spinnerStyle: Int32;
+    public let rearSpinnerStyle: Int32;
     public let spinnerSpeedPct: Int32;
+    public let rearSpinnerSpeedPct: Int32;
     public let frontSplitter: Int32;
     public let rearSpoiler: Int32;
     public let frontSplitterWelded: Bool;
@@ -129,6 +139,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public let m_spinnerAngleRad: Float;
     public let m_spinnerCumulativeRad: Float;
     public let m_spinnerLastAppliedAngle: Float;
+    public let m_rSpinnerOmega: Float;
+    public let m_rSpinnerAngleRad: Float;
+    public let m_rSpinnerCumulativeRad: Float;
+    public let m_rSpinnerLastAppliedAngle: Float;
     public let m_spinnerTestCoastMode: Bool;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageTuningSystem> {
@@ -166,6 +180,9 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func GetSpinnerAngleRad() -> Float { return Edgerunners2079GarageTuningSpinnerStreetOps.GetSpinnerAngleRad(this); }
     public func GetSpinnerCumulativeRad() -> Float { return Edgerunners2079GarageTuningSpinnerStreetOps.GetSpinnerCumulativeRad(this); }
     public func GetSpinnerOmega() -> Float { return Edgerunners2079GarageTuningSpinnerStreetOps.GetSpinnerOmega(this); }
+    public func GetRearSpinnerAngleRad() -> Float { return Edgerunners2079GarageTuningSpinnerStreetOps.GetRearSpinnerAngleRad(this); }
+    public func GetRearSpinnerCumulativeRad() -> Float { return Edgerunners2079GarageTuningSpinnerStreetOps.GetRearSpinnerCumulativeRad(this); }
+    public func GetRearSpinnerOmega() -> Float { return Edgerunners2079GarageTuningSpinnerStreetOps.GetRearSpinnerOmega(this); }
     public func IsSpinnerLoopRunning() -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.IsSpinnerLoopRunning(this); }
     public func GetSpinnerMinIdleOmega() -> Float { return Edgerunners2079GarageTuningSpinnerStreetOps.GetSpinnerMinIdleOmega(this); }
     public func GetBoundSpinnerCount() -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetBoundSpinnerCount(this); }
@@ -183,6 +200,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func BindSpinnerComponents(veh: ref<VehicleObject>) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.BindSpinnerComponents(this, veh); }
     public func SyncSpinnerWheelOffset(veh: ref<VehicleObject>, offsetStep: Int32) -> Void { Edgerunners2079GarageTuningSpinnerStreetOps.SyncSpinnerWheelOffset(this, veh, offsetStep); }
     public func ApplyCachedSpinnerAngle(angleRad: Float) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.ApplyCachedSpinnerAngle(this, angleRad); }
+    public func ApplyCachedSpinnerAngles(frontAngleRad: Float, rearAngleRad: Float) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.ApplyCachedSpinnerAngles(this, frontAngleRad, rearAngleRad); }
     public func StepSpinnerPhysics(dt: Float, signedFwdSpeed: Float, within20m: Bool, speedMult: Float) -> Float { return Edgerunners2079GarageTuningSpinnerStreetOps.StepSpinnerPhysics(this, dt, signedFwdSpeed, within20m, speedMult); }
     public func OnSpinnerTick(gen: Int32) -> Void { Edgerunners2079GarageTuningSpinnerStreetOps.OnSpinnerTick(this, gen); }
     public func GetStreetTuneRev() -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetStreetTuneRev(this); }
@@ -224,15 +242,36 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func SetTuneFrontSplitter(veh: ref<VehicleObject>, slot: Int32, idx: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneFrontSplitter(this, veh, slot, idx); }
     public func SetTuneRearSpoiler(veh: ref<VehicleObject>, slot: Int32, idx: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneRearSpoiler(this, veh, slot, idx); }
     public func GetTuneRimStyle(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneRimStyle(this, veh, slot); }
+    public func GetTuneFrontRimStyle(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneRimStyle(this, veh, slot); }
+    public func GetTuneRearRimStyle(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneRearRimStyle(this, veh, slot); }
     public func GetTuneWheelSize(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneWheelSize(this, veh, slot); }
+    public func GetTuneFrontWheelSize(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneWheelSize(this, veh, slot); }
+    public func GetTuneRearWheelSize(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneRearWheelSize(this, veh, slot); }
     public func SetTuneWheelSize(veh: ref<VehicleObject>, slot: Int32, wheelSize: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneWheelSize(this, veh, slot, wheelSize); }
+    public func SetTuneAxleWheelSize(veh: ref<VehicleObject>, slot: Int32, axle: Int32, wheelSize: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneAxleWheelSize(this, veh, slot, axle, wheelSize); }
     public func SetTuneRimStyle(veh: ref<VehicleObject>, slot: Int32, rimStyle: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneRimStyle(this, veh, slot, rimStyle); }
+    public func SetTuneAxleRimStyle(veh: ref<VehicleObject>, slot: Int32, axle: Int32, rimStyle: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneAxleRimStyle(this, veh, slot, axle, rimStyle); }
     public func GetTuneTireSidewall(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneTireSidewall(this, veh, slot); }
+    public func GetTuneFrontTireSidewall(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneTireSidewall(this, veh, slot); }
+    public func GetTuneRearTireSidewall(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneRearTireSidewall(this, veh, slot); }
     public func SetTuneTireSidewall(veh: ref<VehicleObject>, slot: Int32, sidewall: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneTireSidewall(this, veh, slot, sidewall); }
+    public func SetTuneAxleTireSidewall(veh: ref<VehicleObject>, slot: Int32, axle: Int32, sidewall: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneAxleTireSidewall(this, veh, slot, axle, sidewall); }
     public func GetTuneSpinnerStyle(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneSpinnerStyle(this, veh, slot); }
+    public func GetTuneFrontSpinnerStyle(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneSpinnerStyle(this, veh, slot); }
+    public func GetTuneRearSpinnerStyle(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneRearSpinnerStyle(this, veh, slot); }
     public func SetTuneSpinnerStyle(veh: ref<VehicleObject>, slot: Int32, style: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneSpinnerStyle(this, veh, slot, style); }
+    public func SetTuneAxleSpinnerStyle(veh: ref<VehicleObject>, slot: Int32, axle: Int32, style: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneAxleSpinnerStyle(this, veh, slot, axle, style); }
     public func GetTuneSpinnerSpeedPct(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneSpinnerSpeedPct(this, veh, slot); }
+    public func GetTuneFrontSpinnerSpeedPct(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneSpinnerSpeedPct(this, veh, slot); }
+    public func GetTuneRearSpinnerSpeedPct(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneRearSpinnerSpeedPct(this, veh, slot); }
     public func SetTuneSpinnerSpeedPct(veh: ref<VehicleObject>, slot: Int32, pct: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneSpinnerSpeedPct(this, veh, slot, pct); }
+    public func SetTuneAxleSpinnerSpeedPct(veh: ref<VehicleObject>, slot: Int32, axle: Int32, pct: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneAxleSpinnerSpeedPct(this, veh, slot, axle, pct); }
+    public func SetSlotAxleStancePreset(veh: ref<VehicleObject>, slot: Int32, axle: Int32, stance: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotAxleStancePreset(this, veh, slot, axle, stance); }
+    public func SetSlotAxleWheelSizePreset(slot: Int32, axle: Int32, wheelSize: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotAxleWheelSizePreset(this, slot, axle, wheelSize); }
+    public func SetSlotAxleTireSidewallPreset(slot: Int32, axle: Int32, sidewall: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotAxleTireSidewallPreset(this, slot, axle, sidewall); }
+    public func SetSlotAxleRimStyle(slot: Int32, axle: Int32, rimStyle: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotAxleRimStyle(this, slot, axle, rimStyle); }
+    public func SetSlotAxleSpinnerStyle(slot: Int32, axle: Int32, style: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotAxleSpinnerStyle(this, slot, axle, style); }
+    public func SetSlotAxleSpinnerSpeedPct(slot: Int32, axle: Int32, pct: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotAxleSpinnerSpeedPct(this, slot, axle, pct); }
     public func GetTuneModularPart(veh: ref<VehicleObject>, slot: Int32, catId: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneModularPart(this, veh, slot, catId); }
     public func SetTuneModularPart(veh: ref<VehicleObject>, slot: Int32, catId: Int32, level: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneModularPart(this, veh, slot, catId, level); }
     public func MaxAllPartsForVehicle(veh: ref<VehicleObject>, slot: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.MaxAllPartsForVehicle(this, veh, slot); }
@@ -548,7 +587,11 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
         if slot >= 0 && slot <= 63 {
-            this.ApplyWheelSizeForSlotToVehicle(veh, slot);
+            if stateSys.HasAnySlotWheelCustom(slot) {
+                this.ApplyWheelSizeForSlotToVehicle(veh, slot);
+            } else {
+                this.ApplyDualStanceForVehicle(veh, slot);
+            }
             this.ApplyAllLightChannelsForSlot(veh, slot);
             this.ApplyAeroForVehicle(veh, slot);
             this.ApplyDecalsForSlotToVehicle(veh, slot);
@@ -630,6 +673,12 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(wheeled) {
             return false;
         }
+        // Patch 2.51 guard: ToggleBrokenTire(wIdx, false) unconditionally re-enables vanilla stock tire_01_*_a!
+        // Skip entirely when no tire is flat so custom sidewall visibility is never clobbered.
+        let firstFlat: Int32 = wheeled.GetFlatTireIndex();
+        if firstFlat < 0 || firstFlat > 7 {
+            return false;
+        }
         let gi: GameInstance = this.GetGameInstance();
         let vehId: EntityID = veh.GetEntityID();
         let gms: ref<GodModeSystem> = GameInstance.GetGodModeSystem(gi);
@@ -642,15 +691,8 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             }
         }
         let repairedCount: Int32 = 0;
-        let wIdx: Uint32 = 0u;
-        while wIdx < 4u {
-            if wheeled.ToggleBrokenTire(wIdx, false) {
-                repairedCount += 1;
-            }
-            wIdx += 1u;
-        }
         let drain: Int32 = 0;
-        while drain < 4 {
+        while drain < 8 {
             let rem: Int32 = wheeled.GetFlatTireIndex();
             if rem < 0 || rem > 7 {
                 break;

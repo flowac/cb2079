@@ -682,6 +682,36 @@ return function(register, shared)
                     end
                 end
             end
+            local tiresOut = {}
+            local tireTagMap = {
+                fl = { "tire_01_fl_a", "tire_01_fl", "tire_fl_01", "tire_02_fl_a" },
+                fr = { "tire_01_fr_a", "tire_01_fr", "tire_fr_01", "tire_02_fr_a" },
+                flb = { "tire_01_fl_b", "tire_02_fl_b" },
+                frb = { "tire_01_fr_b", "tire_02_fr_b" },
+                bl = { "tire_01_bl_a", "tire_01_bl", "tire_bl_01", "tire_02_bl_a", "tire_02_bl" },
+                br = { "tire_01_br_a", "tire_01_br", "tire_br_01", "tire_02_br_a", "tire_02_br" },
+            }
+            for tag, _ in pairs(wheelCandidates) do
+                local tList = tireTagMap[tag] or {}
+                for _, tn in ipairs(tList) do
+                    local tc = v:FindComponentByName(CName.new(tn))
+                    if tc then
+                        tiresOut[tag] = { comp = tn, enabled = tc:IsEnabled() }
+                        break
+                    end
+                end
+            end
+            local flatOut = {}
+            for _, fn in ipairs({
+                "tire_flat_01_fl_a", "tire_flat_01_fr_a", "tire_flat_01_bl_a", "tire_flat_01_br_a",
+                "tire_flat_01_fl_b", "tire_flat_01_fr_b", "tire_flat_01_fl", "tire_flat_01_fr",
+                "tire_flat_01_bl", "tire_flat_01_br", "tire_flat_fl", "tire_flat_fr", "tire_flat_bl", "tire_flat_br"
+            }) do
+                local fc = v:FindComponentByName(CName.new(fn))
+                if fc then
+                    flatOut[fn] = { comp = fn, enabled = fc:IsEnabled() }
+                end
+            end
             local partsOut = {}
             for _, pn in ipairs(partNames) do
                 local pc = v:FindComponentByName(CName.new(pn))
@@ -703,6 +733,8 @@ return function(register, shared)
                 groundHitZ = gz,
                 restingRideHeight = gz and (vp.z - gz) or nil,
                 wheels = wheelsOut,
+                tires = tiresOut,
+                flatTires = flatOut,
                 parts = partsOut,
             }
         end
@@ -715,7 +747,7 @@ return function(register, shared)
             { stem = "v_sport2_quadra_type66__basic_01", records = { "Vehicle.v_sport2_quadra_type66_poor", "Vehicle.v_sport2_quadra_type66_player" }, wheels = { fl = {"wheel_01_fl_a", "wheel_fl_01", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "wheel_fr_01", "cb2079_rim_1_std_fr"}, bl = {"wheel_01_bl_a", "wheel_bl_01", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "wheel_br_01", "cb2079_rim_1_std_br"} } },
             { stem = "panam_vehicle", records = { "Vehicle.panam_vehicle", "Vehicle.q114_panam_vehicle", "Vehicle.v_standard25_thorton_colby_pickup_nomad_quest", "Vehicle.v_standard25_thorton_colby_pickup_nomad_player" }, wheels = { fl = {"wheel_01_fl_a", "wheel_fl_01", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "wheel_fr_01", "cb2079_rim_1_std_fr"}, bl = {"wheel_01_bl_a", "wheel_bl_01", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "wheel_br_01", "cb2079_rim_1_std_br"} } },
             { stem = "judy_van", records = { "Vehicle.judy_van", "Vehicle.sq030_judy_van", "Vehicle.q105_judy_van", "Vehicle.v_standard25_villefort_columbus_poor" }, wheels = { fl = {"wheel_01_fl_a", "wheel_fl_01", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "wheel_fr_01", "cb2079_rim_1_std_fr"}, bl = {"wheel_01_bl_a", "wheel_bl_01", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "wheel_br_01", "cb2079_rim_1_std_br"} } },
-            { stem = "v_sport2_villefort_alvarado__basic_01", records = { "Vehicle.v_sport2_villefort_alvarado_poor", "Vehicle.v_sport2_villefort_alvarado_player" }, wheels = { fl = {"wheel_01_fl_a", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "cb2079_rim_1_std_fr"}, flb = {"wheel_01_fl_b", "cb2079_rim_1_std_flb"}, frb = {"wheel_01_fr_b", "cb2079_rim_1_std_frb"}, bl = {"wheel_01_bl_a", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "cb2079_rim_1_std_br"} } },
+            { stem = "v_sport2_villefort_alvarado__basic_01", records = { "Vehicle.v_sport2_villefort_alvarado_poor", "Vehicle.v_sport2_villefort_alvarado_player" }, wheels = { fl = {"wheel_01_fl_a", "wheel_fl_03", "cb2079_rim_1_std_fl"}, fr = {"wheel_01_fr_a", "wheel_fr_04", "cb2079_rim_1_std_fr"}, flb = {"wheel_01_fl_b", "wheel_fl_b_03", "cb2079_rim_1_std_flb"}, frb = {"wheel_01_fr_b", "wheel_fr_b_03", "cb2079_rim_1_std_frb"}, bl = {"wheel_01_bl_a", "wheel_bl_04", "cb2079_rim_1_std_bl"}, br = {"wheel_01_br_a", "wheel_br_04", "cb2079_rim_1_std_br"} } },
         }
         local probedParts = {
             "cb2079_splitter_2", "cb2079_spoiler_3", "cb2079_spoiler_6",
@@ -741,6 +773,12 @@ return function(register, shared)
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.dPrepT) < 0.8 then return "wait" end
+                    local pl = Game.GetPlayer()
+                    if pl then
+                        local pp = pl:GetWorldPosition()
+                        ctx.data.dStagePos = Vector4.new(pp.x, pp.y, pp.z, 1.0)
+                        ctx.data.dStageYaw = pl:GetWorldYaw()
+                    end
                     return "done", "Showcase stage ready for 8-chassis numeric dump"
                 end
             }
@@ -775,24 +813,76 @@ return function(register, shared)
                             local cand = garageSys:GetLastAttachedVehicle()
                             if cand and cand:IsAttached() and stateSys:GetSlotForRecord(cand:GetRecordID()) == spec.beaterSlot then
                                 v = cand; st.veh = v
-                                garageSys:StageShowcaseVehicle(v, spec.beaterSlot, 0, 5.5, 0.0)
+                                st.parkPhase = "park_ai"
+                                st.parkT0 = ctx.stepElapsed
                             end
                         else
                             v = Game.FindEntityByID(st.eid)
-                            if v and v:IsAttached() then st.veh = v end
-                        end
-                        if v and v:IsAttached() then
-                            v:TurnEngineOn(false)
-                            v:ForceBrakesUntilStoppedOrFor(30.0)
-                            local slotArg = spec.beaterSlot or -1
-                            garageSys:SetTuneFrontSplitter(v, slotArg, 2)
-                            garageSys:SetTuneRearSpoiler(v, slotArg, 3)
-                            st.setT = ctx.stepElapsed
+                            if v and v:IsAttached() then
+                                st.veh = v
+                                st.parkPhase = "ready"
+                                v:TurnEngineOn(false)
+                                v:ForceBrakesUntilStoppedOrFor(30.0)
+                                garageSys:SetTuneFrontSplitter(v, -1, 2)
+                                garageSys:SetTuneRearSpoiler(v, -1, 3)
+                                st.setT = ctx.stepElapsed
+                            end
                         end
                         return "wait"
                     end
 
-                    if (ctx.stepElapsed - (st.setT or 0)) < 2.0 then return "wait" end
+                    -- Terminate VehicleSystem summon AI & confirm within <10m so >60m distance-LOD wheel culling never triggers
+                    if spec.beaterSlot and st.parkPhase == "park_ai" then
+                        local vp = v:GetWorldPosition()
+                        local pp = pl:GetWorldPosition()
+                        if ((vp.x - pp.x)^2 + (vp.y - pp.y)^2) > 16.0 then
+                            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.5, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0.0, 0.0, ctx.data.dStageYaw or 0.0))
+                        end
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(30.0)
+                        local vel = v:GetLinearVelocity()
+                        local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+                        if spd <= 0.35 then
+                            if not st.stoppedSince then st.stoppedSince = ctx.stepElapsed end
+                        else
+                            st.stoppedSince = nil
+                        end
+                        if (st.stoppedSince and (ctx.stepElapsed - st.stoppedSince) >= 0.4) or (ctx.stepElapsed - st.parkT0) >= 3.0 then
+                            if ctx.data.dStagePos then
+                                Game.GetTeleportationFacility():Teleport(pl, ctx.data.dStagePos, EulerAngles.new(0.0, 0.0, ctx.data.dStageYaw or 0.0))
+                            end
+                            garageSys:StageShowcaseVehicle(v, spec.beaterSlot, 0, 5.5, 0.0)
+                            v:TurnEngineOn(false)
+                            v:ForceBrakesUntilStoppedOrFor(30.0)
+                            garageSys:SetTuneFrontSplitter(v, spec.beaterSlot, 2)
+                            garageSys:SetTuneRearSpoiler(v, spec.beaterSlot, 3)
+                            st.parkPhase = "stage_verify"
+                            st.stageT0 = ctx.stepElapsed
+                            st.lastRetry = ctx.stepElapsed
+                        end
+                        return "wait"
+                    elseif spec.beaterSlot and st.parkPhase == "stage_verify" then
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(30.0)
+                        local vp = v:GetWorldPosition()
+                        local pp = pl:GetWorldPosition()
+                        local dist2D = math.sqrt((vp.x - pp.x)^2 + (vp.y - pp.y)^2)
+                        if dist2D > 10.0 then
+                            if (ctx.stepElapsed - (st.lastRetry or 0)) >= 0.5 then
+                                st.lastRetry = ctx.stepElapsed
+                                if ctx.data.dStagePos then
+                                    Game.GetTeleportationFacility():Teleport(pl, ctx.data.dStagePos, EulerAngles.new(0.0, 0.0, ctx.data.dStageYaw or 0.0))
+                                end
+                                garageSys:StageShowcaseVehicle(v, spec.beaterSlot, 0, 5.5, 0.0)
+                            end
+                            if (ctx.stepElapsed - st.stageT0) < 5.0 then return "wait" end
+                        end
+                        st.parkPhase = "ready"
+                        st.setT = ctx.stepElapsed
+                        return "wait"
+                    end
+
+                    if (ctx.stepElapsed - (st.setT or 0)) < 1.8 then return "wait" end
 
                     local recDump = captureVehicleDump(v, spec.stem, spec.wheels, probedParts)
                     ctx.data.fitmentDump.chassis[spec.stem] = recDump

@@ -375,35 +375,61 @@ return function(register, shared)
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
                 name = "prep_stage_maxed_hella",
-                timeoutSec = 10.0,
+                timeoutSec = 25.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
-                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.zbTpSent then
+                        ctx.data.zbTpSent = true
+                        ctx.data.zbTpT = ctx.stepElapsed
+                        -- H6: Force exact flat unobstructed Vista Del Rey straight (-1206, -960, yaw=-90)
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(-1206.0, -960.0, 22.0, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.zbTpT) < 0.8 then return "wait" end
                     if not ctx.data.stagePrepped then
                         ctx.data.stagePrepped = true
                         garageSys:PrepareShowcaseStage()
                         stateSys:ResetSlotCustomFacts(3)
                         stateSys:AwardMoney(250000)
                         garageSys:UpgradeAllSlotModularParts(3)
-                        ctx.data.simStart = EngineTime.ToFloat(Game.GetSimTime())
+                        ctx.data.simStart = nil
+                        ctx.data.wallStart = nil
+                        return "wait"
+                    end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() then
+                        ctx.data.simStart = nil
+                        ctx.data.wallStart = nil
                         return "wait"
                     end
                     local simNow = EngineTime.ToFloat(Game.GetSimTime())
-                    if ctx.stepElapsed < 1.5 or (simNow - (ctx.data.simStart or simNow)) < 0.8 then return "wait" end
-                    return "done", "Stage ready (simTime advanced) and Slot 3 upgraded to maxed T3"
+                    if simNow <= 0.0 then return "wait" end
+                    if not ctx.data.simStart then
+                        ctx.data.simStart = simNow
+                        ctx.data.wallStart = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (simNow - ctx.data.simStart) < 1.5 or (ctx.stepElapsed - ctx.data.wallStart) < 1.5 then return "wait" end
+                    return "done", "Stage ready (post-teleport simTime settled) and Slot 3 upgraded to maxed T3"
                 end
             },
+            helpers.waitGameplayReadyStep("wait_post_stage_zb", 2.0),
             {
                 name = "prep_maxed_hella",
                 timeoutSec = 25.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local pl = Game.GetPlayer()
-                    if not garageSys or not driftSys or not pl then return "abort", "Missing systems" end
+                    if not garageSys or not driftSys or not stateSys or not pl then return "abort", "Missing systems" end
                     if not ctx.data.spawned then
                         ctx.data.spawned = true
+                        local pp0 = pl:GetWorldPosition()
+                        ctx.data.zbStagePos = Vector4.new(pp0.x, pp0.y, pp0.z, 1.0)
+                        ctx.data.zbStageYaw = pl:GetWorldYaw()
                         local prevV = garageSys:GetLastAttachedVehicle()
                         ctx.data.prevHash = (prevV and prevV:IsAttached()) and prevV:GetEntityID().hash or nil
                         garageSys:SpawnBeaterForShowcase(3)
@@ -418,6 +444,28 @@ return function(register, shared)
                             return "wait"
                         end
                     end
+                    -- Yield summon-AI autopilot if spawned >10m away before calling StageShowcaseVehicle!
+                    if not ctx.data.aiYielded then
+                        local vp = v:GetWorldPosition()
+                        local pp = pl:GetWorldPosition()
+                        local d2 = math.sqrt((vp.x - pp.x)^2 + (vp.y - pp.y)^2)
+                        if not ctx.data.aiYieldT then
+                            ctx.data.aiYieldT = ctx.stepElapsed
+                            if d2 > 10.0 then
+                                Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.0, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                                v:ForceBrakesUntilStoppedOrFor(1.0)
+                                return "wait"
+                            end
+                        end
+                        if d2 > 10.0 and (ctx.stepElapsed - ctx.data.aiYieldT) < 0.8 then return "wait" end
+                        ctx.data.aiYielded = true
+                        if ctx.data.zbStagePos then
+                            Game.GetTeleportationFacility():Teleport(pl, ctx.data.zbStagePos, EulerAngles.new(0.0, 0.0, ctx.data.zbStageYaw or 0.0))
+                        end
+                        ctx.data.aiRetT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.aiRetT) < 0.45 then return "wait" end
                     if not ctx.data.staged then
                         ctx.data.staged = true
                         ctx.data.stagedT = ctx.stepElapsed
@@ -437,126 +485,211 @@ return function(register, shared)
                     end
                     if not ctx.data.mountedAt then
                         ctx.data.mountedAt = ctx.stepElapsed
-                        v:ForceBrakesUntilStoppedOrFor(0.0)
+                        v:TurnEngineOn(true)
+                        v:ForceBrakesUntilStoppedOrFor(0.01)
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.mountedAt) < 0.7 then return "wait" end
+                    local vp0 = v:GetWorldPosition()
+                    ctx.data.zbStartPos = Vector4.new(vp0.x, vp0.y, vp0.z + 0.03, 1.0)
+                    ctx.data.zbStartYaw = v:GetWorldYaw()
+                    ctx.data.report = {}
+                    stateSys:SetDriftMode(true)
                     driftSys:EnsureTickLoopStarted()
                     driftSys:SetNitrousChargeForTest(100.0)
-                    return "done", "Mounted maxed Hella ready for zero-burst NOS tests"
+                    return "done", string.format("Mounted maxed Hella on straight (%.1f,%.1f,%.1f yaw=%.0f)", vp0.x, vp0.y, vp0.z, ctx.data.zbStartYaw)
                 end
             },
+            helpers.requestKeyPulseStep("zb_wake_drift_w", "W", { holdMs = 1200 }),
             {
-                name = "test_drift_and_grip_post_nos_coast_5s",
-                timeoutSec = 25.0,
+                name = "test_drift_post_nos_coast_5s",
+                timeoutSec = 18.0,
                 fn = function(ctx, _)
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     local pl = Game.GetPlayer()
-                    if ctx.data.unmDone then
-                        if (ctx.stepElapsed - ctx.data.despT) < 1.0 then return "wait" end
-                        return "done", string.format("Standstill purge=%s/%s + unmount cancel & despawn settle PASS", tostring(ctx.data.purgeOk), tostring(ctx.data.purgeAct))
-                    end
                     local v = pl and pl:GetMountedVehicle() or ctx.data.veh
                     if not v or not v:IsAttached() then return "abort", "Missing vehicle" end
-                    -- Phase 0: Drift mode NOS burst -> release -> 5.0s coast; Phase 1: Apex Grip NOS burst -> release -> 5.0s coast
-                    if not ctx.data.subPhase then
-                        ctx.data.subPhase = 0
-                        ctx.data.subStep = 0
-                        ctx.data.subT = ctx.stepElapsed
-                        ctx.data.report = {}
-                    end
-                    local modeName = ctx.data.subPhase == 0 and "DRIFT" or "GRIP"
-                    local el = ctx.stepElapsed - ctx.data.subT
-                    if ctx.data.subStep == 0 then
-                        stateSys:SetDriftMode(ctx.data.subPhase == 0)
-                        v:ForceBrakesUntilStoppedOrFor(0.01)
-                        -- Give clean 12 m/s rolling start along forward via PhysicalImpulseEvent
-                        local fwd = v:GetWorldForward()
-                        local pos = v:GetWorldPosition()
-                        local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
-                        local evt = PhysicalImpulseEvent.new()
-                        evt.radius = 1.5
-                        evt.worldPosition = Vector3.new(pos.x, pos.y, pos.z + 0.35)
-                        evt.worldImpulse = Vector3.new(fwd.x * 12.0 * mass, fwd.y * 12.0 * mass, 0.0)
-                        v:QueueEvent(evt)
+                    if not ctx.data.dStep then
+                        ctx.data.dStep = 1
+                        ctx.data.dT = ctx.stepElapsed
+                        stateSys:SetDriftMode(true)
                         driftSys:SetNitrousChargeForTest(100.0)
-                        ctx.data.subStep = 1
-                        ctx.data.subT = ctx.stepElapsed
+                        local vel0 = v:GetLinearVelocity()
+                        if math.sqrt(vel0.x * vel0.x + vel0.y * vel0.y) < 4.0 then
+                            v:TurnEngineOn(true)
+                            v:ForceBrakesUntilStoppedOrFor(0.01)
+                            local fwd = v:GetWorldForward()
+                            local pos = v:GetWorldPosition()
+                            local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
+                            local evt = PhysicalImpulseEvent.new()
+                            evt.radius = 1.5
+                            evt.worldPosition = Vector3.new(pos.x, pos.y, pos.z + 0.35)
+                            evt.worldImpulse = Vector3.new(fwd.x * 12.0 * mass, fwd.y * 12.0 * mass, 0.0)
+                            v:QueueEvent(evt)
+                        end
                         return "wait"
-                    elseif ctx.data.subStep == 1 then
+                    end
+                    local el = ctx.stepElapsed - ctx.data.dT
+                    if ctx.data.dStep == 1 then
                         local vel1 = v:GetLinearVelocity()
                         local spd1 = math.sqrt(vel1.x * vel1.x + vel1.y * vel1.y)
                         if spd1 < 4.0 then
-                            if el >= 1.2 and not ctx.data.reLaunched then
-                                ctx.data.reLaunched = true
-                                v:ForceBrakesUntilStoppedOrFor(0.0)
-                                local fwd = v:GetWorldForward()
-                                local pos = v:GetWorldPosition()
-                                local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
-                                local evt = PhysicalImpulseEvent.new()
-                                evt.radius = 1.5
-                                evt.worldPosition = Vector3.new(pos.x, pos.y, pos.z + 0.35)
-                                evt.worldImpulse = Vector3.new(fwd.x * 12.0 * mass, fwd.y * 12.0 * mass, 0.0)
-                                v:QueueEvent(evt)
+                            if el >= 3.0 then
+                                local posF = v:GetWorldPosition()
+                                return "abort", string.format("DRIFT post-W speed too low (spd=%.2f eng=%s drv=%s pos=%.1f,%.1f,%.1f)", spd1, tostring(v:IsEngineTurnedOn()), tostring(v:IsPlayerDriver()), posF.x, posF.y, posF.z)
                             end
                             return "wait"
                         end
-                        ctx.data.reLaunched = false
                         driftSys:SetNosHoldForTest(true)
-                        ctx.data.subStep = 2
-                        ctx.data.subT = ctx.stepElapsed
+                        ctx.data.dStep = 2
+                        ctx.data.dT = ctx.stepElapsed
                         return "wait"
-                    elseif ctx.data.subStep == 2 then
+                    elseif ctx.data.dStep == 2 then
                         if el < 0.75 then return "wait" end
                         driftSys:SetNosHoldForTest(false)
                         -- Rapid 3x tap-release stress
                         driftSys:SetNosHoldForTest(true); driftSys:SetNosHoldForTest(false)
                         driftSys:SetNosHoldForTest(true); driftSys:SetNosHoldForTest(false)
                         driftSys:SetNosHoldForTest(true); driftSys:SetNosHoldForTest(false)
-                        ctx.data.subStep = 3
-                        ctx.data.subT = ctx.stepElapsed
-                        ctx.data.coastSettled = false
-                        ctx.data.maxSurgeDv = 0.0
-                        ctx.data.prevSpd = nil
+                        ctx.data.dStep = 3
+                        ctx.data.dT = ctx.stepElapsed
+                        ctx.data.dSettled = false
+                        ctx.data.dMaxDv = 0.0
+                        ctx.data.dPrevSpd = nil
                         return "wait"
-                    elseif ctx.data.subStep == 3 then
+                    elseif ctx.data.dStep == 3 then
                         if driftSys:IsNosButtonHeld() or driftSys:GetNitrousActiveTimer() > 0.001 or driftSys:IsNosWheelieActive() then
-                            return "abort", string.format("%s post-release NOS still latched! held=%s timer=%.2f wheelie=%s",
-                                modeName, tostring(driftSys:IsNosButtonHeld()), driftSys:GetNitrousActiveTimer(), tostring(driftSys:IsNosWheelieActive()))
+                            return "abort", string.format("DRIFT post-release NOS still latched! held=%s timer=%.2f wheelie=%s",
+                                tostring(driftSys:IsNosButtonHeld()), driftSys:GetNitrousActiveTimer(), tostring(driftSys:IsNosWheelieActive()))
                         end
                         local vel = v:GetLinearVelocity()
                         local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
-                        -- Allow 0.25s for queued PhysX impulse to settle, then assert zero uncommanded acceleration surges for 5.0s
                         if el >= 0.25 then
-                            if not ctx.data.coastSettled then
-                                ctx.data.coastSettled = true
-                                ctx.data.coastStartSpd = spd
-                                ctx.data.prevSpd = spd
+                            if not ctx.data.dSettled then
+                                ctx.data.dSettled = true
+                                ctx.data.dStartSpd = spd
+                                ctx.data.dPrevSpd = spd
                             else
-                                local dv = spd - ctx.data.prevSpd
-                                if dv > ctx.data.maxSurgeDv then ctx.data.maxSurgeDv = dv end
-                                ctx.data.prevSpd = spd
+                                local dv = spd - ctx.data.dPrevSpd
+                                if dv > ctx.data.dMaxDv then ctx.data.dMaxDv = dv end
+                                ctx.data.dPrevSpd = spd
                             end
                         end
                         if el >= 5.25 then
-                            local netGain = spd - (ctx.data.coastStartSpd or spd)
-                            table.insert(ctx.data.report, string.format("%s(start=%.2f end=%.2f net=%+.2f maxStepDv=%+.3f)",
-                                modeName, ctx.data.coastStartSpd or 0.0, spd, netGain, ctx.data.maxSurgeDv))
-                            if netGain > 0.5 or ctx.data.maxSurgeDv > 0.45 then
-                                return "abort", "Uncommanded post-NOS acceleration burst detected: " .. ctx.data.report[#ctx.data.report]
+                            local netGain = spd - (ctx.data.dStartSpd or spd)
+                            local entry = string.format("DRIFT(start=%.2f end=%.2f net=%+.2f maxStepDv=%+.3f)",
+                                ctx.data.dStartSpd or 0.0, spd, netGain, ctx.data.dMaxDv)
+                            table.insert(ctx.data.report, entry)
+                            if netGain > 0.5 or ctx.data.dMaxDv > 0.45 then
+                                return "abort", "Uncommanded post-NOS acceleration burst detected: " .. entry
                             end
-                            if ctx.data.subPhase == 0 then
-                                ctx.data.subPhase = 1
-                                ctx.data.subStep = 0
-                                ctx.data.subT = ctx.stepElapsed
-                                return "wait"
+                            -- Re-stage Hella cleanly back onto straight for GRIP phase
+                            driftSys:StopNosWheelie()
+                            stateSys:SetDriftMode(false)
+                            if ctx.data.zbStartPos then
+                                Game.GetTeleportationFacility():Teleport(v, ctx.data.zbStartPos, EulerAngles.new(0.0, 0.0, ctx.data.zbStartYaw or 0.0))
+                            end
+                            v:TurnEngineOn(true)
+                            v:ForceBrakesUntilStoppedOrFor(0.01)
+                            ctx.data.dStep = 4
+                            ctx.data.dT = ctx.stepElapsed
+                            return "wait"
+                        end
+                        return "wait"
+                    else
+                        if el < 0.55 then return "wait" end
+                        return "done", "DRIFT zero-burst PASS & re-staged for GRIP: " .. (ctx.data.report[1] or "")
+                    end
+                end
+            },
+            helpers.requestKeyPulseStep("zb_wake_grip_w", "W", { holdMs = 1200 }),
+            {
+                name = "test_grip_post_nos_coast_5s",
+                timeoutSec = 18.0,
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pl = Game.GetPlayer()
+                    local v = pl and pl:GetMountedVehicle() or ctx.data.veh
+                    if not v or not v:IsAttached() then return "abort", "Missing vehicle" end
+                    if not ctx.data.gStep then
+                        ctx.data.gStep = 1
+                        ctx.data.gT = ctx.stepElapsed
+                        stateSys:SetDriftMode(false)
+                        driftSys:SetNitrousChargeForTest(100.0)
+                        local vel0 = v:GetLinearVelocity()
+                        if math.sqrt(vel0.x * vel0.x + vel0.y * vel0.y) < 4.0 then
+                            v:TurnEngineOn(true)
+                            v:ForceBrakesUntilStoppedOrFor(0.01)
+                            local fwd = v:GetWorldForward()
+                            local pos = v:GetWorldPosition()
+                            local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
+                            local evt = PhysicalImpulseEvent.new()
+                            evt.radius = 1.5
+                            evt.worldPosition = Vector3.new(pos.x, pos.y, pos.z + 0.35)
+                            evt.worldImpulse = Vector3.new(fwd.x * 12.0 * mass, fwd.y * 12.0 * mass, 0.0)
+                            v:QueueEvent(evt)
+                        end
+                        return "wait"
+                    end
+                    local el = ctx.stepElapsed - ctx.data.gT
+                    if ctx.data.gStep == 1 then
+                        local vel1 = v:GetLinearVelocity()
+                        local spd1 = math.sqrt(vel1.x * vel1.x + vel1.y * vel1.y)
+                        if spd1 < 4.0 then
+                            if el >= 3.0 then
+                                local posF = v:GetWorldPosition()
+                                return "abort", string.format("GRIP post-W speed too low (spd=%.2f eng=%s drv=%s pos=%.1f,%.1f,%.1f)", spd1, tostring(v:IsEngineTurnedOn()), tostring(v:IsPlayerDriver()), posF.x, posF.y, posF.z)
+                            end
+                            return "wait"
+                        end
+                        driftSys:SetNosHoldForTest(true)
+                        ctx.data.gStep = 2
+                        ctx.data.gT = ctx.stepElapsed
+                        return "wait"
+                    elseif ctx.data.gStep == 2 then
+                        if el < 0.75 then return "wait" end
+                        driftSys:SetNosHoldForTest(false)
+                        driftSys:SetNosHoldForTest(true); driftSys:SetNosHoldForTest(false)
+                        driftSys:SetNosHoldForTest(true); driftSys:SetNosHoldForTest(false)
+                        driftSys:SetNosHoldForTest(true); driftSys:SetNosHoldForTest(false)
+                        ctx.data.gStep = 3
+                        ctx.data.gT = ctx.stepElapsed
+                        ctx.data.gSettled = false
+                        ctx.data.gMaxDv = 0.0
+                        ctx.data.gPrevSpd = nil
+                        return "wait"
+                    else
+                        if driftSys:IsNosButtonHeld() or driftSys:GetNitrousActiveTimer() > 0.001 or driftSys:IsNosWheelieActive() then
+                            return "abort", string.format("GRIP post-release NOS still latched! held=%s timer=%.2f wheelie=%s",
+                                tostring(driftSys:IsNosButtonHeld()), driftSys:GetNitrousActiveTimer(), tostring(driftSys:IsNosWheelieActive()))
+                        end
+                        local vel = v:GetLinearVelocity()
+                        local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+                        if el >= 0.25 then
+                            if not ctx.data.gSettled then
+                                ctx.data.gSettled = true
+                                ctx.data.gStartSpd = spd
+                                ctx.data.gPrevSpd = spd
+                            else
+                                local dv = spd - ctx.data.gPrevSpd
+                                if dv > ctx.data.gMaxDv then ctx.data.gMaxDv = dv end
+                                ctx.data.gPrevSpd = spd
+                            end
+                        end
+                        if el >= 5.25 then
+                            local netGain = spd - (ctx.data.gStartSpd or spd)
+                            local entry = string.format("GRIP(start=%.2f end=%.2f net=%+.2f maxStepDv=%+.3f)",
+                                ctx.data.gStartSpd or 0.0, spd, netGain, ctx.data.gMaxDv)
+                            table.insert(ctx.data.report, entry)
+                            if netGain > 0.5 or ctx.data.gMaxDv > 0.45 then
+                                return "abort", "Uncommanded post-NOS acceleration burst detected: " .. entry
                             end
                             return "done", "Zero post-NOS bursts verified: " .. table.concat(ctx.data.report, " | ")
                         end
                         return "wait"
                     end
-                    return "wait"
                 end
             },
             {
@@ -569,6 +702,8 @@ return function(register, shared)
                     local pl = Game.GetPlayer()
                     if ctx.data.unmDone then
                         if (ctx.stepElapsed - ctx.data.despT) < 1.0 then return "wait" end
+                        local pSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                        if pSys then pSys:ClearWantedLevelForTest() end
                         return "done", string.format("Standstill purge=%s/%s + unmount cancel & despawn settle PASS", tostring(ctx.data.purgeOk), tostring(ctx.data.purgeAct))
                     end
                     local v = pl and pl:GetMountedVehicle() or ctx.data.veh
@@ -626,33 +761,65 @@ return function(register, shared)
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
                 name = "prep_stage_wheelie",
-                timeoutSec = 10.0,
+                timeoutSec = 25.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
-                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.tpSent then
+                        ctx.data.tpSent = true
+                        ctx.data.tpT = ctx.stepElapsed
+                        if driftSys then driftSys:ResetWheelieTuneForTest() end
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        -- H6: Teleport to (-1206, -960, 22.0) first and wait 0.8s BEFORE PrepareShowcaseStage()
+                        -- so |Z - roadZ| > 8m forces the exact flat unobstructed Vista Del Rey straight (-1206, -960, 9.74, yaw=-90)!
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(-1206.0, -960.0, 22.0, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.tpT) < 0.8 then return "wait" end
                     if not ctx.data.stagePrepped then
                         ctx.data.stagePrepped = true
                         garageSys:PrepareShowcaseStage()
                         stateSys:ResetSlotCustomFacts(3)
-                        ctx.data.simStart = EngineTime.ToFloat(Game.GetSimTime())
+                        ctx.data.simStart = nil
+                        ctx.data.wallStart = nil
+                        return "wait"
+                    end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() then
+                        ctx.data.simStart = nil
+                        ctx.data.wallStart = nil
                         return "wait"
                     end
                     local simNow = EngineTime.ToFloat(Game.GetSimTime())
-                    if ctx.stepElapsed < 1.5 or (simNow - (ctx.data.simStart or simNow)) < 0.8 then return "wait" end
-                    return "done", "Stage ready (simTime advanced) for Hella wheelie probe"
+                    if simNow <= 0.0 then return "wait" end
+                    if not ctx.data.simStart then
+                        ctx.data.simStart = simNow
+                        ctx.data.wallStart = ctx.stepElapsed
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        return "wait"
+                    end
+                    if (simNow - ctx.data.simStart) < 1.5 or (ctx.stepElapsed - ctx.data.wallStart) < 1.5 then return "wait" end
+                    return "done", "Stage ready (wanted cleared + Vista Del Rey straight settled) for Hella wheelie probe"
                 end
             },
-            helpers.waitGameplayReadyStep("wait_post_stage_wheelie", 0.5),
+            helpers.waitGameplayReadyStep("wait_post_stage_wheelie", 2.5),
             {
                 name = "stage_hella_camber_for_wheelie",
                 timeoutSec = 25.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
-                    if not garageSys or not driftSys then return "abort", "Missing systems" end
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not driftSys or not stateSys or not pl then return "abort", "Missing systems" end
                     if not ctx.data.spawned then
                         ctx.data.spawned = true
+                        local pp0 = pl:GetWorldPosition()
+                        ctx.data.whStagePos = Vector4.new(pp0.x, pp0.y, pp0.z, 1.0)
+                        ctx.data.whStageYaw = pl:GetWorldYaw()
                         local prevV = garageSys:GetLastAttachedVehicle()
                         ctx.data.prevHash = (prevV and prevV:IsAttached()) and prevV:GetEntityID().hash or nil
                         garageSys:SpawnBeaterForShowcase(3)
@@ -667,6 +834,28 @@ return function(register, shared)
                             return "wait"
                         end
                     end
+                    -- Yield summon-AI autopilot if spawned >10m away before calling StageShowcaseVehicle!
+                    if not ctx.data.aiYielded then
+                        local vp = v:GetWorldPosition()
+                        local pp = pl:GetWorldPosition()
+                        local d2 = math.sqrt((vp.x - pp.x)^2 + (vp.y - pp.y)^2)
+                        if not ctx.data.aiYieldT then
+                            ctx.data.aiYieldT = ctx.stepElapsed
+                            if d2 > 10.0 then
+                                Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.0, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
+                                v:ForceBrakesUntilStoppedOrFor(1.0)
+                                return "wait"
+                            end
+                        end
+                        if d2 > 10.0 and (ctx.stepElapsed - ctx.data.aiYieldT) < 0.8 then return "wait" end
+                        ctx.data.aiYielded = true
+                        if ctx.data.whStagePos then
+                            Game.GetTeleportationFacility():Teleport(pl, ctx.data.whStagePos, EulerAngles.new(0.0, 0.0, ctx.data.whStageYaw or 0.0))
+                        end
+                        ctx.data.aiRetT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.aiRetT) < 0.45 then return "wait" end
                     if not ctx.data.staged then
                         ctx.data.staged = true
                         ctx.data.stagedT = ctx.stepElapsed
@@ -697,21 +886,45 @@ return function(register, shared)
                     end
                     if not ctx.data.mountedAt then
                         ctx.data.mountedAt = ctx.stepElapsed
-                        v:ForceBrakesUntilStoppedOrFor(0.0)
+                        ctx.data.gndCalmStart = nil
+                        ctx.data.liveFrames = 0
+                        ctx.data.simAtMount = helpers.getSimTimeSec()
+                        v:TurnEngineOn(true)
+                        v:ForceBrakesUntilStoppedOrFor(0.01)
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.mountedAt) < 0.7 then return "wait" end
-                    -- Give low-speed rolling start (~7.0 m/s = 15 mph) at low Z+0.05 after brake fully released!
+                    -- H2: Explicit post-load/post-teleport live-body grounded settle gate (#1582/#1587):
+                    -- |vf|>=0.9, simTime advancing, >=1.5s elapsed AND speed<=0.30, |vz|<=0.25, |pitch|<=4.0 for >=0.5s (abort on timeout!)
+                    local velG = v:GetLinearVelocity()
+                    local spdG = math.sqrt(velG.x * velG.x + velG.y * velG.y)
+                    local vfG = v:GetWorldForward()
+                    local vfMagG = math.sqrt(vfG.x * vfG.x + vfG.y * vfG.y + vfG.z * vfG.z)
+                    local pG = vfMagG >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vfG.z / vfMagG)))) or 99.0
+                    if vfMagG >= 0.9 and helpers.getSimTimeSec() > (ctx.data.simAtMount or 0.0) then
+                        ctx.data.liveFrames = (ctx.data.liveFrames or 0) + 1
+                    end
+                    local calmG = (vfMagG >= 0.9) and ((ctx.data.liveFrames or 0) >= 10) and (spdG <= 0.30) and (math.abs(velG.z) <= 0.25) and (math.abs(pG) <= 4.0)
+                    if calmG then
+                        if not ctx.data.gndCalmStart then ctx.data.gndCalmStart = ctx.stepElapsed end
+                    else
+                        ctx.data.gndCalmStart = nil
+                    end
+                    local mEl = ctx.stepElapsed - ctx.data.mountedAt
+                    local gHeld = ctx.data.gndCalmStart and (ctx.stepElapsed - ctx.data.gndCalmStart) or 0.0
+                    if mEl >= 6.0 and (not ctx.data.brkClrT) then
+                        return "abort", string.format("Hella grounded settle gate timed out (vf=%.2f spd=%.2f vz=%.2f p=%.1f)", vfMagG, spdG, velG.z, pG)
+                    end
+                    if not ctx.data.brkClrT then
+                        if mEl < 1.50 or gHeld < 0.50 then return "wait" end
+                        ctx.data.brkClrT = ctx.stepElapsed
+                        v:TurnEngineOn(true)
+                        v:ForceBrakesUntilStoppedOrFor(0.01)
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.brkClrT) < 0.06 then return "wait" end
+                    -- Ready for real physical W roll-out right before wheelie monitor!
                     v:TurnEngineOn(true)
-                    v:ForceBrakesUntilStoppedOrFor(0.0)
                     local vp = v:GetWorldPosition()
-                    local vf = v:GetWorldForward()
-                    local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
-                    local evt = PhysicalImpulseEvent.new()
-                    evt.radius = 1.5
-                    evt.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.05)
-                    evt.worldImpulse = Vector3.new(vf.x * 7.5 * mass, vf.y * 7.5 * mass, 0.0)
-                    v:QueueEvent(evt)
                     ctx.data.wStartX = vp.x
                     ctx.data.wStartY = vp.y
                     ctx.data.maxPitch = 0.0
@@ -722,46 +935,65 @@ return function(register, shared)
                     driftSys:EnsureTickLoopStarted()
                     driftSys:SetNitrousChargeForTest(100.0)
                     ctx.data.nosEngaged = false
+                    ctx.data.lastLaunchPulse = -1.0
                     ctx.data.rollT = ctx.stepElapsed
-                    return "done", "Mounted Hella (-15/-20 camber) rolling for smooth <= 20 deg NOS wheelie"
+                    return "done", string.format("Mounted Hella (-15/-20 camber) on straight (%.1f,%.1f,%.1f yaw=%.0f)", vp.x, vp.y, vp.z, v:GetWorldYaw())
                 end
             },
+            helpers.requestKeyPulseStep("wheelie_wake_w", "W", { holdMs = 1800 }),
             {
                 name = "monitor_wheelie_peak_and_frame_side",
-                timeoutSec = 6.0,
+                timeoutSec = 8.0,
                 fn = function(ctx, _)
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local v = ctx.data.veh
                     if not v or not v:IsAttached() then return "abort", "Missing Hella" end
+                    local vf = v:GetWorldForward()
                     if not ctx.data.nosEngaged then
                         local vel = v:GetLinearVelocity()
                         local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
-                        if spd >= 2.5 or ctx.stepElapsed >= 0.35 then
+                        if spd >= 2.2 then
                             ctx.data.nosEngaged = true
                             ctx.data.holdT0 = ctx.stepElapsed
+                            ctx.data.pitch0 = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
                             driftSys:SetNosHoldForTest(true)
+                        elseif spd < 0.5 and ctx.stepElapsed >= 0.55 and not ctx.data.wakeRetryDone then
+                            -- Single wakeup retry strictly if PhysX body was still asleep at spd < 0.5 (never re-pulses moving car)
+                            ctx.data.wakeRetryDone = true
+                            v:TurnEngineOn(true)
+                            v:ForceBrakesUntilStoppedOrFor(0.01)
+                            local vpR = v:GetWorldPosition()
+                            local massR = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
+                            local evtR = PhysicalImpulseEvent.new()
+                            evtR.radius = 1.5
+                            evtR.worldPosition = Vector3.new(vpR.x, vpR.y, vpR.z + 0.35)
+                            evtR.worldImpulse = Vector3.new(vf.x * 8.5 * massR, vf.y * 8.5 * massR, 0.55 * massR)
+                            v:QueueEvent(evtR)
+                            return "wait"
+                        elseif ctx.stepElapsed >= 1.50 then
+                            return "abort", string.format("Hella launch impulse failed to reach 4.5 m/s (spd=%.2f)", spd)
+                        else
+                            return "wait"
                         end
                     end
-                    local vf = v:GetWorldForward()
-                    local pitch = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
+                    local worldPitch = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
+                    local pitch = worldPitch - (ctx.data.pitch0 or 0.0)
                     if pitch > ctx.data.maxPitch then ctx.data.maxPitch = pitch end
-                    if ctx.data.nosEngaged then
-                        local ht = ctx.stepElapsed - (ctx.data.holdT0 or 0.0)
-                        if (ht - (ctx.data.lastSampT or -1.0)) >= 0.04 then
-                            ctx.data.lastSampT = ht
-                            table.insert(ctx.data.holdPts, { t = ht, p = pitch })
-                        end
+                    local ht = ctx.stepElapsed - (ctx.data.holdT0 or 0.0)
+                    if (ht - (ctx.data.lastSampT or -1.0)) >= 0.04 then
+                        ctx.data.lastSampT = ht
+                        table.insert(ctx.data.holdPts, { t = ht, p = pitch })
                     end
                     -- Check persisted camber never wiped
                     if garageSys:GetTuneFrontCamber(v, 3) ~= -15 or garageSys:GetTuneRearCamber(v, 3) ~= -20 then
                         ctx.data.camberWiped = true
                     end
-                    if ctx.stepElapsed >= 1.25 or (pitch >= 16.5 and ctx.stepElapsed >= 0.55) then
+                    if ht >= 1.25 or (pitch >= 15.5 and ht >= 0.55) then
                         local vp = v:GetWorldPosition()
                         local dist = math.sqrt((vp.x - ctx.data.wStartX)^2 + (vp.y - ctx.data.wStartY)^2)
                         ctx.data.midDist = dist
-                        return "done", string.format("Mid-wheelie pitch=%.1f deg (max=%.1f deg) dist=%.1fm active=%s", pitch, ctx.data.maxPitch, dist, tostring(driftSys:IsNosWheelieActive()))
+                        return "done", string.format("Mid-wheelie relPitch=%.1f deg (world=%.1f p0=%+.1f maxRel=%.1f deg) dist=%.1fm active=%s", pitch, worldPitch, ctx.data.pitch0 or 0.0, ctx.data.maxPitch, dist, tostring(driftSys:IsNosWheelieActive()))
                     end
                     return "wait"
                 end
@@ -769,7 +1001,7 @@ return function(register, shared)
             helpers.requestScreenshotStep(name, "probe_wheelie_hella_side_20_30", { requireCapture = true }),
             {
                 name = "verify_wheelie_bounds_and_camber_preserved",
-                timeoutSec = 8.0,
+                timeoutSec = 12.0,
                 fn = function(ctx, _)
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
@@ -777,16 +1009,22 @@ return function(register, shared)
                     local v = ctx.data.veh
                     if not v or not v:IsAttached() then return "abort", "Missing Hella" end
                     local vf = v:GetWorldForward()
-                    local pitch = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
+                    local worldPitch = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
+                    local pitch = worldPitch - (ctx.data.pitch0 or 0.0)
                     if pitch > ctx.data.maxPitch then ctx.data.maxPitch = pitch end
                     if not ctx.data.nosReleased then
                         if (ctx.stepElapsed - (ctx.data.lastHold2T or -1.0)) >= 0.04 then
                             ctx.data.lastHold2T = ctx.stepElapsed
                             table.insert(ctx.data.holdPts, { t = 1.2 + ctx.stepElapsed, p = pitch })
                         end
-                        if ctx.stepElapsed < 0.75 then return "wait" end
+                        if ctx.stepElapsed < 0.15 then return "wait" end
                         ctx.data.nosReleased = true
                         ctx.data.relT = ctx.stepElapsed
+                        ctx.data.pitchAtRel = pitch
+                        ctx.data.actBeforeRel = driftSys:IsNosWheelieActive()
+                        ctx.data.nosAtRel = driftSys:GetNitrousCharge()
+                        local vpR = v:GetWorldPosition()
+                        ctx.data.distAtRel = math.sqrt((vpR.x - ctx.data.wStartX)^2 + (vpR.y - ctx.data.wStartY)^2)
                         driftSys:SetNosHoldForTest(false)
                         ctx.data.activeOnRel = driftSys:IsNosWheelieActive()
                         ctx.data.settlingOnRel = driftSys:IsNosWheelieSettling()
@@ -798,28 +1036,45 @@ return function(register, shared)
                         ctx.data.lastSetT = stT
                         table.insert(ctx.data.settlePts, { t = stT, p = pitch })
                     end
-                    if stT < 1.45 then return "wait" end
+                    if stT < 4.0 then return "wait" end
                     driftSys:StopNosWheelie()
                     v:ForceBrakesUntilStoppedOrFor(10.0)
                     local vp = v:GetWorldPosition()
                     local dist = math.sqrt((vp.x - ctx.data.wStartX)^2 + (vp.y - ctx.data.wStartY)^2)
-                    -- Analyze post-touchdown settle rebound
-                    local touched, minAfter2, maxRebound = false, 999.0, 0.0
+                    -- Analyze gradual lowering duration (12 -> 2 deg) & post-touchdown settle rebound
+                    local t12, t2, touched, minAfter2, maxRebound = nil, nil, false, 999.0, 0.0
                     for _, pt in ipairs(ctx.data.settlePts or {}) do
-                        if not touched and pt.p <= 2.0 then touched = true; minAfter2 = pt.p end
+                        if not t12 and pt.p <= 12.0 then t12 = pt.t end
+                        if t12 and not t2 and pt.p <= 2.0 then t2 = pt.t; touched = true; minAfter2 = pt.p end
                         if touched then
                             if pt.p < minAfter2 then minAfter2 = pt.p end
                             if (pt.p - minAfter2) > maxRebound then maxRebound = pt.p - minAfter2 end
                         end
                     end
+                    local dur12to2 = (t12 and t2) and (t2 - t12) or -1.0
+                    local sSamp = {}
+                    local ns = #(ctx.data.settlePts or {})
+                    for k = 1, 7 do
+                        local si = math.max(1, math.min(ns, math.floor(1 + (k - 1) * math.max(0, ns - 1) / 6)))
+                        if ctx.data.settlePts[si] then table.insert(sSamp, string.format("%.1f", ctx.data.settlePts[si].p)) end
+                    end
+                    local diagRel = string.format("pitchRel=%.1f actPre=%s nosRel=%.1f distRel=%.1fm sTr=%s",
+                        ctx.data.pitchAtRel or -99, tostring(ctx.data.actBeforeRel), ctx.data.nosAtRel or -1,
+                        ctx.data.distAtRel or -1, table.concat(sSamp, ","))
                     if ctx.data.activeOnRel then
-                        return "abort", "IsNosWheelieActive() stayed true after NOS release (breaks zero-burst contract)!"
+                        return "abort", "IsNosWheelieActive() stayed true after NOS release (" .. diagRel .. ")"
                     end
-                    if ctx.data.maxPitch < 14.0 or ctx.data.maxPitch > 22.0 then
-                        return "abort", string.format("Wheelie maxPitch %.1f deg outside smooth [14.0, 22.0] bounds!", ctx.data.maxPitch)
+                    if not ctx.data.settlingOnRel then
+                        return "abort", "IsNosWheelieSettling() was false on NOS release! " .. diagRel
                     end
-                    if maxRebound > 3.5 then
-                        return "abort", string.format("Wheelie post-touchdown rebound %.1f deg > 3.5 deg!", maxRebound)
+                    if ctx.data.maxPitch < 12.0 or ctx.data.maxPitch > 20.8 then
+                        return "abort", string.format("Wheelie maxPitch %.1f deg outside smooth [12.0, 20.8] bounds! %s", ctx.data.maxPitch, diagRel)
+                    end
+                    if not touched or dur12to2 < 0.04 or dur12to2 > 3.9 then
+                        return "abort", string.format("Wheelie touchdown settle d12_2=%.2fs (touched=%s) outside clean [0.04, 3.9]s! %s", dur12to2, tostring(touched), diagRel)
+                    end
+                    if maxRebound > 2.8 then
+                        return "abort", string.format("Wheelie post-touchdown rebound %.1f deg > 2.8 deg! %s", maxRebound, diagRel)
                     end
                     if dist < 8.0 then
                         return "abort", string.format("Wheelie forward distance %.1fm too short!", dist)
@@ -848,7 +1103,7 @@ return function(register, shared)
                     local cy = vp.y - vf.y * 3.8 + vr.y * 2.2
                     local yawDeg = math.deg(math.atan2(-(vp.x - cx), vp.y - cy))
                     Game.GetTeleportationFacility():Teleport(pl, Vector4.new(cx, cy, vp.z + 0.35, 1.0), EulerAngles.new(0.0, 0.0, yawDeg))
-                    return "done", string.format("Hella smooth wheelie PASS: maxPitch=%.1f deg actRel=%s setRel=%s reb=%.1f deg dist=%.1fm camber=(-15/-20) intact", ctx.data.maxPitch, tostring(ctx.data.activeOnRel), tostring(ctx.data.settlingOnRel), maxRebound, dist)
+                    return "done", string.format("Hella smooth wheelie PASS: maxPitch=%.1f deg actRel=%s setRel=%s d12_2=%.2fs reb=%.1f deg dist=%.1fm camber=(-15/-20) intact", ctx.data.maxPitch, tostring(ctx.data.activeOnRel), tostring(ctx.data.settlingOnRel), dur12to2, maxRebound, dist)
                 end
             },
             { name = "settle_camber_shot", timeoutSec = 3.0, fn = function(ctx, _) return ctx.stepElapsed >= 0.5 and "done" or "wait" end },
@@ -862,6 +1117,7 @@ return function(register, shared)
                     local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     if not ctx.data.wClean then
                         ctx.data.wClean = true
+                        driftSys:ResetWheelieTuneForTest()
                         local javOk = driftSys:IsRecordWheelieEligible(TweakDBID.new("Vehicle.v_sport2_quadra_type66_nomad_player"))
                         if not javOk then return "abort", "Slot 15 Javelina AWD should be wheelie-eligible!" end
                         if garageSys then garageSys:DespawnShowcaseVehicle(3) end

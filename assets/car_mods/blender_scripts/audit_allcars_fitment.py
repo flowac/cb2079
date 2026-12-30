@@ -1916,9 +1916,33 @@ def format_pass_summary_lines(chassis_metrics, pose_source, elapsed, cache_hits,
     ]
 
 
+def audit_stock_wheel_catalog_and_defaults(manifest, catalog_reds_path=None):
+    """WS1 Tier 1 Gate: verify 0 tire_flat* in StockWheelCatalog and >= 4 stock wheels & tires per canonical chassis."""
+    fails = []
+    if catalog_reds_path is None:
+        catalog_reds_path = os.path.join(REPO_ROOT, "r6", "scripts", "Edgerunners2079", "Edgerunners2079StockWheelCatalog.reds")
+    if os.path.isfile(catalog_reds_path):
+        with open(catalog_reds_path, "r", encoding="utf-8") as fh:
+            cat_text = fh.read()
+        flat_hits = re.findall(r'n"([^"]*tire_flat[^"]*)"', cat_text, re.I)
+        if flat_hits:
+            fails.append(f"FLAT_TIRE_CATALOG_LEAK: {len(flat_hits)} tire_flat* entries in Edgerunners2079StockWheelCatalog.reds (e.g. {flat_hits[:3]})")
+    else:
+        fails.append(f"FLAT_TIRE_CATALOG_LEAK: Missing {catalog_reds_path}")
+
+    for stem, cdata in sorted((manifest.get("chassis") or {}).items()):
+        wheels_m = cdata.get("wheels") or {}
+        tires_m = cdata.get("tires") or {}
+        valid_w = sum(1 for k, v in wheels_m.items() if isinstance(v, dict) and str(v.get("mesh", "")).lower().endswith(".mesh"))
+        valid_t = sum(1 for k, v in tires_m.items() if isinstance(v, dict) and str(v.get("mesh", "")).lower().endswith(".mesh"))
+        if valid_w < 4 or valid_t < 4:
+            fails.append(f"STOCK_WHEEL_DEFAULT_MISSING: {stem} validStockWheels={valid_w} validStockTires={valid_t} (< 4)")
+    return fails
+
+
 def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_local, travel_table, wheel_glbs):
-    """Seed 5 violations (SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP, BRAKE_DELTA_SANITY, COMBO_TIRE_INSIDE_RIM) and assert all 5 fire non-zero."""
-    print("=== [SELF-TEST NEGATIVE] Seeding 5 gates: SPLITTER_GROUND + HOVER_MOUNT + RIM_STOCK_TIRE_CLIP (W1) + BRAKE_DELTA_SANITY (W4) + COMBO_TIRE_INSIDE_RIM (W2-Combo) ===")
+    """Seed 6 violations (SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP, BRAKE_DELTA_SANITY, COMBO_TIRE_INSIDE_RIM, FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING) and assert all 6 fire non-zero."""
+    print("=== [SELF-TEST NEGATIVE] Seeding 6 gates: SPLITTER_GROUND + HOVER_MOUNT + RIM_STOCK_TIRE_CLIP (W1) + BRAKE_DELTA_SANITY (W4) + COMBO_TIRE_INSIDE_RIM (W2-Combo) + FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING (WS1) ===")
     stem = "v_sport2_quadra_type66_nomad__basic_01"
     if stem not in manifest["chassis"]:
         stem = "v_standard2_archer_hella__basic_01"
@@ -1952,21 +1976,34 @@ def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_lo
     fails, metrics = audit_single_chassis(
         stem, cdata, cfg, manifest["glbDir"], donors_dir, aero_glbs, sp_min_z_local, travel_table, wheel_glbs=wheel_glbs
     )
+    # Seed 6 (WS1): Seeded tire_flat* catalog leak + missing default stock wheel
+    tmp_cat = os.path.join(tempfile.gettempdir(), f"cb2079_neg_cat_{os.getpid()}.reds")
+    try:
+        with open(tmp_cat, "w", encoding="utf-8") as fh:
+            fh.write('ArrayPush(out, n"tire_flat_01_fl_a");\n')
+        bad_manifest = {"chassis": {stem: {"wheels": {"fl": {"mesh": "ok.mesh"}}, "tires": {}}}}
+        fails.extend(audit_stock_wheel_catalog_and_defaults(bad_manifest, tmp_cat))
+    finally:
+        if os.path.isfile(tmp_cat):
+            os.remove(tmp_cat)
+
     has_ground = any(f.startswith("SPLITTER_GROUND:") for f in fails)
     has_hover = any(f.startswith("HOVER_MOUNT:") for f in fails)
     has_w1_rim = any(f.startswith("RIM_STOCK_TIRE_CLIP:") for f in fails)
     has_w4_brake = any(f.startswith("BRAKE_DELTA_SANITY:") for f in fails)
     has_combo_inside = any(f.startswith("COMBO_TIRE_INSIDE_RIM:") for f in fails)
+    has_ws1_flat = any(f.startswith("FLAT_TIRE_CATALOG_LEAK:") for f in fails)
+    has_ws1_missing = any(f.startswith("STOCK_WHEEL_DEFAULT_MISSING:") for f in fails)
     print(f"  Seeded violations ({len(fails)}):")
     for f in fails:
         print(f"    [FAIL] {f}")
-    if has_ground and has_hover and has_w1_rim and has_w4_brake and has_combo_inside:
-        print("[SELF_TEST_NEGATIVE_PASS] All 5 named gates SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP (W1), BRAKE_DELTA_SANITY (W4), and COMBO_TIRE_INSIDE_RIM (W2-Combo) fired as expected (exiting non-zero=2).")
+    if has_ground and has_hover and has_w1_rim and has_w4_brake and has_combo_inside and has_ws1_flat and has_ws1_missing:
+        print("[SELF_TEST_NEGATIVE_PASS] All 6 named gates SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP (W1), BRAKE_DELTA_SANITY (W4), COMBO_TIRE_INSIDE_RIM (W2-Combo), and FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING (WS1) fired as expected (exiting non-zero=2).")
         sys.exit(2)
     print(
-        f"[SELF_TEST_NEGATIVE_BROKEN] Expected all 5 gates: SPLITTER_GROUND={has_ground}, "
+        f"[SELF_TEST_NEGATIVE_BROKEN] Expected all 6 gates: SPLITTER_GROUND={has_ground}, "
         f"HOVER_MOUNT={has_hover}, RIM_STOCK_TIRE_CLIP={has_w1_rim}, BRAKE_DELTA_SANITY={has_w4_brake}, "
-        f"COMBO_TIRE_INSIDE_RIM={has_combo_inside}!"
+        f"COMBO_TIRE_INSIDE_RIM={has_combo_inside}, FLAT_TIRE_CATALOG_LEAK={has_ws1_flat}, STOCK_WHEEL_DEFAULT_MISSING={has_ws1_missing}!"
     )
     sys.exit(3)
 
@@ -2125,9 +2162,10 @@ def main():
         return
 
     # -----------------------------------------------------------------------
-    # GATE 1: Overlay-to-Aero Universal Geometric Hug Matrix
+    # GATE 1: Overlay-to-Aero Universal Geometric Hug Matrix & WS1 Stock Wheel Gate
     # -----------------------------------------------------------------------
-    print("=== [AUDIT 1/5] Overlay-to-Aero Geometric Hug Matrix ===")
+    print("=== [AUDIT 1/5] Overlay-to-Aero Geometric Hug Matrix & WS1 Stock-Wheel Catalog Gate ===")
+    failures.extend(audit_stock_wheel_catalog_and_defaults(manifest))
     aero_bvhs = {k: bvh_from_verts_tris(v[0], v[1]) for k, v in aero_glbs.items()}
     front_overlay_cases = [
         ("cb2079_splitter_1", "cb2079_weld_front", (0, 0, 0), 0.0, 15.0),

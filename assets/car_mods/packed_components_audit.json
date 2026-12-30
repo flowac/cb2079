@@ -618,9 +618,9 @@
       "spinnerParityPairsChecked": 24
     },
     "v_standard2_makigai_maimai_01_basic_01": {
-      "maxAppComps": 173,
+      "maxAppComps": 180,
       "patchComps": 49,
-      "totalComps": 222,
+      "totalComps": 229,
       "ghost6wSpinners": 0,
       "spinnerStyles": 0,
       "hasTier1b": false,
@@ -670,9 +670,9 @@
       "spinnerParityPairsChecked": 24
     },
     "v_standard2_thorton_galena_01__basic_01": {
-      "maxAppComps": 168,
+      "maxAppComps": 175,
       "patchComps": 49,
-      "totalComps": 217,
+      "totalComps": 224,
       "ghost6wSpinners": 0,
       "spinnerStyles": 0,
       "hasTier1b": false,

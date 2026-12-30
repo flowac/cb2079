@@ -693,8 +693,12 @@ private func BuildTabStanceSpinnerSection(
     garageSys: ref<Edgerunners2079GarageTuningSystem>,
     vcVeh: ref<VehicleComponent>,
     slot: Int32,
-    curSp: Int32,
-    curSpSpd: Int32,
+    axlesUnlinked: Bool,
+    editAxle: Int32,
+    fSp: Int32,
+    rSp: Int32,
+    fSpSpd: Int32,
+    rSpSpd: Int32,
     hasSpinnerHw: Bool,
     startY: Float,
     btnBg: HDRColor,
@@ -705,13 +709,19 @@ private func BuildTabStanceSpinnerSection(
     muted: HDRColor
 ) -> Float {
     let curY: Float = startY;
+    let isRearEdit: Bool = axlesUnlinked && editAxle == 1;
+    let curSp: Int32 = isRearEdit ? rSp : fSp;
+    let curSpSpd: Int32 = isRearEdit ? rSpSpd : fSpSpd;
     if hasSpinnerHw && IsDefined(vcVeh) {
-        this.Cb2079AddText(canvas, "SPINNER OVERLAY (FWD / REV ON ALL RIMS)", 20.0, curY, 12, yellow);
+        let spHdr: String = axlesUnlinked
+            ? ((isRearEdit ? "REAR SPINNER" : "FRONT SPINNER") + " (F:" + garageSys.GetSpinnerStyleDisplayName(fSp) + " | R:" + garageSys.GetSpinnerStyleDisplayName(rSp) + ")")
+            : "SPINNER OVERLAY (FWD / REV ON ALL RIMS)";
+        this.Cb2079AddText(canvas, spHdr, 20.0, curY, 12, axlesUnlinked ? (isRearEdit ? yellow : cyan) : yellow);
         let availStyles: array<Int32>;
         ArrayPush(availStyles, 0);
         let sCheck: Int32 = 1;
         while sCheck <= 6 {
-            if vcVeh.Cb2079HasSpinnerStyle(sCheck) {
+            if vcVeh.Cb2079HasSpinnerStyleForAxle(sCheck, isRearEdit) {
                 ArrayPush(availStyles, sCheck);
             }
             sCheck += 1;
@@ -732,10 +742,15 @@ private func BuildTabStanceSpinnerSection(
         let nRows: Int32 = (nAvail + 2) / 3;
         curY += 16.0 + Cast<Float>(nRows) * 30.0 + 4.0;
 
-        let spSpdTxt: String = curSpSpd > 0 ? ("+" + IntToString(curSpSpd) + "% FWD") : (curSpSpd < 0 ? (IntToString(curSpSpd) + "% REV") : "0% STOP");
+        let spSpdTxt: String = axlesUnlinked
+            ? ("F:" + IntToString(fSpSpd) + "% / R:" + IntToString(rSpSpd) + "%")
+            : (curSpSpd > 0 ? ("+" + IntToString(curSpSpd) + "% FWD") : (curSpSpd < 0 ? (IntToString(curSpSpd) + "% REV") : "0% STOP"));
+        let spSpdHdr: String = axlesUnlinked
+            ? (isRearEdit ? "REAR SPINNER SPEED (-300..+300%)" : "FRONT SPINNER SPEED (-300..+300%)")
+            : "SPINNER SPEED (-300% REV .. +300% FWD)";
         this.Cb2079AddSteppedSliderRow(
             canvas,
-            "SPINNER SPEED (-300% REV .. +300% FWD)",
+            spSpdHdr,
             spSpdTxt,
             20.0, curY, 640.0,
             curSpSpd, -300, 300, 50, 25,
@@ -887,11 +902,19 @@ private func Cb2079RenderEcuConsole() -> Void {
     let curWheelOff: Int32 = editAxle == 1 ? rWheelOff : fWheelOff;
     let curRideHeight: Int32 = editAxle == 1 ? rRideHeight : fRideHeight;
     let curStance: Int32 = isBeater ? stateSys.GetSlotStance(slot) : 0;
-    let curWs: Int32 = garageSys.GetTuneWheelSize(veh, slot);
-    let curSw: Int32 = garageSys.GetTuneTireSidewall(veh, slot);
-    let curRs: Int32 = garageSys.GetTuneRimStyle(veh, slot);
-    let curSp: Int32 = garageSys.GetTuneSpinnerStyle(veh, slot);
-    let curSpSpd: Int32 = garageSys.GetTuneSpinnerSpeedPct(veh, slot);
+    let fWs: Int32 = garageSys.GetTuneFrontWheelSize(veh, slot);
+    let rWs: Int32 = garageSys.GetTuneRearWheelSize(veh, slot);
+    let fSw: Int32 = garageSys.GetTuneFrontTireSidewall(veh, slot);
+    let rSw: Int32 = garageSys.GetTuneRearTireSidewall(veh, slot);
+    let fRs: Int32 = garageSys.GetTuneFrontRimStyle(veh, slot);
+    let rRs: Int32 = garageSys.GetTuneRearRimStyle(veh, slot);
+    let fSp: Int32 = garageSys.GetTuneFrontSpinnerStyle(veh, slot);
+    let rSp: Int32 = garageSys.GetTuneRearSpinnerStyle(veh, slot);
+    let fSpSpd: Int32 = garageSys.GetTuneFrontSpinnerSpeedPct(veh, slot);
+    let rSpSpd: Int32 = garageSys.GetTuneRearSpinnerSpeedPct(veh, slot);
+    let curWs: Int32 = (axlesUnlinked && editAxle == 1) ? rWs : fWs;
+    let curSw: Int32 = (axlesUnlinked && editAxle == 1) ? rSw : fSw;
+    let curRs: Int32 = (axlesUnlinked && editAxle == 1) ? rRs : fRs;
     let hasWheelHw: Bool = isBeater || (IsDefined(vcVeh) && vcVeh.Cb2079HasCustomWheelHardware());
     let hasWheelSizeHw: Bool = isBeater || (IsDefined(vcVeh) && vcVeh.Cb2079HasWheelSizeHardware());
     let hasSpinnerHw: Bool = IsDefined(vcVeh) && vcVeh.Cb2079HasSpinnerComponents();
@@ -995,12 +1018,16 @@ private func Cb2079RenderEcuConsole() -> Void {
         );
 
         let curY: Float = 318.0;
+        let axleHdrCol: HDRColor = axlesUnlinked ? (editAxle == 1 ? yellow : cyan) : yellow;
+        let wsHdr: String = axlesUnlinked
+            ? ((editAxle == 1 ? "REAR" : "FRONT") + " RIM SIZE (F:" + garageSys.GetWheelSizeDisplayName(fWs) + " | R:" + garageSys.GetWheelSizeDisplayName(rWs) + ")")
+            : (isBeater ? "QUICK STANCE & RIM SIZE (BEATER PHYSICS)" : "RIM SIZE (SMALL / STOCK / BIG - ALL CARS)");
         if isBeater {
-            this.Cb2079AddText(canvas, "QUICK STANCE & RIM SIZE (BEATER PHYSICS)", 20.0, curY, 12, yellow);
+            this.Cb2079AddText(canvas, wsHdr, 20.0, curY, 12, axleHdrCol);
             let stIdx: Int32 = 0;
             while stIdx <= 2 {
                 let stX: Float = 20.0 + Cast<Float>(stIdx) * 106.0;
-                let stSel: Bool = curStance == stIdx;
+                let stSel: Bool = !axlesUnlinked && curStance == stIdx;
                 this.Cb2079AddButton(canvas, garageSys.GetStanceDisplayName(stIdx), stX, curY + 15.0, 100.0, 26.0, stSel ? activeBg : btnBg, stSel ? yellow : white, 16, slot, stIdx);
                 if stSel { this.Cb2079AddOutline(canvas, stX, curY + 15.0, 100.0, 26.0, 2.0, yellow); }
                 stIdx += 1;
@@ -1018,7 +1045,7 @@ private func Cb2079RenderEcuConsole() -> Void {
             }
             curY = 368.0;
         } else if hasWheelSizeHw {
-            this.Cb2079AddText(canvas, "RIM SIZE (SMALL / STOCK / BIG - ALL CARS)", 20.0, curY, 12, yellow);
+            this.Cb2079AddText(canvas, wsHdr, 20.0, curY, 12, axleHdrCol);
             let wsOrd2: array<Int32>;
             ArrayPush(wsOrd2, 1); ArrayPush(wsOrd2, 0); ArrayPush(wsOrd2, 2);
             let wi2: Int32 = 0;
@@ -1034,9 +1061,12 @@ private func Cb2079RenderEcuConsole() -> Void {
         }
 
         if hasWheelHw {
-            this.Cb2079AddText(canvas, "TIRE SIDEWALL (ZERO BEAD GAP - 4W & 6W)", 20.0, curY, 12, yellow);
             let swNames: array<String>;
             ArrayPush(swNames, "NORMAL"); ArrayPush(swNames, "ULTRA THIN"); ArrayPush(swNames, "THICK"); ArrayPush(swNames, "KNOBBY");
+            let swHdr: String = axlesUnlinked
+                ? ((editAxle == 1 ? "REAR" : "FRONT") + " TIRE SIDEWALL (F:" + swNames[Clamp(fSw, 0, 3)] + " | R:" + swNames[Clamp(rSw, 0, 3)] + ")")
+                : "TIRE SIDEWALL (ZERO BEAD GAP - 4W & 6W)";
+            this.Cb2079AddText(canvas, swHdr, 20.0, curY, 12, axleHdrCol);
             let swi: Int32 = 0;
             while swi < 4 {
                 let swx: Float = 20.0 + Cast<Float>(swi) * 162.0;
@@ -1047,7 +1077,10 @@ private func Cb2079RenderEcuConsole() -> Void {
             }
             curY += 48.0;
 
-            this.Cb2079AddText(canvas, "WHEEL STYLE (3x3 - ALL CARS)", 20.0, curY, 12, yellow);
+            let rsHdr: String = axlesUnlinked
+                ? ((editAxle == 1 ? "REAR" : "FRONT") + " WHEEL STYLE (F:" + garageSys.GetRimStyleDisplayName(fRs) + " | R:" + garageSys.GetRimStyleDisplayName(rRs) + ")")
+                : "WHEEL STYLE (3x3 - ALL CARS)";
+            this.Cb2079AddText(canvas, rsHdr, 20.0, curY, 12, axleHdrCol);
             let rsIdx: Int32 = 0;
             while rsIdx <= 8 {
                 let rCol: Int32 = rsIdx % 3;
@@ -1064,7 +1097,7 @@ private func Cb2079RenderEcuConsole() -> Void {
 
         if hasWheelHw || hasSpinnerHw {
             curY = this.BuildTabStanceSpinnerSection(
-                canvas, garageSys, vcVeh, slot, curSp, curSpSpd, hasSpinnerHw, curY,
+                canvas, garageSys, vcVeh, slot, axlesUnlinked, editAxle, fSp, rSp, fSpSpd, rSpSpd, hasSpinnerHw, curY,
                 btnBg, activeBg, cyan, yellow, white, muted
             );
             if isBeater && hasWheelHw {
@@ -1595,7 +1628,8 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
     let veh: ref<VehicleObject> = this.m_data.m_cb2079Vehicle;
     let slot: Int32 = this.m_data.m_cb2079Slot;
     let isRegistered: Bool = slot >= 0 && slot <= 63;
-    let editAxle: Int32 = (IsDefined(garageSys) && garageSys.GetTuneAxlesUnlinked(veh, slot)) ? Clamp(this.m_cb2079EditAxle, 0, 1) : 0;
+    let axlesUnlinked: Bool = IsDefined(garageSys) && garageSys.GetTuneAxlesUnlinked(veh, slot);
+    let editAxle: Int32 = axlesUnlinked ? Clamp(this.m_cb2079EditAxle, 0, 1) : 0;
 
     switch actionType {
         case 1:
@@ -1709,7 +1743,10 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
         case 13:
             if slot >= 1 && slot <= 4 && IsDefined(stateSys) && IsDefined(garageSys) {
                 let nextS: Int32 = (stateSys.GetSlotStance(slot) + 1) % 3;
-                if garageSys.SetSlotStancePreset(slot, nextS) {
+                let okS13: Bool = axlesUnlinked
+                    ? garageSys.SetSlotAxleStancePreset(veh, slot, editAxle, nextS)
+                    : garageSys.SetSlotStancePreset(slot, nextS);
+                if okS13 {
                     this.m_cb2079EcuToast = "RIDE HEIGHT STANCE: " + garageSys.GetStanceDisplayName(nextS) + " (AUTO-CAMBER PAIRED)";
                 } else {
                     this.m_cb2079EcuToast = "STANCE CHANGE BLOCKED (SLOT LOST OR IMPOUNDED)";
@@ -1730,7 +1767,10 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
         case 16:
             if slot >= 1 && slot <= 4 && IsDefined(garageSys) {
                 let sVal: Int32 = Clamp(paramB, 0, 2);
-                if garageSys.SetSlotStancePreset(slot, sVal) {
+                let okS16: Bool = axlesUnlinked
+                    ? garageSys.SetSlotAxleStancePreset(veh, slot, editAxle, sVal)
+                    : garageSys.SetSlotStancePreset(slot, sVal);
+                if okS16 {
                     this.m_cb2079EcuToast = "STANCE: " + garageSys.GetStanceDisplayName(sVal);
                 } else {
                     this.m_cb2079EcuToast = "STANCE CHANGE BLOCKED";
@@ -1791,7 +1831,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
         case 25:
             if IsDefined(garageSys) {
                 let wsVal: Int32 = Clamp(paramB, 0, 2);
-                if garageSys.SetTuneWheelSize(veh, slot, wsVal) {
+                if garageSys.SetTuneAxleWheelSize(veh, slot, editAxle, wsVal) {
                     this.m_cb2079EcuToast = "WHEEL SIZE: " + garageSys.GetWheelSizeDisplayName(wsVal);
                 }
             }
@@ -1820,7 +1860,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
         case 29:
             if IsDefined(garageSys) {
                 let swVal: Int32 = Clamp(paramB, 0, 3);
-                if garageSys.SetTuneTireSidewall(veh, slot, swVal) {
+                if garageSys.SetTuneAxleTireSidewall(veh, slot, editAxle, swVal) {
                     this.m_cb2079EcuToast = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(swVal);
                 }
             }
@@ -1828,7 +1868,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
         case 30:
             if IsDefined(garageSys) {
                 let rsVal: Int32 = Clamp(paramB, 0, 8);
-                if garageSys.SetTuneRimStyle(veh, slot, rsVal) {
+                if garageSys.SetTuneAxleRimStyle(veh, slot, editAxle, rsVal) {
                     this.m_cb2079EcuToast = "WHEEL STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
                 }
             }
@@ -1917,22 +1957,23 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
         case 41:
             if IsDefined(garageSys) {
                 let spVal: Int32 = Clamp(paramB, 0, 6);
-                if garageSys.SetTuneSpinnerStyle(veh, slot, spVal) {
+                if garageSys.SetTuneAxleSpinnerStyle(veh, slot, editAxle, spVal) {
                     this.m_cb2079EcuToast = "SPINNER OVERLAY: " + garageSys.GetSpinnerStyleDisplayName(spVal);
                 }
             }
             break;
         case 42:
             if IsDefined(garageSys) {
-                let nextSpd: Int32 = Clamp(garageSys.GetTuneSpinnerSpeedPct(veh, slot) + paramB, -300, 300);
-                garageSys.SetTuneSpinnerSpeedPct(veh, slot, nextSpd);
+                let curSpd: Int32 = editAxle == 1 ? garageSys.GetTuneRearSpinnerSpeedPct(veh, slot) : garageSys.GetTuneFrontSpinnerSpeedPct(veh, slot);
+                let nextSpd: Int32 = Clamp(curSpd + paramB, -300, 300);
+                garageSys.SetTuneAxleSpinnerSpeedPct(veh, slot, editAxle, nextSpd);
                 this.m_cb2079EcuToast = "SPINNER SPEED: " + (nextSpd > 0 ? ("+" + IntToString(nextSpd) + "% FWD") : (nextSpd < 0 ? (IntToString(nextSpd) + "% REV") : "0% STOP"));
             }
             break;
         case 43:
             if IsDefined(garageSys) {
                 let dirSpd: Int32 = Clamp(paramB, -300, 300);
-                garageSys.SetTuneSpinnerSpeedPct(veh, slot, dirSpd);
+                garageSys.SetTuneAxleSpinnerSpeedPct(veh, slot, editAxle, dirSpd);
                 this.m_cb2079EcuToast = "SPINNER SPEED: " + (dirSpd > 0 ? ("+" + IntToString(dirSpd) + "% FWD") : (dirSpd < 0 ? (IntToString(dirSpd) + "% REV") : "0% STOP"));
             }
             break;
@@ -1940,7 +1981,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             if IsDefined(garageSys) {
                 let wantUnlink: Bool = paramB != 0;
                 garageSys.SetTuneAxlesUnlinked(veh, slot, wantUnlink);
-                this.m_cb2079EcuToast = wantUnlink ? "AXLES UNLINKED: INDEPENDENT FRONT & REAR STANCE" : "AXLES LINKED: SYNCED FRONT & REAR";
+                this.m_cb2079EcuToast = wantUnlink ? "AXLES UNLINKED: FULL FRONT & REAR STANCE + WHEELS" : "AXLES LINKED: SYNCED FRONT & REAR";
             }
             break;
         case 45:

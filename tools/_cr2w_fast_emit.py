@@ -259,8 +259,8 @@ def make_ent_light_pair(
 BEATER_CUSTOM_APP_MAX = {
     "v_standard2_archer_hella__basic_01": 180,
     "v_standard2_mizutani_hozuki__basic_01": 180,
-    "v_standard2_makigai_maimai_01_basic_01": 173,
-    "v_standard2_thorton_galena_01__basic_01": 168,
+    "v_standard2_makigai_maimai_01_basic_01": 180,
+    "v_standard2_thorton_galena_01__basic_01": 175,
 }
 
 HERO_CORD_MAP_BASE = {
@@ -1297,6 +1297,26 @@ def build_beater_app_json(
         if is_sh:
             promoted_bases.add(scn[:-7].lower())
 
+    # Track stripped chunks so any kept child bound to a stripped shadow/clutter component
+    # (e.g. Hella door_br_player_stripe_01 -> door_br_shadow -> door_br_a) re-parents cleanly with zero dangling bindName.
+    stripped_parent_map = {}
+    for c, ch in zip(orig_comps, orig_chunks):
+        ctype = str(c.get("$type", ""))
+        cname = str((c.get("name") or {}).get("$value", ""))
+        will_strip = (
+            ctype == "entAppearanceProxyMeshComponent"
+            or cname == "AppearanceProxyMesh"
+            or (strip_non_body_shadows and cname.endswith("_shadow") and cname != "body_shadow")
+            or cname in strip_set
+            or cname in disable_set
+        )
+        if will_strip and cname:
+            pt = ch.get("parentTransform")
+            if isinstance(pt, dict) and isinstance(pt.get("Data"), dict):
+                p_bn = str((pt["Data"].get("bindName") or {}).get("$value", ""))
+                p_sn = str((pt["Data"].get("slotName") or {}).get("$value", ""))
+                stripped_parent_map[cname] = (p_bn, p_sn)
+
     for c, ch in zip(orig_comps, orig_chunks):
         ctype = str(c.get("$type", ""))
         cname = str((c.get("name") or {}).get("$value", ""))
@@ -1308,6 +1328,20 @@ def build_beater_app_json(
             continue
         if cname in disable_set:
             continue
+        # Re-parent kept component if its parentTransform.Data.bindName was stripped
+        pt = ch.get("parentTransform")
+        if isinstance(pt, dict) and isinstance(pt.get("Data"), dict):
+            cur_bn = str((pt["Data"].get("bindName") or {}).get("$value", ""))
+            hops = 0
+            while cur_bn in stripped_parent_map and hops < 8:
+                next_bn, next_sn = stripped_parent_map[cur_bn]
+                if not next_bn:
+                    break
+                pt["Data"]["bindName"]["$value"] = next_bn
+                if next_sn and next_sn != "None":
+                    pt["Data"]["slotName"]["$value"] = next_sn
+                cur_bn = next_bn
+                hops += 1
         if cname.lower() in promoted_bases:
             for o in (c, ch):
                 o["castShadows"] = "Always"
@@ -2226,6 +2260,30 @@ def cmd_carmods_verify(args):
                     )
                 if len(comps) > 181:
                     raise RuntimeError(f"Combined beater budget guard fail on {base_name}: {len(comps)} > 181 (leaves < 49 for AllCars _patch.ent under <= 230!)")
+                # WS1 CR2W Hygiene: assert zero dangling *_shadow parentTransform.Data.bindName AND >= 4 enabled non-empty stock wheels & tires
+                app_comp_names = {str((chk.get("name") or {}).get("$value", "")) for chk in chunks}
+                enabled_stock_wheels = 0
+                enabled_stock_tires = 0
+                for chk in chunks:
+                    cn = str((chk.get("name") or {}).get("$value", ""))
+                    cn_low = cn.lower()
+                    pt = chk.get("parentTransform")
+                    if isinstance(pt, dict) and isinstance(pt.get("Data"), dict):
+                        p_bn = str((pt["Data"].get("bindName") or {}).get("$value", ""))
+                        if p_bn and p_bn.endswith("_shadow") and p_bn not in app_comp_names:
+                            raise RuntimeError(f"DANGLING_PARENT_TRANSFORM in {base_name}: '{cn}' binds to stripped '{p_bn}'")
+                    if not cn_low.startswith("cb2079_") and "tire_flat" not in cn_low and "shadow" not in cn_low:
+                        m_dep = str(((chk.get("mesh") or {}).get("DepotPath") or {}).get("$value", ""))
+                        is_en = int(chk.get("isEnabled", 1)) if "isEnabled" in chk else 1
+                        if is_en != 0 and m_dep.lower().endswith(".mesh"):
+                            if re.search(r"wheel_(fl|fr|bl|br|0[1-9])", cn_low):
+                                enabled_stock_wheels += 1
+                            elif re.search(r"tire_(0[1-9]|fl|fr|bl|br)", cn_low):
+                                enabled_stock_tires += 1
+                if enabled_stock_wheels < 4 or enabled_stock_tires < 4:
+                    raise RuntimeError(
+                        f"STOCK_WHEEL_DEFAULT_MISSING in {base_name}: enabledStockWheels={enabled_stock_wheels} enabledStockTires={enabled_stock_tires} (expected >= 4 each)"
+                    )
                 for bkey in ("maimai", "galena", "hella", "hozuki"):
                     if base_name.startswith(f"cb2079_{bkey}_"):
                         bstem = beater_key_to_stem[bkey]

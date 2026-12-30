@@ -42,9 +42,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_cachedTuneAero: Int32;
     private let m_cachedBodykit: Int32;
     private let m_cachedSpinnerStyle: Int32;
+    private let m_cachedAnySpinner: Bool;
     private let m_cachedDriftMode: Bool;
     private let m_cachedChaseCamOn: Bool;
     private let m_cachedIsKnobby: Bool;
+    private let m_cachedFrontKnobby: Bool;
+    private let m_cachedRearKnobby: Bool;
     private let m_knobbyAsphaltActive: Bool;
     private let m_knobbyAsphaltImpulseCount: Int32;
     private let m_ecuHintAccum: Float;
@@ -112,23 +115,31 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_nosPurgeCount: Int32;
     private let m_nosWheelieActive: Bool;
     private let m_nosWheelieSettling: Bool;
+    private let m_nosWheelieSettleTouchedDown: Bool;
+    private let m_nosWheelieSavedAirControl: Bool;
+    private let m_nosWheelieAirControlDisabled: Bool;
     private let m_nosWheelieSettleElapsed: Float;
     private let m_nosWheelieLatchedThisBurn: Bool;
     private let m_nosWheelieVehicle: wref<VehicleObject>;
     private let m_nosWheelieImpulseCount: Int32;
     private let m_nosWheeliePitchDeg: Float;
+    private let m_nosWheeliePitch0: Float;
+    private let m_nosWheelieRelPitchDeg: Float;
     private let m_prevWheeliePitchDeg: Float;
     private let m_nosWheeliePitchRate: Float;
     private let m_nosWheelieCmdPitchDeg: Float;
     private let m_nosWheelieCmdPitchRate: Float;
     private let m_nosWheelieTrimDv: Float;
+    private let m_nosWheelieLastHoldAcc: Float;
+    private let m_nosWheelieSettleBaseAcc: Float;
+    private let m_nosWheelieLastAppliedAcc: Float;
     private let m_nosWheelieAirTicks: Int32;
     private let m_nosWheelieLastStanceFrontZ: Float;
     private let m_nosWheelieLastStanceRearZ: Float;
     private let m_nosWheelieTestMode: Bool;
     private let m_testThrottleOverride: Bool;
     private let m_wheelieSpeed: Float;
-    // Calibrated wheelie controller gains (overridable in warm GITL sweep via SetWheelieTuneForTest)
+    // Calibrated wheelie controller gains (overridable in warm GITL sweep via SetWheelieTuneForTest / SetWheelieSettleTuneForTest)
     private let m_whKp: Float;
     private let m_whKd: Float;
     private let m_whKi: Float;
@@ -136,6 +147,19 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_whRiseRate: Float;
     private let m_whSettleRate: Float;
     private let m_whMaxUpDv: Float;
+    private let m_whTailMul: Float;
+    private let m_whSettleKp: Float;
+    private let m_whSettleKd: Float;
+    private let m_whSettleBaseMul: Float;
+    private let m_whSettleFloorMul: Float;
+    private let m_whSettleTrackRate: Float;
+    private let m_whLeadMul: Float;
+    private let m_whImpRadius: Float;
+    private let m_whConstAccForTest: Float;
+    private let m_whKz: Float;
+    private let m_whDisableAirControl: Bool;
+    private let m_whPlantIdTheta: Float;
+    private let m_whPlantIdHeave: Float;
 
     public static func GetEcuProximityRadius() -> Float {
         return 3.0;
@@ -222,27 +246,102 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     private func ResetWheelieTuneDefaults() -> Void {
-        // Continuous over-damped Newton-Euler wheelie controller (frame-rate independent m/s^2, 0.008s active tick):
-        // High maxUp breaks cleanly free of CP2077 front suspension raycasts (0..12 deg), viscous upward brake arrests
-        // rise smoothly into the 17.8 deg plateau, anti-drop hover floor (0.55*aHover) prevents mid-hold dip/bounce,
-        // and settleHoverScale=0.78 lowers gently on release (reb <= 1.8 deg).
-        this.m_whKp = 6.4;
-        this.m_whKd = 1.45;
-        this.m_whKi = 0.22;
-        this.m_whKFF = 11.4;
-        this.m_whRiseRate = 34.0;
+        // WS3 sustained smooth <= 20 deg wheelie controller + zero-bounce cushioned touchdown (Case B):
+        // Road-relative pitch (rel = world - pitch0), proven Pass 21/22 active-hold gains (kp=3.6, kd=1.85,
+        // ki=1.60, kFF=16.5, maxUp=38.0, tailMul=-0.65, 0.94*aHover anti-drop floor), and low-authority decaying
+        // settle cushion that cuts off <= 2.0 deg (Patch 2.51 PhysX ignores large unweighted vertical impulses
+        // during zero-thrust coast; high settle bursts only re-bounce on wheel contact — see VEHICLE_251_QUIRKS.md).
+        this.m_whKp = 3.6;
+        this.m_whKd = 1.85;
+        this.m_whKi = 1.60;
+        this.m_whKFF = 16.5;
+        this.m_whRiseRate = 30.0;
         this.m_whSettleRate = 12.0;
-        this.m_whMaxUpDv = 34.0;
+        this.m_whMaxUpDv = 38.0;
+        this.m_whTailMul = -0.65;
+        this.m_whSettleKp = 2.2;
+        this.m_whSettleKd = 2.20;
+        this.m_whSettleBaseMul = 0.60;
+        this.m_whSettleFloorMul = 0.0;
+        this.m_whSettleTrackRate = 0.0;
+        this.m_whLeadMul = 0.0;
+        this.m_whImpRadius = 0.50;
+        this.m_whConstAccForTest = -1.0;
+        this.m_whKz = 0.0;
+        this.m_whDisableAirControl = false;
+        this.m_whPlantIdTheta = -999.0;
+        this.m_whPlantIdHeave = 0.0;
     }
 
     public func SetWheelieTuneForTest(kp: Float, kd: Float, ki: Float, kFF: Float, riseRate: Float, settleRate: Float, maxUpDv: Float) -> Void {
-        this.m_whKp = ClampF(kp, 1.5, 12.0);
-        this.m_whKd = ClampF(kd, 0.4, 2.5);
-        this.m_whKi = ClampF(ki, 0.0, 0.80);
-        this.m_whKFF = ClampF(kFF, 1.0, 18.0);
-        this.m_whRiseRate = ClampF(riseRate, 8.0, 60.0);
-        this.m_whSettleRate = ClampF(settleRate, 6.0, 30.0);
-        this.m_whMaxUpDv = ClampF(maxUpDv, 6.0, 45.0);
+        this.m_whKp = ClampF(kp, 0.5, 12.0);
+        this.m_whKd = ClampF(kd, 0.2, 4.0);
+        this.m_whKi = ClampF(ki, 0.0, 2.50);
+        this.m_whKFF = ClampF(kFF, 1.0, 24.0);
+        this.m_whRiseRate = ClampF(riseRate, 6.0, 60.0);
+        this.m_whSettleRate = ClampF(settleRate, 1.5, 30.0);
+        this.m_whMaxUpDv = ClampF(maxUpDv, 3.0, 48.0);
+    }
+
+    public func SetWheelieSettleTuneForTest(
+        settleKp: Float,
+        settleKd: Float,
+        settleBaseMul: Float,
+        settleRate: Float,
+        settleFloorMul: Float,
+        settleTrackRate: Float
+    ) -> Void {
+        this.m_whSettleKp = ClampF(settleKp, 0.5, 9.0);
+        this.m_whSettleKd = ClampF(settleKd, 0.3, 4.0);
+        this.m_whSettleBaseMul = ClampF(settleBaseMul, 0.50, 2.50);
+        this.m_whSettleRate = ClampF(settleRate, 1.5, 20.0);
+        this.m_whSettleFloorMul = ClampF(settleFloorMul, 0.0, 0.95);
+        this.m_whSettleTrackRate = ClampF(settleTrackRate, 0.0, 16.0);
+    }
+
+    public func SetWheelieTailMulForTest(tailMul: Float) -> Void {
+        this.m_whTailMul = ClampF(tailMul, -1.0, 0.0);
+    }
+
+    public func SetWheelieImpulseGeomForTest(leadMul: Float, radius: Float, constAccOverride: Float) -> Void {
+        this.m_whLeadMul = ClampF(leadMul, 0.0, 3.0);
+        this.m_whImpRadius = ClampF(radius, 0.25, 4.0);
+        this.m_whConstAccForTest = constAccOverride;
+    }
+
+    public func SetWheelieHeaveGainForTest(kz: Float) -> Void {
+        this.m_whKz = ClampF(kz, 0.0, 12.0);
+    }
+
+    public func SetWheelieAirControlForTest(disableAirControl: Bool) -> Void {
+        this.m_whDisableAirControl = disableAirControl;
+    }
+
+    public func SetWheeliePlantIdForTest(aTheta: Float, aHeave: Float) -> Void {
+        this.m_whPlantIdTheta = aTheta;
+        this.m_whPlantIdHeave = ClampF(aHeave, -10.0, 10.0);
+    }
+
+    private func ApplyWheelieAirControlOverride(veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() || !this.m_whDisableAirControl {
+            return;
+        }
+        if !this.m_nosWheelieAirControlDisabled {
+            this.m_nosWheelieSavedAirControl = veh.IsAirControlEnabled();
+            this.m_nosWheelieAirControlDisabled = true;
+        }
+        if veh.IsAirControlEnabled() {
+            veh.EnableAirControl(false);
+        }
+    }
+
+    private func RestoreWheelieAirControl(veh: ref<VehicleObject>) -> Void {
+        if this.m_nosWheelieAirControlDisabled {
+            if IsDefined(veh) && veh.IsAttached() {
+                veh.EnableAirControl(this.m_nosWheelieSavedAirControl);
+            }
+            this.m_nosWheelieAirControlDisabled = false;
+        }
     }
 
     public func ResetWheelieTuneForTest() -> Void {
@@ -317,15 +416,23 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosPurgeCount = 0;
         this.m_nosWheelieActive = false;
         this.m_nosWheelieSettling = false;
+        this.m_nosWheelieSettleTouchedDown = false;
+        this.m_nosWheelieAirControlDisabled = false;
+        this.m_nosWheelieSavedAirControl = true;
         this.m_nosWheelieSettleElapsed = 0.0;
         this.m_nosWheelieLatchedThisBurn = false;
         this.m_nosWheelieVehicle = null;
         this.m_nosWheeliePitchDeg = 0.0;
+        this.m_nosWheeliePitch0 = 0.0;
+        this.m_nosWheelieRelPitchDeg = 0.0;
         this.m_prevWheeliePitchDeg = 0.0;
         this.m_nosWheeliePitchRate = 0.0;
         this.m_nosWheelieCmdPitchDeg = 0.0;
         this.m_nosWheelieCmdPitchRate = 0.0;
         this.m_nosWheelieTrimDv = 0.0;
+        this.m_nosWheelieLastHoldAcc = 0.0;
+        this.m_nosWheelieSettleBaseAcc = 0.0;
+        this.m_nosWheelieLastAppliedAcc = 0.0;
         this.m_nosWheelieAirTicks = 0;
         this.m_nosWheelieLastStanceFrontZ = 0.0;
         this.m_nosWheelieLastStanceRearZ = 0.0;
@@ -373,15 +480,23 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_prevVFwd = 0.0;
         this.m_nosWheelieActive = false;
         this.m_nosWheelieSettling = false;
+        this.m_nosWheelieSettleTouchedDown = false;
+        this.m_nosWheelieAirControlDisabled = false;
+        this.m_nosWheelieSavedAirControl = true;
         this.m_nosWheelieSettleElapsed = 0.0;
         this.m_nosWheelieLatchedThisBurn = false;
         this.m_nosWheelieVehicle = null;
         this.m_nosWheeliePitchDeg = 0.0;
+        this.m_nosWheeliePitch0 = 0.0;
+        this.m_nosWheelieRelPitchDeg = 0.0;
         this.m_prevWheeliePitchDeg = 0.0;
         this.m_nosWheeliePitchRate = 0.0;
         this.m_nosWheelieCmdPitchDeg = 0.0;
         this.m_nosWheelieCmdPitchRate = 0.0;
         this.m_nosWheelieTrimDv = 0.0;
+        this.m_nosWheelieLastHoldAcc = 0.0;
+        this.m_nosWheelieSettleBaseAcc = 0.0;
+        this.m_nosWheelieLastAppliedAcc = 0.0;
         this.m_nosWheelieAirTicks = 0;
         this.m_nosWheelieLastStanceFrontZ = 0.0;
         this.m_nosWheelieLastStanceRearZ = 0.0;
@@ -480,21 +595,29 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if speed >= 1.5 && speed < 17.88 && !veh.IsFlippedOver() && this.IsNosWheelieEligible(veh) {
             let fwd: Vector4 = veh.GetWorldForward();
             let curPitch: Float = Rad2Deg(AsinF(ClampF(fwd.Z, -1.0, 1.0)));
+            let p0: Float = ClampF(curPitch, -8.0, 8.0);
             this.m_nosWheelieActive = true;
             this.m_nosWheelieSettling = false;
+            this.m_nosWheelieSettleTouchedDown = false;
             this.m_nosWheelieSettleElapsed = 0.0;
             this.m_nosWheelieLatchedThisBurn = true;
             this.m_nosWheelieVehicle = veh;
             this.m_nosWheeliePitchDeg = curPitch;
-            this.m_prevWheeliePitchDeg = curPitch;
+            this.m_nosWheeliePitch0 = p0;
+            this.m_nosWheelieRelPitchDeg = 0.0;
+            this.m_prevWheeliePitchDeg = 0.0;
             this.m_nosWheeliePitchRate = 0.0;
-            this.m_nosWheelieCmdPitchDeg = MaxF(curPitch, 0.0);
+            this.m_nosWheelieCmdPitchDeg = 0.0;
             this.m_nosWheelieCmdPitchRate = 0.0;
             this.m_nosWheelieTrimDv = 0.0;
+            this.m_nosWheelieLastHoldAcc = 0.0;
+            this.m_nosWheelieSettleBaseAcc = 0.0;
+            this.m_nosWheelieLastAppliedAcc = 0.0;
             this.m_nosWheelieAirTicks = 0;
             this.m_nosWheelieLastStanceFrontZ = 0.0;
             this.m_nosWheelieLastStanceRearZ = 0.0;
             this.m_wheelieSpeed = speed;
+            this.ApplyWheelieAirControlOverride(veh);
         } else {
             this.BeginNosWheelieSettle();
         }
@@ -697,7 +820,14 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func IsNosWheelieSettling() -> Bool { return this.m_nosWheelieSettling; }
     public func GetNosWheelieImpulseCount() -> Int32 { return this.m_nosWheelieImpulseCount; }
     public func GetNosWheelieActualPitchDeg() -> Float { return this.m_nosWheeliePitchDeg; }
+    public func GetNosWheelieRelPitchDeg() -> Float { return this.m_nosWheelieRelPitchDeg; }
+    public func GetNosWheeliePitch0Deg() -> Float { return this.m_nosWheeliePitch0; }
     public func GetNosWheelieCmdPitchDeg() -> Float { return this.m_nosWheelieCmdPitchDeg; }
+    public func GetNosWheeliePitchRate() -> Float { return this.m_nosWheeliePitchRate; }
+    public func GetNosWheelieLastHoldAcc() -> Float { return this.m_nosWheelieLastHoldAcc; }
+    public func GetNosWheelieSettleBaseAcc() -> Float { return this.m_nosWheelieSettleBaseAcc; }
+    public func GetNosWheelieLastAppliedAcc() -> Float { return this.m_nosWheelieLastAppliedAcc; }
+    public func GetNosWheelieAirTicks() -> Int32 { return this.m_nosWheelieAirTicks; }
     public func SetNitrousChargeForTest(val: Float) -> Void { this.m_nitrousCharge = ClampF(val, 0.0, 200.0); }
     public func AddRaceSessionDriftScoreForTest(delta: Int32) -> Void { this.m_raceSessionDriftScore += Cast<Float>(delta); }
 
@@ -738,13 +868,26 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if IsDefined(wVeh) && wVeh.IsAttached() && !wVeh.IsFlippedOver() {
             let fwdS: Vector4 = wVeh.GetWorldForward();
             let curP: Float = Rad2Deg(AsinF(ClampF(fwdS.Z, -1.0, 1.0)));
+            let relP: Float = curP - this.m_nosWheeliePitch0;
             this.m_nosWheeliePitchDeg = curP;
-            this.m_prevWheeliePitchDeg = curP;
-            if curP > 1.5 {
+            this.m_nosWheelieRelPitchDeg = relP;
+            this.m_prevWheeliePitchDeg = relP;
+            if relP > 0.8 {
                 this.m_nosWheelieSettling = true;
+                this.m_nosWheelieSettleTouchedDown = false;
                 this.m_nosWheelieSettleElapsed = 0.0;
-                this.m_nosWheelieCmdPitchDeg = ClampF(MinF(this.m_nosWheelieCmdPitchDeg, curP), 0.0, 20.0);
-                this.m_nosWheelieCmdPitchRate = 0.0;
+                this.m_nosWheelieAirTicks = 0;
+                this.m_nosWheelieCmdPitchDeg = ClampF(relP, 0.0, 14.5);
+                this.m_nosWheelieCmdPitchRate = -this.m_whSettleRate;
+                // Bumpless transfer: latch smoothed hold acceleration OR learned (baseEq + trim) scaled by settleBaseMul
+                let metricS: Cb2079ChassisMetric = Edgerunners2079ChassisMetrics.GetForVehicle(wVeh);
+                let wbScaleS: Float = ClampF(ClampF(metricS.wheelbaseM, 1.40, 4.80) / 2.40, 0.78, 1.30);
+                let baseEqS: Float = this.m_whKFF * wbScaleS;
+                let learnedEqS: Float = baseEqS + this.m_nosWheelieTrimDv;
+                let maxEqS: Float = this.m_whMaxUpDv * wbScaleS * 1.15;
+                let refEqS: Float = MaxF(MaxF(this.m_nosWheelieLastHoldAcc, learnedEqS), baseEqS);
+                let holdAccS: Float = refEqS * this.m_whSettleBaseMul;
+                this.m_nosWheelieSettleBaseAcc = ClampF(holdAccS, baseEqS * this.m_whSettleBaseMul * 0.85, maxEqS);
                 return;
             }
         }
@@ -753,16 +896,23 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
     public func StopNosWheelie() -> Void {
         let wVeh: ref<VehicleObject> = this.m_nosWheelieVehicle;
+        this.RestoreWheelieAirControl(wVeh);
         this.m_nosWheelieActive = false;
         this.m_nosWheelieSettling = false;
+        this.m_nosWheelieSettleTouchedDown = false;
         this.m_nosWheelieSettleElapsed = 0.0;
         this.m_nosWheelieVehicle = null;
         this.m_nosWheeliePitchDeg = 0.0;
+        this.m_nosWheeliePitch0 = 0.0;
+        this.m_nosWheelieRelPitchDeg = 0.0;
         this.m_prevWheeliePitchDeg = 0.0;
         this.m_nosWheeliePitchRate = 0.0;
         this.m_nosWheelieCmdPitchDeg = 0.0;
         this.m_nosWheelieCmdPitchRate = 0.0;
         this.m_nosWheelieTrimDv = 0.0;
+        this.m_nosWheelieLastHoldAcc = 0.0;
+        this.m_nosWheelieSettleBaseAcc = 0.0;
+        this.m_nosWheelieLastAppliedAcc = 0.0;
         this.m_nosWheelieAirTicks = 0;
         this.m_nosWheelieLastStanceFrontZ = 0.0;
         this.m_nosWheelieLastStanceRearZ = 0.0;
@@ -786,51 +936,59 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         }
         let fwd: Vector4 = veh.GetWorldForward();
         let curPitch: Float = Rad2Deg(AsinF(ClampF(fwd.Z, -1.0, 1.0)));
+        let p0T: Float = ClampF(curPitch, -8.0, 8.0);
         this.m_nitrousCharge = MaxF(this.m_nitrousCharge, 80.0);
-        this.m_nitrousActiveTimer = 2.6;
+        this.m_nitrousActiveTimer = 3.2;
         this.m_nosWheelieActive = true;
         this.m_nosWheelieSettling = false;
+        this.m_nosWheelieSettleTouchedDown = false;
         this.m_nosWheelieSettleElapsed = 0.0;
         this.m_nosWheelieTestMode = true;
         this.m_nosWheeliePitchDeg = curPitch;
-        this.m_prevWheeliePitchDeg = curPitch;
+        this.m_nosWheeliePitch0 = p0T;
+        this.m_nosWheelieRelPitchDeg = 0.0;
+        this.m_prevWheeliePitchDeg = 0.0;
         this.m_nosWheeliePitchRate = 0.0;
-        this.m_nosWheelieCmdPitchDeg = MaxF(curPitch, 0.0);
+        this.m_nosWheelieCmdPitchDeg = 0.0;
         this.m_nosWheelieCmdPitchRate = 0.0;
         this.m_nosWheelieTrimDv = 0.0;
+        this.m_nosWheelieLastHoldAcc = 0.0;
+        this.m_nosWheelieSettleBaseAcc = 0.0;
+        this.m_nosWheelieLastAppliedAcc = 0.0;
         this.m_nosWheelieAirTicks = 0;
         this.m_nosWheelieLastStanceFrontZ = 0.0;
         this.m_nosWheelieLastStanceRearZ = 0.0;
         this.m_wheelieSpeed = Vector4.Length2D(veh.GetLinearVelocity());
         this.m_nosWheelieVehicle = veh;
+        this.ApplyWheelieAirControlOverride(veh);
         this.EnsureTickLoopStarted();
         return true;
     }
 
-    // Smooth C^1 speed-dependent wheelie target curve: 17.8 deg (0..24 m/s = 0..54 mph) -> smoothstep -> 0.0 deg (44 m/s = 98 mph)
+    // Smooth C^1 speed-dependent wheelie target curve: 16.2 deg road-relative (0..34 m/s = 0..76 mph, strictly below rear-bumper strike) -> smoothstep -> 0.0 deg (56 m/s)
     private func ComputeWheelieTargetDeg(speedMs: Float) -> Float {
-        if speedMs <= 24.0 {
-            return 17.8;
+        if speedMs <= 34.0 {
+            return 16.2;
         }
-        if speedMs < 44.0 {
-            let t: Float = ClampF((speedMs - 24.0) / (44.0 - 24.0), 0.0, 1.0);
+        if speedMs < 56.0 {
+            let t: Float = ClampF((speedMs - 34.0) / (56.0 - 34.0), 0.0, 1.0);
             let s: Float = t * t * (3.0 - 2.0 * t);
-            return 17.8 * (1.0 - s);
+            return 16.2 * (1.0 - s);
         }
         return 0.0;
     }
 
-    // Over-damped wheelbase-invariant PI+D wheelie controller (<= 20 deg, pure zero-net-force couple, ZERO lowrider bounce):
-    // - Uses adaptive hover-trim integrator m_nosWheelieTrimDv + cos(pitch) gravity balance so every car mass/geometry
-    //   holds steady with torqueDv >= 0.0 (never slamming nose down into front springs -> zero bounce cycles!).
-    // - Scales vertical couple by wbM/2.40 to normalize moment of inertia I ~ m*L^2 across MaiMai/Hella/Javelina.
+    // P1-P4 decoupled pitch + heave vz damped wheelie controller (road-relative pitch, smooth saturation, safe settle latch)
     private func ApplyWheeliePitchStep(veh: ref<VehicleObject>, targetDeg: Float, dt: Float, isSettling: Bool) -> Void {
         if !IsDefined(veh) || !veh.IsAttached() {
             return;
         }
+        this.ApplyWheelieAirControlOverride(veh);
         let pos: Vector4 = veh.GetWorldPosition();
         let fwd: Vector4 = veh.GetWorldForward();
         let right: Vector4 = veh.GetWorldRight();
+        let velImp: Vector4 = veh.GetLinearVelocity();
+        let vz: Float = velImp.Z;
         // Cancel cleanly on severe roll so car never rolls onto its side
         if AbsF(right.Z) > 0.45 {
             this.StopNosWheelie();
@@ -840,13 +998,20 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let fx: Float = fLen > 0.001 ? (fwd.X / fLen) : 0.0;
         let fy: Float = fLen > 0.001 ? (fwd.Y / fLen) : 1.0;
 
-        let actualPitchDeg: Float = Rad2Deg(AsinF(ClampF(fwd.Z, -1.0, 1.0)));
-        let rawRate: Float = dt > 0.002 ? ((actualPitchDeg - this.m_prevWheeliePitchDeg) / dt) : 0.0;
-        this.m_nosWheeliePitchRate = LerpF(0.65, this.m_nosWheeliePitchRate, ClampF(rawRate, -180.0, 180.0));
-        this.m_prevWheeliePitchDeg = actualPitchDeg;
-        this.m_nosWheeliePitchDeg = actualPitchDeg;
+        let worldPitchDeg: Float = Rad2Deg(AsinF(ClampF(fwd.Z, -1.0, 1.0)));
+        let relPitchDeg: Float = worldPitchDeg - this.m_nosWheeliePitch0;
+        if relPitchDeg > 25.0 || relPitchDeg < -15.0 {
+            this.StopNosWheelie();
+            return;
+        }
+        let rawRate: Float = dt > 0.002 ? ((relPitchDeg - this.m_prevWheeliePitchDeg) / dt) : 0.0;
+        // Lightly-filtered derivative (alpha=0.75) minimizes phase lag across 30-60 FPS physics substeps
+        this.m_nosWheeliePitchRate = LerpF(0.75, this.m_nosWheeliePitchRate, ClampF(rawRate, -180.0, 180.0));
+        this.m_prevWheeliePitchDeg = relPitchDeg;
+        this.m_nosWheeliePitchDeg = worldPitchDeg;
+        this.m_nosWheelieRelPitchDeg = relPitchDeg;
 
-        let curSpd: Float = Vector4.Length2D(veh.GetLinearVelocity());
+        let curSpd: Float = Vector4.Length2D(velImp);
         this.m_wheelieSpeed = curSpd;
 
         // On-foot GITL test fallback only (never active during settling -> preserves zero-burst contract!)
@@ -861,16 +1026,25 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             this.ApplyVehicleDeltaV(veh, fwdVec);
         }
 
-        // Advance smooth rate-limited reference pitch trajectory m_nosWheelieCmdPitchDeg
+        // Advance smooth rate-limited reference pitch trajectory m_nosWheelieCmdPitchDeg (in road-relative degrees!)
         let prevCmd: Float = this.m_nosWheelieCmdPitchDeg;
         if isSettling {
-            let nextCmdS: Float = MaxF(0.0, prevCmd - this.m_whSettleRate * dt);
-            this.m_nosWheelieCmdPitchDeg = nextCmdS;
+            // Case B zero-bounce natural touchdown latch: immediately zero impulses once nose nears road (rel<=2.0)
+            // or upward rebound starts after initial release -> physically prevents controller-driven post-landing bounce!
+            if this.m_nosWheelieSettleTouchedDown
+                || relPitchDeg <= 2.0
+                || (this.m_nosWheelieSettleElapsed >= 0.10 && this.m_nosWheeliePitchRate > 2.0) {
+                this.m_nosWheelieSettleTouchedDown = true;
+                this.m_nosWheelieLastAppliedAcc = 0.0;
+                return;
+            }
+            let rampedCmd: Float = MaxF(0.0, prevCmd - this.m_whSettleRate * dt);
+            let ratchetCap: Float = MaxF(0.0, relPitchDeg + 1.5);
+            this.m_nosWheelieCmdPitchDeg = MinF(rampedCmd, ratchetCap);
         } else {
-            let clampedTgt: Float = ClampF(targetDeg, 0.0, 17.8);
+            let clampedTgt: Float = ClampF(targetDeg, 0.0, 16.5);
             let deltaCmd: Float = clampedTgt - prevCmd;
             if deltaCmd > 0.0 {
-                // Smooth rate-limited exponential approach -> zero frame-0 snap, zero corner overshoot
                 let riseStep: Float = MinF(this.m_whRiseRate * dt, deltaCmd * ClampF(dt * 6.0, 0.08, 1.0));
                 this.m_nosWheelieCmdPitchDeg = prevCmd + riseStep;
             } else {
@@ -879,88 +1053,134 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 this.m_nosWheelieCmdPitchDeg = MaxF(0.0, prevCmd - fallStep);
             }
         }
-        let cmdRate: Float = dt > 0.002 ? ((this.m_nosWheelieCmdPitchDeg - prevCmd) / dt) : 0.0;
+        let cmdRate: Float = isSettling
+            ? -this.m_whSettleRate
+            : (dt > 0.002 ? ((this.m_nosWheelieCmdPitchDeg - prevCmd) / dt) : 0.0);
         this.m_nosWheelieCmdPitchRate = cmdRate;
 
-        // Over-damped continuous Newton-Euler pitch controller (I_rear = 0.34*M*L^2, frame-rate independent m/s^2 * dt)
-        // ZERO discontinuous ceiling cliff; smooth hoverRamp (0..10 deg); gentle tailMul = -0.25 keeps rear tires planted.
+        // Over-damped continuous Newton-Euler pitch controller + gentle heave damping (hold only)
         let mass: Float = (veh.GetEntityID() == this.m_cachedVehId && this.m_cachedMass > 100.0)
             ? this.m_cachedMass
             : ClampF(veh.GetTotalMass(), 650.0, 2600.0);
         let metric: Cb2079ChassisMetric = Edgerunners2079ChassisMetrics.GetForVehicle(veh);
         let wbM: Float = ClampF(metric.wheelbaseM, 1.40, 4.80);
         let halfWb: Float = ClampF(wbM * 0.5, 0.70, 2.40);
-        let inertiaScale: Float = (0.34 * wbM) / 57.29578;
+        let radGain: Float = ClampF(this.m_whImpRadius / 0.50, 1.0, 2.2);
+        let inertiaScale: Float = ((0.34 * wbM) / 57.29578) / radGain;
+        let wbScale: Float = ClampF(wbM / 2.40, 0.85, 1.15);
+        let effKFF: Float = this.m_whKFF * wbScale;
+        let effMaxUp: Float = this.m_whMaxUpDv * wbScale;
 
-        let errDeg: Float = this.m_nosWheelieCmdPitchDeg - actualPitchDeg;
+        let errDeg: Float = this.m_nosWheelieCmdPitchDeg - relPitchDeg;
         let rateErr: Float = this.m_nosWheeliePitchRate - cmdRate;
-        let omegaN: Float = this.m_whKp;
-        let zeta: Float = this.m_whKd;
+        let omegaN: Float = isSettling ? this.m_whSettleKp : this.m_whKp;
+        let zeta: Float = isSettling ? this.m_whSettleKd : this.m_whKd;
 
-        // Conditional quasi-static hover trim (ONLY active when nearly steady -> zero phase lag on dynamic motion!)
+        // Conditional quasi-static hover trim during active hold (only when nearly steady -> zero phase lag)
         if !isSettling && this.m_nosWheelieCmdPitchDeg >= 6.0 && AbsF(this.m_nosWheeliePitchRate) < 12.0 {
-            if !(actualPitchDeg > 18.8 && errDeg > 0.0) {
-                this.m_nosWheelieTrimDv = ClampF(this.m_nosWheelieTrimDv + (errDeg * this.m_whKi * dt), -3.5, 5.5);
+            if !(relPitchDeg > 18.2 && errDeg > 0.0) {
+                this.m_nosWheelieTrimDv = ClampF(this.m_nosWheelieTrimDv + (errDeg * this.m_whKi * dt), -3.5 / radGain, 5.5 / radGain);
             }
         }
-        let cosP: Float = CosF(Deg2Rad(ClampF(MaxF(actualPitchDeg, 0.0), 0.0, 25.0)));
-        let hoverRamp: Float = ClampF(this.m_nosWheelieCmdPitchDeg / 2.5, 0.0, 1.0);
-        let settleHoverScale: Float = isSettling ? 0.78 : 1.0;
-        let aHover: Float = MaxF(0.0, (this.m_whKFF + this.m_nosWheelieTrimDv) * settleHoverScale * cosP * hoverRamp);
+        let cosP: Float = CosF(Deg2Rad(ClampF(MaxF(relPitchDeg, 0.0), 0.0, 25.0)));
+        let hoverRamp: Float = isSettling
+            ? ClampF((relPitchDeg - 2.0) / 4.0, 0.0, 1.0)
+            : ClampF(this.m_nosWheelieCmdPitchDeg / 2.5, 0.0, 1.0);
+        let aHover: Float = isSettling
+            ? MaxF(0.0, this.m_nosWheelieSettleBaseAcc * cosP * hoverRamp)
+            : MaxF(0.0, (effKFF + this.m_nosWheelieTrimDv) * cosP * hoverRamp);
         let desiredAccDeg: Float = (omegaN * omegaN) * errDeg - (2.0 * zeta * omegaN) * rateErr;
         let aCmd: Float = aHover + inertiaScale * desiredAccDeg;
 
-        // Viscous upward arrest above 12.5 deg: bleeds excess break-free momentum smoothly into 17.8 deg (zero overshoot!)
-        if !isSettling && actualPitchDeg >= 12.5 && this.m_nosWheeliePitchRate > 10.0 {
-            aCmd -= (this.m_nosWheeliePitchRate - 10.0) * 0.45;
+        // Active hold: smooth viscous upward arrest + continuous soft ceiling + anti-drop hover floor (zero mid-hold dip/bounce!)
+        // Settle (Case B): gentle low-authority decaying cushion (capped <= effKFF*0.65*hoverRamp, zero touchdown rebound!)
+        let aTheta: Float = 0.0;
+        let aHeave: Float = 0.0;
+        if isSettling {
+            let maxSettleCushion: Float = (effKFF * 0.65 / radGain) * hoverRamp;
+            aTheta = ClampF(aHover, 0.0, maxSettleCushion);
+            aHeave = 0.0;
+        } else {
+            if relPitchDeg >= 15.0 && this.m_nosWheeliePitchRate > 14.0 {
+                aCmd -= (this.m_nosWheeliePitchRate - 14.0) * (0.35 / radGain);
+            }
+            if relPitchDeg > 17.5 {
+                aCmd -= (relPitchDeg - 17.5) * (3.0 / radGain);
+            }
+            let minAcc: Float = 0.0;
+            if relPitchDeg > 19.2 {
+                minAcc = -ClampF((relPitchDeg - 19.2) * (2.0 / radGain), 0.0, 3.0 / radGain);
+            } else if this.m_nosWheelieCmdPitchDeg >= 8.0 && relPitchDeg < 17.2 && this.m_nosWheeliePitchRate <= 6.0 {
+                // Proven Pass 21/22 anti-drop crest floor (0.94*aHover): prevents gravity from dropping nose mid-hold!
+                let floorFade: Float = ClampF((17.2 - relPitchDeg) / 1.4, 0.0, 1.0);
+                minAcc = aHover * 0.94 * floorFade;
+            }
+            aTheta = ClampF(aCmd, minAcc, MaxF(minAcc, effMaxUp));
+            aHeave = this.m_whKz > 0.01 ? ClampF(-this.m_whKz * vz, -2.5, 2.5) : 0.0;
         }
-        // Continuous soft ceiling above 19.6 deg (subtracts smoothly from aCmd — ZERO step-function cliff!)
-        if actualPitchDeg > 19.6 {
-            aCmd -= (actualPitchDeg - 19.6) * 3.0;
+        if this.m_whPlantIdTheta > -900.0 {
+            aTheta = this.m_whPlantIdTheta;
+            aHeave = this.m_whPlantIdHeave;
+        } else if this.m_whConstAccForTest >= 0.0 {
+            if isSettling {
+                aTheta = relPitchDeg > 0.5
+                    ? (this.m_whConstAccForTest * ClampF(1.0 - (this.m_nosWheelieSettleElapsed / 3.0), 0.0, 1.0))
+                    : 0.0;
+            } else {
+                aTheta = relPitchDeg > 20.0 ? 0.0 : this.m_whConstAccForTest;
+            }
         }
-        // Anti-drop hover floor during active hold (below 19.2 deg, keep >= 0.55*aHover so gravity never slams nose back to 0!)
-        let minAcc: Float = 0.0;
-        if actualPitchDeg > 20.8 {
-            minAcc = -ClampF((actualPitchDeg - 20.8) * 2.0, 0.0, 3.0);
-        } else if !isSettling && this.m_nosWheelieCmdPitchDeg >= 10.0 && actualPitchDeg < 20.2 {
-            let floorFade: Float = ClampF((20.2 - actualPitchDeg) / 1.0, 0.0, 1.0);
-            minAcc = aHover * 0.55 * floorFade;
+        this.m_nosWheelieLastAppliedAcc = aTheta;
+        // Track smoothed steady hold acceleration for bumpless transfer into BeginNosWheelieSettle()
+        if !isSettling && relPitchDeg >= 5.0 {
+            if this.m_nosWheelieLastHoldAcc <= 0.1 {
+                this.m_nosWheelieLastHoldAcc = aTheta;
+            } else {
+                this.m_nosWheelieLastHoldAcc = LerpF(0.25, this.m_nosWheelieLastHoldAcc, aTheta);
+            }
         }
-        let aNose: Float = ClampF(aCmd, minAcc, this.m_whMaxUpDv);
 
-        let impZ: Float = aNose * dt * mass;
-        if AbsF(impZ) > 0.5 {
+        let impNoseZ: Float = (aTheta + aHeave) * dt * mass;
+        let impTailZ: Float = ((aTheta * this.m_whTailMul) + aHeave) * dt * mass;
+        if AbsF(impNoseZ) > 0.5 || AbsF(impTailZ) > 0.5 {
+            let leadT: Float = dt * this.m_whLeadMul;
+            let px: Float = pos.X + velImp.X * leadT;
+            let py: Float = pos.Y + velImp.Y * leadT;
+            let pz: Float = pos.Z + velImp.Z * leadT;
             let nosePos: Vector4;
-            nosePos.X = pos.X + fwd.X * halfWb;
-            nosePos.Y = pos.Y + fwd.Y * halfWb;
-            nosePos.Z = pos.Z + 0.35 + fwd.Z * halfWb;
+            nosePos.X = px + fwd.X * halfWb;
+            nosePos.Y = py + fwd.Y * halfWb;
+            nosePos.Z = pz + 0.35 + fwd.Z * halfWb;
             nosePos.W = 1.0;
             let tailPos: Vector4;
-            tailPos.X = pos.X - fx * halfWb;
-            tailPos.Y = pos.Y - fy * halfWb;
-            tailPos.Z = pos.Z + 0.35;
+            tailPos.X = px - fx * halfWb;
+            tailPos.Y = py - fy * halfWb;
+            tailPos.Z = pz + 0.35;
             tailPos.W = 1.0;
 
-            let upVec: Vector4;
-            upVec.X = 0.0; upVec.Y = 0.0; upVec.Z = impZ; upVec.W = 0.0;
-            let dnVec: Vector4;
-            dnVec.X = 0.0; dnVec.Y = 0.0; dnVec.Z = -impZ * 0.25; dnVec.W = 0.0;
+            if AbsF(impNoseZ) > 0.5 {
+                let upVec: Vector4;
+                upVec.X = 0.0; upVec.Y = 0.0; upVec.Z = impNoseZ; upVec.W = 0.0;
+                let evtNose: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+                evtNose.radius = this.m_whImpRadius;
+                evtNose.worldPosition = Vector4.Vector4To3(nosePos);
+                evtNose.worldImpulse = Vector4.Vector4To3(upVec);
+                veh.QueueEvent(evtNose);
+            }
 
-            let evtNose: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
-            evtNose.radius = 0.50;
-            evtNose.worldPosition = Vector4.Vector4To3(nosePos);
-            evtNose.worldImpulse = Vector4.Vector4To3(upVec);
-            veh.QueueEvent(evtNose);
-
-            let evtTail: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
-            evtTail.radius = 0.50;
-            evtTail.worldPosition = Vector4.Vector4To3(tailPos);
-            evtTail.worldImpulse = Vector4.Vector4To3(dnVec);
-            veh.QueueEvent(evtTail);
+            if AbsF(impTailZ) > 0.5 {
+                let dnVec: Vector4;
+                dnVec.X = 0.0; dnVec.Y = 0.0; dnVec.Z = impTailZ; dnVec.W = 0.0;
+                let evtTail: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+                evtTail.radius = this.m_whImpRadius;
+                evtTail.worldPosition = Vector4.Vector4To3(tailPos);
+                evtTail.worldImpulse = Vector4.Vector4To3(dnVec);
+                veh.QueueEvent(evtTail);
+            }
         }
 
         // Smooth additive suspension articulation composed on top of user camber/offset/ride-height (2.5mm deadband)
-        let intensity: Float = ClampF(MaxF(actualPitchDeg, 0.0) / 18.5, 0.0, 1.0);
+        let intensity: Float = ClampF(MaxF(relPitchDeg, 0.0) / 18.5, 0.0, 1.0);
         let frontDroopZ: Float = -0.075 * intensity;
         let rearSquatZ: Float = 0.055 * intensity;
         if AbsF(frontDroopZ - this.m_nosWheelieLastStanceFrontZ) > 0.0025
@@ -1151,22 +1371,30 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             if launchSpeed >= 1.5 && launchSpeed < 17.88 && !veh.IsFlippedOver() && this.IsNosWheelieEligible(veh) {
                 let fwdTr: Vector4 = veh.GetWorldForward();
                 let curPitchTr: Float = Rad2Deg(AsinF(ClampF(fwdTr.Z, -1.0, 1.0)));
+                let p0Tr: Float = ClampF(curPitchTr, -8.0, 8.0);
                 this.m_nosWheelieActive = true;
                 this.m_nosWheelieSettling = false;
+                this.m_nosWheelieSettleTouchedDown = false;
                 this.m_nosWheelieSettleElapsed = 0.0;
                 this.m_nosWheelieLatchedThisBurn = true;
                 this.m_nosWheelieTestMode = false;
                 this.m_nosWheelieVehicle = veh;
                 this.m_nosWheeliePitchDeg = curPitchTr;
-                this.m_prevWheeliePitchDeg = curPitchTr;
+                this.m_nosWheeliePitch0 = p0Tr;
+                this.m_nosWheelieRelPitchDeg = 0.0;
+                this.m_prevWheeliePitchDeg = 0.0;
                 this.m_nosWheeliePitchRate = 0.0;
-                this.m_nosWheelieCmdPitchDeg = MaxF(curPitchTr, 0.0);
+                this.m_nosWheelieCmdPitchDeg = 0.0;
                 this.m_nosWheelieCmdPitchRate = 0.0;
                 this.m_nosWheelieTrimDv = 0.0;
+                this.m_nosWheelieLastHoldAcc = 0.0;
+                this.m_nosWheelieSettleBaseAcc = 0.0;
+                this.m_nosWheelieLastAppliedAcc = 0.0;
                 this.m_nosWheelieAirTicks = 0;
                 this.m_nosWheelieLastStanceFrontZ = 0.0;
                 this.m_nosWheelieLastStanceRearZ = 0.0;
                 this.m_wheelieSpeed = launchSpeed;
+                this.ApplyWheelieAirControlOverride(veh);
             } else {
                 this.BeginNosWheelieSettle();
             }
@@ -1546,8 +1774,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.m_cachedSlot = IsDefined(stateSys) ? stateSys.GetSlotForRecord(veh.GetRecordID()) : -1;
                     this.m_cachedDriftMode = IsDefined(stateSys) && stateSys.IsDriftMode();
                     this.m_cachedChaseCamOn = !IsDefined(stateSys) || stateSys.IsChaseCamAutoFollow();
-                    let curSw: Int32 = IsDefined(garageSys) ? garageSys.GetTuneTireSidewall(veh, this.m_cachedSlot) : 0;
-                    this.m_cachedIsKnobby = (IsDefined(stateSys) && stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) == 3) || curSw == 3;
+                    let fSwC: Int32 = IsDefined(garageSys) ? garageSys.GetTuneFrontTireSidewall(veh, this.m_cachedSlot) : 0;
+                    let rSwC: Int32 = IsDefined(garageSys) ? garageSys.GetTuneRearTireSidewall(veh, this.m_cachedSlot) : 0;
+                    let recKnobby: Bool = IsDefined(stateSys) && stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) == 3;
+                    this.m_cachedFrontKnobby = recKnobby || fSwC == 3;
+                    this.m_cachedRearKnobby = recKnobby || rSwC == 3;
+                    this.m_cachedIsKnobby = this.m_cachedFrontKnobby || this.m_cachedRearKnobby;
                     if IsDefined(garageSys) {
                         this.m_cachedEng = garageSys.GetTuneModularPart(veh, this.m_cachedSlot, 0);
                         this.m_cachedTrn = garageSys.GetTuneModularPart(veh, this.m_cachedSlot, 1);
@@ -1557,13 +1789,17 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                         this.m_cachedTuneDrift = garageSys.GetTuneHandlingSlider(veh, this.m_cachedSlot, 0);
                         this.m_cachedTuneAero = garageSys.GetTuneHandlingSlider(veh, this.m_cachedSlot, 2);
                         this.m_cachedBodykit = (this.m_cachedSlot >= 0 && IsDefined(stateSys)) ? stateSys.GetSlotBodykit(this.m_cachedSlot) : 0;
-                        this.m_cachedSpinnerStyle = garageSys.GetTuneSpinnerStyle(veh, this.m_cachedSlot);
+                        let fSpC: Int32 = garageSys.GetTuneFrontSpinnerStyle(veh, this.m_cachedSlot);
+                        let rSpC: Int32 = garageSys.GetTuneRearSpinnerStyle(veh, this.m_cachedSlot);
+                        this.m_cachedSpinnerStyle = fSpC > 0 ? fSpC : rSpC;
+                        this.m_cachedAnySpinner = fSpC > 0 || rSpC > 0;
                     } else {
                         this.m_cachedEng = 0; this.m_cachedTrn = 0; this.m_cachedNos = 0;
                         this.m_cachedSus = 0; this.m_cachedBrk = 0;
                         this.m_cachedTuneDrift = 0; this.m_cachedTuneAero = 0;
                         this.m_cachedBodykit = 0;
                         this.m_cachedSpinnerStyle = 0;
+                        this.m_cachedAnySpinner = false;
                     }
                 }
                 this.StepVehiclePhysicsAndDrift(veh, this.m_cachedSlot, stateSys, lossSys, blSys, hudSys, garageSys, dt);
@@ -1586,22 +1822,30 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                         if dynSpd >= 1.5 && dynSpd < 17.88 {
                             let fwdD: Vector4 = veh.GetWorldForward();
                             let curPitchD: Float = Rad2Deg(AsinF(ClampF(fwdD.Z, -1.0, 1.0)));
+                            let p0D: Float = ClampF(curPitchD, -8.0, 8.0);
                             this.m_nosWheelieActive = true;
                             this.m_nosWheelieSettling = false;
+                            this.m_nosWheelieSettleTouchedDown = false;
                             this.m_nosWheelieSettleElapsed = 0.0;
                             this.m_nosWheelieLatchedThisBurn = true;
                             this.m_nosWheelieTestMode = false;
                             this.m_nosWheelieVehicle = veh;
                             this.m_nosWheeliePitchDeg = curPitchD;
-                            this.m_prevWheeliePitchDeg = curPitchD;
+                            this.m_nosWheeliePitch0 = p0D;
+                            this.m_nosWheelieRelPitchDeg = 0.0;
+                            this.m_prevWheeliePitchDeg = 0.0;
                             this.m_nosWheeliePitchRate = 0.0;
-                            this.m_nosWheelieCmdPitchDeg = MaxF(curPitchD, 0.0);
+                            this.m_nosWheelieCmdPitchDeg = 0.0;
                             this.m_nosWheelieCmdPitchRate = 0.0;
                             this.m_nosWheelieTrimDv = 0.0;
+                            this.m_nosWheelieLastHoldAcc = 0.0;
+                            this.m_nosWheelieSettleBaseAcc = 0.0;
+                            this.m_nosWheelieLastAppliedAcc = 0.0;
                             this.m_nosWheelieAirTicks = 0;
                             this.m_nosWheelieLastStanceFrontZ = 0.0;
                             this.m_nosWheelieLastStanceRearZ = 0.0;
                             this.m_wheelieSpeed = dynSpd;
+                            this.ApplyWheelieAirControlOverride(veh);
                         }
                     }
                 }
@@ -1614,15 +1858,18 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                         this.BeginNosWheelieSettle();
                     } else {
                         let wPs: ref<VehicleComponentPS> = wVeh.GetVehiclePS();
-                        let wSpd: Float = Vector4.Length2D(wVeh.GetLinearVelocity());
+                        let wVel: Vector4 = wVeh.GetLinearVelocity();
+                        let wSpd: Float = Vector4.Length2D(wVel);
                         if wVeh.IsInAir() {
                             this.m_nosWheelieAirTicks += 1;
                         } else {
                             this.m_nosWheelieAirTicks = 0;
                         }
-                        if this.m_nosWheelieAirTicks >= 8 || wVeh.IsFlippedOver() || (IsDefined(wPs) && wPs.GetIsSubmerged()) {
+                        // Only abort on real hazards (flip/submerged/true jump flight >= 0.75s), NOT normal wheelie front-wheel lift!
+                        let trueJumpFlight: Bool = (this.m_nosWheelieAirTicks >= 45 && wVel.Z > 4.5) || this.m_nosWheelieAirTicks >= 110;
+                        if trueJumpFlight || wVeh.IsFlippedOver() || (IsDefined(wPs) && wPs.GetIsSubmerged()) {
                             this.StopNosWheelie();
-                        } else if wSpd >= 44.0 {
+                        } else if wSpd >= 56.0 {
                             this.BeginNosWheelieSettle();
                         } else {
                             let targetDeg: Float = this.ComputeWheelieTargetDeg(wSpd);
@@ -1658,6 +1905,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             if !this.m_nosWheelieTestMode && (this.m_nosButtonHeld || this.m_nitrousActiveTimer > 0.0 || this.m_nosWheelieActive || this.m_nosWheelieSettling) {
                 this.ReleaseNitrousHold();
                 this.StopNosWheelie();
+                this.ResetWheelieTuneDefaults();
             }
             this.m_accelHeld = false;
             this.m_brakeHeld = false;
@@ -1726,15 +1974,17 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             } else if this.m_nitrousActiveTimer <= 0.0 {
                 this.BeginNosWheelieSettle();
             } else if !wVehT.IsPlayerDriver() {
-                let wSpdT: Float = Vector4.Length2D(wVehT.GetLinearVelocity());
+                let wVelT: Vector4 = wVehT.GetLinearVelocity();
+                let wSpdT: Float = Vector4.Length2D(wVelT);
                 if wVehT.IsInAir() {
                     this.m_nosWheelieAirTicks += 1;
                 } else {
                     this.m_nosWheelieAirTicks = 0;
                 }
-                if this.m_nosWheelieAirTicks >= 8 || wVehT.IsFlippedOver() {
+                let trueJumpFlightT: Bool = (this.m_nosWheelieAirTicks >= 45 && wVelT.Z > 4.5) || this.m_nosWheelieAirTicks >= 110;
+                if trueJumpFlightT || wVehT.IsFlippedOver() {
                     this.StopNosWheelie();
-                } else if wSpdT >= 44.0 {
+                } else if wSpdT >= 56.0 {
                     this.BeginNosWheelieSettle();
                 } else {
                     let targetDegT: Float = this.ComputeWheelieTargetDeg(wSpdT);
@@ -1748,7 +1998,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if this.m_nosWheelieSettling && !this.m_nosWheelieActive {
             let sVeh: ref<VehicleObject> = this.m_nosWheelieVehicle;
             this.m_nosWheelieSettleElapsed += dt;
-            if !IsDefined(sVeh) || !sVeh.IsAttached() || sVeh.IsFlippedOver() || this.m_nosWheelieSettleElapsed >= 1.8 {
+            if !IsDefined(sVeh) || !sVeh.IsAttached() || sVeh.IsFlippedOver() || this.m_nosWheelieSettleElapsed >= 5.5 {
                 this.StopNosWheelie();
             } else {
                 let sPs: ref<VehicleComponentPS> = sVeh.GetVehiclePS();
@@ -1756,7 +2006,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.StopNosWheelie();
                 } else {
                     this.ApplyWheeliePitchStep(sVeh, 0.0, dt, true);
-                    if this.m_nosWheelieCmdPitchDeg <= 0.2 && this.m_nosWheeliePitchDeg <= 1.2 && AbsF(this.m_nosWheeliePitchRate) <= 15.0 {
+                    if this.m_nosWheelieSettleTouchedDown || (this.m_nosWheelieCmdPitchDeg <= 0.15 && this.m_nosWheelieRelPitchDeg <= 0.5 && AbsF(this.m_nosWheeliePitchRate) <= 10.0) {
                         this.StopNosWheelie();
                     }
                 }
@@ -1875,7 +2125,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let vel: Vector4 = veh.GetLinearVelocity();
         let speed: Float = Vector4.Length2D(vel);
         this.m_currentVehicleSpeed = speed;
-        if this.m_cachedSpinnerStyle > 0 && speed > 0.8 && IsDefined(garageSys) && !garageSys.IsSpinnerLoopRunning() {
+        if this.m_cachedAnySpinner && speed > 0.8 && IsDefined(garageSys) && !garageSys.IsSpinnerLoopRunning() {
             garageSys.EnsureSpinnerLoopForVehicle(veh);
         }
         let fwd: Vector4 = veh.GetWorldForward();
@@ -1897,7 +2147,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 isOffroadSurface = true;
             }
         }
-        let knobbyOnAsphalt: Bool = grounded && this.m_cachedIsKnobby && !isOffroadSurface;
+        let knobbyScale: Float = (this.m_cachedFrontKnobby ? 0.5 : 0.0) + (this.m_cachedRearKnobby ? 0.5 : 0.0);
+        let knobbyOnAsphalt: Bool = grounded && knobbyScale > 0.0 && !isOffroadSurface;
         this.m_knobbyAsphaltActive = knobbyOnAsphalt;
 
         // Evaluate NOS boost eligibility first so longitudinal impulses (perf + NOS + drift carry) combine into ONE capped delta-V
@@ -1950,7 +2201,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             this.m_prevVFwd = vFwd;
 
             let wheelieAeroScale: Float = (this.m_nosWheelieActive || this.m_nosWheelieSettling)
-                ? (1.0 - ClampF(MaxF(this.m_nosWheeliePitchDeg, 0.0) / 12.0, 0.0, 1.0))
+                ? (1.0 - ClampF(MaxF(this.m_nosWheelieRelPitchDeg, 0.0) / 12.0, 0.0, 1.0))
                 : 1.0;
 
             if driftMode {
@@ -1984,8 +2235,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     let downforceDv: Float = wheelieAeroScale * (ClampF(speed * speed * 0.008 * gripMult * aeroDownforceMult, 0.0, 14.0) * dt);
                     let latDampDv: Float = ClampF(-vRight * 1.8 * gripMult * gripLatMult, -10.0, 10.0) * dt;
                     if knobbyOnAsphalt {
-                        downforceDv *= 0.50;
-                        latDampDv *= 0.32;
+                        downforceDv *= LerpF(knobbyScale, 1.0, 0.50);
+                        latDampDv *= LerpF(knobbyScale, 1.0, 0.32);
                     }
                     let gripVec: Vector4;
                     gripVec.X = right.X * latDampDv;
@@ -1996,11 +2247,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 }
             }
 
-            // Layer-B Extreme Rock-Crawler Knobby paved-asphalt crawler feel (zero penalty off-road)
+            // Layer-B Extreme Rock-Crawler Knobby paved-asphalt crawler feel (scaled by per-axle knobbyScale, zero penalty off-road)
             if knobbyOnAsphalt {
                 if speed > 7.0 && AbsF(vRight) > 0.65 {
                     let slipSign: Float = vRight > 0.0 ? 1.0 : -1.0;
-                    let squirmDv: Float = ClampF(AbsF(vRight) * 0.42, 0.0, 2.2) * dt;
+                    let squirmDv: Float = ClampF(AbsF(vRight) * 0.42, 0.0, 2.2) * knobbyScale * dt;
                     let squirmVec: Vector4;
                     squirmVec.X = right.X * slipSign * squirmDv;
                     squirmVec.Y = right.Y * slipSign * squirmDv;
@@ -2010,7 +2261,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.m_knobbyAsphaltImpulseCount += 1;
                 }
                 if speed > 22.0 && vFwd > 0.0 {
-                    let scrubDv: Float = ClampF((speed - 22.0) * 0.06, 0.0, 1.4) * dt;
+                    let scrubDv: Float = ClampF((speed - 22.0) * 0.06, 0.0, 1.4) * knobbyScale * dt;
                     let scrubVec: Vector4;
                     scrubVec.X = -fwd.X * scrubDv;
                     scrubVec.Y = -fwd.Y * scrubDv;
@@ -2824,6 +3075,7 @@ protected cb func OnUnmountingEvent(evt: ref<UnmountingEvent>) -> Bool {
                 driftSys.StopNosPurge();
                 driftSys.ReleaseNitrousHold();
                 driftSys.StopNosWheelie();
+                driftSys.ResetWheelieTuneForTest();
                 driftSys.TriggerNosExhaustVisualForTest(veh, false);
             }
         }

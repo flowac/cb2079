@@ -243,6 +243,9 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
     public func GetSpikeStripsDodgedCount() -> Int32 { return this.m_spikeStripsDodged; }
     public func GetSpikeStripsHitCount() -> Int32 { return this.m_spikeStripsHit; }
     public func GetSpikeStripsDeflectedCount() -> Int32 { return this.m_spikeStripsDeflected; }
+    public func IsVehicleAxleSpikeProofForTest(veh: ref<VehicleObject>, isRear: Bool) -> Bool {
+        return this.IsVehicleAxleSpikeProof(this.GetGameInstance(), veh, isRear);
+    }
     public func GetBrokenTiresPoppedCount() -> Int32 { return this.m_brokenTiresPopped; }
     public func GetSpikeAutoKerenzikovCount() -> Int32 { return this.m_spikeAutoKerenzikovCount; }
     public func ResetSpikeAutoKerenzikovCountForTest() -> Void { this.m_spikeAutoKerenzikovCount = 0; }
@@ -335,24 +338,34 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
         return VehicleComponent.HasFlatTire(this.GetGameInstance(), veh.GetEntityID());
     }
 
-    public func IsVehicleSpikeProof(gi: GameInstance, veh: ref<VehicleObject>) -> Bool {
+    public func IsVehicleAxleSpikeProof(gi: GameInstance, veh: ref<VehicleObject>, isRear: Bool) -> Bool {
         if !IsDefined(veh) {
             return false;
         }
         let recId: TweakDBID = veh.GetRecordID();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
         let slot: Int32 = -1;
+        let isWknRec: Bool = false;
         if IsDefined(stateSys) {
-            if stateSys.GetPhysicsRadiusClassFromRecord(recId) == 3 {
-                return true;
-            }
+            isWknRec = stateSys.GetPhysicsRadiusClassFromRecord(recId) == 3;
             slot = stateSys.GetSlotForRecord(recId);
         }
         let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
-        if IsDefined(garageSys) && garageSys.GetTuneTireSidewall(veh, slot) == 3 {
-            return true;
+        if IsDefined(garageSys) {
+            let sw: Int32 = isRear ? garageSys.GetTuneRearTireSidewall(veh, slot) : garageSys.GetTuneFrontTireSidewall(veh, slot);
+            if sw == 3 {
+                return true;
+            }
+            if isWknRec && !garageSys.GetTuneAxlesUnlinked(veh, slot) {
+                return true;
+            }
+            return false;
         }
-        return false;
+        return isWknRec;
+    }
+
+    public func IsVehicleSpikeProof(gi: GameInstance, veh: ref<VehicleObject>) -> Bool {
+        return this.IsVehicleAxleSpikeProof(gi, veh, false) && this.IsVehicleAxleSpikeProof(gi, veh, true);
     }
 
     public func LatchBustedInProgress(vehSlot: Int32) -> Void {
@@ -1116,7 +1129,8 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
             this.m_hasPrevWheels = false;
         }
 
-        let isSpikeProof: Bool = hasVeh && this.IsVehicleSpikeProof(gi, veh);
+        let frontSpikeProof: Bool = hasVeh && this.IsVehicleAxleSpikeProof(gi, veh, false);
+        let rearSpikeProof: Bool = hasVeh && this.IsVehicleAxleSpikeProof(gi, veh, true);
         let wheeled: ref<WheeledObject> = hasVeh ? (veh as WheeledObject) : null;
 
         let idx: Int32 = count - 1;
@@ -1196,9 +1210,10 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
                                 else if wIdx == 3 { p0 = this.m_prevWheel3; p1 = curW3; }
 
                                 if this.SegmentIntersectsObb2D(p0.X, p0.Y, p1.X, p1.Y, cx, cy, ux, uy, vx, vy, e.halfLength, e.halfWidth) {
-                                    if isSpikeProof {
-                                        // Off-Road Knobbies (tireSidewall == 3 / _wkn) are 100% spike-proof!
-                                        e.poppedMask = 15;
+                                    let wheelSpikeProof: Bool = wIdx >= 2 ? rearSpikeProof : frontSpikeProof;
+                                    if wheelSpikeProof {
+                                        // Per-axle Off-Road Knobbies (tireSidewall == 3) deflect spikes ONLY for that axle's wheels!
+                                        e.poppedMask += bit;
                                         if !e.deflectedByKnobbies {
                                             e.deflectedByKnobbies = true;
                                             this.m_spikeStripsDeflected += 1;

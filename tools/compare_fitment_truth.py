@@ -107,6 +107,17 @@ def compare_dump(dump_obj, fitment_db, manifest_db=None, tol_pos_mm=TOL_POS_MM, 
             else:
                 settle_delta_mm = round((measured_ground_z - rig_ground_z) * 1000.0, 2)
 
+        # WS1 Tier 3 Stock-Wheel & Flat-Tire Default Gate (when dumped)
+        for tag, w_rec in (rec.get("wheels") or {}).items():
+            if isinstance(w_rec, dict) and w_rec.get("enabled") is False:
+                failures.append(f"STOCK_WHEEL_DISABLED: {stem} {tag} ({w_rec.get('comp')}) enabled=False at default")
+        for tag, t_rec in (rec.get("tires") or {}).items():
+            if isinstance(t_rec, dict) and t_rec.get("enabled") is False:
+                failures.append(f"STOCK_TIRE_DISABLED: {stem} {tag} ({t_rec.get('comp')}) enabled=False at default")
+        for fname, f_rec in (rec.get("flatTires") or {}).items():
+            if isinstance(f_rec, dict) and f_rec.get("enabled") is True:
+                failures.append(f"FLAT_TIRE_ENABLED_AT_DEFAULT: {stem} {fname} enabled=True")
+
         truth_chassis[stem] = {
             "restingRideHeightM": round(float(ride_h), 4) if ride_h is not None else None,
             "rigGroundZ": round(rig_ground_z, 4),
@@ -114,6 +125,8 @@ def compare_dump(dump_obj, fitment_db, manifest_db=None, tol_pos_mm=TOL_POS_MM, 
             "suspensionSettleDeltaMm": settle_delta_mm,
             "partDeltas": part_deltas,
             "wheelsDumped": sorted(list((rec.get("wheels") or {}).keys())),
+            "tiresDumped": sorted(list((rec.get("tires") or {}).keys())),
+            "flatTiresChecked": len(rec.get("flatTires") or {}),
         }
 
     truth_payload = {

@@ -481,14 +481,18 @@ return function(register, shared)
     register("probe_ws3_wheelie_sweep", function(helpers, params)
         local name = "probe_ws3_wheelie_sweep"
         local cars = {
-            { key = "hella", rec = "Vehicle.v_standard2_archer_hella_player", slot = 3 },
-            { key = "javelina", rec = "Vehicle.v_sport2_quadra_type66_nomad_player", slot = 15 },
-            { key = "maimai", rec = "Vehicle.v_standard2_makigai_maimai_player", slot = 1 },
+            { key = "hella", rec = "Vehicle.cb2079_hella_t0", slot = 3, useBeater = true },
+            { key = "javelina", rec = "Vehicle.v_sport2_quadra_type66_nomad_player", slot = 15, useBeater = false },
+            { key = "maimai", rec = "Vehicle.cb2079_maimai_t0", slot = 1, useBeater = true },
         }
         local tuples = {
-            { id = "H1_velbrake", kp = 6.0, kd = 1.40, ki = 0.18, kFF = 10.6, rise = 34.0, settle = 12.5, up = 32.0 },
-            { id = "H2_crit",     kp = 6.4, kd = 1.45, ki = 0.20, kFF = 11.0, rise = 36.0, settle = 12.5, up = 35.0 },
-            { id = "H3_strong",   kp = 7.0, kd = 1.50, ki = 0.24, kFF = 11.5, rise = 38.0, settle = 12.0, up = 38.0 },
+            -- Diagnostic A1..A6: Actuator radius/lead + EnableAirControl A/B + open-loop 3.0s ramp proof
+            { id = "A1_r05_acOff",  airOff = true,  kz = 4.0, kp = 3.2, kd = 1.90, ki = 1.40, kFF = 15.0, rise = 22.0, up = 34.0, tail = -0.65, sKp = 2.6, sKd = 2.20, sBase = 1.15, sRate = 3.8, sFloor = 0.0, sTrack = 6.0, lead = 0.0, rad = 0.50, constAcc = -1.0 },
+            { id = "A2_r15_acOff",  airOff = true,  kz = 4.0, kp = 2.8, kd = 1.60, ki = 1.00, kFF =  9.5, rise = 22.0, up = 22.0, tail = -0.50, sKp = 2.6, sKd = 2.00, sBase = 1.25, sRate = 3.5, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 1.50, constAcc = -1.0 },
+            { id = "A3_r25_acOff",  airOff = true,  kz = 4.0, kp = 2.4, kd = 1.50, ki = 0.80, kFF =  7.5, rise = 22.0, up = 18.0, tail = -0.50, sKp = 2.4, sKd = 1.90, sBase = 1.25, sRate = 3.5, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 2.50, constAcc = -1.0 },
+            { id = "A4_r25_acOn",   airOff = false, kz = 4.0, kp = 2.4, kd = 1.50, ki = 0.80, kFF =  7.5, rise = 22.0, up = 18.0, tail = -0.50, sKp = 2.4, sKd = 1.90, sBase = 1.25, sRate = 3.5, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 2.50, constAcc = -1.0 },
+            { id = "A5_r15_hiBase", airOff = true,  kz = 4.0, kp = 2.8, kd = 1.60, ki = 1.00, kFF = 10.5, rise = 22.0, up = 24.0, tail = -0.45, sKp = 2.6, sKd = 2.00, sBase = 1.60, sRate = 3.0, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 1.50, constAcc = -1.0 },
+            { id = "A6_r25_const",  airOff = true,  kz = 4.0, kp = 2.4, kd = 1.50, ki = 0.80, kFF =  7.5, rise = 22.0, up = 18.0, tail = -0.45, sKp = 2.4, sKd = 1.90, sBase = 1.25, sRate = 3.5, sFloor = 0.0, sTrack = 6.0, lead = 1.5, rad = 2.50, constAcc = 10.0 },
         }
 
         local function analyzeSeries(holdPts, settlePts)
@@ -498,30 +502,32 @@ return function(register, shared)
             local prevDir = 0
             local prevP = nil
             for _, pt in ipairs(holdPts) do
-                if pt.p > maxP then maxP = pt.p end
+                local rp = pt.rel or pt.p
+                if rp > maxP then maxP = rp end
                 if pt.t >= 0.65 then
-                    if pt.p < holdMin then holdMin = pt.p end
-                    if pt.p > holdMax then holdMax = pt.p end
+                    if rp < holdMin then holdMin = rp end
+                    if rp > holdMax then holdMax = rp end
                     if prevP ~= nil then
-                        local dp = pt.p - prevP
+                        local dp = rp - prevP
                         if math.abs(dp) >= 0.6 then
                             local dir = dp > 0 and 1 or -1
                             if prevDir ~= 0 and dir ~= prevDir then bounceCount = bounceCount + 1 end
                             prevDir = dir
                         end
                     end
-                    prevP = pt.p
+                    prevP = rp
                 end
             end
             if holdMin > 900 then holdMin = 0; holdMax = 0 end
             local t12, t2, minAfter2, maxRebound = nil, nil, 999.0, 0.0
             local touched = false
             for _, pt in ipairs(settlePts) do
-                if not t12 and pt.p <= 12.0 then t12 = pt.t end
-                if t12 and not t2 and pt.p <= 2.0 then t2 = pt.t; touched = true; minAfter2 = pt.p end
+                local rp = pt.rel or pt.p
+                if not t12 and rp <= 12.0 then t12 = pt.t end
+                if t12 and not t2 and rp <= 2.0 then t2 = pt.t; touched = true; minAfter2 = rp end
                 if touched then
-                    if pt.p < minAfter2 then minAfter2 = pt.p end
-                    if (pt.p - minAfter2) > maxRebound then maxRebound = pt.p - minAfter2 end
+                    if rp < minAfter2 then minAfter2 = rp end
+                    if (rp - minAfter2) > maxRebound then maxRebound = rp - minAfter2 end
                 end
             end
             local dur12to2 = (t12 and t2) and (t2 - t12) or -1.0
@@ -540,15 +546,26 @@ return function(register, shared)
             helpers.waitGameplayReadyStep("wait_ready", 0.5),
             {
                 name = "prep_sweep_stage",
-                timeoutSec = 10.0,
+                timeoutSec = 15.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                     local pl = Game.GetPlayer()
-                    if not garageSys or not pl then return "abort", "Missing GarageTuningSystem" end
-                    -- ALWAYS re-run PrepareShowcaseStage() so player yaw aligns cleanly down the 32m clear road!
+                    if not garageSys or not driftSys or not pl then return "abort", "Missing systems" end
+                    -- H5: Always reset wheelie test overrides at step 0!
+                    driftSys:ResetWheelieTuneForTest()
+                    -- H6: Place player at (-1206, -960, 22.0) first (Z delta > 8m forces PrepareShowcaseStage()
+                    -- to take its exact flat Vista Del Rey (-1206, -960, 11.5) fallback + 8-ray unobstructed yaw!)
+                    if not ctx.data.swTpDone then
+                        ctx.data.swTpDone = true
+                        ctx.data.swTpT = ctx.stepElapsed
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(-1206.0, -960.0, 22.0, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+                        ctx.data.sweepSummary = {}
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.swTpT) < 0.8 then return "wait" end
                     garageSys:PrepareShowcaseStage()
-                    ctx.data.sweepSummary = {}
-                    return "done", "Stage ready for WS3 wheelie sweep (road-aligned)"
+                    return "done", "Stage ready for WS3 wheelie sweep (Vista Del Rey flat fallback + ResetWheelieTuneForTest)"
                 end
             },
             helpers.waitGameplayReadyStep("wait_post_stage_sweep", 2.0),
@@ -558,75 +575,57 @@ return function(register, shared)
         for _, car in ipairs(cars) do
             table.insert(steps, {
                 name = "spawn_mount_" .. car.key,
-                timeoutSec = 30.0,
+                timeoutSec = 32.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local vs = Game.GetVehicleSystem()
                     local pl = Game.GetPlayer()
-                    if not garageSys or not pl then return "abort", "Missing systems" end
-                    local recId = TweakDBID.new(car.rec)
+                    if not garageSys or not vs or not pl then return "abort", "Missing systems" end
                     if not ctx.data["swSpawn_" .. car.key] then
                         ctx.data["swSpawn_" .. car.key] = true
-                        -- Always return player to the clean road-aligned swPos/swYaw before spawning each car!
+                        ctx.data.curCar = nil
+                        garageSys:DespawnShowcaseVehicle(car.slot)
                         if ctx.data.swPos then
                             Game.GetTeleportationFacility():Teleport(pl, ctx.data.swPos, EulerAngles.new(0.0, 0.0, ctx.data.swYaw or 0.0))
                         end
+                        ctx.data["swSpawnT_" .. car.key] = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data["swSpawnT_" .. car.key]) < 0.7 then return "wait" end
+                    local expRecId = TweakDBID.new(car.rec)
+                    if not ctx.data["swReq_" .. car.key] then
+                        ctx.data["swReq_" .. car.key] = true
+                        ctx.data["swReqT_" .. car.key] = ctx.stepElapsed
                         local prevV = garageSys:GetLastAttachedVehicle()
                         ctx.data["swPrevHash_" .. car.key] = (prevV and prevV:IsAttached()) and prevV:GetEntityID().hash or nil
-                        if car.slot >= 1 and car.slot <= 4 then
+                        if car.useBeater then
                             garageSys:SpawnBeaterForShowcase(car.slot)
                         else
-                            local vs = Game.GetVehicleSystem()
                             vs:EnablePlayerVehicle(car.rec, true, false)
-                            vs:SpawnPlayerVehicle(gamedataVehicleType.Car, recId, false)
-                            ctx.data["swSummonT_" .. car.key] = ctx.stepElapsed
+                            vs:SpawnPlayerVehicle(gamedataVehicleType.Car, expRecId, false)
                         end
                         return "wait"
                     end
                     local v = ctx.data["swVeh_" .. car.key]
                     if not v or not v:IsAttached() then
                         local cand = garageSys:GetLastAttachedVehicle()
-                        if cand and cand:IsAttached() then
-                            local isNew = (not ctx.data["swPrevHash_" .. car.key]) or (cand:GetEntityID().hash ~= ctx.data["swPrevHash_" .. car.key])
-                            local recMatch = (car.slot >= 1 and car.slot <= 4) or (cand:GetRecordID().hash == recId.hash)
-                            if isNew and recMatch then
-                                v = cand
-                                ctx.data["swVeh_" .. car.key] = v
-                                ctx.data.curCar = v
-                                if car.slot > 4 then
-                                    local vp = v:GetWorldPosition()
-                                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.8, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
-                                    v:ForceBrakesUntilStoppedOrFor(10.0)
-                                    ctx.data["swArrT_" .. car.key] = ctx.stepElapsed
-                                end
-                            end
+                        if cand and cand:IsAttached() and cand:GetRecordID().hash == expRecId.hash and (not ctx.data["swPrevHash_" .. car.key] or cand:GetEntityID().hash ~= ctx.data["swPrevHash_" .. car.key]) then
+                            v = cand
+                            ctx.data["swVeh_" .. car.key] = v
+                            ctx.data.curCar = v
+                        elseif (ctx.stepElapsed - ctx.data["swReqT_" .. car.key]) > 14.0 then
+                            garageSys:DespawnShowcaseVehicle(car.slot)
+                            table.insert(ctx.data.sweepSummary, car.key .. ": SKIP_SPAWN(summon_timeout)")
+                            return "done", "SKIP_SPAWN " .. car.key .. " (summon_timeout)"
+                        else
+                            return "wait"
                         end
-                        -- Fallback to exEntitySpawner if VehicleSystem summon takes > 10s
-                        if (not v or not v:IsAttached()) and car.slot > 4 and not ctx.data["swFb_" .. car.key] and (ctx.stepElapsed - (ctx.data["swSummonT_" .. car.key] or 0)) > 10.0 then
-                            ctx.data["swFb_" .. car.key] = true
-                            local eid = spawnDirectCar(pl, car.rec, ctx.data.swPos, ctx.data.swYaw)
-                            ctx.data["swFbEid_" .. car.key] = eid
-                        end
-                        if ctx.data["swFbEid_" .. car.key] then
-                            local fv = Game.FindEntityByID(ctx.data["swFbEid_" .. car.key])
-                            if fv and fv:IsAttached() then
-                                ctx.data["swVeh_" .. car.key] = fv
-                                ctx.data.curCar = fv
-                                ctx.data["swArrDone_" .. car.key] = true
-                            end
-                        end
-                        return "wait"
-                    end
-                    if car.slot > 4 and not ctx.data["swArrDone_" .. car.key] then
-                        if (ctx.stepElapsed - (ctx.data["swArrT_" .. car.key] or 0)) < 1.0 then return "wait" end
-                        ctx.data["swArrDone_" .. car.key] = true
-                        Game.GetTeleportationFacility():Teleport(pl, ctx.data.swPos, EulerAngles.new(0.0, 0.0, ctx.data.swYaw))
-                        return "wait"
                     end
                     if not ctx.data["swStaged_" .. car.key] then
                         ctx.data["swStaged_" .. car.key] = true
                         ctx.data["swStageT_" .. car.key] = ctx.stepElapsed
                         garageSys:StageShowcaseVehicle(v, car.slot, -1, 4.5, 0.0)
-                        v:ForceBrakesUntilStoppedOrFor(0.5)
+                        v:ForceBrakesUntilStoppedOrFor(0.35)
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data["swStageT_" .. car.key]) < 0.8 then return "wait" end
@@ -637,72 +636,125 @@ return function(register, shared)
                             v:ForceBrakesUntilStoppedOrFor(0.05)
                             garageSys:MountPlayerInVehicle(v)
                         end
+                        if ctx.stepElapsed > 26.0 then
+                            garageSys:UnmountPlayerFromVehicle(v)
+                            garageSys:DespawnShowcaseVehicle(car.slot)
+                            ctx.data.curCar = nil
+                            table.insert(ctx.data.sweepSummary, car.key .. ": SKIP_SPAWN(mount_timeout)")
+                            return "done", "SKIP_SPAWN " .. car.key .. " (mount_timeout)"
+                        end
                         return "wait"
                     end
                     if not ctx.data["mntDone_" .. car.key] then
                         ctx.data["mntDone_" .. car.key] = ctx.stepElapsed
-                        v:ForceBrakesUntilStoppedOrFor(0.0)
+                        v:TurnEngineOn(true)
+                        v:ForceBrakesUntilStoppedOrFor(0.01)
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data["mntDone_" .. car.key]) < 0.7 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data["mntDone_" .. car.key]) < 0.8 then return "wait" end
                     v:TurnEngineOn(true)
-                    v:ForceBrakesUntilStoppedOrFor(0.0)
+                    v:ForceBrakesUntilStoppedOrFor(0.01)
                     local vp0 = v:GetWorldPosition()
-                    ctx.data.carStartPos = Vector4.new(vp0.x, vp0.y, vp0.z + 0.05, 1.0)
+                    local vf0 = v:GetWorldForward()
+                    local p0Deg = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf0.z))))
+                    ctx.data.carStartPos = Vector4.new(vp0.x, vp0.y, vp0.z + 0.03, 1.0)
                     ctx.data.carStartYaw = v:GetWorldYaw()
-                    ctx.data.carFirstTup = true
-                    return "done", "Mounted " .. car.key
+                    ctx.data.carStagePitch0 = p0Deg
+                    return "done", string.format("Mounted %s (player vehicle slot=%d, stagePitch0=%+.2f deg)", car.key, car.slot, p0Deg)
                 end
             })
 
             for tupIdx, tup in ipairs(tuples) do
+                if not tup.hellaOnly or car.key == "hella" then
                 local runKey = car.key .. "_" .. tup.id
                 table.insert(steps, {
                     name = "sweep_" .. runKey,
-                    timeoutSec = 14.0,
+                    timeoutSec = 22.0,
                     fn = function(ctx, _)
                         local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
                         local v = ctx.data.curCar
-                        if not driftSys or not v or not v:IsAttached() then return "abort", "Missing car/driftSys" end
+                        if not driftSys or not v or not v:IsAttached() then
+                            return "done", runKey .. ": SKIP(no_car)"
+                        end
                         local st = ctx.data["st_" .. runKey]
                         if not st then
-                            st = { phase = "launch", holdPts = {}, settlePts = {}, lastSampleT = -1.0 }
+                            st = { phase = "gate", holdPts = {}, settlePts = {}, maxZLift = 0.0, liveFrames = 0 }
                             ctx.data["st_" .. runKey] = st
                             driftSys:StopNosWheelie()
-                            if tupIdx > 1 then
-                                local p0 = ctx.data.carStartPos or ctx.data.swPos
-                                local y0 = ctx.data.carStartYaw or ctx.data.swYaw
-                                Game.GetTeleportationFacility():Teleport(v, Vector4.new(p0.x, p0.y, p0.z, 1.0), EulerAngles.new(0.0, 0.0, y0))
-                                v:ForceBrakesUntilStoppedOrFor(0.25)
-                            else
-                                v:ForceBrakesUntilStoppedOrFor(0.01)
+                            driftSys:ResetWheelieTuneForTest()
+                            local p0 = ctx.data.carStartPos or ctx.data.swPos
+                            local y0 = ctx.data.carStartYaw or ctx.data.swYaw
+                            if p0 then
+                                Game.GetTeleportationFacility():Teleport(v, Vector4.new(p0.x, p0.y, p0.z, 1.0), EulerAngles.new(0.0, 0.0, y0 or 0.0))
                             end
-                            driftSys:SetWheelieTuneForTest(tup.kp, tup.kd, tup.ki, tup.kFF, tup.rise, tup.settle, tup.up)
+                            v:ForceBrakesUntilStoppedOrFor(0.25)
+                            driftSys:SetWheelieTuneForTest(tup.kp, tup.kd, tup.ki, tup.kFF, tup.rise, tup.sRate, tup.up)
+                            driftSys:SetWheelieTailMulForTest(tup.tail or -0.50)
+                            driftSys:SetWheelieSettleTuneForTest(tup.sKp, tup.sKd, tup.sBase, tup.sRate, tup.sFloor, tup.sTrack)
+                            driftSys:SetWheelieImpulseGeomForTest(tup.lead or 0.0, tup.rad or 0.50, tup.constAcc or -1.0)
+                            driftSys:SetWheelieHeaveGainForTest(tup.kz or 4.0)
+                            driftSys:SetWheelieAirControlForTest(tup.airOff ~= false)
+                            driftSys:SetWheeliePlantIdForTest(-999.0, 0.0)
                             driftSys:EnsureTickLoopStarted()
                             driftSys:SetNitrousChargeForTest(100.0)
                             v:TurnEngineOn(true)
                             st.t0 = ctx.stepElapsed
+                            st.sim0 = helpers.getSimTimeSec()
+                            st.gndStart = nil
+                            st.prevPitch = nil
+                            st.prevT = nil
                             return "wait"
                         end
                         local vf = v:GetWorldForward()
-                        local pitch = math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z))))
-                        if st.phase == "launch" then
-                            if (ctx.stepElapsed - st.t0) < 0.70 then return "wait" end
+                        local vfMag = math.sqrt(vf.x * vf.x + vf.y * vf.y + vf.z * vf.z)
+                        local pitch = vfMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, vf.z / vfMag)))) or 0.0
+                        local dtFrame = (st.prevT and (ctx.stepElapsed - st.prevT) > 0.002) and (ctx.stepElapsed - st.prevT) or 0.033
+                        local pitchRateFrame = st.prevPitch and ((pitch - st.prevPitch) / dtFrame) or 0.0
+                        st.prevPitch = pitch
+                        st.prevT = ctx.stepElapsed
+
+                        if st.phase == "gate" then
+                            -- H2: Require live simulating rigid body (|vf|>=0.9, simTime advancing, >=10 frames) +
+                            -- >= 1.5s post-teleport/load AND calm grounded (spd<=0.25, |vz|<=0.20, |pitchRate|<=3.0) for >= 0.5s!
                             local vel0 = v:GetLinearVelocity()
                             local spdPre = math.sqrt(vel0.x * vel0.x + vel0.y * vel0.y)
-                            if (spdPre > 1.0 or math.abs(pitch) > 5.0) and (ctx.stepElapsed - st.t0) < 1.8 then
-                                v:ForceBrakesUntilStoppedOrFor(0.15)
+                            local simNow = helpers.getSimTimeSec()
+                            if vfMag >= 0.9 and simNow > (st.sim0 or 0.0) then
+                                st.liveFrames = (st.liveFrames or 0) + 1
+                            end
+                            local isCalm = (vfMag >= 0.9) and ((st.liveFrames or 0) >= 10) and (spdPre <= 0.30) and (math.abs(vel0.z) <= 0.25) and (math.abs(pitchRateFrame) <= 6.5)
+                            if isCalm then
+                                if not st.gndStart then st.gndStart = ctx.stepElapsed end
+                            else
+                                st.gndStart = nil
+                                if spdPre > 0.30 then v:ForceBrakesUntilStoppedOrFor(0.15) end
+                            end
+                            local el0 = ctx.stepElapsed - st.t0
+                            local gndHeld = st.gndStart and (ctx.stepElapsed - st.gndStart) or 0.0
+                            if el0 >= 6.0 then
+                                local msg = string.format("%s: INVALID(gate_timeout vf=%.2f spd=%.2f vz=%.2f pr=%.1f)", runKey, vfMag, spdPre, vel0.z, pitchRateFrame)
+                                table.insert(ctx.data.sweepSummary, msg)
+                                return "done", msg
+                            end
+                            if el0 < 1.25 or gndHeld < 0.45 then
                                 return "wait"
                             end
+                            st.pitch0 = pitch
                             v:TurnEngineOn(true)
-                            v:ForceBrakesUntilStoppedOrFor(0.0)
+                            v:ForceBrakesUntilStoppedOrFor(0.01)
+                            st.phase = "brake_clear"
+                            st.tClr = ctx.stepElapsed
+                            return "wait"
+                        elseif st.phase == "brake_clear" then
+                            v:TurnEngineOn(true)
+                            if (ctx.stepElapsed - st.tClr) < 0.45 then return "wait" end
+                            -- H1: Fire EXACTLY ONE launch impulse at z+0.35 (matches probe_nos_zero_bursts; NEVER re-pulse!)
                             local vp = v:GetWorldPosition()
                             local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
                             local evt = PhysicalImpulseEvent.new()
                             evt.radius = 1.5
-                            -- Apply low (Z+0.05) so short-wheelbase cars (MaiMai) do not pitch nose-down -11 deg on launch!
-                            evt.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.05)
-                            evt.worldImpulse = Vector3.new(vf.x * 7.5 * mass, vf.y * 7.5 * mass, 0.0)
+                            evt.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.35)
+                            evt.worldImpulse = Vector3.new(vf.x * 10.5 * mass, vf.y * 10.5 * mass, 0.0)
                             v:QueueEvent(evt)
                             st.phase = "engage"
                             st.tEng = ctx.stepElapsed
@@ -710,72 +762,125 @@ return function(register, shared)
                         elseif st.phase == "engage" then
                             local vel = v:GetLinearVelocity()
                             local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
-                            if (ctx.stepElapsed - st.tEng) < 0.22 then return "wait" end
-                            if (spd < 3.5 or math.abs(pitch) > 4.5) and (ctx.stepElapsed - st.tEng) < 1.50 then
-                                v:TurnEngineOn(true)
-                                v:ForceBrakesUntilStoppedOrFor(0.0)
-                                if spd < 4.0 then
-                                    local vp = v:GetWorldPosition()
-                                    local mass = math.max(650.0, math.min(2600.0, v:GetTotalMass()))
-                                    local evt = PhysicalImpulseEvent.new()
-                                    evt.radius = 1.5
-                                    evt.worldPosition = Vector3.new(vp.x, vp.y, vp.z + 0.05)
-                                    evt.worldImpulse = Vector3.new(vf.x * 7.5 * mass, vf.y * 7.5 * mass, 0.0)
-                                    v:QueueEvent(evt)
-                                end
-                                return "wait"
+                            local engEl = ctx.stepElapsed - st.tEng
+                            if engEl < 0.12 then return "wait" end
+                            if vfMag < 0.9 or (spd < 4.5 and engEl >= 0.65) then
+                                local msg = string.format("%s: INVALID(no_launch spd=%.2f vf=%.2f)", runKey, spd, vfMag)
+                                table.insert(ctx.data.sweepSummary, msg)
+                                return "done", msg
                             end
+                            if spd < 4.5 then return "wait" end
                             st.spd0 = spd
+                            st.z0 = v:GetWorldPosition().z
                             st.imp0 = driftSys:GetNosWheelieImpulseCount()
                             driftSys:SetNosHoldForTest(true)
                             st.phase = "hold"
                             st.tHold = ctx.stepElapsed
-                            st.lastSampleT = -1.0
                             return "wait"
                         elseif st.phase == "hold" then
                             local ht = ctx.stepElapsed - st.tHold
-                            if (ht - st.lastSampleT) >= 0.04 then
-                                st.lastSampleT = ht
-                                table.insert(st.holdPts, { t = ht, p = pitch })
+                            local dz = v:GetWorldPosition().z - (st.z0 or v:GetWorldPosition().z)
+                            if dz > (st.maxZLift or 0.0) then st.maxZLift = dz end
+                            local velH = v:GetLinearVelocity()
+                            local spdH = math.sqrt(velH.x * velH.x + velH.y * velH.y)
+                            local relH = pitch - (st.pitch0 or 0.0)
+                            local rateH = driftSys:GetNosWheeliePitchRate()
+                            -- H4: Log EVERY frame (zero 0.04 throttle!)
+                            table.insert(st.holdPts, { t = ht, p = pitch, rel = relH, rate = rateH, aN = driftSys:GetNosWheelieLastAppliedAcc(), spd = spdH, vz = velH.z })
+
+                            if tup.plantId then
+                                -- Open-loop plant-ID sequence: aTheta=10 (0..0.10), 20 (0.10..0.20), 30 (0.20..0.30),
+                                -- aHeave=+3 (0.30..0.40), -3 (0.40..0.50), zero (0.50..0.90)
+                                if ht < 0.10 then
+                                    driftSys:SetWheeliePlantIdForTest(10.0, 0.0)
+                                elseif ht < 0.20 then
+                                    driftSys:SetWheeliePlantIdForTest(20.0, 0.0)
+                                elseif ht < 0.30 then
+                                    driftSys:SetWheeliePlantIdForTest(30.0, 0.0)
+                                elseif ht < 0.40 then
+                                    driftSys:SetWheeliePlantIdForTest(0.0, 3.0)
+                                elseif ht < 0.50 then
+                                    driftSys:SetWheeliePlantIdForTest(0.0, -3.0)
+                                elseif ht < 0.90 then
+                                    driftSys:SetWheeliePlantIdForTest(0.0, 0.0)
+                                else
+                                    driftSys:SetWheeliePlantIdForTest(-999.0, 0.0)
+                                    driftSys:SetNosHoldForTest(false)
+                                    driftSys:StopNosWheelie()
+                                    v:ForceBrakesUntilStoppedOrFor(0.45)
+                                    local ptsStr = {}
+                                    for idx = 1, #st.holdPts, 2 do
+                                        local pt = st.holdPts[idx]
+                                        table.insert(ptsStr, string.format("%.2f:%.1f/%.0f/%.1f", pt.t, pt.rel, pt.rate, pt.vz))
+                                    end
+                                    local line = string.format("%s: p0=%+.1f spd0=%.1f frames=%d [t:rel/rate/vz]=%s",
+                                        runKey, st.pitch0 or 0.0, st.spd0 or 0.0, #st.holdPts, table.concat(ptsStr, " "))
+                                    ctx.data.validTupleCount = (ctx.data.validTupleCount or 0) + 1
+                                    table.insert(ctx.data.sweepSummary, line)
+                                    return "done", line
+                                end
+                                return "wait"
                             end
-                            if ht >= 2.1 then
+
+                            -- H3: Release at steady phase (ht >= 1.2 && |rate| < 5 && |vz| < 0.5), fallback ht >= 2.4;
+                            -- worst-case row releases at fixed ht >= 1.5 regardless of phase!
+                            local readyRel = tup.fixedRel
+                                and (ht >= 1.5)
+                                or ((ht >= 1.2 and math.abs(rateH) < 5.0 and math.abs(velH.z) < 0.5) or ht >= 2.4)
+                            if readyRel then
+                                st.relPitchAtRel = relH
+                                st.rateAtRel = rateH
+                                st.vzAtRel = velH.z
+                                st.holdAccRel = driftSys:GetNosWheelieLastHoldAcc()
                                 driftSys:SetNosHoldForTest(false)
                                 st.activeOnRel = driftSys:IsNosWheelieActive()
                                 st.settlingOnRel = driftSys:IsNosWheelieSettling()
+                                st.settleBaseRel = driftSys:GetNosWheelieSettleBaseAcc()
                                 st.impDelta = driftSys:GetNosWheelieImpulseCount() - (st.imp0 or 0)
                                 st.phase = "settle"
                                 st.tSettle = ctx.stepElapsed
-                                st.lastSampleT = -1.0
                             end
                             return "wait"
                         else
                             local stT = ctx.stepElapsed - st.tSettle
-                            if (stT - st.lastSampleT) >= 0.04 then
-                                st.lastSampleT = stT
-                                table.insert(st.settlePts, { t = stT, p = pitch })
-                            end
-                            if stT >= 1.65 then
+                            local velS = v:GetLinearVelocity()
+                            local spdS = math.sqrt(velS.x * velS.x + velS.y * velS.y)
+                            local relS = pitch - (st.pitch0 or 0.0)
+                            local rateS = driftSys:GetNosWheeliePitchRate()
+                            table.insert(st.settlePts, { t = stT, p = pitch, rel = relS, rate = rateS, aN = driftSys:GetNosWheelieLastAppliedAcc(), spd = spdS, vz = velS.z })
+                            if stT >= 4.2 then
                                 driftSys:StopNosWheelie()
-                                v:ForceBrakesUntilStoppedOrFor(0.35)
+                                v:ForceBrakesUntilStoppedOrFor(0.45)
                                 local m = analyzeSeries(st.holdPts, st.settlePts)
                                 local hSamp = {}
                                 local nh = #st.holdPts
                                 for k = 1, 6 do
-                                    local idx = math.max(1, math.min(nh, math.floor(1 + (k - 1) * (nh - 1) / 5)))
-                                    if st.holdPts[idx] then table.insert(hSamp, string.format("%.0f", st.holdPts[idx].p)) end
+                                    local idx = math.max(1, math.min(nh, math.floor(1 + (k - 1) * math.max(0, nh - 1) / 5)))
+                                    if st.holdPts[idx] then table.insert(hSamp, string.format("%.0f", st.holdPts[idx].rel)) end
                                 end
                                 local sSamp = {}
                                 local ns = #st.settlePts
-                                for k = 1, 5 do
-                                    local idx = math.max(1, math.min(ns, math.floor(1 + (k - 1) * (ns - 1) / 4)))
-                                    if st.settlePts[idx] then table.insert(sSamp, string.format("%.0f", st.settlePts[idx].p)) end
+                                for k = 1, 7 do
+                                    local idx = math.max(1, math.min(ns, math.floor(1 + (k - 1) * math.max(0, ns - 1) / 6)))
+                                    if st.settlePts[idx] then table.insert(sSamp, string.format("%.1f", st.settlePts[idx].rel)) end
+                                end
+                                local dvzSettle = 0.0
+                                if ns >= 6 then
+                                    local pA = st.settlePts[1]
+                                    local pB = st.settlePts[math.min(ns, 6)]
+                                    local dtAB = math.max(0.03, (pB.t or 0.20) - (pA.t or 0.03))
+                                    dvzSettle = ((pB.vz or 0.0) - (pA.vz or 0.0)) / dtAB
                                 end
                                 local line = string.format(
-                                    "%s: spd0=%.1f imp=%d max=%.1f hold=[%.1f..%.1f] rip=%.1f bnc=%d actRel=%s setRel=%s d12_2=%.2fs reb=%.1f tr=%s|%s",
-                                    runKey, st.spd0 or 0.0, st.impDelta or 0, m.maxP, m.holdMin, m.holdMax, m.ripple, m.bounces,
-                                    tostring(st.activeOnRel), tostring(st.settlingOnRel), m.dur12to2, m.rebound,
+                                    "%s: p0=%+.1f spd0=%.1f imp=%d max=%.1f relR=%.1f(r=%.0f,vz=%.1f) hold=[%.1f..%.1f] bnc=%d zL=%.2fm hAcc=%.1f sB0=%.1f dvzS=%+.1f d12_2=%.2fs reb=%.1f tr=%s|%s",
+                                    runKey, st.pitch0 or 0.0, st.spd0 or 0.0, st.impDelta or 0, m.maxP,
+                                    st.relPitchAtRel or -99, st.rateAtRel or 0, st.vzAtRel or 0,
+                                    m.holdMin, m.holdMax, m.bounces,
+                                    st.maxZLift or 0.0, st.holdAccRel or -1, st.settleBaseRel or -1,
+                                    dvzSettle, m.dur12to2, m.rebound,
                                     table.concat(hSamp, ","), table.concat(sSamp, ",")
                                 )
+                                ctx.data.validTupleCount = (ctx.data.validTupleCount or 0) + 1
                                 table.insert(ctx.data.sweepSummary, line)
                                 return "done", line
                             end
@@ -783,45 +888,42 @@ return function(register, shared)
                         end
                     end
                 })
+                end
             end
 
             table.insert(steps, {
                 name = "unmount_despawn_" .. car.key,
-                timeoutSec = 8.0,
+                timeoutSec = 10.0,
                 fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if driftSys then
+                        driftSys:StopNosWheelie()
+                        driftSys:ResetWheelieTuneForTest()
+                    end
                     local pl = Game.GetPlayer()
-                    local v = ctx.data.curCar
+                    local v = ctx.data.curCar or ctx.data["swVeh_" .. car.key]
                     if not ctx.data["um_" .. car.key] then
                         ctx.data["um_" .. car.key] = true
-                        if v and pl and pl:GetMountedVehicle() then
-                            local ws = Game.GetWorkspotSystem()
-                            if ws then
-                                pcall(function() ws:UnmountFromVehicle(v, pl, true, Vector4.new(0, 0, 0, 1), Quaternion.new(0, 0, 0, 1), CName.new("seat_front_left")) end)
-                            end
-                            pcall(function()
-                                local mf = Game.GetMountingFacility()
-                                if mf then
-                                    local lmi = MountingInfo.new()
-                                    lmi.childId = pl:GetEntityID()
-                                    lmi.parentId = v:GetEntityID()
-                                    local ureq = UnmountingRequest.new()
-                                    ureq.lowLevelMountingInfo = lmi
-                                    mf:Unmount(ureq)
-                                end
-                            end)
+                        if garageSys and pl and pl:GetMountedVehicle() then
+                            garageSys:UnmountPlayerFromVehicle(pl:GetMountedVehicle())
                         end
                         ctx.data["umT_" .. car.key] = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data["umT_" .. car.key]) < 0.6 then return "wait" end
-                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    if car.slot >= 1 and car.slot <= 4 and garageSys then
-                        garageSys:DespawnShowcaseVehicle(car.slot)
-                    else
-                        pcall(function() Game.GetVehicleSystem():DespawnPlayerVehicle(GarageVehicleID.Resolve(car.rec)) end)
+                    if (ctx.stepElapsed - ctx.data["umT_" .. car.key]) < 0.8 then return "wait" end
+                    if not ctx.data["dp_" .. car.key] then
+                        ctx.data["dp_" .. car.key] = true
+                        if garageSys then
+                            garageSys:DespawnShowcaseVehicle(car.slot)
+                        end
+                        ctx.data.curCar = nil
+                        ctx.data["swVeh_" .. car.key] = nil
+                        ctx.data["dpT_" .. car.key] = ctx.stepElapsed
+                        return "wait"
                     end
-                    ctx.data.curCar = nil
-                    return "done", "Despawned " .. car.key
+                    if (ctx.stepElapsed - ctx.data["dpT_" .. car.key]) < 0.6 then return "wait" end
+                    return "done", "Unmounted and despawned " .. car.key .. (v and "" or " (cleanup)")
                 end
             })
         end
@@ -830,8 +932,19 @@ return function(register, shared)
             name = "summarize_ws3_sweep",
             fn = function(ctx, _)
                 local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                 if driftSys then driftSys:ResetWheelieTuneForTest() end
-                return "done", table.concat(ctx.data.sweepSummary or {}, " | ")
+                if garageSys then
+                    garageSys:DespawnShowcaseVehicle(3)
+                    garageSys:DespawnShowcaseVehicle(15)
+                    garageSys:DespawnShowcaseVehicle(1)
+                end
+                local summary = table.concat(ctx.data.sweepSummary or {}, " | ")
+                local nValid = ctx.data.validTupleCount or 0
+                if nValid <= 0 then
+                    return "abort", "Zero valid WS3 sweep tuples executed! " .. summary
+                end
+                return "done", string.format("valid=%d | %s", nValid, summary)
             end
         })
         return steps
@@ -1125,5 +1238,424 @@ return function(register, shared)
             }
         }
         return steps
+    end)
+
+    -- =========================================================================
+    -- WS2 Focused Probe: Full Front/Rear Axle Unlink (All 8 Wheel/Stance Params
+    -- + Dual Spinner Flywheel F:+200% / R:-150% + Per-Axle Spike Proof + 6w + MaiMai Split)
+    -- =========================================================================
+    register("probe_dual_axle_full_unlink", function(helpers, params)
+        local name = "probe_dual_axle_full_unlink"
+        local function isCompOn(v, cname)
+            local c = v:FindComponentByName(CName.new(cname))
+            return c ~= nil and c:IsEnabled() == true
+        end
+        local function anyCompOn(v, cnames)
+            for _, cn in ipairs(cnames) do
+                if isCompOn(v, cn) then return true, cn end
+            end
+            return false, nil
+        end
+
+        return {
+            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            {
+                name = "prep_ws2_stage",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not garageSys or not stateSys then return "abort", "Missing systems" end
+                    stateSys:ResetSlotCustomFacts(1)
+                    stateSys:ResetSlotCustomFacts(3)
+                    -- Clear any leftover vehicle from a previously aborted warm scenario
+                    garageSys:DespawnShowcaseVehicle(1)
+                    garageSys:DespawnShowcaseVehicle(3)
+                    pcall(function()
+                        local vs = Game.GetVehicleSystem()
+                        if vs then vs:DespawnPlayerVehicle(GarageVehicleID.Resolve("Vehicle.v_standard2_makigai_maimai_player")) end
+                    end)
+                    local stray = garageSys:GetLastAttachedVehicle()
+                    if stray and stray:IsAttached() then despawnDirect(stray) end
+                    garageSys:PrepareShowcaseStage()
+                    garageSys:SetShowcaseTime(13, 30)
+                    return "done", "Daylight showcase stage requested for WS2 full dual-axle unlink probe"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_post_stage_ws2", 2.0),
+            makePostStageSettleStep(helpers, "settle_stage_ws2", "ws2"),
+            {
+                name = "hide_hud_ws2",
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
+                    local okHud, rootHops, hudSysForced = helpers.setHudHidden(true)
+                    if okHud ~= true or hudSysForced ~= true or (rootHops or 0) <= 0 then
+                        if ctx.stepElapsed < 4.0 then return "wait" end
+                        return "abort", string.format("HUD hide failed: ok=%s hops=%s forced=%s", tostring(okHud), tostring(rootHops), tostring(hudSysForced))
+                    end
+                    return "done", string.format("HUD hidden in-RAM (rootHops=%d)", rootHops)
+                end
+            },
+            -- Part A: Beater Hella (Slot 3) full 8-param staggered config + dual spinner flywheel + per-axle spike immunity + re-link
+            {
+                name = "hella_staggered_all8_and_dual_spinners",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not pl then return "abort", "Missing systems" end
+                    if not ctx.data.hlEid then
+                        local eid, err = spawnDirectCar(pl, "Vehicle.v_standard2_archer_hella_player", ctx.data.ws2Pos, ctx.data.ws2Yaw)
+                        if not eid then return "abort", err end
+                        ctx.data.hlEid = eid
+                        return "wait"
+                    end
+                    local v = Game.FindEntityByID(ctx.data.hlEid)
+                    if not v or not v:IsAttached() then return "wait" end
+                    ctx.data.hlVeh = v
+                    if not ctx.data.hlAttachT then
+                        ctx.data.hlAttachT = ctx.stepElapsed
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(60.0)
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.hlAttachT) < 0.85 then return "wait" end
+                    if not ctx.data.hlApplied then
+                        ctx.data.hlApplied = true
+                        garageSys:StageShowcaseVehicle(v, 3, -1, 5.2, 95.0)
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(60.0)
+                        garageSys:SetTuneAxlesUnlinked(v, 3, true)
+                        -- Front axle: SMALL + ULTRA THIN + TE37 (rs=1) + DUB spinner (sp=1) +200% FWD, -15 cam, +10 off, -15 rh
+                        garageSys:SetTuneAxleWheelSize(v, 3, 0, 1)
+                        garageSys:SetTuneAxleTireSidewall(v, 3, 0, 1)
+                        garageSys:SetTuneAxleRimStyle(v, 3, 0, 1)
+                        garageSys:SetTuneAxleSpinnerStyle(v, 3, 0, 1)
+                        garageSys:SetTuneAxleSpinnerSpeedPct(v, 3, 0, 200)
+                        garageSys:SetTuneCamber(v, 3, 0, -15)
+                        garageSys:SetTuneOffset(v, 3, 0, 10)
+                        garageSys:SetTuneRideHeight(v, 3, 0, -15)
+                        -- Rear axle: BIG + KNOBBY + CHROME DISH (rs=5) + CYBER spinner (sp=2) -150% REV, -3 cam, +4 off, +20 rh
+                        garageSys:SetTuneAxleWheelSize(v, 3, 1, 2)
+                        garageSys:SetTuneAxleTireSidewall(v, 3, 1, 3)
+                        garageSys:SetTuneAxleRimStyle(v, 3, 1, 5)
+                        garageSys:SetTuneAxleSpinnerStyle(v, 3, 1, 2)
+                        garageSys:SetTuneAxleSpinnerSpeedPct(v, 3, 1, -150)
+                        garageSys:SetTuneCamber(v, 3, 1, -3)
+                        garageSys:SetTuneOffset(v, 3, 1, 4)
+                        garageSys:SetTuneRideHeight(v, 3, 1, 20)
+                        ctx.data.hlAppT = ctx.stepElapsed
+                        ctx.data.fRad0 = garageSys:GetSpinnerCumulativeRad()
+                        ctx.data.rRad0 = garageSys:GetRearSpinnerCumulativeRad()
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.hlAppT) < 1.2 then return "wait" end
+                    -- Assert all 8 independent F/R getters
+                    if garageSys:GetTuneFrontWheelSize(v, 3) ~= 1 or garageSys:GetTuneRearWheelSize(v, 3) ~= 2 then
+                        return "abort", string.format("WheelSize F/R mismatch: %d/%d", garageSys:GetTuneFrontWheelSize(v, 3), garageSys:GetTuneRearWheelSize(v, 3))
+                    end
+                    if garageSys:GetTuneFrontTireSidewall(v, 3) ~= 1 or garageSys:GetTuneRearTireSidewall(v, 3) ~= 3 then
+                        return "abort", string.format("TireSidewall F/R mismatch: %d/%d", garageSys:GetTuneFrontTireSidewall(v, 3), garageSys:GetTuneRearTireSidewall(v, 3))
+                    end
+                    if garageSys:GetTuneFrontRimStyle(v, 3) ~= 1 or garageSys:GetTuneRearRimStyle(v, 3) ~= 5 then
+                        return "abort", string.format("RimStyle F/R mismatch: %d/%d", garageSys:GetTuneFrontRimStyle(v, 3), garageSys:GetTuneRearRimStyle(v, 3))
+                    end
+                    if garageSys:GetTuneFrontSpinnerStyle(v, 3) ~= 1 or garageSys:GetTuneRearSpinnerStyle(v, 3) ~= 2 then
+                        return "abort", string.format("SpinnerStyle F/R mismatch: %d/%d", garageSys:GetTuneFrontSpinnerStyle(v, 3), garageSys:GetTuneRearSpinnerStyle(v, 3))
+                    end
+                    if garageSys:GetTuneFrontSpinnerSpeedPct(v, 3) ~= 200 or garageSys:GetTuneRearSpinnerSpeedPct(v, 3) ~= -150 then
+                        return "abort", string.format("SpinnerSpeedPct F/R mismatch: %d/%d", garageSys:GetTuneFrontSpinnerSpeedPct(v, 3), garageSys:GetTuneRearSpinnerSpeedPct(v, 3))
+                    end
+                    -- Assert independent F vs R visual components
+                    local fRimOn = anyCompOn(v, { "cb2079_rim_1_sm_fl", "cb2079_rim_1_std_fl" })
+                    local rRimOn = anyCompOn(v, { "cb2079_rim_5_lg_bl", "cb2079_rim_5_std_bl" })
+                    local fSwOn = anyCompOn(v, { "cb2079_tsw_thin_sm_fl", "cb2079_tsw_thin_std_fl" })
+                    local rSwOn = anyCompOn(v, { "cb2079_tsw_knob_lg_bl", "cb2079_tsw_knob_std_bl" })
+                    local fSpOn = isCompOn(v, "cb2079_spinner_5_std_fl")
+                    local rSpOn = isCompOn(v, "cb2079_spinner_6_std_bl")
+                    local crossBad = isCompOn(v, "cb2079_spinner_6_std_fl") or isCompOn(v, "cb2079_spinner_5_std_bl")
+                    if not fRimOn or not rRimOn or not fSwOn or not rSwOn or not fSpOn or not rSpOn or crossBad then
+                        return "abort", string.format("Staggered visual comp mismatch fRim=%s rRim=%s fSw=%s rSw=%s fSp=%s rSp=%s crossBad=%s",
+                            tostring(fRimOn), tostring(rRimOn), tostring(fSwOn), tostring(rSwOn), tostring(fSpOn), tostring(rSpOn), tostring(crossBad))
+                    end
+                    -- Assert dual spinner flywheel: Front positive FWD, Rear negative REV, both advancing
+                    local fOm = garageSys:GetSpinnerOmega()
+                    local rOm = garageSys:GetRearSpinnerOmega()
+                    local dFRad = garageSys:GetSpinnerCumulativeRad() - (ctx.data.fRad0 or 0.0)
+                    local dRRad = garageSys:GetRearSpinnerCumulativeRad() - (ctx.data.rRad0 or 0.0)
+                    if fOm <= 0.5 or rOm >= -0.5 or dFRad < 0.4 or dRRad < 0.4 then
+                        return "abort", string.format("Dual spinner flywheel mismatch: fOm=%.2f rOm=%.2f dFRad=%.2f dRRad=%.2f", fOm, rOm, dFRad, dRRad)
+                    end
+                    -- Assert per-axle pursuit spike immunity (Front ULTRA THIN = vulnerable, Rear KNOBBY = spike-proof!)
+                    if pursuitSys then
+                        local fProof = pursuitSys:IsVehicleAxleSpikeProofForTest(v, false)
+                        local rProof = pursuitSys:IsVehicleAxleSpikeProofForTest(v, true)
+                        if fProof ~= false or rProof ~= true then
+                            return "abort", string.format("Per-axle spike immunity wrong: frontProof=%s rearProof=%s (expected false/true)", tostring(fProof), tostring(rProof))
+                        end
+                    end
+                    -- Frame broadside showing both front and rear staggered wheels + rake
+                    if not ctx.data.hlFramedSide then
+                        ctx.data.hlFramedSide = true
+                        local vp = v:GetWorldPosition()
+                        local vr = v:GetWorldRight()
+                        local cx = vp.x - vr.x * 4.4
+                        local cy = vp.y - vr.y * 4.4
+                        local yaw = math.deg(math.atan2(vp.y - cy, vp.x - cx)) - 90.0
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(cx, cy, vp.z, 1.0), EulerAngles.new(0.0, 0.0, yaw))
+                        ctx.data.hlSideT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.hlSideT) < 0.6 then return "wait" end
+                    return "done", string.format("Hella staggered 8/8 PASS: fOm=+%.2f rOm=%.2f dRad=(%.2f,%.2f) spikeProof=(F:false,R:true)", fOm, rOm, dFRad, dRRad)
+                end
+            },
+            helpers.requestScreenshotStep(name, "ws2_01_hella_staggered_side", { requireCapture = true }),
+            {
+                name = "frame_hella_front_fl_closeup",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.hlVeh
+                    if not ctx.data.hlFrF then
+                        ctx.data.hlFrF = true
+                        aimWheelCloseUp(helpers, pl, v, "cb2079_rim_1_std_fl", 1.55, 0.20, -1.12, 46.0)
+                        ctx.data.hlFrFT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.hlFrFT) < 0.6 then return "wait" end
+                    return "done", "Framed Hella FL staggered close-up (TE37 + Ultra Thin + DUB FWD)"
+                end
+            },
+            helpers.requestScreenshotStep(name, "ws2_02_hella_front_fl_closeup", { requireCapture = true }),
+            {
+                name = "frame_hella_rear_bl_closeup",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local v = ctx.data.hlVeh
+                    if not ctx.data.hlFrR then
+                        ctx.data.hlFrR = true
+                        aimWheelCloseUp(helpers, pl, v, "cb2079_spinner_6_std_bl", 1.55, -0.15, -1.10, 46.0)
+                        ctx.data.hlFrRT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.hlFrRT) < 0.6 then return "wait" end
+                    return "done", "Framed Hella BL staggered close-up (Chrome Dish + Knobby + Cyber REV)"
+                end
+            },
+            helpers.requestScreenshotStep(name, "ws2_03_hella_rear_bl_closeup", { requireCapture = true }),
+            {
+                name = "verify_hella_relink_sync",
+                timeoutSec = 6.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local v = ctx.data.hlVeh
+                    if not ctx.data.hlRelinked then
+                        ctx.data.hlRelinked = true
+                        garageSys:SetTuneAxlesUnlinked(v, 3, false)
+                        ctx.data.hlRelT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.hlRelT) < 0.65 then return "wait" end
+                    if garageSys:GetTuneRearWheelSize(v, 3) ~= 1 or garageSys:GetTuneRearTireSidewall(v, 3) ~= 1
+                       or garageSys:GetTuneRearRimStyle(v, 3) ~= 1 or garageSys:GetTuneRearSpinnerStyle(v, 3) ~= 1
+                       or garageSys:GetTuneRearSpinnerSpeedPct(v, 3) ~= 200 or garageSys:GetTuneRearCamber(v, 3) ~= -15 then
+                        return "abort", "Re-link did not sync all rear channels to front!"
+                    end
+                    if not isCompOn(v, "cb2079_spinner_5_std_bl") or isCompOn(v, "cb2079_spinner_6_std_bl") then
+                        return "abort", "Re-link did not sync rear spinner visual component to front DUB!"
+                    end
+                    return "done", "Re-link synced all 8 rear channels & visuals cleanly to front"
+                end
+            },
+            -- Part B: 6-Wheel Alvarado + MaiMai Stock-on-Front / Custom-on-Rear Split (verifies front/rear StockWheelCatalog!)
+            {
+                name = "alvarado_6w_front_stock_rear_custom",
+                timeoutSec = 22.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if ctx.data.hlVeh then despawnDirect(ctx.data.hlVeh); ctx.data.hlVeh = nil end
+                    if not ctx.data.alvReset then
+                        ctx.data.alvReset = true
+                        helpers.resetFppCamera()
+                        Game.GetTeleportationFacility():Teleport(pl, ctx.data.ws2Pos, EulerAngles.new(0.0, 0.0, ctx.data.ws2Yaw))
+                        ctx.data.alvResetT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.alvResetT) < 0.35 then return "wait" end
+                    if not ctx.data.alvEid then
+                        local rec = TweakDB:GetRecord(TweakDBID.new("Vehicle.v_sport2_villefort_alvarado_player")) and "Vehicle.v_sport2_villefort_alvarado_player" or "Vehicle.v_sport2_villefort_alvarado_poor"
+                        local eid, err = spawnDirectCar(pl, rec, ctx.data.ws2Pos, ctx.data.ws2Yaw)
+                        if not eid then return "abort", err end
+                        ctx.data.alvEid = eid
+                        return "wait"
+                    end
+                    local v = Game.FindEntityByID(ctx.data.alvEid)
+                    if not v or not v:IsAttached() then return "wait" end
+                    ctx.data.alvVeh = v
+                    if not ctx.data.alvAttachT then
+                        ctx.data.alvAttachT = ctx.stepElapsed
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(60.0)
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.alvAttachT) < 0.90 then return "wait" end
+                    if not ctx.data.alvApplied then
+                        ctx.data.alvApplied = true
+                        garageSys:StageShowcaseVehicle(v, -1, -1, 5.6, 95.0)
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(60.0)
+                        garageSys:SetTuneAxlesUnlinked(v, -1, true)
+                        -- Leave Front=Stock (0,0,0,0), set Rear=Custom (rs=2, sw=3)
+                        garageSys:SetTuneAxleRimStyle(v, -1, 1, 2)
+                        garageSys:SetTuneAxleTireSidewall(v, -1, 1, 3)
+                        ctx.data.alvAppT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.alvAppT) < 0.9 then return "wait" end
+                    local alvFlOn, alvFlName = anyCompOn(v, { "wheel_01_fl_a", "wheel_02_fl_a", "wheel_03_fl_a", "wheel_fl_01", "wheel_fl_02", "wheel_fl_03", "wheel_fl_04" })
+                    local alvFlbOn, alvFlbName = anyCompOn(v, { "wheel_01_fl_b", "wheel_02_fl_b", "wheel_03_fl_b", "wheel_fl_b_01", "wheel_fl_b_02", "wheel_fl_b_03", "wheel_fl_b_04" })
+                    local alvBlOn, alvBlName = anyCompOn(v, { "wheel_01_bl_a", "wheel_02_bl_a", "wheel_03_bl_a", "wheel_bl_01", "wheel_bl_02", "wheel_bl_03", "wheel_bl_04" })
+                    if not alvFlOn or not alvFlbOn or not isCompOn(v, "tire_01_fl_a") or not isCompOn(v, "tire_01_fl_b") then
+                        return "abort", string.format("6w Alvarado Front stock wheels/tires wrongly hidden when only Rear customized! fl=%s flb=%s tFl=%s tFlb=%s app=%s",
+                            tostring(alvFlName), tostring(alvFlbName), tostring(isCompOn(v, "tire_01_fl_a")), tostring(isCompOn(v, "tire_01_fl_b")), tostring(v:GetCurrentAppearanceName().value))
+                    end
+                    if alvBlOn or isCompOn(v, "tire_01_bl_a") then
+                        return "abort", string.format("6w Alvarado Rear stock stayed ON when Rear customized! bl=%s tBl=%s", tostring(alvBlName), tostring(isCompOn(v, "tire_01_bl_a")))
+                    end
+                    if not isCompOn(v, "cb2079_rim_2_std_bl") or not isCompOn(v, "cb2079_tsw_knob_std_bl") then
+                        return "abort", "6w Alvarado Rear custom rim/knobby not enabled!"
+                    end
+                    if isCompOn(v, "tire_flat_01_fl_a") or isCompOn(v, "tire_flat_01_bl_a") then
+                        return "abort", "6w Alvarado tire_flat* leaked ON during split axle customize!"
+                    end
+                    if not ctx.data.alvFramed then
+                        ctx.data.alvFramed = true
+                        local vp = v:GetWorldPosition()
+                        local vr = v:GetWorldRight()
+                        local cx = vp.x - vr.x * 5.2
+                        local cy = vp.y - vr.y * 5.2
+                        local yaw = math.deg(math.atan2(vp.y - cy, vp.x - cx)) - 90.0
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(cx, cy, vp.z, 1.0), EulerAngles.new(0.0, 0.0, yaw))
+                        ctx.data.alvFT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.alvFT) < 0.6 then return "wait" end
+                    return "done", "6w Alvarado Front-Stock (FL+FLB ON) / Rear-Custom (BL custom ON, stock OFF, 0 flat) PASS"
+                end
+            },
+            helpers.requestScreenshotStep(name, "ws2_04_alvarado_front_stock_rear_custom", { requireCapture = true }),
+            {
+                name = "maimai_stock_custom_axle_split",
+                timeoutSec = 22.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    if ctx.data.alvVeh then despawnDirect(ctx.data.alvVeh); ctx.data.alvVeh = nil end
+                    if not ctx.data.mmReset then
+                        ctx.data.mmReset = true
+                        helpers.resetFppCamera()
+                        Game.GetTeleportationFacility():Teleport(pl, ctx.data.ws2Pos, EulerAngles.new(0.0, 0.0, ctx.data.ws2Yaw))
+                        ctx.data.mmResetT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.mmResetT) < 0.35 then return "wait" end
+                    if not ctx.data.mmEid then
+                        local eid, err = spawnDirectCar(pl, "Vehicle.v_standard2_makigai_maimai_player", ctx.data.ws2Pos, ctx.data.ws2Yaw)
+                        if not eid then return "abort", err end
+                        ctx.data.mmEid = eid
+                        return "wait"
+                    end
+                    local v = Game.FindEntityByID(ctx.data.mmEid)
+                    if not v or not v:IsAttached() then return "wait" end
+                    ctx.data.mmVeh = v
+                    if not ctx.data.mmAttachT then
+                        ctx.data.mmAttachT = ctx.stepElapsed
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(60.0)
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.mmAttachT) < 0.90 then return "wait" end
+                    if not ctx.data.mmStaged then
+                        if (not isCompOn(v, "wheel_fl_02") or not isCompOn(v, "wheel_bl_02")) and (ctx.stepElapsed - ctx.data.mmAttachT) < 2.5 then
+                            return "wait"
+                        end
+                        ctx.data.mmStaged = true
+                        garageSys:StageShowcaseVehicle(v, 1, -1, 4.6, 95.0)
+                        v:TurnEngineOn(false)
+                        v:ForceBrakesUntilStoppedOrFor(60.0)
+                        ctx.data.mmStageT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.mmStageT) < 0.35 then return "wait" end
+                    if not ctx.data.mmApplied then
+                        ctx.data.mmApplied = true
+                        ctx.data.mmPreBl = isCompOn(v, "wheel_bl_02")
+                        ctx.data.mmPreTBl = isCompOn(v, "tire_01_bl_a")
+                        garageSys:SetTuneAxlesUnlinked(v, 1, true)
+                        -- Front=Stock (0,0,0,0), Rear=Custom (rs=5, sw=2)
+                        garageSys:SetTuneAxleRimStyle(v, 1, 1, 5)
+                        garageSys:SetTuneAxleTireSidewall(v, 1, 1, 2)
+                        ctx.data.mmImmBl = isCompOn(v, "wheel_bl_02")
+                        ctx.data.mmImmTBl = isCompOn(v, "tire_01_bl_a")
+                        ctx.data.mmAppT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.mmAppT) < 0.9 then return "wait" end
+                    if not isCompOn(v, "wheel_fl_02") or not isCompOn(v, "tire_01_fl_a") then
+                        return "abort", "MaiMai Front stock wheel_fl_02/tire_01_fl_a wrongly hidden when Rear customized!"
+                    end
+                    if isCompOn(v, "wheel_bl_02") or isCompOn(v, "tire_01_bl_a") then
+                        return "abort", string.format("MaiMai Rear stock stayed ON! pre=(%s,%s) imm=(%s,%s) post=(%s,%s) rim5_bl=%s tsw_thick_bl=%s unlinked=%s rRs=%d rSw=%d",
+                            tostring(ctx.data.mmPreBl), tostring(ctx.data.mmPreTBl),
+                            tostring(ctx.data.mmImmBl), tostring(ctx.data.mmImmTBl),
+                            tostring(isCompOn(v, "wheel_bl_02")), tostring(isCompOn(v, "tire_01_bl_a")),
+                            tostring(isCompOn(v, "cb2079_rim_5_std_bl")), tostring(isCompOn(v, "cb2079_tsw_thick_std_bl")),
+                            tostring(garageSys:GetTuneAxlesUnlinked(v, 1)), garageSys:GetTuneRearRimStyle(v, 1), garageSys:GetTuneRearTireSidewall(v, 1))
+                    end
+                    if not isCompOn(v, "cb2079_rim_5_std_bl") or not isCompOn(v, "cb2079_tsw_thick_std_bl") then
+                        return "abort", string.format("MaiMai Rear custom comp OFF! rim5_bl=%s tsw_thick_bl=%s",
+                            tostring(isCompOn(v, "cb2079_rim_5_std_bl")), tostring(isCompOn(v, "cb2079_tsw_thick_std_bl")))
+                    end
+                    if isCompOn(v, "tire_flat_01_fl_a") or isCompOn(v, "tire_flat_01_bl_a") then
+                        return "abort", "MaiMai tire_flat_01_*_a leaked ON during split axle customize!"
+                    end
+                    if not ctx.data.mmFramed then
+                        ctx.data.mmFramed = true
+                        local vp = v:GetWorldPosition()
+                        local vr = v:GetWorldRight()
+                        local cx = vp.x - vr.x * 3.2
+                        local cy = vp.y - vr.y * 3.2
+                        local yaw = math.deg(math.atan2(vp.y - cy, vp.x - cx)) - 90.0
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(cx, cy, vp.z, 1.0), EulerAngles.new(0.0, 0.0, yaw))
+                        ctx.data.mmFT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.mmFT) < 0.6 then return "wait" end
+                    return "done", "MaiMai split axle PASS (Front stock wheel_fl_02+tire ON, Rear custom ON, 0 tire_flat)"
+                end
+            },
+            helpers.requestScreenshotStep(name, "ws2_05_maimai_split_axles", { requireCapture = true }),
+            {
+                name = "cleanup_ws2_unlink",
+                fn = function(ctx, _)
+                    helpers.resetFppCamera()
+                    helpers.setHudHidden(false)
+                    despawnDirect(ctx.data.hlVeh)
+                    despawnDirect(ctx.data.alvVeh)
+                    despawnDirect(ctx.data.mmVeh)
+                    ctx.data.hlVeh = nil; ctx.data.alvVeh = nil; ctx.data.mmVeh = nil
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if stateSys then
+                        stateSys:ResetSlotCustomFacts(1)
+                        stateSys:ResetSlotCustomFacts(3)
+                    end
+                    return "done", "Cleaned up probe_dual_axle_full_unlink"
+                end
+            }
+        }
     end)
 end

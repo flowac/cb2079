@@ -521,6 +521,22 @@ def _slim_chunk(ch):
     return out
 
 
+def _classify_wheel_axle(cn, eff_slot, r_pos):
+    sl = (eff_slot or "").lower()
+    if sl.startswith("wheel_front") or sl.startswith("brake_front"):
+        return "front"
+    if sl.startswith("wheel_back") or sl.startswith("brake_back"):
+        return "rear"
+    cl = (cn or "").lower()
+    if re.search(r"(_fl|_fr|_front|_f_a)(_|$)", cl):
+        return "front"
+    if re.search(r"(_bl|_br|_back|_rear|_b_b)(_|$)", cl):
+        return "rear"
+    if r_pos is not None and abs(float(r_pos[1])) > 0.15:
+        return "front" if float(r_pos[1]) > 0.0 else "rear"
+    return "shared"
+
+
 def _parse_single_app_worker(args):
     ap_rel, jp = args
     if not os.path.isfile(jp):
@@ -528,8 +544,12 @@ def _parse_single_app_worker(args):
     try:
         aj = load_json_fast(jp)
         max_c = 0
-        rims = set()
-        tires = set()
+        front_rims = set()
+        rear_rims = set()
+        shared_rims = set()
+        front_tires = set()
+        rear_tires = set()
+        shared_tires = set()
         apps_slim = []
         for app_entry in (aj["Data"]["RootChunk"].get("appearances") or []):
             ad = app_entry.get("Data")
@@ -550,17 +570,38 @@ def _parse_single_app_worker(args):
                     continue
                 if not cn or not cn.strip() or cn.lower().startswith("cb2079_"):
                     continue
+                cn_low = cn.lower()
+                # WS1: Never include flat-tire proxies or disabled empty-mesh wreck placeholders in active stock catalog
+                if "tire_flat" in cn_low:
+                    continue
                 bn, sn = extract_parent_transform(ch)
                 m_obj = ch.get("mesh")
                 m_dep = get_val(m_obj, "DepotPath", "") if isinstance(m_obj, dict) else ""
+                is_en = int(ch.get("isEnabled", 1)) if "isEnabled" in ch else 1
+                if is_en == 0 and (not m_dep or not m_dep.lower().endswith(".mesh")):
+                    continue
                 px_b, py_b, pz_b, qi, qj, qk, qr = extract_local_trs_bits(ch)
                 leaf_m = se3_from_trs(px_b / 131072.0, py_b / 131072.0, pz_b / 131072.0, qi, qj, qk, qr, 1.0, 1.0, 1.0)
                 eff_slot, eff_bind, _, r_pos, _, _ = resolve_chunk_parent_chain(cn, app_cmap, leaf_m, bn, sn)
+                # Exclude trunk/bed spare tires & wheel mounts not bound to wheel_*/brake_* slots
+                if ("trunk" in cn_low or "spare" in cn_low or "wheel_mount" in cn_low) and not (eff_slot or "").lower().startswith(("wheel_", "brake_")):
+                    continue
                 cls = classify_mesh_component(cn, m_dep, eff_slot, r_pos, eff_bind)
+                axle = _classify_wheel_axle(cn, eff_slot, r_pos)
                 if cls == "wheel":
-                    rims.add(cn)
+                    if axle == "front":
+                        front_rims.add(cn)
+                    elif axle == "rear":
+                        rear_rims.add(cn)
+                    else:
+                        shared_rims.add(cn)
                 elif cls == "tire":
-                    tires.add(cn)
+                    if axle == "front":
+                        front_tires.add(cn)
+                    elif axle == "rear":
+                        rear_tires.add(cn)
+                    else:
+                        shared_tires.add(cn)
             apps_slim.append({
                 "name": an,
                 "totalChunks": len(app_chunks),
@@ -568,8 +609,14 @@ def _parse_single_app_worker(args):
             })
         return ap_rel, {
             "maxComps": max_c,
-            "rims": list(rims),
-            "tires": list(tires),
+            "frontRims": list(front_rims),
+            "rearRims": list(rear_rims),
+            "sharedRims": list(shared_rims),
+            "frontTires": list(front_tires),
+            "rearTires": list(rear_tires),
+            "sharedTires": list(shared_tires),
+            "rims": list(front_rims | rear_rims | shared_rims),
+            "tires": list(front_tires | rear_tires | shared_tires),
             "appearances": apps_slim,
         }, None
     except Exception as exc:
@@ -825,13 +872,21 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
                 pass
 
     app_parsed = _parse_apps_parallel(needed_apps, json_app_dir)
-    scanned_rim_names = set()
-    scanned_tire_names = set()
+    scanned_front_rims = set()
+    scanned_rear_rims = set()
+    scanned_shared_rims = set()
+    scanned_front_tires = set()
+    scanned_rear_tires = set()
+    scanned_shared_tires = set()
     app_max_comps = {}
     for ap_rel, info in app_parsed.items():
         app_max_comps[ap_rel] = info["maxComps"]
-        scanned_rim_names.update(info["rims"])
-        scanned_tire_names.update(info["tires"])
+        scanned_front_rims.update(info.get("frontRims", []))
+        scanned_rear_rims.update(info.get("rearRims", []))
+        scanned_shared_rims.update(info.get("sharedRims", []))
+        scanned_front_tires.update(info.get("frontTires", []))
+        scanned_rear_tires.update(info.get("rearTires", []))
+        scanned_shared_tires.update(info.get("sharedTires", []))
 
     needed_tire_meshes = set()
     chassis_manifest = {}
@@ -890,11 +945,26 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
                     px_b, py_b, pz_b, qi, qj, qk, qr = extract_local_trs_bits(chk)
                     leaf_m = se3_from_trs(px_b / 131072.0, py_b / 131072.0, pz_b / 131072.0, qi, qj, qk, qr, 1.0, 1.0, 1.0)
                     eff_slot, eff_bind, _, r_pos, _, _ = resolve_chunk_parent_chain(cn, ent_cmap, leaf_m, bn, sn)
-                    cls = classify_mesh_component(cn, m_dep, eff_slot, r_pos, eff_bind)
-                    if cls == "wheel":
-                        scanned_rim_names.add(cn)
-                    elif cls == "tire":
-                        scanned_tire_names.add(cn)
+                    cn_low = cn.lower()
+                    is_en = int(chk.get("isEnabled", 1)) if "isEnabled" in chk else 1
+                    skip_cat = ("tire_flat" in cn_low) or (is_en == 0 and (not m_dep or not m_dep.lower().endswith(".mesh")))
+                    if not skip_cat and not (("trunk" in cn_low or "spare" in cn_low or "wheel_mount" in cn_low) and not (eff_slot or "").lower().startswith(("wheel_", "brake_"))):
+                        cls = classify_mesh_component(cn, m_dep, eff_slot, r_pos, eff_bind)
+                        axle = _classify_wheel_axle(cn, eff_slot, r_pos)
+                        if cls == "wheel":
+                            if axle == "front":
+                                scanned_front_rims.add(cn)
+                            elif axle == "rear":
+                                scanned_rear_rims.add(cn)
+                            else:
+                                scanned_shared_rims.add(cn)
+                        elif cls == "tire":
+                            if axle == "front":
+                                scanned_front_tires.add(cn)
+                            elif axle == "rear":
+                                scanned_rear_tires.add(cn)
+                            else:
+                                scanned_shared_tires.add(cn)
                     ent_meshes.append(chk)
 
         if not rig_depot:
@@ -1247,36 +1317,79 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
         except Exception:
             pass
 
-    # Build StockWheelCatalog (scanned ground truth + complete 4w/6w fallback matrix)
-    rim_out_set = set(scanned_rim_names)
-    tire_out_set = set(scanned_tire_names)
+    # Build StockWheelCatalog (ground-truth front/rear/shared split + complete 4w/6w fallback matrix, ZERO tire_flat*)
+    front_rims_set = set(scanned_front_rims)
+    rear_rims_set = set(scanned_rear_rims)
+    shared_rims_set = set(scanned_shared_rims)
+    front_tires_set = set(scanned_front_tires)
+    rear_tires_set = set(scanned_rear_tires)
+    shared_tires_set = set(scanned_shared_tires)
+
     for c in ("fl", "fr", "bl", "br"):
+        r_dst = front_rims_set if c in ("fl", "fr") else rear_rims_set
+        t_dst = front_tires_set if c in ("fl", "fr") else rear_tires_set
         for n in ("01", "02", "03", "04", "05", "06", "07", "08"):
-            rim_out_set.add(f"wheel_{n}_{c}")
-            rim_out_set.add(f"wheel_{n}_{c}_a")
-            rim_out_set.add(f"wheel_{n}_{c}_b")
-            rim_out_set.add(f"wheel_{n}_{c}_center")
-            rim_out_set.add(f"wheel_{c}_{n}")
-            rim_out_set.add(f"wheel_{c}_a_{n}")
-            rim_out_set.add(f"wheel_{c}_b_{n}")
+            r_dst.add(f"wheel_{n}_{c}")
+            r_dst.add(f"wheel_{n}_{c}_a")
+            r_dst.add(f"wheel_{n}_{c}_b")
+            r_dst.add(f"wheel_{n}_{c}_center")
+            r_dst.add(f"wheel_{c}_{n}")
+            r_dst.add(f"wheel_{c}_a_{n}")
+            r_dst.add(f"wheel_{c}_b_{n}")
         for pfx in ("wheel_custom", "wheel_deathrace_01", "wheel_cortes", "wheel_hellhound", "wheel_quadra66", "wheel_riptide", "wheel_player_01", "wheel_nomad_01"):
-            rim_out_set.add(f"{pfx}_{c}")
-            rim_out_set.add(f"{pfx}_{c}_a")
-            rim_out_set.add(f"{pfx}_{c}_b")
+            r_dst.add(f"{pfx}_{c}")
+            r_dst.add(f"{pfx}_{c}_a")
+            r_dst.add(f"{pfx}_{c}_b")
         for n in ("01", "02", "03"):
             for suf in ("", "_a", "_b"):
-                tire_out_set.add(f"tire_{n}_{c}{suf}")
-                tire_out_set.add(f"tire_{n}_{c}{suf}_shadow")
-                tire_out_set.add(f"tire_flat_{n}_{c}{suf}")
-                tire_out_set.add(f"sidewall_{n}_{c}{suf}")
-                tire_out_set.add(f"tire_{c}_{n}{suf}")
-                tire_out_set.add(f"tire_{c}_{n}{suf}_shadow")
-        tire_out_set.add(f"sidewall_{c}")
-        tire_out_set.add(f"sidewall_{c}_a")
-        tire_out_set.add(f"sidewall_{c}_b")
+                t_dst.add(f"tire_{n}_{c}{suf}")
+                t_dst.add(f"tire_{n}_{c}{suf}_shadow")
+                t_dst.add(f"sidewall_{n}_{c}{suf}")
+                t_dst.add(f"tire_{c}_{n}{suf}")
+                t_dst.add(f"tire_{c}_{n}{suf}_shadow")
+        t_dst.add(f"sidewall_{c}")
+        t_dst.add(f"sidewall_{c}_a")
+        t_dst.add(f"sidewall_{c}_b")
 
-    sorted_rims = sorted(rim_out_set)
-    sorted_tires = sorted(tire_out_set)
+    # Resolve any cross-axle overlap cleanly (explicit corner token wins; truly untagged dual-axle goes to shared)
+    both_rims = front_rims_set & rear_rims_set
+    for nm in list(both_rims):
+        nl = nm.lower()
+        if re.search(r"(_fl|_fr|_front|_f_a)(_|$)", nl):
+            rear_rims_set.discard(nm)
+        elif re.search(r"(_bl|_br|_back|_rear|_b_b)(_|$)", nl):
+            front_rims_set.discard(nm)
+        else:
+            front_rims_set.discard(nm)
+            rear_rims_set.discard(nm)
+            shared_rims_set.add(nm)
+    both_tires = front_tires_set & rear_tires_set
+    for nm in list(both_tires):
+        nl = nm.lower()
+        if re.search(r"(_fl|_fr|_front|_f_a)(_|$)", nl):
+            rear_tires_set.discard(nm)
+        elif re.search(r"(_bl|_br|_back|_rear|_b_b)(_|$)", nl):
+            front_tires_set.discard(nm)
+        else:
+            front_tires_set.discard(nm)
+            rear_tires_set.discard(nm)
+            shared_tires_set.add(nm)
+    shared_rims_set -= (front_rims_set | rear_rims_set)
+    shared_tires_set -= (front_tires_set | rear_tires_set)
+
+    # Hard WS1 purge: zero tire_flat* anywhere in active stock catalog
+    for s_obj in (front_rims_set, rear_rims_set, shared_rims_set, front_tires_set, rear_tires_set, shared_tires_set):
+        for bad in [x for x in s_obj if "tire_flat" in x.lower()]:
+            s_obj.discard(bad)
+
+    sorted_front_rims = sorted(front_rims_set)
+    sorted_rear_rims = sorted(rear_rims_set)
+    sorted_shared_rims = sorted(shared_rims_set)
+    sorted_front_tires = sorted(front_tires_set)
+    sorted_rear_tires = sorted(rear_tires_set)
+    sorted_shared_tires = sorted(shared_tires_set)
+    sorted_rims = sorted(front_rims_set | rear_rims_set | shared_rims_set)
+    sorted_tires = sorted(front_tires_set | rear_tires_set | shared_tires_set)
 
     # Hard completeness assertions across all chassis
     zero_slot_stems = []
@@ -1309,6 +1422,12 @@ def assemble_manifest(cache_root, discovered_ents, type66_exists, out_manifest):
         "stockWheelCatalog": {
             "rims": sorted_rims,
             "tires": sorted_tires,
+            "frontRims": sorted_front_rims,
+            "rearRims": sorted_rear_rims,
+            "sharedRims": sorted_shared_rims,
+            "frontTires": sorted_front_tires,
+            "rearTires": sorted_rear_tires,
+            "sharedTires": sorted_shared_tires,
         },
         "chassis": chassis_manifest,
     }

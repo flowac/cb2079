@@ -28,6 +28,7 @@ return function(register, shared)
                     if not stateSys or not garageSys or not pl then return "abort", "Missing core systems" end
                     if not ctx.data.staged then
                         ctx.data.staged = true
+                        if driftSys then driftSys:ResetWheelieTuneForTest() end
                         if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
                         stateSys:ResetSlotCustomFacts(3)
                         stateSys:SetHoodRequiredForEcu(false)
@@ -430,6 +431,7 @@ return function(register, shared)
                     if not garageSys or not stateSys or not pl then return "abort", "Missing core systems" end
                     if not ctx.data.staged then
                         ctx.data.staged = true
+                        if driftSys then driftSys:ResetWheelieTuneForTest() end
                         if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
                         stateSys:SetHoodRequiredForEcu(false)
                         garageSys:SetShowcaseTime(13, 30)
@@ -715,6 +717,7 @@ return function(register, shared)
                         end
                         if ctx.data.preUnm and (ctx.stepElapsed - (ctx.data.preUnmT or 0)) < 0.8 then return "wait" end
                         ctx.data.staged = true
+                        if driftSys then driftSys:ResetWheelieTuneForTest() end
                         if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
                         stateSys:ResetSlotCustomFacts(3)
                         garageSys:PrepareShowcaseStage()
@@ -900,15 +903,33 @@ return function(register, shared)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local jv = ctx.data.jVeh
                     if jv:IsPlayerDriver() then
-                        if not ctx.data.jDrvT then ctx.data.jDrvT = ctx.stepElapsed end
-                        if (ctx.stepElapsed - ctx.data.jDrvT) >= 1.5 then
+                        if not ctx.data.jDrvT then
+                            ctx.data.jDrvT = ctx.stepElapsed
+                            ctx.data.jCalmT = nil
+                        end
+                        local jvVel = jv:GetLinearVelocity()
+                        local jvSpd = math.sqrt(jvVel.x * jvVel.x + jvVel.y * jvVel.y)
+                        local jvFwd = jv:GetWorldForward()
+                        local jvVfMag = math.sqrt(jvFwd.x * jvFwd.x + jvFwd.y * jvFwd.y + jvFwd.z * jvFwd.z)
+                        local jvPitch = jvVfMag >= 0.5 and math.deg(math.asin(math.max(-1.0, math.min(1.0, jvFwd.z / jvVfMag)))) or 99.0
+                        if jvVfMag >= 0.9 and jvSpd <= 0.25 and math.abs(jvVel.z) <= 0.20 and math.abs(jvPitch) <= 3.0 then
+                            if not ctx.data.jCalmT then ctx.data.jCalmT = ctx.stepElapsed end
+                        else
+                            ctx.data.jCalmT = nil
+                        end
+                        local dEl = ctx.stepElapsed - ctx.data.jDrvT
+                        local cEl = ctx.data.jCalmT and (ctx.stepElapsed - ctx.data.jCalmT) or 0.0
+                        if dEl >= 1.5 and cEl >= 0.5 then
                             if not driftSys:IsNosWheelieEligible(jv) then
                                 return "abort", "Slot 15 Javelina (AWD) rejected by IsNosWheelieEligible!"
                             end
                             driftSys:SetNitrousChargeForTest(100.0)
                             ctx.data.wCountBefore = driftSys:GetNosWheelieImpulseCount()
                             ctx.data.jPurgeBefore = driftSys:GetNosPurgeCount()
-                            return "done", "Seated as driver in Slot 15 Javelina via physical [F]"
+                            return "done", "Seated as driver in Slot 15 Javelina via physical [F] (grounded settle PASS)"
+                        end
+                        if dEl >= 6.0 then
+                            return "abort", string.format("Javelina grounded settle gate timed out (vf=%.2f spd=%.2f vz=%.2f p=%.1f)", jvVfMag, jvSpd, jvVel.z, jvPitch)
                         end
                         return "wait"
                     end
@@ -920,7 +941,7 @@ return function(register, shared)
                 end
             },
             helpers.waitGameplayReadyStep("wait_javelina_stream_ready", 0.5),
-            helpers.requestChordHoldStep("rg_javelina_moving_wheelie", { "W", "LCTRL" }, 1600, { staggerMs = 1200 }),
+            helpers.requestChordHoldStep("rg_javelina_moving_wheelie", { "W", "LCTRL" }, 2200, { staggerMs = 1000 }),
             helpers.requestScreenshotStep(name, "javelina_wheelie", { requireCapture = true }),
             {
                 name = "assert_javelina_wheelie_and_camber_preserved",
@@ -967,6 +988,7 @@ return function(register, shared)
                     if hudSys and hudSys:IsNosBarVisible() then
                         return "abort", "N2O bar remained visible after unmount!"
                     end
+                    if driftSys then driftSys:ResetWheelieTuneForTest() end
                     Game.GetVehicleSystem():DespawnPlayerVehicle(GarageVehicleID.Resolve("Vehicle.v_sport2_quadra_type66_nomad_player"))
                     return "done", "Unmount failsafe (N2O bar hidden + NOS cancelled) & cleanup PASS"
                 end

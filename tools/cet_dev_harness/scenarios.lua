@@ -49,7 +49,9 @@ Scenarios.catalog = {
     "probe_phase0_ent_appearance_size",
     "probe_ws1_ecu_presets_3tier",
     "probe_ws3_wheelie_sweep",
-    "probe_wheel_combo_garbage_truck"
+    "probe_wheel_combo_garbage_truck",
+    "probe_maimai_default_wheels",
+    "probe_dual_axle_full_unlink"
 }
 
 Scenarios.isDestructive = {
@@ -97,7 +99,9 @@ Scenarios.isDestructive = {
     probe_phase0_ent_appearance_size = true,
     probe_ws1_ecu_presets_3tier = true,
     probe_ws3_wheelie_sweep = true,
-    probe_wheel_combo_garbage_truck = true
+    probe_wheel_combo_garbage_truck = true,
+    probe_maimai_default_wheels = true,
+    probe_dual_axle_full_unlink = true
 }
 
 Scenarios.metadata = {
@@ -144,7 +148,9 @@ Scenarios.metadata = {
     probe_phase0_ent_appearance_size = { desc = "WS2 Phase 0: 1-mesh warm GITL feasibility probe for live entAppearanceEvent default/sm/lg swap on Beater Hella (.app) and kaukaz_bratsk (resource: patch:)" },
     probe_ws1_ecu_presets_3tier = { desc = "WS1 Focused Probe: Verify ECU Drift/Grip preset slider updates & slider-truthful highlights across all 3 tiers (Slot 1 beater, Slot 17..63 dynamic player pool, and slot < 0 street car)" },
     probe_ws3_wheelie_sweep = { desc = "WS3 Focused Probe: Single-boot multi-parameter NOS wheelie sweep across Hella (RWD), Javelina (Slot 15 AWD), and MaiMai (short-wheelbase RWD) logging full pitch(t) time-series & smoothness metrics" },
-    probe_wheel_combo_garbage_truck = { desc = "WS2 Focused Probe: HUD-free (>= 40% framing) wheel-combo close-ups & matched-size component assertions on kaukaz_bratsk_dumpster, kaukaz_zeya_full, and Beater Hella" }
+    probe_wheel_combo_garbage_truck = { desc = "WS2 Focused Probe: HUD-free (>= 40% framing) wheel-combo close-ups & matched-size component assertions on kaukaz_bratsk_dumpster, kaukaz_zeya_full, and Beater Hella" },
+    probe_maimai_default_wheels = { desc = "WS1 Phase 0 / Regression Probe: Default stock wheels & custom->stock round-trip across MaiMai matrix + tire_flat/entMeshComponent/quartz cohort discriminators with >= 40% HUD-free wheel close-ups" },
+    probe_dual_axle_full_unlink = { desc = "WS2 Focused Probe: Full 8-parameter front/rear axle unlink, simultaneous F:+200% FWD / R:-150% REV dual spinner flywheel, per-axle spike immunity, re-link sync, and 6w Alvarado + MaiMai front/rear StockWheelCatalog split" }
 }
 
 local function assertTrue(cond, msg)
@@ -170,7 +176,8 @@ local SUBMODULES = {
     "rg_ecu_and_driving",
     "rg_race_pursuit_cyberware",
     "fitment_probes",
-    "wheel_combo_probes"
+    "wheel_combo_probes",
+    "ws1_wheel_probes"
 }
 
 local BUILDERS = {}
