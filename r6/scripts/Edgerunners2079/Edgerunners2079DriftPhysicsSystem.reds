@@ -271,14 +271,14 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private func ResetWheelieTuneDefaults() -> Void {
         // Kinematic deformation_rig + wheel_data NOS wheelstand defaults:
         // Zero vertical PhysX impulse fighting -> full 4-wheel traction, zero roll/bounce/curb-vault.
-        // Smooth 20 -> 14 -> 0 deg (30 / 48 / 60 mph = 13.41 / 21.46 / 26.82 m/s) target curve,
-        // ~0.45s rise, sustained organic torque shimmer, ~1.5s lowering (13.0 deg/s) + soft touchdown cushion.
+        // Smooth 15 -> 10 -> 0 deg (30 / 48 / 60 mph = 13.41 / 21.46 / 26.82 m/s) target curve,
+        // ~0.45s rise, sustained organic torque shimmer, ~1.3s lowering (10.5 deg/s) + soft touchdown cushion.
         this.m_whKp = 0.85;
         this.m_whKd = 0.22;
         this.m_whKi = 1.60;
         this.m_whKFF = 18.0;
         this.m_whRiseRate = 22.0;
-        this.m_whSettleRate = 13.0;
+        this.m_whSettleRate = 10.5;
         this.m_whMaxUpDv = 29.0;
         this.m_whTailMul = -0.95;
         this.m_whSettleKp = 2.2;
@@ -1056,7 +1056,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             this.m_nosWheelieSettleTouchedDown = false;
             this.m_nosWheelieSettleElapsed = 0.0;
             this.m_nosWheelieAirTicks = 0;
-            this.m_nosWheelieCmdPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg, 0.0, 21.5);
+            this.m_nosWheelieCmdPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg, 0.0, 17.0);
             this.m_nosWheelieCmdPitchRate = -this.m_whSettleRate;
             return;
         }
@@ -1120,26 +1120,26 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     // Smooth C^1 speed-dependent wheelie target curve:
-    // 20.0 deg plateau (0..30 mph = 13.41 m/s) -> C^1 taper 20 -> 14 deg (30..48 mph = 21.46 m/s)
-    // -> C^1 taper 14 -> 0 deg (48..60 mph = 26.82 m/s) -> 0.0 deg at >= 60 mph.
+    // 15.0 deg plateau (0..30 mph = 13.41 m/s) -> C^1 taper 15 -> 10 deg (30..48 mph = 21.46 m/s)
+    // -> C^1 taper 10 -> 0 deg (48..60 mph = 26.82 m/s) -> 0.0 deg at >= 60 mph.
     private func ComputeWheelieTargetDeg(speedMs: Float) -> Float {
         let t1: Float = this.m_whTaperStartMs;
         let cutoff: Float = this.m_whCutoffMs;
         let t2: Float = LerpF(0.60, t1, cutoff);
         if speedMs <= t1 {
-            return 20.0;
+            return 15.0;
         }
         if speedMs < t2 {
             let span1: Float = MaxF(0.5, t2 - t1);
             let u1: Float = ClampF((speedMs - t1) / span1, 0.0, 1.0);
             let s1: Float = u1 * u1 * (3.0 - 2.0 * u1);
-            return 20.0 - (6.0 * s1);
+            return 15.0 - (5.0 * s1);
         }
         if speedMs < cutoff {
             let span2: Float = MaxF(0.5, cutoff - t2);
             let u2: Float = ClampF((speedMs - t2) / span2, 0.0, 1.0);
             let s2: Float = u2 * u2 * (3.0 - 2.0 * u2);
-            return 14.0 * (1.0 - s2);
+            return 10.0 * (1.0 - s2);
         }
         return 0.0;
     }
@@ -1191,7 +1191,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 this.m_nosWheelieCmdPitchDeg = MaxF(0.0, this.m_nosWheelieCmdPitchDeg - this.m_whSettleRate * h);
                 let accS: Float = kS * (this.m_nosWheelieCmdPitchDeg - this.m_nosWheelieVisualPitchDeg) - cS * this.m_nosWheelieVisualPitchVel;
                 this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel + accS * h, -32.0, 24.0);
-                this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -1.5, 21.5);
+                this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -1.5, 17.0);
                 si += 1;
             }
             if this.m_nosWheelieCmdPitchDeg <= 0.05 && AbsF(this.m_nosWheelieVisualPitchDeg) <= 0.12 && AbsF(this.m_nosWheelieVisualPitchVel) <= 1.2 {
@@ -1204,13 +1204,13 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             let cR: Float = 2.0 * zetaR * omegaR;
             while si < subSteps {
                 this.m_nosWheelieHoldElapsed += h;
-                let shimmerFade: Float = ClampF((this.m_nosWheelieVisualPitchDeg - 12.0) / 4.0, 0.0, 1.0);
+                let shimmerFade: Float = ClampF((this.m_nosWheelieVisualPitchDeg - 8.5) / 4.0, 0.0, 1.0);
                 let shimmer: Float = (0.38 * SinF(this.m_nosWheelieHoldElapsed * 11.5) + 0.14 * SinF(this.m_nosWheelieHoldElapsed * 18.5)) * shimmerFade;
-                let cmdTgt: Float = ClampF(targetDeg + shimmer, 0.0, 21.0);
+                let cmdTgt: Float = ClampF(targetDeg + shimmer, 0.0, 16.5);
                 this.m_nosWheelieCmdPitchDeg = cmdTgt;
                 let accR: Float = kR * (cmdTgt - this.m_nosWheelieVisualPitchDeg) - cR * this.m_nosWheelieVisualPitchVel;
                 this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel + accR * h, -32.0, 68.0);
-                this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -1.5, 21.5);
+                this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -1.5, 17.0);
                 si += 1;
             }
             this.m_nosWheelieCmdPitchRate = 0.0;

@@ -1081,7 +1081,7 @@ return function(register, shared)
                     if math.abs(dPlZ) > (ctx.data.jMaxAbsPlDz or 0.0) then ctx.data.jMaxAbsPlDz = math.abs(dPlZ) end
                     if math.abs(rollDeg) > (ctx.data.jMaxAbsRoll or 0.0) then ctx.data.jMaxAbsRoll = math.abs(rollDeg) end
                     if spd > (ctx.data.jMaxSpd or 0.0) then ctx.data.jMaxSpd = spd end
-                    if relPitch >= 12.0 then
+                    if relPitch >= 9.0 then
                         ctx.data.jTotalAbove12 = (ctx.data.jTotalAbove12 or 0.0) + dtF
                         ctx.data.jCurStreak12 = (ctx.data.jCurStreak12 or 0.0) + dtF
                         if ctx.data.jCurStreak12 > (ctx.data.jMaxStreak12 or 0.0) then ctx.data.jMaxStreak12 = ctx.data.jCurStreak12 end
@@ -1188,7 +1188,7 @@ return function(register, shared)
                         return "wait"
                     end
                     local rp = driftSys:GetNosWheelieRelPitchDeg()
-                    if (ctx.stepElapsed - ctx.data.jVisTrigT) < 0.75 or (rp < 17.5 and (ctx.stepElapsed - ctx.data.jVisTrigT) < 1.5) then
+                    if (ctx.stepElapsed - ctx.data.jVisTrigT) < 0.75 or (rp < 13.0 and (ctx.stepElapsed - ctx.data.jVisTrigT) < 1.5) then
                         return "wait"
                     end
                     return "done", string.format("Javelina Attempt-1 stationary wheelie posed: rel=%.1f rig=%.1f", rp, getRigPitchDeg(jv) or -1.0)
@@ -1266,17 +1266,17 @@ return function(register, shared)
                 if trigDelta ~= 1 then
                     return "abort", "Javelina wheelie must trigger strictly ONCE per press! " .. jDiag
                 end
-                if (ctx.data.jMaxRelPitch or 0.0) < 16.0 or (ctx.data.jMaxRelPitch or 0.0) > 22.0 then
-                    return "abort", "Javelina peak relPitch out of [16.0, 22.0] bounds! " .. jDiag
+                if (ctx.data.jMaxRelPitch or 0.0) < 12.0 or (ctx.data.jMaxRelPitch or 0.0) > 17.0 then
+                    return "abort", "Javelina peak relPitch out of [12.0, 17.0] bounds! " .. jDiag
                 end
-                if (ctx.data.jMaxRigPitch or 0.0) < 15.0 or math.abs((ctx.data.jMaxRigPitch or 0.0) - (ctx.data.jMaxRelPitch or 0.0)) > 2.5 then
+                if (ctx.data.jMaxRigPitch or 0.0) < 11.5 or math.abs((ctx.data.jMaxRigPitch or 0.0) - (ctx.data.jMaxRelPitch or 0.0)) > 2.5 then
                     return "abort", "Javelina deformation_rig pitch did not match controller pitch! " .. jDiag
                 end
                 if (ctx.data.jMaxStreak12 or 0.0) < 1.2 then
-                    return "abort", "Javelina wheelie did not sustain >= 1.2s continuous >= 12 deg! " .. jDiag
+                    return "abort", "Javelina wheelie did not sustain >= 1.2s continuous >= 9 deg! " .. jDiag
                 end
-                if (ctx.data.jPeakFrontLift or 0.0) < 0.45 then
-                    return "abort", "Javelina front wheel world Z lift < 0.45m! " .. jDiag
+                if (ctx.data.jPeakFrontLift or 0.0) < 0.35 then
+                    return "abort", "Javelina front wheel world Z lift < 0.35m! " .. jDiag
                 end
                 if (ctx.data.jMaxAbsRearDz or 99.0) > 0.06 then
                     return "abort", "Javelina rear wheel world Z drifted > 0.06m! " .. jDiag

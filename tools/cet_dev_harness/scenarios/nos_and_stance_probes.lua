@@ -1063,7 +1063,7 @@ return function(register, shared)
                     if math.abs(dPlZ) > ctx.data.maxAbsPlDz then ctx.data.maxAbsPlDz = math.abs(dPlZ) end
                     if math.abs(rollDeg) > ctx.data.maxAbsRoll then ctx.data.maxAbsRoll = math.abs(rollDeg) end
                     if spd > ctx.data.maxSpdHold then ctx.data.maxSpdHold = spd end
-                    if relPitch >= 12.0 then
+                    if relPitch >= 9.0 then
                         ctx.data.totalAbove12 = (ctx.data.totalAbove12 or 0.0) + dtF
                         ctx.data.curStreak12 = (ctx.data.curStreak12 or 0.0) + dtF
                         if ctx.data.curStreak12 > (ctx.data.maxStreak12 or 0.0) then ctx.data.maxStreak12 = ctx.data.curStreak12 end
@@ -1223,7 +1223,7 @@ return function(register, shared)
                         return "wait"
                     end
                     local rp = driftSys:GetNosWheelieRelPitchDeg()
-                    if (ctx.stepElapsed - ctx.data.visTrigT) < 0.75 or (rp < 17.5 and (ctx.stepElapsed - ctx.data.visTrigT) < 1.5) then
+                    if (ctx.stepElapsed - ctx.data.visTrigT) < 0.75 or (rp < 13.0 and (ctx.stepElapsed - ctx.data.visTrigT) < 1.5) then
                         return "wait"
                     end
                     return "done", string.format("Hella Attempt-1 stationary wheelie posed: rel=%.1f rig=%.1f", rp, getRigPitchDeg(v) or -1.0)
@@ -1287,17 +1287,17 @@ return function(register, shared)
                 if (ctx.data.finalTrigDelta or 0) ~= 1 then
                     return "abort", string.format("Wheelie must trigger strictly ONCE per press (got trigDelta=%d)! %s", ctx.data.finalTrigDelta or -1, diag)
                 end
-                if (ctx.data.maxPitch or 0.0) < 16.0 or (ctx.data.maxPitch or 0.0) > 22.0 then
-                    return "abort", string.format("Wheelie maxRelPitch %.1f deg outside [16.0, 22.0] bounds! %s", ctx.data.maxPitch or 0.0, diag)
+                if (ctx.data.maxPitch or 0.0) < 12.0 or (ctx.data.maxPitch or 0.0) > 17.0 then
+                    return "abort", string.format("Wheelie maxRelPitch %.1f deg outside [12.0, 17.0] bounds! %s", ctx.data.maxPitch or 0.0, diag)
                 end
-                if (ctx.data.maxRigPitch or 0.0) < 15.0 or math.abs((ctx.data.maxRigPitch or 0.0) - (ctx.data.maxPitch or 0.0)) > 2.5 then
+                if (ctx.data.maxRigPitch or 0.0) < 11.5 or math.abs((ctx.data.maxRigPitch or 0.0) - (ctx.data.maxPitch or 0.0)) > 2.5 then
                     return "abort", string.format("deformation_rig pitch %.1f deg did not match controller %.1f deg! %s", ctx.data.maxRigPitch or 0.0, ctx.data.maxPitch or 0.0, diag)
                 end
                 if (ctx.data.maxStreak12 or 0.0) < 1.2 then
-                    return "abort", string.format("Wheelie did not sustain >= 1.2s continuous >= 12 deg (got %.2fs, tot=%.2fs)! %s", ctx.data.maxStreak12 or 0.0, ctx.data.totalAbove12 or 0.0, diag)
+                    return "abort", string.format("Wheelie did not sustain >= 1.2s continuous >= 9 deg (got %.2fs, tot=%.2fs)! %s", ctx.data.maxStreak12 or 0.0, ctx.data.totalAbove12 or 0.0, diag)
                 end
-                if (ctx.data.peakFrontLift or 0.0) < 0.45 then
-                    return "abort", string.format("Front wheel world Z lift %.3fm < 0.45m! %s", ctx.data.peakFrontLift or 0.0, diag)
+                if (ctx.data.peakFrontLift or 0.0) < 0.35 then
+                    return "abort", string.format("Front wheel world Z lift %.3fm < 0.35m! %s", ctx.data.peakFrontLift or 0.0, diag)
                 end
                 if (ctx.data.maxAbsRearDz or 99.0) > 0.06 then
                     return "abort", string.format("Rear wheel world Z drifted %.3fm > 0.06m! %s", ctx.data.maxAbsRearDz or 99.0, diag)
