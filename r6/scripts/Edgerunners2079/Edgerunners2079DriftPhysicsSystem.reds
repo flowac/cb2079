@@ -148,7 +148,15 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_nosWheelieHoldElapsed: Float;
     private let m_nosWheelieRearAxleY: Float;
     private let m_nosWheelieRearAxleZ: Float;
+    private let m_nosWheelieHalfWbM: Float;
     private let m_nosWheelieLastAppliedPitchDeg: Float;
+    private let m_nosWheelieHasLockHeading: Bool;
+    private let m_nosWheelieLockFwdX: Float;
+    private let m_nosWheelieLockFwdY: Float;
+    private let m_nosWheelieLockRightX: Float;
+    private let m_nosWheelieLockRightY: Float;
+    private let m_nosWheeliePrevErrRight: Float;
+    private let m_nosWheelieYawErrDeg: Float;
     private let m_nosWheelieTestMode: Bool;
     private let m_testThrottleOverride: Bool;
     private let m_wheelieSpeed: Float;
@@ -180,6 +188,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_whFrontLiftGain: Float;
     private let m_whRearPlantGain: Float;
     private let m_whBumperClearM: Float;
+    private let m_whYawKp: Float;
+    private let m_whYawKd: Float;
+    private let m_whYawLatGain: Float;
 
     public static func GetEcuProximityRadius() -> Float {
         return 3.0;
@@ -303,6 +314,15 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_whFrontLiftGain = 0.0;
         this.m_whRearPlantGain = 1.0;
         this.m_whBumperClearM = 0.020;
+        this.m_whYawKp = 52.0;
+        this.m_whYawKd = 9.5;
+        this.m_whYawLatGain = 10.0;
+    }
+
+    public func SetWheelieYawLockForTest(kp: Float, kd: Float, latGain: Float) -> Void {
+        this.m_whYawKp = ClampF(kp, 0.0, 140.0);
+        this.m_whYawKd = ClampF(kd, 0.0, 28.0);
+        this.m_whYawLatGain = ClampF(latGain, 0.0, 24.0);
     }
 
     public func SetWheelieEnvelopeForTest(taperStartMs: Float, cutoffMs: Float, holdFloorMul: Float, fwdBoostMul: Float) -> Void {
@@ -492,7 +512,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieHoldElapsed = 0.0;
         this.m_nosWheelieRearAxleY = 0.0;
         this.m_nosWheelieRearAxleZ = 0.0;
+        this.m_nosWheelieHalfWbM = 1.35;
         this.m_nosWheelieLastAppliedPitchDeg = 0.0;
+        this.m_nosWheelieHasLockHeading = false;
+        this.m_nosWheeliePrevErrRight = 0.0;
+        this.m_nosWheelieYawErrDeg = 0.0;
         this.m_nosWheelieTestMode = false;
         this.m_wheelieSpeed = 0.0;
         this.m_nosWheelieImpulseCount = 0;
@@ -567,7 +591,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieHoldElapsed = 0.0;
         this.m_nosWheelieRearAxleY = 0.0;
         this.m_nosWheelieRearAxleZ = 0.0;
+        this.m_nosWheelieHalfWbM = 1.35;
         this.m_nosWheelieLastAppliedPitchDeg = 0.0;
+        this.m_nosWheelieHasLockHeading = false;
+        this.m_nosWheeliePrevErrRight = 0.0;
+        this.m_nosWheelieYawErrDeg = 0.0;
         this.m_nosWheelieTestMode = false;
         this.m_wheelieSpeed = 0.0;
         this.InvalidateVehicleCache();
@@ -911,6 +939,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func GetNosWheelieAirTicks() -> Int32 { return this.m_nosWheelieAirTicks; }
     public func GetNosWheelieRearAxleY() -> Float { return this.m_nosWheelieRearAxleY; }
     public func GetNosWheelieRearAxleZ() -> Float { return this.m_nosWheelieRearAxleZ; }
+    public func GetNosWheelieYawErrDeg() -> Float { return this.m_nosWheelieYawErrDeg; }
     public func SetNitrousChargeForTest(val: Float) -> Void { this.m_nitrousCharge = ClampF(val, 0.0, 200.0); }
     public func AddRaceSessionDriftScoreForTest(delta: Int32) -> Void { this.m_raceSessionDriftScore += Cast<Float>(delta); }
 
@@ -944,6 +973,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private func ResolveWheelieRearAxleLocal(veh: ref<VehicleObject>) -> Void {
         let metric: Cb2079ChassisMetric = Edgerunners2079ChassisMetrics.GetForVehicle(veh);
         let wbM: Float = MaxF(1.30, metric.wheelbaseM);
+        this.m_nosWheelieHalfWbM = ClampF(wbM * 0.50, 1.0, 1.75);
         this.m_nosWheelieRearAxleY = -wbM * 0.50;
         this.m_nosWheelieRearAxleZ = 0.0;
         if !IsDefined(veh) || !veh.IsAttached() {
@@ -1015,8 +1045,22 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             this.m_nosWheelieLastAppliedPitchDeg = -999.0;
         }
         let fwd: Vector4 = veh.GetWorldForward();
+        let right: Vector4 = veh.GetWorldRight();
         let curPitch: Float = Rad2Deg(AsinF(ClampF(fwd.Z, -1.0, 1.0)));
         let p0: Float = ClampF(curPitch, -8.0, 8.0);
+        let fLen2: Float = SqrtF(fwd.X * fwd.X + fwd.Y * fwd.Y);
+        let rLen2: Float = SqrtF(right.X * right.X + right.Y * right.Y);
+        if fLen2 > 0.001 && rLen2 > 0.001 {
+            this.m_nosWheelieLockFwdX = fwd.X / fLen2;
+            this.m_nosWheelieLockFwdY = fwd.Y / fLen2;
+            this.m_nosWheelieLockRightX = right.X / rLen2;
+            this.m_nosWheelieLockRightY = right.Y / rLen2;
+            this.m_nosWheelieHasLockHeading = true;
+        } else {
+            this.m_nosWheelieHasLockHeading = false;
+        }
+        this.m_nosWheeliePrevErrRight = 0.0;
+        this.m_nosWheelieYawErrDeg = 0.0;
         this.m_nosWheelieActive = true;
         this.m_nosWheelieSettling = false;
         this.m_nosWheelieSettleTouchedDown = false;
@@ -1053,6 +1097,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let wasActive: Bool = this.m_nosWheelieActive;
         this.m_nosWheelieActive = false;
         this.m_nosWheelieTestMode = false;
+        this.m_nosWheelieHasLockHeading = false;
+        this.m_nosWheeliePrevErrRight = 0.0;
+        this.m_nosWheelieYawErrDeg = 0.0;
         if !wasActive && !this.m_nosWheelieSettling {
             return;
         }
@@ -1101,7 +1148,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieVisualPitchVel = 0.0;
         this.m_nosWheelieRearAxleY = 0.0;
         this.m_nosWheelieRearAxleZ = 0.0;
+        this.m_nosWheelieHalfWbM = 1.35;
         this.m_nosWheelieLastAppliedPitchDeg = 0.0;
+        this.m_nosWheelieHasLockHeading = false;
+        this.m_nosWheeliePrevErrRight = 0.0;
+        this.m_nosWheelieYawErrDeg = 0.0;
         this.m_nosWheelieTestMode = false;
         this.m_wheelieSpeed = 0.0;
         // Restore player's persisted camber/offset/ride-height cleanly after wheelie
@@ -1169,10 +1220,19 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let fLen: Float = SqrtF(fwd.X * fwd.X + fwd.Y * fwd.Y);
         let fx: Float = fLen > 0.001 ? (fwd.X / fLen) : 0.0;
         let fy: Float = fLen > 0.001 ? (fwd.Y / fLen) : 1.0;
+        let rLen: Float = SqrtF(right.X * right.X + right.Y * right.Y);
+        let rx: Float = rLen > 0.001 ? (right.X / rLen) : 1.0;
+        let ry: Float = rLen > 0.001 ? (right.Y / rLen) : 0.0;
 
         let worldPitchDeg: Float = Rad2Deg(AsinF(ClampF(fwd.Z, -1.0, 1.0)));
         let curSpd: Float = Vector4.Length2D(velImp);
         this.m_wheelieSpeed = curSpd;
+
+        // Straight-line heading / counter-yaw lock while front wheels are lifted off the asphalt:
+        // TurnX stays unblocked so front wheels visibly steer left/right in mid-air while car tracks straight!
+        if !isSettling && this.m_nosWheelieHasLockHeading && this.m_nosWheelieVisualPitchDeg >= 2.5 && curSpd >= 1.5 && (this.m_whYawKp > 0.001 || this.m_whYawLatGain > 0.001) {
+            this.ApplyWheelieStraightLineLock(veh, fx, fy, rx, ry, velImp, dt);
+        }
 
         // On-foot GITL showcase test fallback only (never active during settling -> preserves zero-burst contract!)
         if !isSettling && this.m_nosWheelieTestMode && !veh.IsPlayerDriver() && curSpd < this.m_whCutoffMs && this.m_whFwdBoostMul > 0.001 {
@@ -1282,6 +1342,87 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                     this.m_whRearPlantGain,
                     this.m_whBumperClearM
                 );
+            }
+        }
+    }
+
+    // Counter-yaw couple + lateral velocity cancellation while front wheels are lifted in a wheelie:
+    // Keeps car tracking straight even under full A/D steering while front wheels still visibly turn in mid-air.
+    private func ApplyWheelieStraightLineLock(veh: ref<VehicleObject>, fx: Float, fy: Float, rx: Float, ry: Float, vel: Vector4, dt: Float) -> Void {
+        let dotFwd: Float = fx * this.m_nosWheelieLockFwdX + fy * this.m_nosWheelieLockFwdY;
+        // Collision safety: if knocked > 30 deg off heading by a barrier/car, re-latch to avoid fighting the impact
+        if dotFwd < 0.866 {
+            this.m_nosWheelieLockFwdX = fx;
+            this.m_nosWheelieLockFwdY = fy;
+            this.m_nosWheelieLockRightX = rx;
+            this.m_nosWheelieLockRightY = ry;
+            this.m_nosWheeliePrevErrRight = 0.0;
+            this.m_nosWheelieYawErrDeg = 0.0;
+            return;
+        }
+        let airWeight: Float = ClampF((this.m_nosWheelieVisualPitchDeg - 2.5) / 3.0, 0.0, 1.0);
+        if airWeight <= 0.001 {
+            return;
+        }
+        // errRight = sin(yawErr): > 0 when car turned LEFT of locked heading (needs clockwise/+curRight yaw couple)
+        let errRight: Float = ClampF(this.m_nosWheelieLockFwdX * rx + this.m_nosWheelieLockFwdY * ry, -1.0, 1.0);
+        let errRate: Float = ClampF((errRight - this.m_nosWheeliePrevErrRight) / MaxF(dt, 0.004), -6.0, 6.0);
+        this.m_nosWheeliePrevErrRight = errRight;
+        this.m_nosWheelieYawErrDeg = Rad2Deg(AsinF(errRight));
+
+        // 1) Pure zero-net-force horizontal yaw couple at front/rear axles (pos.Z + 0.35 -> zero roll torque)
+        let dvYaw: Float = ClampF((this.m_whYawKp * errRight + this.m_whYawKd * errRate) * airWeight * dt, -0.95, 0.95);
+        if AbsF(dvYaw) > 0.0005 {
+            let mass: Float = (veh.GetEntityID() == this.m_cachedVehId && this.m_cachedMass > 100.0)
+                ? this.m_cachedMass
+                : ClampF(veh.GetTotalMass(), 650.0, 2600.0);
+            let impX: Float = rx * dvYaw * mass;
+            let impY: Float = ry * dvYaw * mass;
+            let arm: Float = ClampF(this.m_nosWheelieHalfWbM, 1.0, 1.75);
+            let pos: Vector4 = veh.GetWorldPosition();
+            let zCom: Float = pos.Z + 0.35;
+
+            let pFront: Vector4;
+            pFront.X = pos.X + fx * arm;
+            pFront.Y = pos.Y + fy * arm;
+            pFront.Z = zCom;
+            pFront.W = 1.0;
+
+            let pRear: Vector4;
+            pRear.X = pos.X - fx * arm;
+            pRear.Y = pos.Y - fy * arm;
+            pRear.Z = zCom;
+            pRear.W = 1.0;
+
+            let impF: Vector4;
+            impF.X = impX; impF.Y = impY; impF.Z = 0.0; impF.W = 0.0;
+            let impR: Vector4;
+            impR.X = -impX; impR.Y = -impY; impR.Z = 0.0; impR.W = 0.0;
+
+            let evtF: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+            evtF.radius = 0.90;
+            evtF.worldPosition = Vector4.Vector4To3(pFront);
+            evtF.worldImpulse = Vector4.Vector4To3(impF);
+            veh.QueueEvent(evtF);
+
+            let evtR: ref<PhysicalImpulseEvent> = new PhysicalImpulseEvent();
+            evtR.radius = 0.90;
+            evtR.worldPosition = Vector4.Vector4To3(pRear);
+            evtR.worldImpulse = Vector4.Vector4To3(impR);
+            veh.QueueEvent(evtR);
+        }
+
+        // 2) Cancel sideways cornering drift along locked right axis while preserving 100% of forward speed
+        if this.m_whYawLatGain > 0.001 {
+            let vLat: Float = vel.X * this.m_nosWheelieLockRightX + vel.Y * this.m_nosWheelieLockRightY;
+            let latDv: Float = ClampF(-vLat * ClampF(this.m_whYawLatGain * dt, 0.0, 0.45) * airWeight, -1.10, 1.10);
+            if AbsF(latDv) > 0.0005 {
+                let latVec: Vector4;
+                latVec.X = this.m_nosWheelieLockRightX * latDv;
+                latVec.Y = this.m_nosWheelieLockRightY * latDv;
+                latVec.Z = 0.0;
+                latVec.W = 0.0;
+                this.ApplyVehicleDeltaV(veh, latVec);
             }
         }
     }

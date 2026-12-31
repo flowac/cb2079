@@ -1718,6 +1718,25 @@ Assert-Eq ($pivCtr.RearErrY -lt 0.0001 -and $pivCtr.RearErrZ -lt 0.0001) $true '
 $pivRake = Eval-WheelieRigPivot -1.35 -0.40 2.70 0.10 20.0 0.08 0.020 1.0
 Assert-Eq ($pivRake.RearErrY -lt 0.0001 -and $pivRake.RearErrZ -lt 0.0001) $true '3l.20 Rear-hub pivot invariant with user ECU rake (p0=0.10, avgLift=0.08) holds to < 0.1mm'
 
+# 3l.21..3l.23 Straight-line yaw-lock couple sign, air-weight ramp & >30 deg impact re-latch safety
+function Eval-WheelieYawLock {
+    param([double]$LockFx, [double]$LockFy, [double]$CurFx, [double]$CurFy, [double]$CurRx, [double]$CurRy, [double]$PitchDeg)
+    $dotFwd = $CurFx * $LockFx + $CurFy * $LockFy
+    if ($dotFwd -lt 0.866) { return @{ Relatched = $true; ErrRight = 0.0; AirW = 0.0 } }
+    $airW = [Math]::Max(0.0, [Math]::Min(1.0, ($PitchDeg - 2.5) / 3.0))
+    $errR = $LockFx * $CurRx + $LockFy * $CurRy
+    return @{ Relatched = $false; ErrRight = $errR; AirW = $airW }
+}
+# Locked North (0,1); car steered LEFT 10 deg -> fwd=(-0.1736,0.9848), right=(0.9848,0.1736) -> errRight=+0.1736 (+curRight front push = clockwise back to North)
+$ylLeft = Eval-WheelieYawLock 0.0 1.0 -0.1736 0.9848 0.9848 0.1736 15.0
+Assert-Eq ($ylLeft.Relatched -eq $false -and $ylLeft.AirW -eq 1.0 -and $ylLeft.ErrRight -gt 0.17) $true '3l.21 Wheelie yaw-lock pushes clockwise (+curRight at front) when car steers left of launch heading'
+# Below 2.5 deg pitch (front tires on ground): airWeight = 0.0 (normal steering untouched)
+$ylGnd = Eval-WheelieYawLock 0.0 1.0 -0.1736 0.9848 0.9848 0.1736 2.0
+Assert-Eq ($ylGnd.AirW -eq 0.0) $true '3l.22 Wheelie yaw-lock stays inactive below 2.5 deg pitch'
+# Knocked > 30 deg off heading (45 deg): safety re-latch prevents fighting external collision
+$ylHit = Eval-WheelieYawLock 0.0 1.0 -0.7071 0.7071 0.7071 0.7071 15.0
+Assert-Eq ($ylHit.Relatched) $true '3l.23 Wheelie yaw-lock re-latches cleanly if external impact deflects car > 30 deg'
+
 # Test 3m: Hot-Path Performance & Quest/Shop Regression Invariants
 function Eval-BustedRaceAbort {
     param([bool]$RaceActive)
