@@ -23,9 +23,13 @@ public class Cb2079ReapplyCamberCallback extends DelayCallback {
                     garageSys.ApplyDecalsForSlotToVehicle(veh, this.slot);
                     garageSys.ApplyAeroForVehicle(veh, this.slot);
                 } else {
-                    garageSys.ApplyDualStanceForVehicle(veh, -1);
-                    if this.underglowPreset > 0 {
-                        garageSys.ApplyLightChannelToVehicle(veh, 3, this.underglowPreset);
+                    if IsDefined(garageSys.FindStreetTune(veh)) {
+                        garageSys.ReapplyStreetTuneToVehicle(veh);
+                    } else {
+                        garageSys.ApplyDualStanceForVehicle(veh, -1);
+                        if this.underglowPreset > 0 {
+                            garageSys.ApplyLightChannelToVehicle(veh, 3, this.underglowPreset);
+                        }
                     }
                 }
             }
@@ -34,6 +38,21 @@ public class Cb2079ReapplyCamberCallback extends DelayCallback {
             if IsDefined(ps) && IsDefined(vc) {
                 let hoodOpen: Bool = Equals(ps.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Open);
                 vc.Cb2079SetEcuLaptopVisible(hoodOpen);
+            }
+        }
+    }
+}
+
+public class Cb2079ScaleRefreshCallback extends DelayCallback {
+    public let vehicle: wref<VehicleObject>;
+    public let generation: Int32;
+
+    public func Call() -> Void {
+        let veh: ref<VehicleObject> = this.vehicle;
+        if IsDefined(veh) && veh.IsAttached() {
+            let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+            if IsDefined(vc) {
+                vc.Cb2079FlushPendingScaleRefresh(this.generation);
             }
         }
     }
@@ -317,6 +336,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func GetDecalZoneName(zone: Int32) -> String { return Edgerunners2079GarageTuningStanceOps.GetDecalZoneName(this, zone); }
     public func ApplyDecalsForSlotToVehicle(veh: ref<VehicleObject>, slot: Int32) -> Void { Edgerunners2079GarageTuningStanceOps.ApplyDecalsForSlotToVehicle(this, veh, slot); }
     public func ApplyWheelSizeForSlotToVehicle(veh: ref<VehicleObject>, slot: Int32) -> Void { Edgerunners2079GarageTuningStanceOps.ApplyWheelSizeForSlotToVehicle(this, veh, slot); }
+    public func ReapplyStreetTuneToVehicle(veh: ref<VehicleObject>) -> Void { Edgerunners2079GarageTuningSpinnerStreetOps.ReapplyStreetTuneToVehicle(this, veh); }
+    public func GetEffectiveAxleWheelSize(veh: ref<VehicleObject>, slot: Int32, axle: Int32) -> Int32 { return Edgerunners2079GarageTuningStanceOps.GetEffectiveAxleWheelSize(this, veh, slot, axle); }
+    public func GetEffectiveAxleRimStyle(veh: ref<VehicleObject>, slot: Int32, axle: Int32) -> Int32 { return Edgerunners2079GarageTuningStanceOps.GetEffectiveAxleRimStyle(this, veh, slot, axle); }
+    public func GetEffectiveAxleTireSidewall(veh: ref<VehicleObject>, slot: Int32, axle: Int32) -> Int32 { return Edgerunners2079GarageTuningStanceOps.GetEffectiveAxleTireSidewall(this, veh, slot, axle); }
     public func SetSlotStockDecalsEnabled(slot: Int32, enabled: Bool) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotStockDecalsEnabled(this, slot, enabled); }
     public func SetSlotDecalStyle(slot: Int32, style: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotDecalStyle(this, slot, style); }
     public func SetSlotDecalSize(slot: Int32, sizeIdx: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotDecalSize(this, slot, sizeIdx); }
@@ -582,6 +605,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         let vcSwap: ref<VehicleComponent> = veh.GetVehicleComponent();
         if IsDefined(vcSwap) {
             vcSwap.Cb2079InvalidateAeroBaseCache();
+            vcSwap.Cb2079InvalidateScaleBaseCache();
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
         if !IsDefined(stateSys) {

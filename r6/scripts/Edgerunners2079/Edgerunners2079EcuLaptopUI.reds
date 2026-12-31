@@ -916,8 +916,9 @@ private func Cb2079RenderEcuConsole() -> Void {
     let curWs: Int32 = (axlesUnlinked && editAxle == 1) ? rWs : fWs;
     let curSw: Int32 = (axlesUnlinked && editAxle == 1) ? rSw : fSw;
     let curRs: Int32 = (axlesUnlinked && editAxle == 1) ? rRs : fRs;
+    let activeAxleRear: Bool = axlesUnlinked && (editAxle == 1);
     let hasWheelHw: Bool = isBeater || (IsDefined(vcVeh) && vcVeh.Cb2079HasCustomWheelHardware());
-    let hasWheelSizeHw: Bool = isBeater || (IsDefined(vcVeh) && vcVeh.Cb2079HasWheelSizeHardware());
+    let hasWheelSizeHw: Bool = isBeater || (IsDefined(vcVeh) && vcVeh.Cb2079HasWheelSizeHardwareForAxle(activeAxleRear));
     let hasSpinnerHw: Bool = IsDefined(vcVeh) && vcVeh.Cb2079HasSpinnerComponents();
 
     if this.m_cb2079EcuTab == 0 {
@@ -1838,7 +1839,12 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             if IsDefined(garageSys) {
                 let wsVal: Int32 = Clamp(paramB, 0, 2);
                 if garageSys.SetTuneAxleWheelSize(veh, slot, editAxle, wsVal) {
-                    this.m_cb2079EcuToast = "WHEEL SIZE: " + garageSys.GetWheelSizeDisplayName(wsVal);
+                    let effWs: Int32 = garageSys.GetEffectiveAxleWheelSize(veh, slot, editAxle);
+                    if effWs == wsVal {
+                        this.m_cb2079EcuToast = "WHEEL SIZE: " + garageSys.GetWheelSizeDisplayName(effWs);
+                    } else {
+                        this.m_cb2079EcuToast = "WHEEL SIZE UNAVAILABLE ON THIS CHASSIS (KEPT " + garageSys.GetWheelSizeDisplayName(effWs) + ")";
+                    }
                 }
             }
             break;
@@ -1867,7 +1873,12 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             if IsDefined(garageSys) {
                 let swVal: Int32 = Clamp(paramB, 0, 3);
                 if garageSys.SetTuneAxleTireSidewall(veh, slot, editAxle, swVal) {
-                    this.m_cb2079EcuToast = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(swVal);
+                    let effSw: Int32 = garageSys.GetEffectiveAxleTireSidewall(veh, slot, editAxle);
+                    if effSw == swVal {
+                        this.m_cb2079EcuToast = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(effSw);
+                    } else {
+                        this.m_cb2079EcuToast = "TIRE SIDEWALL UNAVAILABLE ON THIS CHASSIS (KEPT " + garageSys.GetTireSidewallDisplayName(effSw) + ")";
+                    }
                 }
             }
             break;
@@ -1875,7 +1886,12 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             if IsDefined(garageSys) {
                 let rsVal: Int32 = Clamp(paramB, 0, 8);
                 if garageSys.SetTuneAxleRimStyle(veh, slot, editAxle, rsVal) {
-                    this.m_cb2079EcuToast = "WHEEL STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
+                    let effRs: Int32 = garageSys.GetEffectiveAxleRimStyle(veh, slot, editAxle);
+                    if effRs == rsVal || (rsVal == 0 && effRs == 0) {
+                        this.m_cb2079EcuToast = "WHEEL STYLE: " + garageSys.GetRimStyleDisplayName(effRs);
+                    } else {
+                        this.m_cb2079EcuToast = "WHEEL STYLE UNAVAILABLE ON THIS CHASSIS (KEPT " + garageSys.GetRimStyleDisplayName(effRs) + ")";
+                    }
                 }
             }
             break;

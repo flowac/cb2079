@@ -85,6 +85,9 @@ return function(register, shared)
     end
 
     local function aimWheelCloseUp(helpers, pl, v, compName, camDist, fwdBias, eyeDropZ, fovDeg)
+        camDist = camDist or 2.05
+        fwdBias = fwdBias or 0.14
+        fovDeg = fovDeg or 54.0
         local vp = v:GetWorldPosition()
         local vr = v:GetWorldRight()
         local vf = v:GetWorldForward()
@@ -104,13 +107,20 @@ return function(register, shared)
         pcall(function()
             local cam = pl:GetFPPCameraComponent()
             if cam then
-                cam:SetLocalPosition(Vector4.new(0.0, 0.0, eyeDropZ, 0.0))
-                local eyeZ = cz + 1.60 + eyeDropZ
+                -- Aim slightly above hub center so full wheel (top to bottom), fender arch clearance,
+                -- and tire-to-ground contact patch all sit cleanly centered inside 16:9 horizontal FOV.
+                local targetZ = wp.z + 0.08
+                local useDropZ = eyeDropZ
+                if useDropZ == nil then
+                    useDropZ = math.max(-1.18, math.min(-0.65, targetZ - (cz + 1.60)))
+                end
+                cam:SetLocalPosition(Vector4.new(0.0, 0.0, useDropZ, 0.0))
+                local eyeZ = cz + 1.60 + useDropZ
                 local hDist = math.max(0.25, math.sqrt(dx * dx + dy * dy))
-                local pitchRad = math.atan2(wp.z - eyeZ, hDist)
+                local pitchRad = math.atan2(targetZ - eyeZ, hDist)
                 local hp = pitchRad * 0.5
                 cam:SetLocalOrientation(Quaternion.new(math.sin(hp), 0.0, 0.0, math.cos(hp)))
-                cam:SetFOV(fovDeg or 48.0)
+                cam:SetFOV(fovDeg)
                 helpers.markFppCameraDirty()
                 camOk = true
             end
@@ -719,7 +729,7 @@ return function(register, shared)
                                     driftSys:SetWheelieRigTuneForTest(tup.frontLift or 0.0, tup.rearPlant or 1.0, tup.bumperM or 0.020)
                                 end
                                 if tup.taper or tup.cutoff or tup.hFloor or tup.fwdMul then
-                                    driftSys:SetWheelieEnvelopeForTest(tup.taper or 13.41, tup.cutoff or 26.82, tup.hFloor or 0.96, tup.fwdMul or 0.95)
+                                    driftSys:SetWheelieEnvelopeForTest(tup.taper or 50.0, tup.cutoff or 60.0, tup.hFloor or 0.96, tup.fwdMul or 0.95)
                                 end
                             end
                             driftSys:EnsureTickLoopStarted()
@@ -1044,11 +1054,11 @@ return function(register, shared)
                 end
             },
             helpers.requestScreenshotStep(name, "wcombo_01_bratsk_stock", { requireCapture = true }),
-            makeComboStep("bratsk_small", "brVeh", -1, 1, 0, 0, { "cb2079_wheel_sm_fl", "cb2079_tire_sm_fl" }, { "cb2079_wheel_lg_fl", "cb2079_tsw_thin_std_fl" }),
+            makeComboStep("bratsk_small", "brVeh", -1, 1, 0, 0, { "wheel_01_fl_a", "tire_01_fl_a" }, { "cb2079_wheel_sm_fl", "cb2079_wheel_lg_fl", "cb2079_tsw_thin_std_fl" }),
             helpers.requestScreenshotStep(name, "wcombo_02_bratsk_small", { requireCapture = true }),
-            makeComboStep("bratsk_lg_skinny", "brVeh", -1, 2, 1, 0, { "wheel_01_fl_a", "cb2079_tsw_thin_std_fl" }, { "cb2079_wheel_lg_fl", "cb2079_tire_lg_fl" }),
+            makeComboStep("bratsk_lg_skinny", "brVeh", -1, 2, 1, 0, { "wheel_01_fl_a", "cb2079_tsw_thin_std_fl" }, { "cb2079_wheel_lg_fl", "cb2079_tire_lg_fl", "cb2079_tsw_thin_lg_fl" }),
             helpers.requestScreenshotStep(name, "wcombo_03_bratsk_lg_skinny", { requireCapture = true }),
-            makeComboStep("bratsk_large", "brVeh", -1, 2, 0, 0, { "cb2079_wheel_lg_fl", "cb2079_tire_lg_fl" }, { "cb2079_wheel_sm_fl", "cb2079_tsw_thin_std_fl" }),
+            makeComboStep("bratsk_large", "brVeh", -1, 2, 0, 0, { "wheel_01_fl_a", "tire_01_fl_a" }, { "cb2079_wheel_sm_fl", "cb2079_wheel_lg_fl", "cb2079_tsw_thin_std_fl" }),
             helpers.requestScreenshotStep(name, "wcombo_04_bratsk_large", { requireCapture = true }),
             -- 2. kaukaz_zeya_full (4w truck with full Path B TIER-1tsw-sz sm/lg custom sidewalls!)
             {
@@ -1107,21 +1117,21 @@ return function(register, shared)
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.zyT) < 0.9 then return "wait" end
-                    if not isCompOn(v, "cb2079_wheel_lg_fl") or not isCompOn(v, "cb2079_tsw_thin_lg_fl") then
-                        return "abort", "Zeya expected BOTH cb2079_wheel_lg_fl AND cb2079_tsw_thin_lg_fl ON for Large+Skinny!"
+                    if not isCompOn(v, "wheel_01_fl_a") or not isCompOn(v, "cb2079_tsw_thin_std_fl") or isCompOn(v, "cb2079_wheel_lg_fl") or isCompOn(v, "cb2079_tsw_thin_lg_fl") then
+                        return "abort", "Zeya expected Path A1 scaled stock wheel_01_fl_a + cb2079_tsw_thin_std_fl ON (legacy _lg OFF) for Large+Skinny!"
                     end
                     if not ctx.data.zyFramed then
                         ctx.data.zyFramed = true
-                        aimWheelCloseUp(helpers, pl, v, "cb2079_wheel_lg_fl", 1.95, 0.25, -1.02, 48.0)
+                        aimWheelCloseUp(helpers, pl, v, "wheel_01_fl_a", 2.25, 0.20, nil, 54.0)
                         ctx.data.zyFT = ctx.stepElapsed
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.zyFT) < 0.7 then return "wait" end
-                    return "done", "Framed " .. tostring(ctx.data.zyRec) .. " Large+Skinny (wheel_lg + tsw_thin_lg ON) " .. tostring(ctx.data.zyDiag)
+                    return "done", "Framed " .. tostring(ctx.data.zyRec) .. " Large+Skinny (Path A1 1.12x wheel_01_fl_a + tsw_thin_std ON) " .. tostring(ctx.data.zyDiag)
                 end
             },
             helpers.requestScreenshotStep(name, "wcombo_05_zeya_lg_skinny", { requireCapture = true }),
-            makeComboStep("zeya_sm_thick", "zyVeh", -1, 1, 2, 0, { "cb2079_wheel_sm_fl", "cb2079_tsw_thick_sm_fl" }, { "cb2079_wheel_lg_fl", "cb2079_tsw_thin_lg_fl" }),
+            makeComboStep("zeya_sm_thick", "zyVeh", -1, 1, 2, 0, { "wheel_01_fl_a", "cb2079_tsw_thick_std_fl" }, { "cb2079_wheel_sm_fl", "cb2079_wheel_lg_fl", "cb2079_tsw_thin_std_fl", "cb2079_tsw_thick_sm_fl" }),
             helpers.requestScreenshotStep(name, "wcombo_06_zeya_sm_thick", { requireCapture = true }),
             -- 3. Beater Hella (Slot 3) Large+Skinny matched-size safety & Large+Stock donor scaling
             {
@@ -1165,16 +1175,16 @@ return function(register, shared)
                     end
                     if (ctx.stepElapsed - ctx.data.hlT) < 0.9 then return "wait" end
                     if not isCompOn(v, "cb2079_tsw_thin_std_fl") or isCompOn(v, "cb2079_wheel_lg_fl") then
-                        return "abort", "Hella Large+Skinny expected matched-size clamp (tsw_thin_std ON, wheel_lg OFF)"
+                        return "abort", "Hella Large+Skinny expected Path A1 scaled tsw_thin_std ON & legacy wheel_lg OFF"
                     end
                     if not ctx.data.hlFramed then
                         ctx.data.hlFramed = true
-                        aimWheelCloseUp(helpers, pl, v, "cb2079_tsw_thin_std_fl", 1.55, 0.25, -1.12, 48.0)
+                        aimWheelCloseUp(helpers, pl, v, "cb2079_tsw_thin_std_fl", 2.05, 0.14, nil, 54.0)
                         ctx.data.hlFT = ctx.stepElapsed
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.hlFT) < 0.7 then return "wait" end
-                    return "done", "Framed Beater Hella Large+Skinny (matched-size clamp, zero tire-inside-rim)"
+                    return "done", "Framed Beater Hella Large+Skinny (Path A1 1.12x scaled stock rim + tsw_thin_std)"
                 end
             },
             helpers.requestScreenshotStep(name, "wcombo_07_hella_lg_skinny", { requireCapture = true }),
@@ -1325,17 +1335,40 @@ return function(register, shared)
                     if garageSys:GetTuneFrontSpinnerSpeedPct(v, 3) ~= 200 or garageSys:GetTuneRearSpinnerSpeedPct(v, 3) ~= -150 then
                         return "abort", string.format("SpinnerSpeedPct F/R mismatch: %d/%d", garageSys:GetTuneFrontSpinnerSpeedPct(v, 3), garageSys:GetTuneRearSpinnerSpeedPct(v, 3))
                     end
-                    -- Assert independent F vs R visual components
-                    local fRimOn = anyCompOn(v, { "cb2079_rim_1_sm_fl", "cb2079_rim_1_std_fl" })
-                    local rRimOn = anyCompOn(v, { "cb2079_rim_5_lg_bl", "cb2079_rim_5_std_bl" })
-                    local fSwOn = anyCompOn(v, { "cb2079_tsw_thin_sm_fl", "cb2079_tsw_thin_std_fl" })
-                    local rSwOn = anyCompOn(v, { "cb2079_tsw_knob_lg_bl", "cb2079_tsw_knob_std_bl" })
-                    local fSpOn = isCompOn(v, "cb2079_spinner_5_std_fl")
-                    local rSpOn = isCompOn(v, "cb2079_spinner_6_std_bl")
+                    -- Assert independent F vs R Path A1 visual components AND exact 0.85x vs 1.12x runtime visualScale (zero false-green ORs!)
+                    local fRimC = v:FindComponentByName(CName.new("cb2079_rim_1_std_fl"))
+                    local rRimC = v:FindComponentByName(CName.new("cb2079_rim_5_std_bl"))
+                    local fSwC = v:FindComponentByName(CName.new("cb2079_tsw_thin_std_fl"))
+                    local rSwC = v:FindComponentByName(CName.new("cb2079_tsw_knob_std_bl"))
+                    local fSpC = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
+                    local rSpC = v:FindComponentByName(CName.new("cb2079_spinner_6_std_bl"))
+                    local fRimOn = (fRimC ~= nil and fRimC:IsEnabled() == true)
+                    local rRimOn = (rRimC ~= nil and rRimC:IsEnabled() == true)
+                    local fSwOn = (fSwC ~= nil and fSwC:IsEnabled() == true)
+                    local rSwOn = (rSwC ~= nil and rSwC:IsEnabled() == true)
+                    local fSpOn = (fSpC ~= nil and fSpC:IsEnabled() == true)
+                    local rSpOn = (rSpC ~= nil and rSpC:IsEnabled() == true)
                     local crossBad = isCompOn(v, "cb2079_spinner_6_std_fl") or isCompOn(v, "cb2079_spinner_5_std_bl")
+                        or isCompOn(v, "cb2079_wheel_sm_fl") or isCompOn(v, "cb2079_wheel_lg_bl")
+                        or isCompOn(v, "cb2079_tsw_thin_sm_fl") or isCompOn(v, "cb2079_tsw_knob_lg_bl")
                     if not fRimOn or not rRimOn or not fSwOn or not rSwOn or not fSpOn or not rSpOn or crossBad then
                         return "abort", string.format("Staggered visual comp mismatch fRim=%s rRim=%s fSw=%s rSw=%s fSp=%s rSp=%s crossBad=%s",
                             tostring(fRimOn), tostring(rRimOn), tostring(fSwOn), tostring(rSwOn), tostring(fSpOn), tostring(rSpOn), tostring(crossBad))
+                    end
+                    local okVsF, vsF = pcall(function() return fRimC.visualScale end)
+                    local okVsR, vsR = pcall(function() return rRimC.visualScale end)
+                    local okVsSpF, vsSpF = pcall(function() return fSpC.visualScale end)
+                    local okVsSpR, vsSpR = pcall(function() return rSpC.visualScale end)
+                    if not okVsF or not vsF or not okVsR or not vsR or vsF.y <= 0.01 then
+                        return "abort", "Failed reading Path A1 visualScale on Hella staggered rims!"
+                    end
+                    local ratioRF = vsR.y / vsF.y
+                    local expectedRF = 1.12 / 0.85
+                    if math.abs(ratioRF - expectedRF) > 0.08 then
+                        return "abort", string.format("Hella staggered visualScale ratio R/F=%.3f != expected %.3f (fY=%.4f rY=%.4f)!", ratioRF, expectedRF, vsF.y, vsR.y)
+                    end
+                    if not okVsSpF or not vsSpF or not okVsSpR or not vsSpR or math.abs((vsSpR.y / vsSpF.y) - expectedRF) > 0.08 then
+                        return "abort", string.format("Hella staggered spinner visualScale ratio mismatch (fSpY=%.4f rSpY=%.4f)!", vsSpF and vsSpF.y or -1, vsSpR and vsSpR.y or -1)
                     end
                     -- Assert dual spinner flywheel: Front positive FWD, Rear negative REV, both advancing
                     local fOm = garageSys:GetSpinnerOmega()
@@ -1378,12 +1411,12 @@ return function(register, shared)
                     local v = ctx.data.hlVeh
                     if not ctx.data.hlFrF then
                         ctx.data.hlFrF = true
-                        aimWheelCloseUp(helpers, pl, v, "cb2079_rim_1_std_fl", 1.55, 0.20, -1.12, 46.0)
+                        aimWheelCloseUp(helpers, pl, v, "cb2079_rim_1_std_fl", 2.05, 0.14, nil, 54.0)
                         ctx.data.hlFrFT = ctx.stepElapsed
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.hlFrFT) < 0.6 then return "wait" end
-                    return "done", "Framed Hella FL staggered close-up (TE37 + Ultra Thin + DUB FWD)"
+                    return "done", "Framed Hella FL staggered close-up (TE37 + Ultra Thin + DUB FWD @ 0.85x)"
                 end
             },
             helpers.requestScreenshotStep(name, "ws2_02_hella_front_fl_closeup", { requireCapture = true }),
@@ -1395,7 +1428,7 @@ return function(register, shared)
                     local v = ctx.data.hlVeh
                     if not ctx.data.hlFrR then
                         ctx.data.hlFrR = true
-                        aimWheelCloseUp(helpers, pl, v, "cb2079_spinner_6_std_bl", 1.55, -0.15, -1.10, 46.0)
+                        aimWheelCloseUp(helpers, pl, v, "cb2079_spinner_6_std_bl", 2.15, -0.14, nil, 54.0)
                         ctx.data.hlFrRT = ctx.stepElapsed
                         return "wait"
                     end

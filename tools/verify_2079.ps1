@@ -1573,29 +1573,23 @@ Assert-Eq $nUnlPurgeDup.Mode 'REJECTED' '3k.13 Unlimited NOS ON still preserves 
 Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $true) 100.0 '3k.14 Unlimited NOS ON keeps charge topped up during boost'
 Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $false) 90.0 '3k.15 Unlimited NOS OFF drains 10% per second (10s full tank)'
 
-# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Kinematic Drag Wheelie (<40 mph latch, 0->20->15 deg launch kick, 40/60/72 mph curve, 72 mph abrupt gravity drop, once per press, rear-hub pivot)
+# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Kinematic Drag Wheelie (<40 mph latch, 0->20->15 deg launch kick, 50..60 mph decay, 60 mph abrupt gravity drop, once per press, rear-hub pivot)
 function Eval-KbmLeanFbNos {
     param([double]$AxisVal, [bool]$PhysicalKeyDown)
     if ([Math]::Abs($AxisVal) -gt 0.5 -and (-not $PhysicalKeyDown)) { return $true }
     return $false
 }
 function Eval-WheelieLatch {
-    param([bool]$IsNonFwd, [double]$SpeedMps, [bool]$ConsumedForPress = $false)
-    return ($IsNonFwd -and (-not $ConsumedForPress) -and $SpeedMps -ge 1.5 -and $SpeedMps -lt 17.88)
+    param([bool]$IsNonFwd, [double]$SpeedMps, [double]$HudMph, [bool]$ConsumedForPress = $false)
+    return ($IsNonFwd -and (-not $ConsumedForPress) -and $SpeedMps -ge 1.5 -and $HudMph -lt 40.0)
 }
 function Eval-WheelieTargetDeg {
-    param([double]$SpeedMps, [double]$TaperStart = 17.88, [double]$Cutoff = 32.19)
-    $t2 = $TaperStart + 0.625 * ($Cutoff - $TaperStart)
-    if ($SpeedMps -le $TaperStart) { return 15.0 }
-    if ($SpeedMps -lt $t2) {
-        $u1 = ($SpeedMps - $TaperStart) / [Math]::Max(0.5, ($t2 - $TaperStart))
-        $s1 = $u1 * $u1 * (3.0 - 2.0 * $u1)
-        return (15.0 - (5.0 * $s1))
-    }
-    if ($SpeedMps -lt $Cutoff) {
-        $u2 = ($SpeedMps - $t2) / [Math]::Max(0.5, ($Cutoff - $t2))
-        $s2 = $u2 * $u2 * (3.0 - 2.0 * $u2)
-        return (10.0 - (3.5 * $s2))
+    param([double]$HudMph, [double]$TaperStartMph = 50.0, [double]$CutoffMph = 60.0)
+    if ($HudMph -le $TaperStartMph) { return 15.0 }
+    if ($HudMph -lt $CutoffMph) {
+        $u = ($HudMph - $TaperStartMph) / [Math]::Max(0.5, ($CutoffMph - $TaperStartMph))
+        $s = $u * $u * (3.0 - 2.0 * $u)
+        return (15.0 - (8.5 * $s))
     }
     return 0.0
 }
@@ -1691,18 +1685,18 @@ function Eval-WheelieRigPivot {
 Assert-Eq (Eval-KbmLeanFbNos -1.0 $false) $true '3l.1 Left Ctrl (-1.0) triggers NOS on KBM'
 Assert-Eq (Eval-KbmLeanFbNos  1.0 $false) $true '3l.2 Left Shift (+1.0) triggers NOS on KBM'
 Assert-Eq (Eval-KbmLeanFbNos -1.0 $true)  $false '3l.3 Held physical Left Ctrl does not re-trigger NOS'
-Assert-Eq (Eval-WheelieLatch $true  10.0 $false) $true '3l.4 Eligible non-FWD car latches wheelie at 10 m/s (22 mph < 40 mph)'
-Assert-Eq (Eval-WheelieLatch $true  20.0 $false) $false '3l.5 Eligible car does not latch wheelie at 20 m/s (45 mph >= 40 mph)'
-Assert-Eq (Eval-WheelieLatch $false 10.0 $false) $false '3l.6 Pure FWD car rejected for wheelie'
-Assert-Eq (Eval-WheelieLatch $true  10.0 $true)  $false '3l.7 Once-per-press latch blocks second wheelie while physical NOS remains held'
+Assert-Eq (Eval-WheelieLatch $true  10.0 27.0 $false) $true '3l.4 Eligible non-FWD car latches wheelie at 10 m/s (~27 HUD mph < 40 HUD mph)'
+Assert-Eq (Eval-WheelieLatch $true  16.0 43.0 $false) $false '3l.5 Eligible car does not latch wheelie at 16 m/s (~43 HUD mph >= 40 HUD mph)'
+Assert-Eq (Eval-WheelieLatch $false 10.0 27.0 $false) $false '3l.6 Pure FWD car rejected for wheelie'
+Assert-Eq (Eval-WheelieLatch $true  10.0 27.0 $true)  $false '3l.7 Once-per-press latch blocks second wheelie while physical NOS remains held'
 
-Assert-Eq (Eval-WheelieTargetDeg 15.0) 15.0 '3l.8 Wheelie holds 15.0 deg base plateau up to 40 mph (17.88 m/s)'
-Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 22.35) - 12.5) -lt 0.05) $true '3l.9 Wheelie smoothstep eases 15 -> 10 deg across 40..60 mph (mid=12.5 deg)'
-Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 26.82) - 10.0) -lt 0.05) $true '3l.10 Wheelie target hits 10.0 deg at 60 mph (26.82 m/s)'
-Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 29.505) - 8.25) -lt 0.05) $true '3l.11 Wheelie tapers 10 -> 6.5 deg across 60..72 mph (mid=8.25 deg, retaining drop height)'
-Assert-Eq (Eval-WheelieTargetDeg 32.19) 0.0 '3l.12 Wheelie target cuts abruptly to 0.0 deg at 72 mph (32.19 m/s)'
+Assert-Eq (Eval-WheelieTargetDeg 35.0) 15.0 '3l.8 Wheelie holds 15.0 deg base plateau at 35 HUD mph (<= 50 HUD mph)'
+Assert-Eq (Eval-WheelieTargetDeg 50.0) 15.0 '3l.9 Wheelie still holds 15.0 deg right at 50 HUD mph'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 55.0) - 10.75) -lt 0.05) $true '3l.10 Wheelie smoothstep decays 15.0 -> 6.5 deg across 50..60 HUD mph (mid 55 HUD mph = 10.75 deg)'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 59.99) - 6.5) -lt 0.05) $true '3l.11 Wheelie reaches ~6.5 deg just below 60 HUD mph (retaining crisp gravity drop height)'
+Assert-Eq (Eval-WheelieTargetDeg 60.0) 0.0 '3l.12 Wheelie target cuts abruptly to 0.0 deg at 60 HUD mph'
 
-$wSim = Sim-KinematicWheelie 2.50 11.2 1.50 145.0
+$wSim = Sim-KinematicWheelie 2.50 30.0 1.50 145.0
 Assert-Eq ($wSim.MaxHold -ge 19.2 -and $wSim.MaxHold -le 20.8 -and $wSim.TPeak -ge 0.42 -and $wSim.TPeak -le 0.58) $true '3l.13 Launch kick overshoots to ~20 deg right around 0.50s'
 Assert-Eq ($wSim.PitchAt1s -ge 14.0 -and $wSim.PitchAt1s -le 16.0 -and $wSim.Sustain9 -ge 2.1) $true '3l.14 Wheelie settles onto ~15 deg hold by 1.00s and sustains >= 9 deg cleanly'
 Assert-Eq ($wSim.SettleTo0Sec -ge 0.25 -and $wSim.SettleTo0Sec -le 0.50) $true '3l.15 Abrupt gravity drop hits 0 deg in 0.25..0.50s (not slow float, not 1-frame snap)'
@@ -2127,8 +2121,72 @@ Assert-Eq ($driftTxt -match 'UnsetTimeDilation\(n"cb2079_drv_slowmo"') $true  '3
 Assert-Eq ($driftTxt -match 'UnsetTimeDilation\([^)]*(sandevistan|kereznikov|GetSandevistanKey|GetKerenzikovKey)') $false '3r.20 Never unsets vanilla sandevistan/kereznikov time dilation keys'
 Assert-Eq ($driftTxt -match 'GetEngineTime\(') $true '3r.21 Real-time un-dilated GetEngineTime drives slow-mo and hop timers'
 
+# 3s. Path A1 Universal Wheel Size Resolver, OEM Rim Spinner Reset & Linked/Unlinked zPreview Zero-Double-Lift
+function Eval-PathA1ResolveCombo {
+    param(
+        [int]$Ws, [int]$Sw, [int]$Rs, [int]$Sp,
+        [bool]$HasCustomRim, [bool]$HasCustomSw, [bool]$HasSpinner, [bool]$HasStockWheel
+    )
+    $effSp = if ($Sp -gt 0 -and $HasSpinner) { $Sp } else { 0 }
+    $effRs = $Rs
+    if ($effRs -eq 0 -and $effSp -gt 0 -and $HasCustomRim) {
+        $effRs = if ($effSp -eq 2) { 6 } else { 5 }
+    }
+    if ($effRs -ge 1 -and (-not $HasCustomRim)) { $effRs = 0 }
+    $effSw = if ($Sw -ge 1 -and $HasCustomSw) { $Sw } else { 0 }
+    $hasWheel = ($effRs -ge 1 -or $effSw -ge 1 -or $HasStockWheel)
+    $effWs = if ($hasWheel) { $Ws } else { 0 }
+    $wsMul = if ($effWs -eq 1) { 0.85 } elseif ($effWs -eq 2) { 1.12 } else { 1.0 }
+    return @{ EffWs = $effWs; EffSw = $effSw; EffRs = $effRs; EffSp = $effSp; WsMul = $wsMul }
+}
+function Eval-RimRevertSpinner {
+    param([int]$OldSp, [int]$NewRs)
+    if ($NewRs -eq 0) { return 0 }
+    if ($OldSp -eq 0 -and ($NewRs -eq 5 -or $NewRs -eq 6)) { return $(if ($NewRs -eq 5) { 1 } else { 2 }) }
+    return $OldSp
+}
+function Eval-DeltaRLift {
+    param([double]$WsMul, [int]$EffSw, [double]$RStockM, [double]$RimSc, [double]$SpawnedMul)
+    $rVis = if ($EffSw -ge 1) {
+        $tswRef = if ($EffSw -eq 1) { 0.3140 } elseif ($EffSw -eq 2) { 0.3926 } else { 0.4850 }
+        $WsMul * $tswRef * $RimSc
+    } else {
+        $WsMul * $RStockM
+    }
+    return ($rVis - ($SpawnedMul * $RStockM))
+}
+
+$c1 = Eval-PathA1ResolveCombo 2 2 2 0 $true $true $true $true
+Assert-Eq ($c1.EffWs -eq 2 -and $c1.EffSw -eq 2 -and $c1.EffRs -eq 2 -and [Math]::Abs($c1.WsMul - 1.12) -lt 0.001) $true '3s.1 Path A1 allows BIG (1.12x) + THICK + custom rim (rs=2) without clamping effWs=0'
+$c2 = Eval-PathA1ResolveCombo 1 2 5 1 $true $true $true $true
+Assert-Eq ($c2.EffWs -eq 1 -and $c2.EffRs -eq 5 -and $c2.EffSp -eq 1 -and [Math]::Abs($c2.WsMul - 0.85) -lt 0.001) $true '3s.2 Path A1 scales DUB spinner + barrel + thick tire together to SMALL (0.85x)'
+$c3 = Eval-PathA1ResolveCombo 2 0 0 0 $false $false $false $true
+Assert-Eq ($c3.EffWs -eq 2 -and $c3.EffRs -eq 0 -and [Math]::Abs($c3.WsMul - 1.12) -lt 0.001) $true '3s.3 Path A1 scales stock wheels/tires on bare/hasTier1w=false chassis (Javelina/street)'
+$c4 = Eval-PathA1ResolveCombo 2 0 0 0 $false $false $false $false
+Assert-Eq ($c4.EffWs -eq 0 -and [Math]::Abs($c4.WsMul - 1.0) -lt 0.001) $true '3s.4 Non-wheel entity cleanly clamps effWs=0 (no fake success)'
+Assert-Eq (Eval-RimRevertSpinner 1 0) 0 '3s.5 Reverting rimStyle=5 -> 0 (OEM STOCK) clears stuck spinnerStyle to 0'
+Assert-Eq (Eval-RimRevertSpinner 0 5) 1 '3s.6 Selecting rimStyle=5 with spinnerStyle=0 auto-pairs DUB spinner (1)'
+Assert-Eq ([Math]::Abs((Eval-DeltaRLift 1.12 0 0.236 0.6654 1.12)) -lt 0.0001) $true '3s.7 Linked beater spawned on _wlg (1.12x) gets deltaR=0.000m (zero double-lift)'
+Assert-Eq ([Math]::Abs((Eval-DeltaRLift 1.12 0 0.236 0.6654 1.00) - (0.12 * 0.236)) -lt 0.0005) $true '3s.8 Unlinked/pre-resummon/street BIG (1.12x) gets exact +0.12*rStock zPreview lift'
+Assert-Eq ([Math]::Abs((Eval-DeltaRLift 0.85 2 0.236 0.6654 1.00) - (0.85 * 0.3926 * 0.6654 - 0.236)) -lt 0.0005) $true '3s.9 Unlinked MaiMai SMALL + THICK tire computes exact zPreview radius delta'
+
+# Static invariants for Path A1, spinner revert, street callback reapply, and 50-60 mph wheelie curve
+$vcTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem_VehicleComp.reds'))
+$ssTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem_StanceAndShop.reds'))
+$spTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem_SpinnersAndStreet.reds'))
+$gtTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem.reds'))
+$bsTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079BrowserShopUI.reds'))
+Assert-Eq ($vcTxt -match '@addField\(MeshComponent\)\s+public native let visualScale:\s*Vector3;') $true '3s.10 VehicleComp binds native MeshComponent.visualScale without Codeware'
+Assert-Eq ($vcTxt -match 'Cb2079ResolveEffectiveAxleWheelCombo') $true '3s.11 Shared ResolveEffectiveAxleWheelCombo exists on VehicleComponent'
+Assert-Eq ($ssTxt -match 'Cb2079ResolveEffectiveAxleWheelCombo') $true '3s.12 ComputeAxleVisualRadiusM uses shared ResolveEffectiveAxleWheelCombo'
+Assert-Eq ($vcTxt -match 'if effRs >= 1 \{\s*effWs = 0;') $false '3s.13 Old effRs>=1 => effWs=0 clamp is removed'
+Assert-Eq ($gtTxt -match 'ReapplyStreetTuneToVehicle') $true '3s.14 Cb2079ReapplyCamberCallback reapplies full street tune on slot < 0'
+Assert-Eq ($spTxt -match 'RevokeAllRecordsForSlot') $true '3s.15 SetTuneAxlesUnlinked re-syncs beater TweakXL record on re-link'
+Assert-Eq ($bsTxt -match 'TIRE SIDEWALL & OFF-ROAD KNOBBIES \(ALL CARS\)') $true '3s.16 Browser Shop Popup 11 header updated to (ALL CARS)'
+Assert-Eq ($driftTxt -match 'public func GetVehicleHudSpeedMph' -and $driftTxt -match 'speed_to_multiplier' -and $driftTxt -match 'm_whTaperStartMph\s*=\s*50\.0;' -and $driftTxt -match 'm_whCutoffMph\s*=\s*60\.0;') $true '3s.17 DriftPhysicsSystem uses vanilla car_hud speed_to_multiplier HUD MPH curve for 50..60 HUD mph wheelie taper & cutoff'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3r) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3s) passed.'
 }
 
 # ===========================================================================

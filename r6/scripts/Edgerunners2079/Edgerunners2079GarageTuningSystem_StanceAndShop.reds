@@ -333,54 +333,57 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         targetWs: Int32, targetSw: Int32, targetRs: Int32, targetSp: Int32,
         rStockM: Float, rimSc: Float
     ) -> Float {
-        let suf: String = isRear ? "_bl" : "_fl";
-        let effRs: Int32 = Clamp(targetRs, 0, 8);
-        let sp: Int32 = Clamp(targetSp, 0, 6);
-        if effRs == 0 && sp > 0 {
-            if sp == 2 && IsDefined(veh.FindComponentByName(StringToName("cb2079_rim_6_std" + suf)) as IPlacedComponent) {
-                effRs = 6;
-            } else if IsDefined(veh.FindComponentByName(StringToName("cb2079_rim_5_std" + suf)) as IPlacedComponent) {
-                effRs = 5;
+        let vc: ref<VehicleComponent> = IsDefined(veh) ? veh.GetVehicleComponent() : null;
+        if !IsDefined(vc) {
+            return rStockM;
+        }
+        let combo: Cb2079ResolvedAxleWheelCombo = vc.Cb2079ResolveEffectiveAxleWheelCombo(isRear, targetWs, targetSw, targetRs, targetSp);
+        if combo.effSw >= 1 {
+            let tswRefR: Float = combo.effSw == 1 ? 0.3140 : (combo.effSw == 2 ? 0.3926 : 0.4850);
+            return combo.wsMul * tswRefR * rimSc;
+        }
+        return combo.wsMul * rStockM;
+    }
+
+    private static func ResolveComboForTuneAxle(
+        sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32
+    ) -> Cb2079ResolvedAxleWheelCombo {
+        let unlinked: Bool = sys.GetTuneAxlesUnlinked(veh, slot);
+        let isRear: Bool = unlinked && (axle == 1);
+        let reqWs: Int32 = isRear ? sys.GetTuneRearWheelSize(veh, slot) : sys.GetTuneFrontWheelSize(veh, slot);
+        let reqSw: Int32 = isRear ? sys.GetTuneRearTireSidewall(veh, slot) : sys.GetTuneFrontTireSidewall(veh, slot);
+        let reqRs: Int32 = isRear ? sys.GetTuneRearRimStyle(veh, slot) : sys.GetTuneFrontRimStyle(veh, slot);
+        let reqSp: Int32 = isRear ? sys.GetTuneRearSpinnerStyle(veh, slot) : sys.GetTuneFrontSpinnerStyle(veh, slot);
+        let liveVeh: ref<VehicleObject> = IsDefined(veh) ? veh : ((slot >= 0 && slot <= 63) ? sys.ResolveLiveVehicleForSlot(slot) : null);
+        if IsDefined(liveVeh) {
+            let vc: ref<VehicleComponent> = liveVeh.GetVehicleComponent();
+            if IsDefined(vc) {
+                return vc.Cb2079ResolveEffectiveAxleWheelCombo(isRear, reqWs, reqSw, reqRs, reqSp);
             }
         }
-        if effRs >= 1 {
-            let rimCk: CName = StringToName("cb2079_rim_" + IntToString(effRs) + "_std" + suf);
-            if !IsDefined(veh.FindComponentByName(rimCk) as IPlacedComponent) {
-                effRs = 0;
-            }
-        }
-        let effSw: Int32 = Clamp(targetSw, 0, 3);
-        if effSw >= 1 && effSw <= 3 {
-            let tswCkTag: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
-            if !IsDefined(veh.FindComponentByName(StringToName("cb2079_tsw_" + tswCkTag + "_std" + suf)) as IPlacedComponent) {
-                effSw = 0;
-            }
-        } else {
-            effSw = 0;
-        }
-        let effWs: Int32 = Clamp(targetWs, 0, 2);
-        if effRs >= 1 {
-            effWs = 0;
-        } else if effWs == 1 || effWs == 2 {
-            let wsTagCk: String = effWs == 1 ? "sm" : "lg";
-            let hasRimSz: Bool = IsDefined(veh.FindComponentByName(StringToName("cb2079_wheel_" + wsTagCk + suf)) as IPlacedComponent);
-            let hasTireSz: Bool = false;
-            if effSw == 0 {
-                hasTireSz = IsDefined(veh.FindComponentByName(StringToName("cb2079_tire_" + wsTagCk + suf)) as IPlacedComponent);
-            } else {
-                let swTagCk: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
-                hasTireSz = IsDefined(veh.FindComponentByName(StringToName("cb2079_tsw_" + swTagCk + "_" + wsTagCk + suf)) as IPlacedComponent);
-            }
-            if !hasRimSz || !hasTireSz {
-                effWs = 0;
-            }
-        }
-        let wsMul: Float = effWs == 1 ? 0.85 : (effWs == 2 ? 1.12 : 1.0);
-        if effSw >= 1 {
-            let tswRefR: Float = effSw == 1 ? 0.3140 : (effSw == 2 ? 0.3926 : 0.4850);
-            return wsMul * tswRefR * rimSc;
-        }
-        return wsMul * rStockM;
+        let fallback: Cb2079ResolvedAxleWheelCombo;
+        fallback.effWs = Clamp(reqWs, 0, 2);
+        fallback.effSw = Clamp(reqSw, 0, 3);
+        fallback.effRs = Clamp(reqRs, 0, 8);
+        fallback.effSp = Clamp(reqSp, 0, 6);
+        fallback.wsMul = fallback.effWs == 1 ? 0.85 : (fallback.effWs == 2 ? 1.12 : 1.0);
+        fallback.hasWheelOnAxle = true;
+        return fallback;
+    }
+
+    public static func GetEffectiveAxleWheelSize(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32) -> Int32 {
+        let c: Cb2079ResolvedAxleWheelCombo = Edgerunners2079GarageTuningStanceOps.ResolveComboForTuneAxle(sys, veh, slot, axle);
+        return c.effWs;
+    }
+
+    public static func GetEffectiveAxleRimStyle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32) -> Int32 {
+        let c: Cb2079ResolvedAxleWheelCombo = Edgerunners2079GarageTuningStanceOps.ResolveComboForTuneAxle(sys, veh, slot, axle);
+        return c.effRs;
+    }
+
+    public static func GetEffectiveAxleTireSidewall(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32) -> Int32 {
+        let c: Cb2079ResolvedAxleWheelCombo = Edgerunners2079GarageTuningStanceOps.ResolveComboForTuneAxle(sys, veh, slot, axle);
+        return c.effSw;
     }
 
     public static func SetSlotRideHeightMm5(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, step10mm: Int32) -> Bool {
@@ -1064,8 +1067,9 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
             let curTier: Int32 = stateSys.GetSlotTier(slot);
             let curStance: Int32 = stateSys.GetSlotStance(slot);
             let curSw: Int32 = stateSys.GetSlotTireSidewall(slot);
-            let nextRec: String = stateSys.GetRecordStringForSlotConfig(slot, curTier, curStance, clamped, curSw);
-            sys.SwapSlotVehicleRecord(slot, nextRec, "RIM SIZE: " + sys.GetWheelSizeDisplayName(clamped) + " (RE-SUMMON FOR PHYSICS)");
+            let effWs: Int32 = Edgerunners2079GarageTuningStanceOps.GetEffectiveAxleWheelSize(sys, liveVeh, slot, 0);
+            let nextRec: String = stateSys.GetRecordStringForSlotConfig(slot, curTier, curStance, effWs, curSw);
+            sys.SwapSlotVehicleRecord(slot, nextRec, "RIM SIZE: " + sys.GetWheelSizeDisplayName(effWs) + " (RE-SUMMON FOR PHYSICS)");
         }
         return true;
     }
@@ -1099,8 +1103,8 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         if slot >= 1 && slot <= 4 && !unlinked {
             let curTier: Int32 = stateSys.GetSlotTier(slot);
             let curStance: Int32 = stateSys.GetSlotStance(slot);
-            let curWs: Int32 = stateSys.GetSlotWheelSize(slot);
-            let nextRec: String = stateSys.GetRecordStringForSlotConfig(slot, curTier, curStance, curWs, clamped);
+            let effWs: Int32 = Edgerunners2079GarageTuningStanceOps.GetEffectiveAxleWheelSize(sys, liveVeh, slot, 0);
+            let nextRec: String = stateSys.GetRecordStringForSlotConfig(slot, curTier, curStance, effWs, clamped);
             sys.SwapSlotVehicleRecord(slot, nextRec, "TIRE SIDEWALL: " + sys.GetTireSidewallDisplayName(clamped));
         }
         return true;
@@ -1121,20 +1125,30 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         if !unlinked {
             stateSys.SetSlotRimStyle(slot, clamped);
             stateSys.SetSlotRearRimStyle(slot, clamped);
-            let curSp: Int32 = stateSys.GetSlotSpinnerStyle(slot);
-            if curSp == 0 && (clamped == 5 || clamped == 6) {
-                let autoSp: Int32 = clamped == 5 ? 1 : 2;
-                stateSys.SetSlotSpinnerStyle(slot, autoSp);
-                stateSys.SetSlotRearSpinnerStyle(slot, autoSp);
+            if clamped == 0 {
+                // Clear spinner overlay when reverting to OEM STOCK so effRs==0 && sp>0 never traps DUB/Cyber barrels
+                stateSys.SetSlotSpinnerStyle(slot, 0);
+                stateSys.SetSlotRearSpinnerStyle(slot, 0);
+            } else {
+                let curSp: Int32 = stateSys.GetSlotSpinnerStyle(slot);
+                if curSp == 0 && (clamped == 5 || clamped == 6) {
+                    let autoSp: Int32 = clamped == 5 ? 1 : 2;
+                    stateSys.SetSlotSpinnerStyle(slot, autoSp);
+                    stateSys.SetSlotRearSpinnerStyle(slot, autoSp);
+                }
             }
         } else if axle == 1 {
             stateSys.SetSlotRearRimStyle(slot, clamped);
-            if stateSys.GetSlotRearSpinnerStyle(slot) == 0 && (clamped == 5 || clamped == 6) {
+            if clamped == 0 {
+                stateSys.SetSlotRearSpinnerStyle(slot, 0);
+            } else if stateSys.GetSlotRearSpinnerStyle(slot) == 0 && (clamped == 5 || clamped == 6) {
                 stateSys.SetSlotRearSpinnerStyle(slot, clamped == 5 ? 1 : 2);
             }
         } else {
             stateSys.SetSlotRimStyle(slot, clamped);
-            if stateSys.GetSlotSpinnerStyle(slot) == 0 && (clamped == 5 || clamped == 6) {
+            if clamped == 0 {
+                stateSys.SetSlotSpinnerStyle(slot, 0);
+            } else if stateSys.GetSlotSpinnerStyle(slot) == 0 && (clamped == 5 || clamped == 6) {
                 stateSys.SetSlotSpinnerStyle(slot, clamped == 5 ? 1 : 2);
             }
         }
@@ -1159,19 +1173,27 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         if !IsDefined(stateSys) || !IsDefined(vs) || slot < 1 || slot > 4 {
             return false;
         }
+        let unlinked: Bool = stateSys.GetSlotAxlesUnlinked(slot);
         let curWs: Int32 = stateSys.GetSlotWheelSize(slot);
+        let rWs: Int32 = stateSys.GetSlotRearWheelSize(slot);
         let curSw: Int32 = stateSys.GetSlotTireSidewall(slot);
         let rSw: Int32 = stateSys.GetSlotRearTireSidewall(slot);
         let bothKnobby: Bool = (curSw == 3) && (rSw == 3);
+        let staggeredWs: Bool = unlinked && (curWs != rWs);
+        let spawnWs: Int32 = staggeredWs ? 0 : curWs;
         let nextRec: String = bothKnobby
             ? (stateSys.GetRecordStringForSlotAndTier(slot, stateSys.GetSlotTier(slot)) + "_wkn")
-            : stateSys.GetRecordStringForSlotConfig(slot, stateSys.GetSlotTier(slot), stateSys.GetSlotStance(slot), curWs, curSw);
+            : stateSys.GetRecordStringForSlotConfig(slot, stateSys.GetSlotTier(slot), stateSys.GetSlotStance(slot), spawnWs, curSw);
         stateSys.RevokeAllRecordsForSlot(slot);
         vs.EnablePlayerVehicle(nextRec, true, false);
         vs.SpawnPlayerVehicle(gamedataVehicleType.Car, TDBID.Create(nextRec), false);
         let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
         if IsDefined(hudSys) {
-            let label: String = bothKnobby ? sys.GetTireSidewallDisplayName(3) : (curSw > 0 ? sys.GetTireSidewallDisplayName(curSw) : sys.GetWheelSizeDisplayName(curWs));
+            let label: String = bothKnobby
+                ? sys.GetTireSidewallDisplayName(3)
+                : (staggeredWs
+                    ? ("F:" + sys.GetWheelSizeDisplayName(curWs) + " / R:" + sys.GetWheelSizeDisplayName(rWs))
+                    : (curSw > 0 ? sys.GetTireSidewallDisplayName(curSw) : sys.GetWheelSizeDisplayName(curWs)));
             hudSys.ShowBanner("RE-SUMMONING WITH PHYSICS: " + label);
         }
         return true;

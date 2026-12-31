@@ -402,9 +402,13 @@ return function(register, shared)
                         return "abort", "Expected cb2079_rim_7_std_fl ON for Painted Steelie"
                     end
                     if wheelSmComp and wheelSmComp:IsEnabled() then
-                        return "abort", "Expected cb2079_wheel_sm_fl OFF when Painted Steelie is active"
+                        return "abort", "Expected legacy cb2079_wheel_sm_fl OFF under Path A1 runtime visualScale"
                     end
-                    return "done", "Selected SMALL + PAINTED STEELIE: cb2079_rim_7_std_fl=ON, cb2079_wheel_sm_fl=OFF"
+                    local okVs, vs = pcall(function() return steelieComp.visualScale end)
+                    if not okVs or not vs or vs.y <= 0.0 then
+                        return "abort", "Expected readable visualScale on cb2079_rim_7_std_fl"
+                    end
+                    return "done", string.format("Selected SMALL + PAINTED STEELIE: cb2079_rim_7_std_fl=ON (vs=%.3f,%.3f,%.3f), legacy cb2079_wheel_sm_fl=OFF", vs.x, vs.y, vs.z)
                 end
             },
             helpers.waitDelayStep("wait_small_steelie_render", 0.5),

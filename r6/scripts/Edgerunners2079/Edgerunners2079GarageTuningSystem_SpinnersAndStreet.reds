@@ -600,6 +600,20 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
                     sys.ApplyDualStanceForVehicle(liveVeh, slot);
                 }
             }
+            if slot >= 1 && slot <= 4 && !unlinked {
+                // Re-sync garage TweakXL physics record on beater re-link without kicking V out of the seat
+                let giSync: GameInstance = sys.GetGarageGameInstance();
+                let vsSync: ref<VehicleSystem> = GameInstance.GetVehicleSystem(giSync);
+                if IsDefined(vsSync) {
+                    let effWsSync: Int32 = sys.GetEffectiveAxleWheelSize(liveVeh, slot, 0);
+                    let nextRecSync: String = stateSys.GetRecordStringForSlotConfig(
+                        slot, stateSys.GetSlotTier(slot), stateSys.GetSlotStance(slot),
+                        effWsSync, stateSys.GetSlotTireSidewall(slot)
+                    );
+                    stateSys.RevokeAllRecordsForSlot(slot);
+                    vsSync.EnablePlayerVehicle(nextRecSync, true, false);
+                }
+            }
             return true;
         }
         if !IsDefined(veh) { return false; }
@@ -1098,6 +1112,30 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
         sys.ApplyDualStanceForVehicle(veh, -1);
     }
 
+    public static func ReapplyStreetTuneToVehicle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = sys.FindStreetTune(veh);
+        if !IsDefined(st) {
+            return;
+        }
+        Edgerunners2079GarageTuningSpinnerStreetOps.ApplyStreetDualWheelsAndSpinners(sys, veh, st);
+        if st.paintPreset > 0 {
+            sys.ApplyPaintPresetToVehicle(veh, st.paintPreset);
+        } else {
+            let vcP: ref<VehicleComponent> = veh.GetVehicleComponent();
+            if IsDefined(vcP) {
+                vcP.Cb2079SetStockDecalsEnabled(st.stockDecalsEnabled);
+            }
+        }
+        if st.light1 > 0 { sys.ApplyLightChannelToVehicle(veh, 1, st.light1); }
+        if st.light0 > 0 { sys.ApplyLightChannelToVehicle(veh, 0, st.light0); }
+        if st.light2 > 0 { sys.ApplyLightChannelToVehicle(veh, 2, st.light2); }
+        if st.light3 > 0 { sys.ApplyLightChannelToVehicle(veh, 3, st.light3); }
+        sys.ApplyAeroForVehicle(veh, -1);
+    }
+
     public static func SetTuneWheelSize(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, wheelSize: Int32) -> Bool {
         return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneAxleWheelSize(sys, veh, slot, 0, wheelSize);
     }
@@ -1142,19 +1180,26 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
         if !st.axlesUnlinked {
             st.rimStyle = clamped;
             st.rearRimStyle = clamped;
-            if st.spinnerStyle == 0 && (clamped == 5 || clamped == 6) {
+            if clamped == 0 {
+                st.spinnerStyle = 0;
+                st.rearSpinnerStyle = 0;
+            } else if st.spinnerStyle == 0 && (clamped == 5 || clamped == 6) {
                 let autoSp: Int32 = clamped == 5 ? 1 : 2;
                 st.spinnerStyle = autoSp;
                 st.rearSpinnerStyle = autoSp;
             }
         } else if axle == 1 {
             st.rearRimStyle = clamped;
-            if st.rearSpinnerStyle == 0 && (clamped == 5 || clamped == 6) {
+            if clamped == 0 {
+                st.rearSpinnerStyle = 0;
+            } else if st.rearSpinnerStyle == 0 && (clamped == 5 || clamped == 6) {
                 st.rearSpinnerStyle = clamped == 5 ? 1 : 2;
             }
         } else {
             st.rimStyle = clamped;
-            if st.spinnerStyle == 0 && (clamped == 5 || clamped == 6) {
+            if clamped == 0 {
+                st.spinnerStyle = 0;
+            } else if st.spinnerStyle == 0 && (clamped == 5 || clamped == 6) {
                 st.spinnerStyle = clamped == 5 ? 1 : 2;
             }
         }

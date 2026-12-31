@@ -1183,7 +1183,7 @@ return function(register, shared)
                         if spd > 0.4 and (ctx.stepElapsed - ctx.data.jVisT0) < 3.0 then return "wait" end
                         ctx.data.jVisTrig = true
                         ctx.data.jVisTrigT = ctx.stepElapsed
-                        driftSys:SetWheelieEnvelopeForTest(17.88, 32.19, 0.96, 0.0)
+                        driftSys:SetWheelieEnvelopeForTest(50.0, 60.0, 0.96, 0.0)
                         driftSys:TriggerNosWheelieForTest(jv)
                         return "wait"
                     end

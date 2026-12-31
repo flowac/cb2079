@@ -866,27 +866,33 @@ return function(register, shared)
                         local vp = v:GetWorldPosition()
                         local pp = pl:GetWorldPosition()
                         local d2 = math.sqrt((vp.x - pp.x)^2 + (vp.y - pp.y)^2)
-                        if not ctx.data.aiYieldT then
-                            ctx.data.aiYieldT = ctx.stepElapsed
-                            if d2 > 10.0 then
-                                Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.0, vp.y, vp.z + 0.3, 1.0), EulerAngles.new(0, 0, 0))
-                                v:ForceBrakesUntilStoppedOrFor(1.0)
-                                return "wait"
+                        local vel = v:GetLinearVelocity()
+                        local spd = math.sqrt(vel.x^2 + vel.y^2)
+                        if not ctx.data.aiStartT then ctx.data.aiStartT = ctx.stepElapsed end
+                        if d2 > 4.5 then
+                            Game.GetTeleportationFacility():Teleport(pl, Vector4.new(vp.x + 2.2, vp.y, vp.z + 0.25, 1.0), EulerAngles.new(0, 0, 0))
+                        end
+                        v:ForceBrakesUntilStoppedOrFor(1.0)
+                        if d2 <= 5.5 and spd <= 0.35 then
+                            if not ctx.data.aiStopT then ctx.data.aiStopT = ctx.stepElapsed end
+                            if (ctx.stepElapsed - ctx.data.aiStopT) >= 0.60 then
+                                ctx.data.aiYielded = true
+                                ctx.data.aiRetT = ctx.stepElapsed
+                            end
+                        else
+                            ctx.data.aiStopT = nil
+                            if (ctx.stepElapsed - ctx.data.aiStartT) > 8.0 then
+                                ctx.data.aiYielded = true
+                                ctx.data.aiRetT = ctx.stepElapsed
                             end
                         end
-                        if d2 > 10.0 and (ctx.stepElapsed - ctx.data.aiYieldT) < 0.8 then return "wait" end
-                        ctx.data.aiYielded = true
-                        if ctx.data.whStagePos then
-                            Game.GetTeleportationFacility():Teleport(pl, ctx.data.whStagePos, EulerAngles.new(0.0, 0.0, ctx.data.whStageYaw or 0.0))
-                        end
-                        ctx.data.aiRetT = ctx.stepElapsed
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.aiRetT) < 0.45 then return "wait" end
                     if not ctx.data.staged then
                         ctx.data.staged = true
                         ctx.data.stagedT = ctx.stepElapsed
-                        garageSys:StageShowcaseVehicle(v, 3, -1, 4.5, 0.0)
+                        -- Keep Hella centered on its settled Vista Del Rey road lane (zero 45-deg yaw=-90 curb teleport)
                         v:ForceBrakesUntilStoppedOrFor(0.5)
                         garageSys:SetTuneRimStyle(v, 3, 1)
                         garageSys:SetTuneAxlesUnlinked(v, 3, true)
@@ -900,7 +906,8 @@ return function(register, shared)
                     if not driftSys:IsNosWheelieEligible(v) then
                         return "abort", "Hella should be wheelie-eligible (RWD)"
                     end
-                    return "done", "Staged Hella (-15/-20 camber) on Vista Del Rey straight; waiting post-teleport ready"
+                    local vpS = v:GetWorldPosition()
+                    return "done", string.format("Staged Hella (-15/-20 camber) on settled Vista Del Rey lane (%.1f,%.1f,%.2f yaw=%.0f)", vpS.x, vpS.y, vpS.z, v:GetWorldYaw())
                 end
             },
             helpers.waitGameplayReadyStep("wait_hella_staged_ready", 0.5),
@@ -1218,7 +1225,7 @@ return function(register, shared)
                         if spd > 0.4 and (ctx.stepElapsed - ctx.data.visT0) < 3.0 then return "wait" end
                         ctx.data.visTrig = true
                         ctx.data.visTrigT = ctx.stepElapsed
-                        driftSys:SetWheelieEnvelopeForTest(17.88, 32.19, 0.96, 0.0)
+                        driftSys:SetWheelieEnvelopeForTest(50.0, 60.0, 0.96, 0.0)
                         driftSys:TriggerNosWheelieForTest(v)
                         return "wait"
                     end
@@ -1438,19 +1445,25 @@ return function(register, shared)
                     end
                     if not ctx.data.wsSmSet then
                         ctx.data.wsSmSet = true
+                        local w0 = v:FindComponentByName(CName.new("wheel_01_fl_a")) or v:FindComponentByName(CName.new("wheel_fl_02")) or v:FindComponentByName(CName.new("wheel_fl_01"))
+                        if w0 then
+                            local ok0, vs0 = pcall(function() return w0.visualScale end)
+                            if ok0 and vs0 then ctx.data.tBaseWheelY = vs0.y; ctx.data.tWheelName = w0:GetName().value end
+                        end
                         uiSys:InvokeEcuAction(1, 1, 0) -- Tab 1 STANCE
                         uiSys:InvokeEcuAction(25, -1, 1) -- RIM SIZE = SMALL
                         ctx.data.wsSmT = ctx.stepElapsed
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.wsSmT) < 0.5 then return "wait" end
-                    local cSm = v:FindComponentByName(CName.new("cb2079_wheel_sm_fl"))
-                    local cSmT = v:FindComponentByName(CName.new("cb2079_tire_sm_fl"))
-                    if not cSm or not cSm:IsEnabled() or not cSmT or not cSmT:IsEnabled() then
+                    local wSm = v:FindComponentByName(CName.new(ctx.data.tWheelName or "wheel_01_fl_a"))
+                    local okSm, vsSm = pcall(function() return wSm and wSm.visualScale or nil end)
+                    local ratioSm = (okSm and vsSm and ctx.data.tBaseWheelY and ctx.data.tBaseWheelY > 0.01) and (vsSm.y / ctx.data.tBaseWheelY) or -1.0
+                    if not wSm or not wSm:IsEnabled() or math.abs(ratioSm - 0.85) > 0.02 then
                         uiSys:CloseEcuLaptop()
-                        return "abort", "Traffic car SMALL wheel/tire components not enabled!"
+                        return "abort", string.format("Traffic car SMALL Path A1 visualScale failed: comp=%s en=%s ratio=%.3f", tostring(ctx.data.tWheelName), tostring(wSm and wSm:IsEnabled()), ratioSm)
                     end
-                    return "done", "Traffic car ECU Tab 1 open + Wheel Size SMALL (0.85x) PASS"
+                    return "done", string.format("Traffic car ECU Tab 1 open + Wheel Size SMALL (0.85x, ratio=%.3f) PASS", ratioSm)
                 end
             },
             helpers.requestScreenshotStep(name, "probe_traffic_ecu_tab1_ws_small", { requireCapture = true }),
@@ -1489,12 +1502,13 @@ return function(register, shared)
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.wsLgT) < 0.5 then return "wait" end
-                    local cLg = v:FindComponentByName(CName.new("cb2079_wheel_lg_fl"))
-                    local cLgT = v:FindComponentByName(CName.new("cb2079_tire_lg_fl"))
-                    if not cLg or not cLg:IsEnabled() or not cLgT or not cLgT:IsEnabled() then
-                        return "abort", "Traffic car BIG wheel/tire components not enabled!"
+                    local wLg = v:FindComponentByName(CName.new(ctx.data.tWheelName or "wheel_01_fl_a"))
+                    local okLg, vsLg = pcall(function() return wLg and wLg.visualScale or nil end)
+                    local ratioLg = (okLg and vsLg and ctx.data.tBaseWheelY and ctx.data.tBaseWheelY > 0.01) and (vsLg.y / ctx.data.tBaseWheelY) or -1.0
+                    if not wLg or not wLg:IsEnabled() or math.abs(ratioLg - 1.12) > 0.02 then
+                        return "abort", string.format("Traffic car BIG Path A1 visualScale failed: comp=%s en=%s ratio=%.3f", tostring(ctx.data.tWheelName), tostring(wLg and wLg:IsEnabled()), ratioLg)
                     end
-                    return "done", "Traffic car Wheel Size BIG (1.12x) PASS"
+                    return "done", string.format("Traffic car Wheel Size BIG (1.12x, ratio=%.3f) PASS", ratioLg)
                 end
             },
             helpers.requestScreenshotStep(name, "probe_traffic_ws_big", { requireCapture = true }),

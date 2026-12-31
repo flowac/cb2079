@@ -531,7 +531,7 @@ private func Cb2079RenderShopPage() -> Void {
             else if this.m_cb2079ShopPopup == 8 { pTitle = "UNDERGLOW NEON RGB SWATCHES"; }
             else if this.m_cb2079ShopPopup == 9 { pTitle = "DECALS & CUSTOM POSITIONING"; }
             else if this.m_cb2079ShopPopup == 10 { pTitle = "WHEEL SIZE (SMALL / STOCK / BIG)"; }
-            else if this.m_cb2079ShopPopup == 11 { pTitle = "TIRE SIDEWALL & OFF-ROAD KNOBBIES (BEATERS 1-4)"; }
+            else if this.m_cb2079ShopPopup == 11 { pTitle = "TIRE SIDEWALL & OFF-ROAD KNOBBIES (ALL CARS)"; }
 
             this.Cb2079AddText(root, pTitle, 380.0, 112.0, 19, yellow);
             this.Cb2079AddButton(root, "[< BACK / DONE]", 1068.0, 106.0, 182.0, 36.0, activeBg, white, 15, 0, 0);
@@ -1145,8 +1145,14 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
         case 27:
             if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
                 let wsVal: Int32 = Clamp(data.paramB, 0, 2);
-                garageSys.SetSlotAxleWheelSizePreset(data.paramA, editAxleClick, wsVal);
-                this.m_cb2079ToastMsg = "WHEEL SIZE: " + garageSys.GetWheelSizeDisplayName(wsVal);
+                if garageSys.SetSlotAxleWheelSizePreset(data.paramA, editAxleClick, wsVal) {
+                    let effWs: Int32 = garageSys.GetEffectiveAxleWheelSize(null, data.paramA, editAxleClick);
+                    if effWs == wsVal {
+                        this.m_cb2079ToastMsg = "WHEEL SIZE: " + garageSys.GetWheelSizeDisplayName(effWs);
+                    } else {
+                        this.m_cb2079ToastMsg = "WHEEL SIZE UNAVAILABLE ON THIS CHASSIS (KEPT " + garageSys.GetWheelSizeDisplayName(effWs) + ")";
+                    }
+                }
             }
             break;
         case 29:
@@ -1166,15 +1172,27 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
         case 31:
             if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
                 let swVal: Int32 = Clamp(data.paramB, 0, 3);
-                garageSys.SetSlotAxleTireSidewallPreset(data.paramA, editAxleClick, swVal);
-                this.m_cb2079ToastMsg = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(swVal);
+                if garageSys.SetSlotAxleTireSidewallPreset(data.paramA, editAxleClick, swVal) {
+                    let effSw: Int32 = garageSys.GetEffectiveAxleTireSidewall(null, data.paramA, editAxleClick);
+                    if effSw == swVal {
+                        this.m_cb2079ToastMsg = "TIRE SIDEWALL: " + garageSys.GetTireSidewallDisplayName(effSw);
+                    } else {
+                        this.m_cb2079ToastMsg = "TIRE SIDEWALL UNAVAILABLE ON THIS CHASSIS (KEPT " + garageSys.GetTireSidewallDisplayName(effSw) + ")";
+                    }
+                }
             }
             break;
         case 32:
             if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
                 let rsVal: Int32 = Clamp(data.paramB, 0, 8);
-                garageSys.SetSlotAxleRimStyle(data.paramA, editAxleClick, rsVal);
-                this.m_cb2079ToastMsg = "WHEEL STYLE: " + garageSys.GetRimStyleDisplayName(rsVal);
+                if garageSys.SetSlotAxleRimStyle(data.paramA, editAxleClick, rsVal) {
+                    let effRs: Int32 = garageSys.GetEffectiveAxleRimStyle(null, data.paramA, editAxleClick);
+                    if effRs == rsVal {
+                        this.m_cb2079ToastMsg = "WHEEL STYLE: " + garageSys.GetRimStyleDisplayName(effRs);
+                    } else {
+                        this.m_cb2079ToastMsg = "WHEEL STYLE UNAVAILABLE ON THIS CHASSIS (KEPT " + garageSys.GetRimStyleDisplayName(effRs) + ")";
+                    }
+                }
             }
             break;
         case 33:

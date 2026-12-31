@@ -1,5 +1,35 @@
 module Edgerunners2079
 
+@addField(MeshComponent)
+public native let visualScale: Vector3;
+
+public struct Cb2079ResolvedAxleWheelCombo {
+    public let effWs: Int32;
+    public let effSw: Int32;
+    public let effRs: Int32;
+    public let effSp: Int32;
+    public let wsMul: Float;
+    public let hasWheelOnAxle: Bool;
+}
+
+@addField(VehicleComponent)
+public let m_cb2079BaseScaleApp: CName;
+
+@addField(VehicleComponent)
+public let m_cb2079BaseScaleNames: array<CName>;
+
+@addField(VehicleComponent)
+public let m_cb2079BaseScaleVals: array<Vector3>;
+
+@addField(VehicleComponent)
+public let m_cb2079PendingScaleComps: array<CName>;
+
+@addField(VehicleComponent)
+public let m_cb2079TempHiddenComps: array<CName>;
+
+@addField(VehicleComponent)
+public let m_cb2079ScaleRefreshGen: Int32;
+
 @addMethod(VehicleComponent)
 public func Cb2079GetSpinnerComponent(compName: CName) -> wref<IPlacedComponent> {
     return this.FindComponentByName(compName) as IPlacedComponent;
@@ -19,14 +49,22 @@ public func Cb2079SpinnerStyleToCompId(style: Int32) -> Int32 {
 }
 
 @addMethod(VehicleComponent)
+public func Cb2079HasAxleComp(prefix: String, isRear: Bool) -> Bool {
+    let cL: String = isRear ? "bl" : "fl";
+    let cLB: String = isRear ? "blb" : "flb";
+    if IsDefined(this.FindComponentByName(StringToName(prefix + cL)) as IPlacedComponent) {
+        return true;
+    }
+    return IsDefined(this.FindComponentByName(StringToName(prefix + cLB)) as IPlacedComponent);
+}
+
+@addMethod(VehicleComponent)
 public func Cb2079HasSpinnerStyleForAxle(style: Int32, isRear: Bool) -> Bool {
     let compId: Int32 = this.Cb2079SpinnerStyleToCompId(style);
     if compId <= 0 {
         return false;
     }
-    let suf: String = isRear ? "_bl" : "_fl";
-    let cn: CName = StringToName("cb2079_spinner_" + IntToString(compId) + "_std" + suf);
-    return IsDefined(this.FindComponentByName(cn) as IPlacedComponent);
+    return this.Cb2079HasAxleComp("cb2079_spinner_" + IntToString(compId) + "_std_", isRear);
 }
 
 @addMethod(VehicleComponent)
@@ -395,14 +433,260 @@ public func Cb2079HasUnderglowHardware() -> Bool {
 
 @addMethod(VehicleComponent)
 public func Cb2079HasCustomWheelHardware() -> Bool {
-    return IsDefined(this.FindComponentByName(n"cb2079_rim_1_std_fl") as IPlacedComponent);
+    return this.Cb2079HasAxleComp("cb2079_rim_1_std_", false) || this.Cb2079HasAxleComp("cb2079_rim_1_std_", true);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079HasStockWheelOrTireOnAxle(isRear: Bool) -> Bool {
+    let rims: array<CName> = isRear ? Edgerunners2079StockWheelCatalog.GetVanillaRearRimNames() : Edgerunners2079StockWheelCatalog.GetVanillaFrontRimNames();
+    let i: Int32 = 0;
+    while i < ArraySize(rims) {
+        if IsDefined(this.FindComponentByName(rims[i]) as MeshComponent) {
+            return true;
+        }
+        i += 1;
+    }
+    let tires: array<CName> = isRear ? Edgerunners2079StockWheelCatalog.GetVanillaRearTireAndShadowNames() : Edgerunners2079StockWheelCatalog.GetVanillaFrontTireAndShadowNames();
+    let j: Int32 = 0;
+    while j < ArraySize(tires) {
+        if IsDefined(this.FindComponentByName(tires[j]) as MeshComponent) {
+            return true;
+        }
+        j += 1;
+    }
+    return false;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079HasWheelSizeHardwareForAxle(isRear: Bool) -> Bool {
+    if this.Cb2079HasAxleComp("cb2079_rim_1_std_", isRear) { return true; }
+    if this.Cb2079HasAxleComp("cb2079_wheel_sm_", isRear) { return true; }
+    if this.Cb2079HasAxleComp("cb2079_wheel_lg_", isRear) { return true; }
+    return this.Cb2079HasStockWheelOrTireOnAxle(isRear);
 }
 
 @addMethod(VehicleComponent)
 public func Cb2079HasWheelSizeHardware() -> Bool {
-    if IsDefined(this.FindComponentByName(n"cb2079_wheel_sm_fl") as IPlacedComponent) { return true; }
-    if IsDefined(this.FindComponentByName(n"cb2079_wheel_lg_fl") as IPlacedComponent) { return true; }
-    return false;
+    return this.Cb2079HasWheelSizeHardwareForAxle(false) || this.Cb2079HasWheelSizeHardwareForAxle(true);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079InvalidateScaleBaseCache() -> Void {
+    this.m_cb2079BaseScaleApp = n"";
+    ArrayClear(this.m_cb2079BaseScaleNames);
+    ArrayClear(this.m_cb2079BaseScaleVals);
+    ArrayClear(this.m_cb2079PendingScaleComps);
+    ArrayClear(this.m_cb2079TempHiddenComps);
+    this.m_cb2079ScaleRefreshGen += 1;
+}
+
+@addMethod(VehicleComponent)
+private func Cb2079GetOrCacheBaseScale(compName: CName, mesh: ref<MeshComponent>) -> Vector3 {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) {
+        let curApp: CName = veh.GetCurrentAppearanceName();
+        if NotEquals(this.m_cb2079BaseScaleApp, curApp) {
+            ArrayClear(this.m_cb2079BaseScaleNames);
+            ArrayClear(this.m_cb2079BaseScaleVals);
+            this.m_cb2079BaseScaleApp = curApp;
+        }
+    }
+    let i: Int32 = 0;
+    let n: Int32 = ArraySize(this.m_cb2079BaseScaleNames);
+    while i < n {
+        if Equals(this.m_cb2079BaseScaleNames[i], compName) {
+            return this.m_cb2079BaseScaleVals[i];
+        }
+        i += 1;
+    }
+    let raw: Vector3 = mesh.visualScale;
+    if AbsF(raw.X) < 0.0001 && AbsF(raw.Y) < 0.0001 && AbsF(raw.Z) < 0.0001 {
+        raw.X = 1.0;
+        raw.Y = 1.0;
+        raw.Z = 1.0;
+    }
+    ArrayPush(this.m_cb2079BaseScaleNames, compName);
+    ArrayPush(this.m_cb2079BaseScaleVals, raw);
+    return raw;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetCompScaleAndToggle(compName: CName, enabled: Bool, wsMul: Float) -> Int32 {
+    return this.Cb2079SetCompScaleAndToggleEx(compName, enabled, wsMul, false);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetCompScaleAndToggleEx(compName: CName, enabled: Bool, wsMul: Float, isVanillaStock: Bool) -> Int32 {
+    let comp: wref<IComponent> = this.FindComponentByName(compName);
+    if !IsDefined(comp) {
+        return 0;
+    }
+    if !enabled {
+        ArrayRemove(this.m_cb2079PendingScaleComps, compName);
+        if !ArrayContains(this.m_cb2079TempHiddenComps, compName) {
+            ArrayPush(this.m_cb2079TempHiddenComps, compName);
+        }
+        return this.Cb2079ToggleCompByName(compName, false);
+    }
+    let wasTempHidden: Bool = ArrayContains(this.m_cb2079TempHiddenComps, compName);
+    let mesh: ref<MeshComponent> = comp as MeshComponent;
+    if !IsDefined(mesh) {
+        ArrayRemove(this.m_cb2079PendingScaleComps, compName);
+        if wasTempHidden {
+            ArrayRemove(this.m_cb2079TempHiddenComps, compName);
+            return this.Cb2079ToggleCompByName(compName, true);
+        }
+        if !isVanillaStock {
+            return this.Cb2079ToggleCompByName(compName, true);
+        }
+        return 1;
+    }
+    let baseVs: Vector3 = this.Cb2079GetOrCacheBaseScale(compName, mesh);
+    let targetVs: Vector3;
+    targetVs.X = baseVs.X;
+    targetVs.Y = baseVs.Y * wsMul;
+    targetVs.Z = baseVs.Z * wsMul;
+    let curVs: Vector3 = mesh.visualScale;
+    let scaleChanged: Bool = AbsF(curVs.X - targetVs.X) > 0.0005
+        || AbsF(curVs.Y - targetVs.Y) > 0.0005
+        || AbsF(curVs.Z - targetVs.Z) > 0.0005;
+    let wasPending: Bool = ArrayContains(this.m_cb2079PendingScaleComps, compName);
+    let wasEnabled: Bool = comp.IsEnabled();
+    if wasPending {
+        mesh.visualScale = targetVs;
+        return 1;
+    }
+    // Patch 2.51 Stock-Wheel Invisibility Guard:
+    // NEVER call TemporaryHide(false) or ToggleCollision(true) on a vanilla stock wheel/tire that
+    // we did not previously hide (e.g., an untouched rear axle in unlinked mode while still streaming in!).
+    if isVanillaStock && !wasTempHidden {
+        if !scaleChanged {
+            return 1;
+        }
+        // Stock wheel/tire needs scaling: Step 0 proven Toggle(false)->visualScale->1-tick Toggle(true) (ZERO TemporaryHide!)
+        if wasEnabled {
+            comp.Toggle(false);
+            mesh.visualScale = targetVs;
+            ArrayPush(this.m_cb2079PendingScaleComps, compName);
+        } else {
+            mesh.visualScale = targetVs;
+            comp.Toggle(true);
+        }
+        return 1;
+    }
+    if !wasEnabled || wasTempHidden {
+        if wasTempHidden {
+            ArrayRemove(this.m_cb2079TempHiddenComps, compName);
+        }
+        if scaleChanged {
+            mesh.visualScale = targetVs;
+        }
+        // Use Toggle(true) + TemporaryHide(false) + ToggleCollision(true) when restoring a comp we explicitly hid,
+        // or enabling a custom cb2079_* mesh for the first time.
+        comp.Toggle(true);
+        let vis: wref<IVisualComponent> = comp as IVisualComponent;
+        if IsDefined(vis) {
+            vis.TemporaryHide(false);
+        }
+        let phys: wref<PhysicalMeshComponent> = comp as PhysicalMeshComponent;
+        if IsDefined(phys) {
+            phys.ToggleCollision(true);
+        }
+        return 1;
+    }
+    if scaleChanged {
+        // Step 0 proven Patch 2.51 Path A1: across-frame Toggle(false)->visualScale->Toggle(true)
+        // rebuilds the render proxy on BOTH entMeshComponent and entPhysicalMeshComponent without TemporaryHide.
+        comp.Toggle(false);
+        mesh.visualScale = targetVs;
+        ArrayPush(this.m_cb2079PendingScaleComps, compName);
+    }
+    return 1;
+}
+
+@addMethod(VehicleComponent)
+private func Cb2079SchedulePendingScaleRefresh() -> Void {
+    if ArraySize(this.m_cb2079PendingScaleComps) <= 0 {
+        return;
+    }
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if !IsDefined(veh) || !veh.IsAttached() {
+        return;
+    }
+    this.m_cb2079ScaleRefreshGen += 1;
+    let cb: ref<Cb2079ScaleRefreshCallback> = new Cb2079ScaleRefreshCallback();
+    cb.vehicle = veh;
+    cb.generation = this.m_cb2079ScaleRefreshGen;
+    let ds: ref<DelaySystem> = GameInstance.GetDelaySystem(veh.GetGame());
+    if IsDefined(ds) {
+        ds.DelayCallback(cb, 0.03, false);
+    }
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079FlushPendingScaleRefresh(gen: Int32) -> Void {
+    if gen != this.m_cb2079ScaleRefreshGen {
+        return;
+    }
+    let comps: array<CName> = this.m_cb2079PendingScaleComps;
+    ArrayClear(this.m_cb2079PendingScaleComps);
+    let i: Int32 = 0;
+    while i < ArraySize(comps) {
+        let comp: wref<IComponent> = this.FindComponentByName(comps[i]);
+        if IsDefined(comp) {
+            comp.Toggle(true);
+        }
+        i += 1;
+    }
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079ResolveEffectiveAxleWheelCombo(
+    isRear: Bool, wheelSize: Int32, tireSidewall: Int32, rimStyle: Int32, spinnerStyle: Int32
+) -> Cb2079ResolvedAxleWheelCombo {
+    let out: Cb2079ResolvedAxleWheelCombo;
+    let ws: Int32 = Clamp(wheelSize, 0, 2);
+    let sw: Int32 = Clamp(tireSidewall, 0, 3);
+    let rs: Int32 = Clamp(rimStyle, 0, 8);
+    let sp: Int32 = Clamp(spinnerStyle, 0, 6);
+
+    let effSp: Int32 = sp;
+    if effSp > 0 && !this.Cb2079HasSpinnerStyleForAxle(effSp, isRear) {
+        effSp = 0;
+    }
+
+    // Auto-pair recessed deep-dish spinner barrel per axle when spinner overlay is active on OEM Stock rims
+    let effRs: Int32 = rs;
+    if effRs == 0 && effSp > 0 {
+        if effSp == 2 && this.Cb2079HasAxleComp("cb2079_rim_6_std_", isRear) {
+            effRs = 6;
+        } else if this.Cb2079HasAxleComp("cb2079_rim_5_std_", isRear) {
+            effRs = 5;
+        }
+    }
+    if effRs >= 1 && !this.Cb2079HasAxleComp("cb2079_rim_" + IntToString(effRs) + "_std_", isRear) {
+        effRs = 0;
+    }
+
+    let effSw: Int32 = sw;
+    if effSw >= 1 {
+        let swCheckTag: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
+        if !this.Cb2079HasAxleComp("cb2079_tsw_" + swCheckTag + "_std_", isRear) {
+            effSw = 0;
+        }
+    }
+
+    // Path A1 Universal Wheel Size: runtime visualScale works across OEM stock, custom rims, sidewalls & spinners!
+    let hasWheel: Bool = effRs >= 1 || effSw >= 1 || this.Cb2079HasStockWheelOrTireOnAxle(isRear);
+    let effWs: Int32 = hasWheel ? ws : 0;
+
+    out.effWs = effWs;
+    out.effSw = effSw;
+    out.effRs = effRs;
+    out.effSp = effSp;
+    out.wsMul = effWs == 1 ? 0.85 : (effWs == 2 ? 1.12 : 1.0);
+    out.hasWheelOnAxle = hasWheel;
+    return out;
 }
 
 @addField(VehicleComponent)
@@ -837,17 +1121,22 @@ public func Cb2079SetCompMeshAppearance(compName: CName, appName: CName, toggleC
 
 @addMethod(VehicleComponent)
 public func Cb2079SetStockWheelsVisibleForAxle(isRear: Bool, showRim: Bool, showTire: Bool) -> Int32 {
+    return this.Cb2079SetStockWheelsVisibleForAxleScaled(isRear, showRim, showTire, 1.0);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetStockWheelsVisibleForAxleScaled(isRear: Bool, showRim: Bool, showTire: Bool, wsMul: Float) -> Int32 {
     let count: Int32 = 0;
     let rims: array<CName> = isRear ? Edgerunners2079StockWheelCatalog.GetVanillaRearRimNames() : Edgerunners2079StockWheelCatalog.GetVanillaFrontRimNames();
     let i: Int32 = 0;
     while i < ArraySize(rims) {
-        count += this.Cb2079ToggleCompByName(rims[i], showRim);
+        count += this.Cb2079SetCompScaleAndToggleEx(rims[i], showRim, showRim ? wsMul : 1.0, true);
         i += 1;
     }
     let tires: array<CName> = isRear ? Edgerunners2079StockWheelCatalog.GetVanillaRearTireAndShadowNames() : Edgerunners2079StockWheelCatalog.GetVanillaFrontTireAndShadowNames();
     let j: Int32 = 0;
     while j < ArraySize(tires) {
-        count += this.Cb2079ToggleCompByName(tires[j], showTire);
+        count += this.Cb2079SetCompScaleAndToggleEx(tires[j], showTire, showTire ? wsMul : 1.0, true);
         j += 1;
     }
     return count;
@@ -855,11 +1144,16 @@ public func Cb2079SetStockWheelsVisibleForAxle(isRear: Bool, showRim: Bool, show
 
 @addMethod(VehicleComponent)
 public func Cb2079SetSharedWheelCoversVisible(showCovers: Bool) -> Int32 {
+    return this.Cb2079SetSharedWheelCoversVisibleScaled(showCovers, 1.0);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetSharedWheelCoversVisibleScaled(showCovers: Bool, wsMul: Float) -> Int32 {
     let count: Int32 = 0;
     let covers: array<CName> = Edgerunners2079StockWheelCatalog.GetVanillaSharedWheelCoverNames();
     let i: Int32 = 0;
     while i < ArraySize(covers) {
-        count += this.Cb2079ToggleCompByName(covers[i], showCovers);
+        count += this.Cb2079SetCompScaleAndToggleEx(covers[i], showCovers, showCovers ? wsMul : 1.0, true);
         i += 1;
     }
     return count;
@@ -868,9 +1162,10 @@ public func Cb2079SetSharedWheelCoversVisible(showCovers: Bool) -> Int32 {
 @addMethod(VehicleComponent)
 public func Cb2079SetStockWheelsVisible(showRim: Bool, showTire: Bool) -> Int32 {
     let count: Int32 = 0;
-    count += this.Cb2079SetStockWheelsVisibleForAxle(false, showRim, showTire);
-    count += this.Cb2079SetStockWheelsVisibleForAxle(true, showRim, showTire);
-    count += this.Cb2079SetSharedWheelCoversVisible(showRim);
+    count += this.Cb2079SetStockWheelsVisibleForAxleScaled(false, showRim, showTire, 1.0);
+    count += this.Cb2079SetStockWheelsVisibleForAxleScaled(true, showRim, showTire, 1.0);
+    count += this.Cb2079SetSharedWheelCoversVisibleScaled(showRim, 1.0);
+    this.Cb2079SchedulePendingScaleRefresh();
     return count;
 }
 
@@ -891,152 +1186,102 @@ public func Cb2079ApplyWheelAndSidewallDual(
     fWheelSize: Int32, fTireSidewall: Int32, fRimStyle: Int32, fSpinnerStyle: Int32,
     rWheelSize: Int32, rTireSidewall: Int32, rRimStyle: Int32, rSpinnerStyle: Int32
 ) -> Int32 {
-    let fRes: Int32 = this.Cb2079ApplyWheelAndSidewallForAxle(false, fWheelSize, fTireSidewall, fRimStyle, fSpinnerStyle);
-    let rRes: Int32 = this.Cb2079ApplyWheelAndSidewallForAxle(true, rWheelSize, rTireSidewall, rRimStyle, rSpinnerStyle);
-    let fStockRimOn: Bool = fRes >= 10000;
-    let rStockRimOn: Bool = rRes >= 10000;
-    let count: Int32 = (fRes % 10000) + (rRes % 10000);
-    count += this.Cb2079SetSharedWheelCoversVisible(fStockRimOn && rStockRimOn);
+    let fCombo: Cb2079ResolvedAxleWheelCombo = this.Cb2079ResolveEffectiveAxleWheelCombo(false, fWheelSize, fTireSidewall, fRimStyle, fSpinnerStyle);
+    let rCombo: Cb2079ResolvedAxleWheelCombo = this.Cb2079ResolveEffectiveAxleWheelCombo(true, rWheelSize, rTireSidewall, rRimStyle, rSpinnerStyle);
+    let count: Int32 = this.Cb2079ApplyWheelAndSidewallForAxleResolved(false, fCombo);
+    count += this.Cb2079ApplyWheelAndSidewallForAxleResolved(true, rCombo);
+    let showCovers: Bool = (fCombo.effRs == 0) && (rCombo.effRs == 0) && (fCombo.effWs == rCombo.effWs);
+    count += this.Cb2079SetSharedWheelCoversVisibleScaled(showCovers, fCombo.wsMul);
+    this.Cb2079SchedulePendingScaleRefresh();
     return count;
 }
 
 @addMethod(VehicleComponent)
-private func Cb2079ApplyWheelAndSidewallForAxle(
-    isRear: Bool, wheelSize: Int32, tireSidewall: Int32, rimStyle: Int32, spinnerStyle: Int32
-) -> Int32 {
-    // 100% Orthogonal per-axle: wheelSize (0..2) x tireSidewall (0..3) x rimStyle (0..8) x spinnerStyle (0..6)
-    let ws: Int32 = Clamp(wheelSize, 0, 2);
-    let sw: Int32 = Clamp(tireSidewall, 0, 3);
-    let rs: Int32 = Clamp(rimStyle, 0, 8);
-    let sp: Int32 = Clamp(spinnerStyle, 0, 6);
+private func Cb2079ApplyWheelAndSidewallForAxleResolved(isRear: Bool, combo: Cb2079ResolvedAxleWheelCombo) -> Int32 {
+    // Path A1 100% Orthogonal per-axle: wheelSize (0..2) x tireSidewall (0..3) x rimStyle (0..8) x spinnerStyle (0..6)
+    let effRs: Int32 = combo.effRs;
+    let effSw: Int32 = combo.effSw;
+    let effSp: Int32 = combo.effSp;
+    let wsMul: Float = combo.wsMul;
     let cL: String = isRear ? "bl" : "fl";
     let cR: String = isRear ? "br" : "fr";
     let cLB: String = isRear ? "blb" : "flb";
     let cRB: String = isRear ? "brb" : "frb";
 
-    // Auto-pair recessed deep-dish spinner barrel per axle when spinner overlay is active on OEM Stock rims
-    let effRs: Int32 = rs;
-    if effRs == 0 && sp > 0 {
-        if sp == 2 && IsDefined(this.FindComponentByName(StringToName("cb2079_rim_6_std_" + cL)) as IPlacedComponent) {
-            effRs = 6;
-        } else if IsDefined(this.FindComponentByName(StringToName("cb2079_rim_5_std_" + cL)) as IPlacedComponent) {
-            effRs = 5;
-        }
-    }
-    if effRs >= 1 {
-        let rimCheckName: CName = StringToName("cb2079_rim_" + IntToString(effRs) + "_std_" + cL);
-        if !IsDefined(this.FindComponentByName(rimCheckName) as IPlacedComponent) {
-            effRs = 0;
-        }
-    }
-    let effSw: Int32 = sw;
-    if effSw >= 1 {
-        let swCheckTag: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
-        let tswCheckName: CName = StringToName("cb2079_tsw_" + swCheckTag + "_std_" + cL);
-        if !IsDefined(this.FindComponentByName(tswCheckName) as IPlacedComponent) {
-            effSw = 0;
-        }
-    }
-    // Strict matched-size pair resolution (Path B) per axle
-    let effWs: Int32 = ws;
-    if effRs >= 1 {
-        effWs = 0;
-    } else if effWs == 1 || effWs == 2 {
-        let wsTagCk: String = effWs == 1 ? "sm" : "lg";
-        let hasRimSz: Bool = IsDefined(this.FindComponentByName(StringToName("cb2079_wheel_" + wsTagCk + "_" + cL)) as IPlacedComponent);
-        let hasTireSz: Bool = false;
-        if effSw == 0 {
-            hasTireSz = IsDefined(this.FindComponentByName(StringToName("cb2079_tire_" + wsTagCk + "_" + cL)) as IPlacedComponent);
-        } else {
-            let swTagCk: String = effSw == 1 ? "thin" : (effSw == 2 ? "thick" : "knob");
-            hasTireSz = IsDefined(this.FindComponentByName(StringToName("cb2079_tsw_" + swTagCk + "_" + wsTagCk + "_" + cL)) as IPlacedComponent);
-        }
-        if !hasRimSz || !hasTireSz {
-            effWs = 0;
-        }
-    }
-    let kitStockWheelOn: Bool = effRs == 0 && effWs == 0;
-    let kitSmWheelOn: Bool = effRs == 0 && effWs == 1;
-    let kitLgWheelOn: Bool = effRs == 0 && effWs == 2;
-    let stockTireOn: Bool = (effSw == 0) && (effWs == 0);
-    let smStockTireOn: Bool = (effSw == 0) && (effWs == 1);
-    let lgStockTireOn: Bool = (effSw == 0) && (effWs == 2);
+    let stockWheelOn: Bool = (effRs == 0);
+    let stockTireOn: Bool = (effSw == 0);
     let count: Int32 = 0;
 
-    // 1. Per-axle vanilla stock rim & tire/shadow visibility (ZERO tire_flat*)
-    count += this.Cb2079SetStockWheelsVisibleForAxle(isRear, kitStockWheelOn, stockTireOn);
+    // 1. Per-axle vanilla stock rim & tire/shadow visibility + radial YZ scaling (ZERO tire_flat*)
+    count += this.Cb2079SetStockWheelsVisibleForAxleScaled(isRear, stockWheelOn, stockTireOn, wsMul);
 
-    // 2. Toggle scaled donor-cloned wheels & tires for this axle
-    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_sm_" + cL), kitSmWheelOn);
-    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_sm_" + cR), kitSmWheelOn);
-    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_sm_" + cL), smStockTireOn);
-    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_sm_" + cR), smStockTireOn);
-    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_lg_" + cL), kitLgWheelOn);
-    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_lg_" + cR), kitLgWheelOn);
-    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_lg_" + cL), lgStockTireOn);
-    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_lg_" + cR), lgStockTireOn);
-    if !isRear {
-        count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_flb", kitSmWheelOn);
-        count += this.Cb2079ToggleCompByName(n"cb2079_wheel_sm_frb", kitSmWheelOn);
-        count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_flb", smStockTireOn);
-        count += this.Cb2079ToggleCompByName(n"cb2079_tire_sm_frb", smStockTireOn);
-        count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_flb", kitLgWheelOn);
-        count += this.Cb2079ToggleCompByName(n"cb2079_wheel_lg_frb", kitLgWheelOn);
-        count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_flb", lgStockTireOn);
-        count += this.Cb2079ToggleCompByName(n"cb2079_tire_lg_frb", lgStockTireOn);
-    }
+    // 2. Force legacy pre-scaled donor-cloned wheels & tires OFF across all 4 corner suffixes (zero double-scaling)
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_sm_" + cL), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_sm_" + cR), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_sm_" + cLB), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_sm_" + cRB), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_sm_" + cL), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_sm_" + cR), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_sm_" + cLB), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_sm_" + cRB), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_lg_" + cL), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_lg_" + cR), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_lg_" + cLB), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_wheel_lg_" + cRB), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_lg_" + cL), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_lg_" + cR), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_lg_" + cLB), false);
+    count += this.Cb2079ToggleCompByName(StringToName("cb2079_tire_lg_" + cRB), false);
 
-    // 3. Toggle orthogonal Wheel Styles 1..8 for this axle
+    // 3. Toggle & radially scale orthogonal Wheel Styles 1..8 (*_std_*) for this axle
     let r: Int32 = 1;
     while r <= 8 {
         let on: Bool = (effRs == r);
         let pfx: String = "cb2079_rim_" + IntToString(r) + "_std_";
-        count += this.Cb2079ToggleCompByName(StringToName(pfx + cL), on);
-        count += this.Cb2079ToggleCompByName(StringToName(pfx + cR), on);
-        count += this.Cb2079ToggleCompByName(StringToName(pfx + cLB), on);
-        count += this.Cb2079ToggleCompByName(StringToName(pfx + cRB), on);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfx + cL), on, on ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfx + cR), on, on ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfx + cLB), on, on ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfx + cRB), on, on ? wsMul : 1.0);
         r += 1;
     }
 
-    // 4. Toggle orthogonal custom Tire Sidewalls (thin/thick/knob) across std/sm/lg for this axle
+    // 4. Toggle & radially scale orthogonal custom Tire Sidewalls (thin/thick/knob *_std_*), force legacy *_sm/*_lg OFF
     let sIdx: Int32 = 1;
     while sIdx <= 3 {
         let swTag: String = sIdx == 1 ? "thin" : (sIdx == 2 ? "thick" : "knob");
-        let onStd: Bool = (effSw == sIdx) && (effWs == 0);
-        let onSm: Bool = (effSw == sIdx) && (effWs == 1);
-        let onLg: Bool = (effSw == sIdx) && (effWs == 2);
+        let onStd: Bool = (effSw == sIdx);
         let pfxStd: String = "cb2079_tsw_" + swTag + "_std_";
-        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + cL), onStd);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + cR), onStd);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + cLB), onStd);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxStd + cRB), onStd);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfxStd + cL), onStd, onStd ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfxStd + cR), onStd, onStd ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfxStd + cLB), onStd, onStd ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfxStd + cRB), onStd, onStd ? wsMul : 1.0);
 
         let pfxSm: String = "cb2079_tsw_" + swTag + "_sm_";
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + cL), onSm);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + cR), onSm);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + cLB), onSm);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + cRB), onSm);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + cL), false);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + cR), false);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + cLB), false);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxSm + cRB), false);
 
         let pfxLg: String = "cb2079_tsw_" + swTag + "_lg_";
-        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + cL), onLg);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + cR), onLg);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + cLB), onLg);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + cRB), onLg);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + cL), false);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + cR), false);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + cLB), false);
+        count += this.Cb2079ToggleCompByName(StringToName(pfxLg + cRB), false);
         sIdx += 1;
     }
 
-    // 5. Independent Spinner Overlay (0=OFF, 1..6) for this axle
-    let targetSpCompId: Int32 = this.Cb2079SpinnerStyleToCompId(sp);
+    // 5. Independent Spinner Overlay (0=OFF, 1..6) radially scaled identically to rim barrel for this axle
+    let targetSpCompId: Int32 = this.Cb2079SpinnerStyleToCompId(effSp);
     let spIdx: Int32 = 1;
     while spIdx <= 6 {
         let spCompId: Int32 = this.Cb2079SpinnerStyleToCompId(spIdx);
         let spOn: Bool = (targetSpCompId == spCompId);
         let pfxSp: String = "cb2079_spinner_" + IntToString(spCompId) + "_std_";
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSp + cL), spOn);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSp + cR), spOn);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSp + cLB), spOn);
-        count += this.Cb2079ToggleCompByName(StringToName(pfxSp + cRB), spOn);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfxSp + cL), spOn, spOn ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfxSp + cR), spOn, spOn ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfxSp + cLB), spOn, spOn ? wsMul : 1.0);
+        count += this.Cb2079SetCompScaleAndToggle(StringToName(pfxSp + cRB), spOn, spOn ? wsMul : 1.0);
         spIdx += 1;
     }
-    return count + (kitStockWheelOn ? 10000 : 0);
+    return count;
 }

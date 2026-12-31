@@ -52,7 +52,10 @@ Scenarios.catalog = {
     "probe_wheel_combo_garbage_truck",
     "probe_maimai_default_wheels",
     "probe_dual_axle_full_unlink",
-    "probe_parking_lot_survey"
+    "probe_parking_lot_survey",
+    "probe_step0_runtime_wheel_scale",
+    "probe_universal_wheel_size",
+    "probe_wheelie_50_60_drop"
 }
 
 Scenarios.isDestructive = {
@@ -103,7 +106,10 @@ Scenarios.isDestructive = {
     probe_wheel_combo_garbage_truck = true,
     probe_maimai_default_wheels = true,
     probe_dual_axle_full_unlink = true,
-    probe_parking_lot_survey = false
+    probe_parking_lot_survey = false,
+    probe_step0_runtime_wheel_scale = true,
+    probe_universal_wheel_size = true,
+    probe_wheelie_50_60_drop = true
 }
 
 Scenarios.metadata = {
@@ -153,7 +159,10 @@ Scenarios.metadata = {
     probe_wheel_combo_garbage_truck = { desc = "WS2 Focused Probe: HUD-free (>= 40% framing) wheel-combo close-ups & matched-size component assertions on kaukaz_bratsk_dumpster, kaukaz_zeya_full, and Beater Hella" },
     probe_maimai_default_wheels = { desc = "WS1 Phase 0 / Regression Probe: Default stock wheels & custom->stock round-trip across MaiMai matrix + tire_flat/entMeshComponent/quartz cohort discriminators with >= 40% HUD-free wheel close-ups" },
     probe_dual_axle_full_unlink = { desc = "WS2 Focused Probe: Full 8-parameter front/rear axle unlink, simultaneous F:+200% FWD / R:-150% REV dual spinner flywheel, per-axle spike immunity, re-link sync, and 6w Alvarado + MaiMai front/rear StockWheelCatalog split" },
-    probe_parking_lot_survey = { desc = "Phase 0 pure-Lua survey of candidate sunlit flat open Night City / Badlands parking lots measuring 12x12m flatness, 360-deg clearance, sky openness, traffic-lane status, and wide 3/4 lot screenshots" }
+    probe_parking_lot_survey = { desc = "Phase 0 pure-Lua survey of candidate sunlit flat open Night City / Badlands parking lots measuring 12x12m flatness, 360-deg clearance, sky openness, traffic-lane status, and wide 3/4 lot screenshots" },
+    probe_step0_runtime_wheel_scale = { desc = "Step 0 zero-deploy feasibility gate: test runtime visualScale (0.85x/1.00x/1.12x, plain vs Toggle vs Toggle+TemporaryHide) on MaiMai custom rim+thick+spinner, MaiMai stock wheel+tire, and Javelina stock wheel+tire" },
+    probe_universal_wheel_size = { desc = "Focused Path A1 universal wheel-size probe on sunlit GIM top deck: MaiMai unlinked+thick+custom rim/spinner Small/Stock/Big, rs=5->0 spinner reset, linked zPreview parity, Javelina (hasTier1w:false) & street car (slot<0) wheel size + reapply" },
+    probe_wheelie_50_60_drop = { desc = "Standalone fail-closed 50-60 mph NOS wheelie decay & 60 mph abrupt drop telemetry probe with verified >=110m unobstructed straight runway and park-lock release gate" }
 }
 
 local function assertTrue(cond, msg)
@@ -180,7 +189,8 @@ local SUBMODULES = {
     "rg_race_pursuit_cyberware",
     "fitment_probes",
     "wheel_combo_probes",
-    "ws1_wheel_probes"
+    "ws1_wheel_probes",
+    "universal_wheel_size_probes"
 }
 
 local BUILDERS = {}
