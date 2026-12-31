@@ -1183,7 +1183,7 @@ return function(register, shared)
                         if spd > 0.4 and (ctx.stepElapsed - ctx.data.jVisT0) < 3.0 then return "wait" end
                         ctx.data.jVisTrig = true
                         ctx.data.jVisTrigT = ctx.stepElapsed
-                        driftSys:SetWheelieEnvelopeForTest(13.41, 26.82, 0.96, 0.0)
+                        driftSys:SetWheelieEnvelopeForTest(17.88, 32.19, 0.96, 0.0)
                         driftSys:TriggerNosWheelieForTest(jv)
                         return "wait"
                     end
@@ -1266,10 +1266,10 @@ return function(register, shared)
                 if trigDelta ~= 1 then
                     return "abort", "Javelina wheelie must trigger strictly ONCE per press! " .. jDiag
                 end
-                if (ctx.data.jMaxRelPitch or 0.0) < 12.0 or (ctx.data.jMaxRelPitch or 0.0) > 17.0 then
-                    return "abort", "Javelina peak relPitch out of [12.0, 17.0] bounds! " .. jDiag
+                if (ctx.data.jMaxRelPitch or 0.0) < 15.0 or (ctx.data.jMaxRelPitch or 0.0) > 21.5 then
+                    return "abort", "Javelina peak relPitch out of [15.0, 21.5] bounds! " .. jDiag
                 end
-                if (ctx.data.jMaxRigPitch or 0.0) < 11.5 or math.abs((ctx.data.jMaxRigPitch or 0.0) - (ctx.data.jMaxRelPitch or 0.0)) > 2.5 then
+                if (ctx.data.jMaxRigPitch or 0.0) < 14.0 or math.abs((ctx.data.jMaxRigPitch or 0.0) - (ctx.data.jMaxRelPitch or 0.0)) > 2.5 then
                     return "abort", "Javelina deformation_rig pitch did not match controller pitch! " .. jDiag
                 end
                 if (ctx.data.jMaxStreak12 or 0.0) < 1.2 then
@@ -1284,7 +1284,7 @@ return function(register, shared)
                 if (ctx.data.jMaxAbsRoll or 0.0) >= 6.0 then
                     return "abort", "Javelina PhysX roll angle >= 6.0 deg! " .. jDiag
                 end
-                if not ctx.data.jTouched or (ctx.data.jRebound or 99.0) > 1.5 then
+                if not ctx.data.jTouched or (ctx.data.jRebound or 99.0) > 2.6 then
                     return "abort", "Javelina settle touchdown/rebound failed! " .. jDiag
                 end
                 if ctx.data.anomalyReason then

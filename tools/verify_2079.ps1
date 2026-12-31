@@ -1573,7 +1573,7 @@ Assert-Eq $nUnlPurgeDup.Mode 'REJECTED' '3k.13 Unlimited NOS ON still preserves 
 Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $true) 100.0 '3k.14 Unlimited NOS ON keeps charge topped up during boost'
 Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $false) 90.0 '3k.15 Unlimited NOS OFF drains 10% per second (10s full tank)'
 
-# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Kinematic Drag Wheelie (<40 mph latch, 30/48/60 mph curve, 60 mph cutoff, once per press, rear-hub pivot)
+# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Kinematic Drag Wheelie (<40 mph latch, 0->20->15 deg launch kick, 40/60/72 mph curve, 72 mph abrupt gravity drop, once per press, rear-hub pivot)
 function Eval-KbmLeanFbNos {
     param([double]$AxisVal, [bool]$PhysicalKeyDown)
     if ([Math]::Abs($AxisVal) -gt 0.5 -and (-not $PhysicalKeyDown)) { return $true }
@@ -1584,8 +1584,8 @@ function Eval-WheelieLatch {
     return ($IsNonFwd -and (-not $ConsumedForPress) -and $SpeedMps -ge 1.5 -and $SpeedMps -lt 17.88)
 }
 function Eval-WheelieTargetDeg {
-    param([double]$SpeedMps, [double]$TaperStart = 13.41, [double]$Cutoff = 26.82)
-    $t2 = $TaperStart + 0.60 * ($Cutoff - $TaperStart)
+    param([double]$SpeedMps, [double]$TaperStart = 17.88, [double]$Cutoff = 32.19)
+    $t2 = $TaperStart + 0.625 * ($Cutoff - $TaperStart)
     if ($SpeedMps -le $TaperStart) { return 15.0 }
     if ($SpeedMps -lt $t2) {
         $u1 = ($SpeedMps - $TaperStart) / [Math]::Max(0.5, ($t2 - $TaperStart))
@@ -1595,53 +1595,77 @@ function Eval-WheelieTargetDeg {
     if ($SpeedMps -lt $Cutoff) {
         $u2 = ($SpeedMps - $t2) / [Math]::Max(0.5, ($Cutoff - $t2))
         $s2 = $u2 * $u2 * (3.0 - 2.0 * $u2)
-        return (10.0 * (1.0 - $s2))
+        return (10.0 - (3.5 * $s2))
     }
     return 0.0
 }
 function Sim-KinematicWheelie {
-    param([double]$HoldSec, [double]$SpeedMps, [double]$SettleSec, [double]$SettleRate = 10.5)
-    $dt = 0.01
+    param([double]$HoldSec, [double]$SpeedMps, [double]$SettleSec, [double]$GravAcc = 145.0)
+    $dt = 0.008
     $pitch = 0.0
     $vel = 0.0
     $maxHold = 0.0
+    $tPeak = 0.0
+    $pitchAt1s = 0.0
     $sustain9 = 0.0
     $t = 0.0
-    $omegaR = 10.5; $zetaR = 0.92
+    $omegaR = 13.0; $zetaR = 0.76
     $kR = $omegaR * $omegaR; $cR = 2.0 * $zetaR * $omegaR
     while ($t -lt $HoldSec) {
         $tgt = Eval-WheelieTargetDeg $SpeedMps
-        $shFade = [Math]::Max(0.0, [Math]::Min(1.0, ($pitch - 8.5) / 4.0))
-        $shimmer = (0.38 * [Math]::Sin($t * 11.5) + 0.14 * [Math]::Sin($t * 18.5)) * $shFade
-        $cmd = [Math]::Max(0.0, [Math]::Min(16.5, $tgt + $shimmer))
+        $peakCmd = $tgt + 5.0 * [Math]::Max(0.0, [Math]::Min(1.0, $tgt / 15.0)) + 0.5
+        $tNext = $t + $dt
+        $envDeg = $tgt
+        if ($tNext -lt 0.36) {
+            $uUp = [Math]::Max(0.0, [Math]::Min(1.0, $tNext / 0.36))
+            $omUp = 1.0 - $uUp
+            $envDeg = $peakCmd * (1.0 - $omUp * $omUp)
+        } elseif ($tNext -lt 0.90) {
+            $uDn = [Math]::Max(0.0, [Math]::Min(1.0, ($tNext - 0.36) / 0.54))
+            $sDn = $uDn * $uDn * (3.0 - 2.0 * $uDn)
+            $envDeg = $peakCmd + ($tgt - $peakCmd) * $sDn
+        }
+        $shFade = [Math]::Max(0.0, [Math]::Min(1.0, ($pitch - 6.0) / 4.0))
+        $shimmer = (0.55 * [Math]::Sin($tNext * 12.5) + 0.22 * [Math]::Sin($tNext * 21.0)) * $shFade
+        $cmd = [Math]::Max(0.0, [Math]::Min(21.2, $envDeg + $shimmer))
         $acc = $kR * ($cmd - $pitch) - $cR * $vel
-        $vel = [Math]::Max(-32.0, [Math]::Min(68.0, $vel + $acc * $dt))
-        $pitch = [Math]::Max(-1.5, [Math]::Min(17.0, $pitch + $vel * $dt))
-        if ($pitch -gt $maxHold) { $maxHold = $pitch }
+        $vel = [Math]::Max(-42.0, [Math]::Min(76.0, $vel + $acc * $dt))
+        $pitch = [Math]::Max(-2.4, [Math]::Min(21.5, $pitch + $vel * $dt))
+        if ($pitch -gt $maxHold) { $maxHold = $pitch; $tPeak = $tNext }
+        if ($t -lt 1.0 -and $tNext -ge 1.0) { $pitchAt1s = $pitch }
         if ($pitch -ge 9.0) { $sustain9 += $dt }
-        $t += $dt
+        $t = $tNext
     }
-    $cmdS = [Math]::Max(0.0, [Math]::Min(17.0, $pitch))
-    $omegaS = 11.5; $zetaS = 0.74
-    $kS = $omegaS * $omegaS; $cS = 2.0 * $zetaS * $omegaS
+    $vel = [Math]::Min($vel, -12.0)
+    $omegaL = 16.5; $zetaL = 0.56
+    $kL = $omegaL * $omegaL; $cL = 2.0 * $zetaL * $omegaL
     $st = 0.0
     $tHit2 = -1.0
+    $tHit0 = -1.0
     $minSettle = 999.0
-    $maxRebound = 0.0
-    $touched = $false
+    $maxPosReb = 0.0
+    $hitGround = $false
     while ($st -lt $SettleSec) {
-        $cmdS = [Math]::Max(0.0, $cmdS - $SettleRate * $dt)
-        $accS = $kS * ($cmdS - $pitch) - $cS * $vel
-        $vel = [Math]::Max(-32.0, [Math]::Min(24.0, $vel + $accS * $dt))
-        $pitch = [Math]::Max(-1.5, [Math]::Min(17.0, $pitch + $vel * $dt))
-        if (-not $touched -and $pitch -le 2.0) { $touched = $true; $tHit2 = $st; $minSettle = $pitch }
-        if ($touched) {
+        if (-not $hitGround) {
+            $vel = [Math]::Max(-66.0, [Math]::Min(24.0, $vel - $GravAcc * $dt))
+            $pitch = [Math]::Max(-2.4, [Math]::Min(21.5, $pitch + $vel * $dt))
+            if ($tHit2 -lt 0.0 -and $pitch -le 2.0) { $tHit2 = $st }
+            if ($pitch -le 0.0) {
+                $hitGround = $true
+                $tHit0 = $st
+                $vel = [Math]::Max(-62.0, [Math]::Min(-28.0, $vel))
+                $minSettle = $pitch
+            }
+        } else {
+            $accL = -$kL * $pitch - $cL * $vel
+            $vel = [Math]::Max(-62.0, [Math]::Min(36.0, $vel + $accL * $dt))
+            $pitch = [Math]::Max(-2.4, [Math]::Min(21.5, $pitch + $vel * $dt))
             if ($pitch -lt $minSettle) { $minSettle = $pitch }
-            if (($pitch - $minSettle) -gt $maxRebound) { $maxRebound = $pitch - $minSettle }
+            if ($pitch -gt $maxPosReb) { $maxPosReb = $pitch }
         }
         $st += $dt
     }
-    return @{ MaxHold = $maxHold; Sustain9 = $sustain9; SettleTo2Sec = $tHit2; MinSettle = $minSettle; MaxRebound = $maxRebound; EndPitch = $pitch }
+    return @{ MaxHold = $maxHold; TPeak = $tPeak; PitchAt1s = $pitchAt1s; Sustain9 = $sustain9; SettleTo2Sec = $tHit2; SettleTo0Sec = $tHit0; MinSettle = $minSettle; MaxPosReb = $maxPosReb; EndPitch = $pitch }
 }
 function Eval-WheelieRigPivot {
     param([double]$YRear, [double]$ZRear, [double]$WbM, [double]$P0Rad, [double]$ThetaDeg, [double]$AvgLift = 0.0, [double]$BumperClearZ = 0.0, [double]$RearPlantGain = 1.0)
@@ -1672,17 +1696,17 @@ Assert-Eq (Eval-WheelieLatch $true  20.0 $false) $false '3l.5 Eligible car does 
 Assert-Eq (Eval-WheelieLatch $false 10.0 $false) $false '3l.6 Pure FWD car rejected for wheelie'
 Assert-Eq (Eval-WheelieLatch $true  10.0 $true)  $false '3l.7 Once-per-press latch blocks second wheelie while physical NOS remains held'
 
-Assert-Eq (Eval-WheelieTargetDeg 10.0) 15.0 '3l.8 Wheelie holds 15.0 deg plateau up to 30 mph (13.41 m/s)'
-Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 17.433) - 12.5) -lt 0.05) $true '3l.9 Wheelie smoothstep tapers 15 -> 10 deg across 30..48 mph (mid=12.5 deg)'
-Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 21.456) - 10.0) -lt 0.05) $true '3l.10 Wheelie target hits 10.0 deg at 48 mph (21.46 m/s)'
-Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 24.138) - 5.0) -lt 0.05) $true '3l.11 Wheelie smoothstep tapers 10 -> 0 deg across 48..60 mph (mid=5.0 deg)'
-Assert-Eq (Eval-WheelieTargetDeg 26.82) 0.0 '3l.12 Wheelie target reaches 0.0 deg at 60 mph (26.82 m/s)'
+Assert-Eq (Eval-WheelieTargetDeg 15.0) 15.0 '3l.8 Wheelie holds 15.0 deg base plateau up to 40 mph (17.88 m/s)'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 22.35) - 12.5) -lt 0.05) $true '3l.9 Wheelie smoothstep eases 15 -> 10 deg across 40..60 mph (mid=12.5 deg)'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 26.82) - 10.0) -lt 0.05) $true '3l.10 Wheelie target hits 10.0 deg at 60 mph (26.82 m/s)'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 29.505) - 8.25) -lt 0.05) $true '3l.11 Wheelie tapers 10 -> 6.5 deg across 60..72 mph (mid=8.25 deg, retaining drop height)'
+Assert-Eq (Eval-WheelieTargetDeg 32.19) 0.0 '3l.12 Wheelie target cuts abruptly to 0.0 deg at 72 mph (32.19 m/s)'
 
-$wSim = Sim-KinematicWheelie 2.50 10.0 2.50 10.5
-Assert-Eq ($wSim.MaxHold -ge 13.5 -and $wSim.MaxHold -le 16.5) $true '3l.13 Kinematic wheelie reaches smooth 13.5..16.5 deg apex'
-Assert-Eq ($wSim.Sustain9 -ge 1.8) $true '3l.14 Kinematic wheelie sustains >= 9 deg cleanly over 2.5s hold'
-Assert-Eq ($wSim.SettleTo2Sec -ge 1.0 -and $wSim.SettleTo2Sec -le 2.0) $true '3l.15 Kinematic wheelie lowers smoothly to 2 deg over >= 1.0s'
-Assert-Eq ($wSim.MinSettle -lt 0.0 -and $wSim.MinSettle -gt -1.5 -and $wSim.MaxRebound -le 1.5) $true '3l.16 Touchdown cushion dips softly (< 0, > -1.5 deg) with <= 1.5 deg rebound'
+$wSim = Sim-KinematicWheelie 2.50 11.2 1.50 145.0
+Assert-Eq ($wSim.MaxHold -ge 19.2 -and $wSim.MaxHold -le 20.8 -and $wSim.TPeak -ge 0.42 -and $wSim.TPeak -le 0.58) $true '3l.13 Launch kick overshoots to ~20 deg right around 0.50s'
+Assert-Eq ($wSim.PitchAt1s -ge 14.0 -and $wSim.PitchAt1s -le 16.0 -and $wSim.Sustain9 -ge 2.1) $true '3l.14 Wheelie settles onto ~15 deg hold by 1.00s and sustains >= 9 deg cleanly'
+Assert-Eq ($wSim.SettleTo0Sec -ge 0.25 -and $wSim.SettleTo0Sec -le 0.50) $true '3l.15 Abrupt gravity drop hits 0 deg in 0.25..0.50s (not slow float, not 1-frame snap)'
+Assert-Eq ($wSim.MinSettle -le -1.0 -and $wSim.MinSettle -ge -2.4 -and $wSim.MaxPosReb -le 0.6) $true '3l.16 Front-shock landing compresses crisply (-1.0..-2.4 deg) with <= 0.6 deg damped rebound'
 
 $pivGnd = Eval-WheelieRigPivot -1.35 0.35 2.70 0.0 20.0 0.0 0.0 1.0
 Assert-Eq ($pivGnd.RearErrY -lt 0.0001 -and $pivGnd.RearErrZ -lt 0.0001) $true '3l.17 Rear-hub pivot invariant (ground-origin zRear=+0.35m) holds to < 0.1mm'

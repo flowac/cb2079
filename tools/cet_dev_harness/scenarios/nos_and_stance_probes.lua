@@ -1218,7 +1218,7 @@ return function(register, shared)
                         if spd > 0.4 and (ctx.stepElapsed - ctx.data.visT0) < 3.0 then return "wait" end
                         ctx.data.visTrig = true
                         ctx.data.visTrigT = ctx.stepElapsed
-                        driftSys:SetWheelieEnvelopeForTest(13.41, 26.82, 0.96, 0.0)
+                        driftSys:SetWheelieEnvelopeForTest(17.88, 32.19, 0.96, 0.0)
                         driftSys:TriggerNosWheelieForTest(v)
                         return "wait"
                     end
@@ -1287,10 +1287,10 @@ return function(register, shared)
                 if (ctx.data.finalTrigDelta or 0) ~= 1 then
                     return "abort", string.format("Wheelie must trigger strictly ONCE per press (got trigDelta=%d)! %s", ctx.data.finalTrigDelta or -1, diag)
                 end
-                if (ctx.data.maxPitch or 0.0) < 12.0 or (ctx.data.maxPitch or 0.0) > 17.0 then
-                    return "abort", string.format("Wheelie maxRelPitch %.1f deg outside [12.0, 17.0] bounds! %s", ctx.data.maxPitch or 0.0, diag)
+                if (ctx.data.maxPitch or 0.0) < 15.0 or (ctx.data.maxPitch or 0.0) > 21.5 then
+                    return "abort", string.format("Wheelie maxRelPitch %.1f deg outside [15.0, 21.5] bounds! %s", ctx.data.maxPitch or 0.0, diag)
                 end
-                if (ctx.data.maxRigPitch or 0.0) < 11.5 or math.abs((ctx.data.maxRigPitch or 0.0) - (ctx.data.maxPitch or 0.0)) > 2.5 then
+                if (ctx.data.maxRigPitch or 0.0) < 14.0 or math.abs((ctx.data.maxRigPitch or 0.0) - (ctx.data.maxPitch or 0.0)) > 2.5 then
                     return "abort", string.format("deformation_rig pitch %.1f deg did not match controller %.1f deg! %s", ctx.data.maxRigPitch or 0.0, ctx.data.maxPitch or 0.0, diag)
                 end
                 if (ctx.data.maxStreak12 or 0.0) < 1.2 then
@@ -1305,8 +1305,8 @@ return function(register, shared)
                 if (ctx.data.maxAbsRoll or 0.0) >= 6.0 then
                     return "abort", string.format("Wheelie PhysX roll %.1f deg >= 6.0 deg! %s", ctx.data.maxAbsRoll or 0.0, diag)
                 end
-                if not ctx.data.finalTouched or (ctx.data.finalTHit2 or -1.0) < 0.70 or (ctx.data.finalRebound or 99.0) > 1.5 then
-                    return "abort", string.format("Wheelie smooth settle failed (touched=%s t2=%.2fs reb=%.2f)! %s", tostring(ctx.data.finalTouched), ctx.data.finalTHit2 or -1.0, ctx.data.finalRebound or 99.0, diag)
+                if not ctx.data.finalTouched or (ctx.data.finalTHit2 or 99.0) > 0.80 or (ctx.data.finalRebound or 99.0) > 2.6 then
+                    return "abort", string.format("Wheelie abrupt drop settle failed (touched=%s t2=%.2fs reb=%.2f)! %s", tostring(ctx.data.finalTouched), ctx.data.finalTHit2 or -1.0, ctx.data.finalRebound or 99.0, diag)
                 end
                 if (ctx.data.finalDist or 0.0) < 8.0 then
                     return "abort", string.format("Wheelie forward distance %.1fm too short! %s", ctx.data.finalDist or 0.0, diag)

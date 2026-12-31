@@ -120,6 +120,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_nosWheelieActive: Bool;
     private let m_nosWheelieSettling: Bool;
     private let m_nosWheelieSettleTouchedDown: Bool;
+    private let m_nosWheelieSettleHitGround: Bool;
     private let m_nosWheelieSavedAirControl: Bool;
     private let m_nosWheelieAirControlDisabled: Bool;
     private let m_nosWheelieSettleElapsed: Float;
@@ -271,14 +272,16 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private func ResetWheelieTuneDefaults() -> Void {
         // Kinematic deformation_rig + wheel_data NOS wheelstand defaults:
         // Zero vertical PhysX impulse fighting -> full 4-wheel traction, zero roll/bounce/curb-vault.
-        // Smooth 15 -> 10 -> 0 deg (30 / 48 / 60 mph = 13.41 / 21.46 / 26.82 m/s) target curve,
-        // ~0.45s rise, sustained organic torque shimmer, ~1.3s lowering (10.5 deg/s) + soft touchdown cushion.
+        // Launch kick 0 -> 20 deg (~0.50s) -> settle to 15 deg (~1.00s), then speed curve:
+        // 15 deg (0..40 mph = 17.88 m/s) -> 15..10 deg (40..60 mph = 26.82 m/s)
+        // -> 10..6.5 deg (60..72 mph = 32.19 m/s) -> abrupt gravity drop at >= 72 mph or NOS off
+        // (~0.22..0.45s fall + crisp front-shock compression squat -> clean damped settle).
         this.m_whKp = 0.85;
         this.m_whKd = 0.22;
         this.m_whKi = 1.60;
         this.m_whKFF = 18.0;
         this.m_whRiseRate = 22.0;
-        this.m_whSettleRate = 10.5;
+        this.m_whSettleRate = 145.0;
         this.m_whMaxUpDv = 29.0;
         this.m_whTailMul = -0.95;
         this.m_whSettleKp = 2.2;
@@ -293,8 +296,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_whDisableAirControl = false;
         this.m_whPlantIdTheta = -999.0;
         this.m_whPlantIdHeave = 0.0;
-        this.m_whTaperStartMs = 13.41;
-        this.m_whCutoffMs = 26.82;
+        this.m_whTaperStartMs = 17.88;
+        this.m_whCutoffMs = 32.19;
         this.m_whHoldFloorMul = 0.96;
         this.m_whFwdBoostMul = 0.95;
         this.m_whFrontLiftGain = 0.0;
@@ -462,6 +465,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieActive = false;
         this.m_nosWheelieSettling = false;
         this.m_nosWheelieSettleTouchedDown = false;
+        this.m_nosWheelieSettleHitGround = false;
         this.m_nosWheelieAirControlDisabled = false;
         this.m_nosWheelieSavedAirControl = true;
         this.m_nosWheelieSettleElapsed = 0.0;
@@ -536,6 +540,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieActive = false;
         this.m_nosWheelieSettling = false;
         this.m_nosWheelieSettleTouchedDown = false;
+        this.m_nosWheelieSettleHitGround = false;
         this.m_nosWheelieAirControlDisabled = false;
         this.m_nosWheelieSavedAirControl = true;
         this.m_nosWheelieSettleElapsed = 0.0;
@@ -1015,6 +1020,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieActive = true;
         this.m_nosWheelieSettling = false;
         this.m_nosWheelieSettleTouchedDown = false;
+        this.m_nosWheelieSettleHitGround = false;
         this.m_nosWheelieSettleElapsed = 0.0;
         this.m_nosWheelieHoldElapsed = 0.0;
         this.m_nosWheelieLatchedThisBurn = true;
@@ -1054,10 +1060,12 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if IsDefined(wVeh) && wVeh.IsAttached() && !wVeh.IsFlippedOver() && this.m_nosWheelieVisualPitchDeg > 0.25 {
             this.m_nosWheelieSettling = true;
             this.m_nosWheelieSettleTouchedDown = false;
+            this.m_nosWheelieSettleHitGround = false;
             this.m_nosWheelieSettleElapsed = 0.0;
             this.m_nosWheelieAirTicks = 0;
-            this.m_nosWheelieCmdPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg, 0.0, 17.0);
-            this.m_nosWheelieCmdPitchRate = -this.m_whSettleRate;
+            this.m_nosWheelieVisualPitchVel = MinF(this.m_nosWheelieVisualPitchVel, -12.0);
+            this.m_nosWheelieCmdPitchDeg = 0.0;
+            this.m_nosWheelieCmdPitchRate = this.m_nosWheelieVisualPitchVel;
             return;
         }
         this.StopNosWheelie();
@@ -1069,6 +1077,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosWheelieActive = false;
         this.m_nosWheelieSettling = false;
         this.m_nosWheelieSettleTouchedDown = false;
+        this.m_nosWheelieSettleHitGround = false;
         this.m_nosWheelieSettleElapsed = 0.0;
         this.m_nosWheelieHoldElapsed = 0.0;
         this.m_nosWheelieVehicle = null;
@@ -1119,13 +1128,13 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         return true;
     }
 
-    // Smooth C^1 speed-dependent wheelie target curve:
-    // 15.0 deg plateau (0..30 mph = 13.41 m/s) -> C^1 taper 15 -> 10 deg (30..48 mph = 21.46 m/s)
-    // -> C^1 taper 10 -> 0 deg (48..60 mph = 26.82 m/s) -> 0.0 deg at >= 60 mph.
+    // Speed-dependent wheelie base hold curve (launch overshoot 0 -> 20 -> 15 deg layers on top in ApplyWheeliePitchStep):
+    // 15.0 deg hold (0..40 mph = 17.88 m/s) -> ease 15 -> 10 deg (40..60 mph = 26.82 m/s)
+    // -> taper 10 -> 6.5 deg (60..72 mph = 32.19 m/s) -> abrupt gravity drop at >= 72 mph cutoff.
     private func ComputeWheelieTargetDeg(speedMs: Float) -> Float {
         let t1: Float = this.m_whTaperStartMs;
         let cutoff: Float = this.m_whCutoffMs;
-        let t2: Float = LerpF(0.60, t1, cutoff);
+        let t2: Float = LerpF(0.625, t1, cutoff);
         if speedMs <= t1 {
             return 15.0;
         }
@@ -1139,7 +1148,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             let span2: Float = MaxF(0.5, cutoff - t2);
             let u2: Float = ClampF((speedMs - t2) / span2, 0.0, 1.0);
             let s2: Float = u2 * u2 * (3.0 - 2.0 * u2);
-            return 10.0 * (1.0 - s2);
+            return 10.0 - (3.5 * s2);
         }
         return 0.0;
     }
@@ -1177,40 +1186,66 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             this.ApplyVehicleDeltaV(veh, fwdVec);
         }
 
-        // Sub-stepped 2nd-order spring-damper visual pitch (unconditionally smooth across 15..240 FPS)
+        // Sub-stepped 2nd-order spring-damper & gravity-drop visual pitch (unconditionally stable across 15..240 FPS)
         let subSteps: Int32 = dt > 0.045 ? 4 : (dt > 0.030 ? 3 : (dt > 0.015 ? 2 : 1));
         let h: Float = dt / Cast<Float>(subSteps);
         let si: Int32 = 0;
         if isSettling {
-            let omegaS: Float = 11.5;
-            let zetaS: Float = 0.74;
-            let kS: Float = omegaS * omegaS;
-            let cS: Float = 2.0 * zetaS * omegaS;
-            this.m_nosWheelieCmdPitchRate = -this.m_whSettleRate;
+            // Two-phase abrupt drop (NOS off or >= 72 mph cutoff):
+            // 1) Angular gravity free-fall (-145 deg/s^2, ~0.22..0.45s drop) until front tires hit pavement (pitch <= 0)
+            // 2) Crisp front-suspension spring-damper catch (~-1.4..-2.0 deg compression squat -> +0.2 deg rebound -> 0)
+            let gravAcc: Float = ClampF(this.m_whSettleRate, 60.0, 220.0);
+            let omegaL: Float = 16.5;
+            let zetaL: Float = 0.56;
+            let kL: Float = omegaL * omegaL;
+            let cL: Float = 2.0 * zetaL * omegaL;
+            this.m_nosWheelieCmdPitchDeg = 0.0;
             while si < subSteps {
-                this.m_nosWheelieCmdPitchDeg = MaxF(0.0, this.m_nosWheelieCmdPitchDeg - this.m_whSettleRate * h);
-                let accS: Float = kS * (this.m_nosWheelieCmdPitchDeg - this.m_nosWheelieVisualPitchDeg) - cS * this.m_nosWheelieVisualPitchVel;
-                this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel + accS * h, -32.0, 24.0);
-                this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -1.5, 17.0);
+                if !this.m_nosWheelieSettleHitGround {
+                    this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel - gravAcc * h, -66.0, 24.0);
+                    this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -2.4, 21.5);
+                    if this.m_nosWheelieVisualPitchDeg <= 0.0 {
+                        this.m_nosWheelieSettleHitGround = true;
+                        this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel, -62.0, -28.0);
+                    }
+                } else {
+                    let accL: Float = -kL * this.m_nosWheelieVisualPitchDeg - cL * this.m_nosWheelieVisualPitchVel;
+                    this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel + accL * h, -62.0, 36.0);
+                    this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -2.4, 21.5);
+                }
                 si += 1;
             }
-            if this.m_nosWheelieCmdPitchDeg <= 0.05 && AbsF(this.m_nosWheelieVisualPitchDeg) <= 0.12 && AbsF(this.m_nosWheelieVisualPitchVel) <= 1.2 {
+            this.m_nosWheelieCmdPitchRate = this.m_nosWheelieVisualPitchVel;
+            if this.m_nosWheelieSettleHitGround && AbsF(this.m_nosWheelieVisualPitchDeg) <= 0.10 && AbsF(this.m_nosWheelieVisualPitchVel) <= 1.2 {
                 this.m_nosWheelieSettleTouchedDown = true;
             }
         } else {
-            let omegaR: Float = 10.5;
-            let zetaR: Float = 0.92;
+            // Punchy launch overshoot (0 -> ~20 deg @ ~0.50s, settle 20 -> 15 deg @ ~1.00s) + lively torque shimmer
+            let omegaR: Float = 13.0;
+            let zetaR: Float = 0.76;
             let kR: Float = omegaR * omegaR;
             let cR: Float = 2.0 * zetaR * omegaR;
+            let peakCmd: Float = targetDeg + 5.0 * ClampF(targetDeg / 15.0, 0.0, 1.0) + 0.5;
             while si < subSteps {
                 this.m_nosWheelieHoldElapsed += h;
-                let shimmerFade: Float = ClampF((this.m_nosWheelieVisualPitchDeg - 8.5) / 4.0, 0.0, 1.0);
-                let shimmer: Float = (0.38 * SinF(this.m_nosWheelieHoldElapsed * 11.5) + 0.14 * SinF(this.m_nosWheelieHoldElapsed * 18.5)) * shimmerFade;
-                let cmdTgt: Float = ClampF(targetDeg + shimmer, 0.0, 16.5);
+                let tH: Float = this.m_nosWheelieHoldElapsed;
+                let envDeg: Float = targetDeg;
+                if tH < 0.36 {
+                    let uUp: Float = ClampF(tH / 0.36, 0.0, 1.0);
+                    let omUp: Float = 1.0 - uUp;
+                    envDeg = peakCmd * (1.0 - omUp * omUp);
+                } else if tH < 0.90 {
+                    let uDn: Float = ClampF((tH - 0.36) / 0.54, 0.0, 1.0);
+                    let sDn: Float = uDn * uDn * (3.0 - 2.0 * uDn);
+                    envDeg = peakCmd + (targetDeg - peakCmd) * sDn;
+                }
+                let shimmerFade: Float = ClampF((this.m_nosWheelieVisualPitchDeg - 6.0) / 4.0, 0.0, 1.0);
+                let shimmer: Float = (0.55 * SinF(tH * 12.5) + 0.22 * SinF(tH * 21.0)) * shimmerFade;
+                let cmdTgt: Float = ClampF(envDeg + shimmer, 0.0, 21.2);
                 this.m_nosWheelieCmdPitchDeg = cmdTgt;
                 let accR: Float = kR * (cmdTgt - this.m_nosWheelieVisualPitchDeg) - cR * this.m_nosWheelieVisualPitchVel;
-                this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel + accR * h, -32.0, 68.0);
-                this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -1.5, 17.0);
+                this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel + accR * h, -42.0, 76.0);
+                this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -2.4, 21.5);
                 si += 1;
             }
             this.m_nosWheelieCmdPitchRate = 0.0;
