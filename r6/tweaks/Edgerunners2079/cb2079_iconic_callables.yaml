@@ -1,5 +1,5 @@
-# Cyberpunk 2079 Run 4: Judy and Ozob player-callable vehicles (Panam excluded by user scope).
-# Both inherit their stock player bases; no quest priority or interaction locks.
+# Cyberpunk 2079 Run 4: Judy, Ozob, and Panam player-callable vehicles.
+# All three inherit their stock player bases; no quest priority or interaction locks.
 
 Vehicle.cb2079_judy_van_player:
   $base: Vehicle.v_standard25_villefort_columbus_player
@@ -19,3 +19,47 @@ Vehicle.cb2079_ozob_van_player:
 Vehicle.vehicle_list.list:
   - !append-once Vehicle.cb2079_judy_van_player
   - !append-once Vehicle.cb2079_ozob_van_player
+  - !append-once Vehicle.cb2079_panam_warhorse_player
+
+Cb2079.WheelDimFront_PanamWarhorse:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.425
+  rimRadius: 0.26
+  tireWidth: 0.34
+  wheelOffset: 0.09
+
+Cb2079.WheelDimBack_PanamWarhorse:
+  $type: gamedataVehicleWheelDimensionsPreset_Record
+  tireRadius: 0.425
+  rimRadius: 0.27
+  tireWidth: 0.59
+  wheelOffset: 0.26
+
+Cb2079.WheelDimensions_PanamWarhorse:
+  $type: gamedataVehicleWheelDimensionsSetup_Record
+  frontPreset: Cb2079.WheelDimFront_PanamWarhorse
+  backPreset: Cb2079.WheelDimBack_PanamWarhorse
+
+Cb2079.VehicleDataPackage_PanamWarhorse:
+  $base: Vehicle.VehicleDataPackageStandard3
+  driverCombat: DriverCombatTypes.MountedWeapons
+  useAuxiliary: true
+  toCombat: 1.8
+  fromCombat: 1.4
+  slidingRearDoors: true
+
+Vehicle.cb2079_panam_warhorse_player:
+  $base: Vehicle.v_standard3_thorton_mackinaw_02_player
+  entityTemplatePath: base\quest\character_vehicles\panam_vehicle.ent
+  appearanceName: v_standard3_thorton_mackinaw_nomad__basic_01_panams_truck
+  headlightColor: [210, 210, 255, 255]
+  priority: SpawnableObjectPriority.Regular
+  player_audio_resource: v_car_thorton_mackinaw_nomad_alt
+  traffic_audio_resource: v_car_thorton_mackinaw_nomad_alt_traffic
+  vehDriveModelData: Vehicle.VehicleDriveModelData_Mackinaw_Nomad
+  vehWheelDimensionsSetup: Cb2079.WheelDimensions_PanamWarhorse
+  vehDataPackage: Cb2079.VehicleDataPackage_PanamWarhorse
+  weapons:
+    - Vehicle.PanamTurret
+  icon: UIIcon.thorton_mackinaw_nomad_saguaro
+  displayName: LocKey#Edgerunners2079_Veh_PanamWarhorse

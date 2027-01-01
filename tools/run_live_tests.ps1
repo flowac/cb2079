@@ -630,6 +630,8 @@ function Invoke-CetRpc {
                         'E'      { return @{ vk = 0x45; scan = 0x12; ext = $false } }
                         'F'      { return @{ vk = 0x46; scan = 0x21; ext = $false } }
                         'Q'      { return @{ vk = 0x51; scan = 0x10; ext = $false } }
+                        'B'      { return @{ vk = 0x42; scan = 0x30; ext = $false } }
+                        'ALT'    { return @{ vk = 0xA4; scan = 0x38; ext = $false } }
                         '1'      { return @{ vk = 0x31; scan = 0x02; ext = $false } }
                         'LSHIFT' { return @{ vk = 0xA0; scan = 0x2A; ext = $false } }
                         'LCTRL'  { return @{ vk = 0xA2; scan = 0x1D; ext = $false } }

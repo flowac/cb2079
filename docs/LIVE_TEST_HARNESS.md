@@ -52,9 +52,9 @@ For fast inner-loop scenario/Lua iteration (`~2-8s` per batch vs cold boot), lau
 - **`-StopWarm`**: Requests graceful shutdown, log archival, `Edgerunners207*Dev` purge, and `test_results` retention pruning (`10` newest runs), and **synchronously waits** until `serverPid` and `gamePid` have exited, `warm_gitl_session.json` is removed (cleared last in `-WarmServe`'s `finally` block after `last_managed_exit.json`, `active_save_journal.json` recovery, `*Dev` purge, and `report.json`), and `active_save_journal.json` is gone (failing closed exit `23` if an owned journal is orphaned after exit) so an immediately-chained `cp_lock.ps1` / `deploy_to_gamedir.ps1` call never races teardown.
 - **Binary Changes, Modular Atomic Scenarios & Final Sign-Off**: Any `.reds`, `.yaml`, or `.archive` change requires `-StopWarm` -> `tools/deploy_to_gamedir.ps1` -> fresh `-WarmServe` or cold run. Author every probe as a **small, modular, independently runnable 1-behavior atomic scenario** (never bundle unrelated static fitment screenshots + dynamic driving probes); on any partial failure, **immediately isolate ONLY the failing atomic probe** on inner retries and **never re-run or re-capture already-passed sub-parts/screenshots**. Final verification sign-off always requires a single cold one-shot `-LaunchGame -ExitAfterRun -SaveFixture <Name>` pass once every atomic probe is green — run it **once** at the end with an explicit `-Scenarios` / acceptance scope, never during inner retries, and never loop or re-run it after it passes. This single cold pass is the sole sanctioned repeat of warm-green probes (reconciling "never re-run already-passed sub-parts on inner retries" with final cold sign-off). Archive milestone warm `report.json`s before 10-run `test_results` retention prunes them.
 
-## 4. Automated Scenario Catalog (`scenarios.lua` — 16 Submodules, 56 Scenarios)
+## 4. Automated Scenario Catalog (`scenarios.lua` — 17 Submodules, 58 Scenarios)
 
-`scenarios.lua` loads 16 submodules under `tools/cet_dev_harness/scenarios/*.lua` via pure `loadfile` + `pcall` and enforces a fail-closed 1:1 builder/catalog completeness check across all **56 registered scenarios** *(including active worktree WIP `universal_wheel_size_probes`)*:
+`scenarios.lua` loads 17 submodules under `tools/cet_dev_harness/scenarios/*.lua` via pure `loadfile` + `pcall` and enforces a fail-closed 1:1 builder/catalog completeness check across all **58 registered scenarios** *(including active worktree WIP `universal_wheel_size_probes`)*:
 
 | Submodule (`scenarios/*.lua`) | Count | Scenarios & Coverage |
 | :--- | :---: | :--- |
@@ -74,6 +74,7 @@ For fast inner-loop scenario/Lua iteration (`~2-8s` per batch vs cold boot), lau
 | `universal_wheel_size_probes` *(WIP)* | 3 | `probe_step0_runtime_wheel_scale`, `probe_universal_wheel_size`, `probe_wheelie_50_60_drop` |
 | `persistence_probes` | 3 | `b2_stage_slot_over63_tune`, `b2_save_staged_slot`, `b2_verify_persistence_reapplied` |
 | `iconic_callable_probes` | 2 | `probe_iconic_callables_judy`, `probe_iconic_callables_ozob` |
+| `iconic_panam_probes` | 2 | `probe_iconic_callables_panam`, `probe_panam_turret_control` |
 
 > **Numeric-First QA Policy**: See [TEST_MATRIX.md](./TEST_MATRIX.md) for the 4-tier verification pyramid (Tier 1 headless BVH, Tier 2 diff-only contact sheets, Tier 3 warm numeric transform dump, Tier 4 live screenshots reserved for shader/lighting/human sign-off).
 

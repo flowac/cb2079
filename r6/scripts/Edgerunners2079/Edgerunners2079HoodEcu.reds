@@ -239,6 +239,39 @@ public func Cb2079FindRealHoodEcuAction() -> ref<Cb2079OpenEcuLaptopAction> {
 }
 
 @addMethod(VehicleComponent)
+public func Cb2079FindRealTrunkEcuAction() -> ref<Cb2079OpenEcuLaptopAction> {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    let ps: ref<VehicleComponentPS> = this.GetPS();
+    if !IsDefined(veh) || !IsDefined(ps) {
+        return null;
+    }
+    let player: ref<PlayerPuppet> = GetPlayer(veh.GetGame());
+    let actions: array<ref<DeviceAction>>;
+    let ctx: VehicleActionsContext;
+    ctx.processInitiatorObject = player;
+    ctx.requestorID = veh.GetEntityID();
+    ps.GetTrunkActions(actions, ctx);
+    let i: Int32 = 0;
+    while i < ArraySize(actions) {
+        let ecuAct: ref<Cb2079OpenEcuLaptopAction> = actions[i] as Cb2079OpenEcuLaptopAction;
+        if IsDefined(ecuAct) {
+            return ecuAct;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079GetTrunkDoorStateInt() -> Int32 {
+    let ps: ref<VehicleComponentPS> = this.GetPS();
+    if !IsDefined(ps) {
+        return -1;
+    }
+    return EnumInt(ps.GetDoorState(EVehicleDoor.trunk));
+}
+
+@addMethod(VehicleComponent)
 public func Cb2079DispatchRealTrunkEvent(openTrunk: Bool) -> Bool {
     let veh: ref<VehicleObject> = this.GetVehicle();
     let ps: ref<VehicleComponentPS> = this.GetPS();

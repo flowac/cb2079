@@ -60,7 +60,9 @@ Scenarios.catalog = {
     "b2_verify_persistence_reapplied",
     "b2_save_staged_slot",
     "probe_iconic_callables_judy",
-    "probe_iconic_callables_ozob"
+    "probe_iconic_callables_ozob",
+    "probe_iconic_callables_panam",
+    "probe_panam_turret_control"
 }
 
 Scenarios.isDestructive = {
@@ -119,7 +121,9 @@ Scenarios.isDestructive = {
     b2_verify_persistence_reapplied = false,
     b2_save_staged_slot = false,
     probe_iconic_callables_judy = true,
-    probe_iconic_callables_ozob = true
+    probe_iconic_callables_ozob = true,
+    probe_iconic_callables_panam = true,
+    probe_panam_turret_control = true
 }
 
 Scenarios.metadata = {
@@ -177,7 +181,9 @@ Scenarios.metadata = {
     b2_verify_persistence_reapplied = { desc = "B2 warm batch 2: after load_save, verify slot 64 tune facts and attached runtime rim/scale reapply with bounded fail-closed checks" },
     b2_save_staged_slot = { desc = "B2 staged-slot save step: refuses non-journaled slot tokens and overwrites only the exact-matched currentStagedSlot via OverrideSave (run between two warm batches)" },
     probe_iconic_callables_judy = { desc = "B1 Run 4 Judy callable: record/icon/LocKey, road summon and >=3s settles, custom default tune + 12 live components, appearance, mount, exempt-split gates, real hood ECU modal, dynamic slot, screenshot, and cleanup" },
-    probe_iconic_callables_ozob = { desc = "B1 Run 4 Ozob callable: record/icon/LocKey, road summon and >=3s settles, custom lift/BBS/rock-crawl default tune + 8 live components, Tap-Tap appearance, mount, exempt-split gates, real hood ECU modal, dynamic slot, screenshots, and cleanup" }
+    probe_iconic_callables_ozob = { desc = "B1 Run 4 Ozob callable: record/icon/LocKey, road summon and >=3s settles, custom lift/BBS/rock-crawl default tune + 8 live components, Tap-Tap appearance, mount, exempt-split gates, real hood ECU modal, dynamic slot, screenshots, and cleanup" },
+    probe_iconic_callables_panam = { desc = "B1 Panam Warhorse callable: record/icon/LocKey, MountedWeapons flats, road summon and >=3s settles, appearance, mount, quest/exempt-split gates, real hood ECU modal, dynamic slot, screenshots, and cleanup" },
+    probe_panam_turret_control = { desc = "A2 Panam Warhorse turret control: native weapon materialization, physical mounted-combat entry, manual mouse aim while driving, physical fire telemetry, screenshots, and cleanup" }
 }
 
 local function assertTrue(cond, msg)
@@ -207,7 +213,8 @@ local SUBMODULES = {
     "ws1_wheel_probes",
     "universal_wheel_size_probes",
     "persistence_probes",
-    "iconic_callable_probes"
+    "iconic_callable_probes",
+    "iconic_panam_probes"
 }
 
 local BUILDERS = {}

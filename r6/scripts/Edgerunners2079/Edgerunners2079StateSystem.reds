@@ -430,9 +430,10 @@ public class Cb2079QuestExemptions {
             || recordID == t"Vehicle.judy_van"
             || recordID == t"Vehicle.sq030_judy_van"
             || recordID == t"Vehicle.q105_judy_van"
-            // Callable hero vans inherit quest-era templates but are player-owned and moddable.
+            // Callable hero vehicles inherit quest-era templates but are player-owned and moddable.
             || recordID == t"Vehicle.cb2079_judy_van_player"
-            || recordID == t"Vehicle.cb2079_ozob_van_player" {
+            || recordID == t"Vehicle.cb2079_ozob_van_player"
+            || recordID == t"Vehicle.cb2079_panam_warhorse_player" {
             return true;
         }
         return false;
@@ -735,6 +736,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if IsDefined(vs) {
             vs.EnablePlayerVehicle("Vehicle.cb2079_judy_van_player", true, false);
             vs.EnablePlayerVehicle("Vehicle.cb2079_ozob_van_player", true, false);
+            vs.EnablePlayerVehicle("Vehicle.cb2079_panam_warhorse_player", true, false);
         }
         return freshInit;
     }
@@ -1458,6 +1460,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if IsDefined(vs) {
             vs.EnablePlayerVehicle("Vehicle.cb2079_judy_van_player", true, false);
             vs.EnablePlayerVehicle("Vehicle.cb2079_ozob_van_player", true, false);
+            vs.EnablePlayerVehicle("Vehicle.cb2079_panam_warhorse_player", true, false);
         }
         this.ApplyJudyCallableDefaultTune();
         this.ApplyOzobCallableDefaultTune();
@@ -1593,6 +1596,10 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     public func IsNonModdableSpecialVehicleObject(veh: ref<VehicleObject>) -> Bool {
         return Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(veh);
+    }
+
+    public func IsHeroLoreModdableVehicle(recordID: TweakDBID) -> Bool {
+        return Cb2079QuestExemptions.IsHeroLoreModdableVehicle(recordID);
     }
 
     public func GetSlotKindId(slot: Int32) -> Int32 {

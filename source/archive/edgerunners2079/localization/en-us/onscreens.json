@@ -35,6 +35,13 @@
               "maleVariant": "Ozob's Clown Van",
               "primaryKey": "0",
               "secondaryKey": "Edgerunners2079_Veh_OzobClownVan"
+            },
+            {
+              "$type": "localizationPersistenceOnScreenEntry",
+              "femaleVariant": "Panam's War Horse",
+              "maleVariant": "Panam's War Horse",
+              "primaryKey": "0",
+              "secondaryKey": "Edgerunners2079_Veh_PanamWarhorse"
             }
           ]
         }

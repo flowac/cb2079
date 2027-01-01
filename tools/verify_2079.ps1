@@ -570,7 +570,7 @@ if ([System.IO.File]::Exists($pursuitRbYaml)) {
     }
 }
 
-# 2.1b Wheel-size & Off-Road Knobby ownable records (96 _wsm/_wlg + 16 _wkn = 112 records -> 173 ownables total with Judy + Ozob callables; 59 beater + 112 wheel + 2 iconic = 173)
+# 2.1b Wheel-size & Off-Road Knobby ownable records (96 _wsm/_wlg + 16 _wkn = 112 records -> 174 ownables total with Judy + Ozob + Panam callables; 59 beater + 112 wheel + 3 iconic = 174)
 if ([System.IO.File]::Exists($wheelSizeYaml)) {
     $wsText = [System.IO.File]::ReadAllText($wheelSizeYaml)
     if ($wsText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
@@ -625,7 +625,7 @@ if ([System.IO.File]::Exists($wheelSizeYaml)) {
     }
 }
 
-# 2.1c Run 4 scoped iconic callable records (Judy + Ozob, Panam excluded), roster entries, and LocKeys
+# 2.1c Run 4 iconic callable records (Judy + Ozob + Panam), roster entries, and LocKeys
 if ([System.IO.File]::Exists($iconicYaml)) {
     $iconicText = [System.IO.File]::ReadAllText($iconicYaml)
     if ($iconicText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
@@ -696,9 +696,52 @@ if ([System.IO.File]::Exists($iconicYaml)) {
             Add-Failure 'Check2' "Ozob callable contains forbidden key: $forbiddenKey"
         }
     }
-    foreach ($outOfScopeRecord in @('cb2079_panam_warhorse_player')) {
-        if ($iconicText -match [regex]::Escape($outOfScopeRecord)) {
-            Add-Failure 'Check2' "Out-of-scope record token in scoped iconic callables YAML: $outOfScopeRecord"
+    if ($iconicText -notmatch '(?m)^Vehicle\.cb2079_panam_warhorse_player:\s*$') {
+        Add-Failure 'Check2' 'cb2079_iconic_callables.yaml missing Vehicle.cb2079_panam_warhorse_player record.'
+    }
+    if ($iconicText -notmatch '!append-once\s+Vehicle\.cb2079_panam_warhorse_player\b') {
+        Add-Failure 'Check2' 'cb2079_iconic_callables.yaml missing Panam vehicle_list append-once entry.'
+    }
+    $panamMatch = [regex]::Match($iconicText, '(?ms)^Vehicle\.cb2079_panam_warhorse_player:[^\r\n]*\r?\n(?<body>.*?)(?=^\S|\z)')
+    $panamBlock = if ($panamMatch.Success) { $panamMatch.Groups['body'].Value } else { '' }
+    if ($panamBlock -notmatch '(?m)^\s*\$base:\s*Vehicle\.v_standard3_thorton_mackinaw_02_player\s*$') {
+        Add-Failure 'Check2' 'Panam callable must use exact Vehicle.v_standard3_thorton_mackinaw_02_player base.'
+    }
+    if ($panamBlock -notmatch '(?m)^\s*entityTemplatePath:\s*.*panam_vehicle\.ent\s*$') {
+        Add-Failure 'Check2' 'Panam callable entityTemplatePath must end in panam_vehicle.ent.'
+    }
+    if ($panamBlock -notmatch '(?m)^\s*appearanceName:\s*v_standard3_thorton_mackinaw_nomad__basic_01_panams_truck\s*$') {
+        Add-Failure 'Check2' 'Panam callable has wrong appearanceName.'
+    }
+    if ($panamBlock -notmatch '(?m)^\s*icon:\s*UIIcon\.thorton_mackinaw_nomad_saguaro\s*$') {
+        Add-Failure 'Check2' 'Panam callable has wrong summon-roster icon.'
+    }
+    if ($panamBlock -notmatch '(?m)^\s*displayName:\s*LocKey#Edgerunners2079_Veh_PanamWarhorse\s*$') {
+        Add-Failure 'Check2' 'Panam callable has wrong displayName LocKey.'
+    }
+    if ($panamBlock -match '(?im)^\s*priority\s*:\s*Quest\b') {
+        Add-Failure 'Check2' 'Panam callable must not set priority to Quest (SpawnableObjectPriority.Regular expected).'
+    }
+    if ($panamBlock -notmatch '(?im)^\s*priority\s*:\s*SpawnableObjectPriority\.Regular\s*$') {
+        Add-Failure 'Check2' 'Panam callable must set priority to SpawnableObjectPriority.Regular.'
+    }
+    if ($panamBlock -notmatch '(?m)^\s*vehDataPackage:\s*Cb2079\.VehicleDataPackage_PanamWarhorse\s*$') {
+        Add-Failure 'Check2' 'Panam callable must reference Cb2079.VehicleDataPackage_PanamWarhorse data package.'
+    }
+    if ($panamBlock -notmatch '(?ms)^\s*weapons:\s*\r?\n\s*-\s*Vehicle\.PanamTurret\s*$') {
+        Add-Failure 'Check2' 'Panam callable weapons list must contain Vehicle.PanamTurret.'
+    }
+    if ($iconicText -notmatch '(?ms)^Cb2079\.VehicleDataPackage_PanamWarhorse:[^\r\n]*\r?\n(?<body>.*?)(?=^\S|\z)') {
+        Add-Failure 'Check2' 'Missing Cb2079.VehicleDataPackage_PanamWarhorse record.'
+    } else {
+        $panamDpBlock = $Matches['body']
+        if ($panamDpBlock -notmatch '(?m)^\s*driverCombat:\s*DriverCombatTypes\.MountedWeapons\s*$') {
+            Add-Failure 'Check2' 'Cb2079.VehicleDataPackage_PanamWarhorse driverCombat must be DriverCombatTypes.MountedWeapons.'
+        }
+    }
+    foreach ($forbiddenKey in @('Invulnerable', 'IgnoreImpulses', 'DisableAllInteractions', 'vehDefaultState', 'tags')) {
+        if ($panamBlock -match ('(?im)^\s*' + $forbiddenKey + '\s*:')) {
+            Add-Failure 'Check2' "Panam callable contains forbidden key: $forbiddenKey"
         }
     }
 }
@@ -711,6 +754,9 @@ if (-not [System.IO.File]::Exists($locSourceJson)) {
     }
     if ($locSrcText -notmatch '"secondaryKey"\s*:\s*"Edgerunners2079_Veh_OzobClownVan"') {
         Add-Failure 'Check2' 'onscreens.json missing Edgerunners2079_Veh_OzobClownVan secondaryKey.'
+    }
+    if ($locSrcText -notmatch '"secondaryKey"\s*:\s*"Edgerunners2079_Veh_PanamWarhorse"') {
+        Add-Failure 'Check2' 'onscreens.json missing Edgerunners2079_Veh_PanamWarhorse secondaryKey.'
     }
 }
 
@@ -1083,7 +1129,7 @@ if ($manifestsPresent) {
 }
 
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 beater + 112 wheel + 2 iconic = 173 total ownables, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, Archive CName parity (Check 2.8), and Browser/ECU Stance UI parity verified.'
+    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 beater + 112 wheel + 3 iconic = 174 total ownables, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, Archive CName parity (Check 2.8), and Browser/ECU Stance UI parity verified.'
 }
 
 # ===========================================================================
