@@ -5,7 +5,7 @@ Modding workspace and REDengine (Patch 2.51) engineering learnings for **Cyberpu
 ## Target Mod Stack (Patch 2.51)
 
 - **Core Runtime Dependencies:** `RED4ext 1.32.0+`, `REDscript 1.0.5+`, `TweakXL 1.13.0+`, `ArchiveXL 1.29.0+`.
-- **Optional / Gated:** `Codeware 2.51` (optional/gated; not a required runtime dependency unless explicitly opted in for `InkUI` / `ScriptableService` features).
+- **Audio / Framework Dependencies (Pinned):** `Codeware 1.23.1` (`psiberx/cp2077-codeware` tag `v1.23.1`) and `Audioware 1.12.3` (`cyb3rpsych0s1s/audioware` tag `v1.12.3` — required for REDscript 1.0.5 on Patch 2.51). No REDmod runtime dependency and no `-modded` launch flag (`--launcher-skip -skipStartScreen`). `Edgerunners2076_Audio.archive` and `Edgerunners2078_Audio.archive` are untouched.
 - **Dev-Only:** `Cyber Engine Tweaks (CET) 1.39` (strictly for automated Game-in-the-Loop testing; never a player runtime requirement).
 
 ## Repository Layout

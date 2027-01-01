@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Offline verifier for Cyberpunk 2079 (Patch 2.51, zero-extra-dep).
+    Offline verifier for Cyberpunk 2079 (Patch 2.51, Codeware 1.23.1 + Audioware 1.12.3).
     Runs Checks 0-3 without mutating <GameDir> or <SavedGames>.
 #>
 
@@ -98,10 +98,6 @@ foreach ($rf in $redsFiles) {
     $content = [System.IO.File]::ReadAllText($rf.FullName)
     $lines = $content -split "`r?`n"
 
-    # Zero Codeware
-    if ($content -match '\bCodeware\b|\bScriptableService\b|\bInkUI\b') {
-        Add-Failure 'Check0' "$($rf.Name): Forbidden Codeware reference found."
-    }
     # Zero persistent let
     if ($content -match '(?m)^\s*(public|private|protected)?\s*persistent\s+let\b') {
         Add-Failure 'Check0' "$($rf.Name): Forbidden persistent let found."
@@ -238,6 +234,111 @@ if ($failures.Count -eq 0) {
 }
 
 # ===========================================================================
+# CHECK 0.4: Audioware audios.yml Manifest & Audio File Validation
+# ===========================================================================
+Write-Output '--- Running Check 0.4: Audioware Manifest Validation ---'
+
+function Get-Cb2079AudioManifestErrors {
+    param(
+        [string]$ManifestDir,
+        [string[]]$Lines
+    )
+    $errs = New-Object System.Collections.ArrayList
+    $rootNorm = [System.IO.Path]::GetFullPath($ManifestDir).TrimEnd('\', '/')
+    $text = ($Lines -join "`n")
+    if ($text -notmatch '(?m)^version\s*:\s*\S+') {
+        [void]$errs.Add('missing top-level version field')
+    }
+    $refs = New-Object System.Collections.ArrayList
+    foreach ($rawLn in $Lines) {
+        $ln = ($rawLn -split '#', 2)[0]
+        if ([string]::IsNullOrWhiteSpace($ln)) { continue }
+        $val = $null
+        if ($ln -match '^\s*(?:-\s+)?file\s*:\s*(.+?)\s*$') {
+            $val = $Matches[1]
+        } elseif ($ln -match '^\s*-\s+([^:]+\.(?:ogg|wav|mp3|flac))\s*$') {
+            $val = $Matches[1]
+        } elseif ($ln -match '^\s+[A-Za-z0-9_\-]+\s*:\s*([^:]+\.(?:ogg|wav|mp3|flac))\s*$') {
+            $val = $Matches[1]
+        }
+        if ($null -ne $val) {
+            $v = $val.Trim()
+            if (($v.StartsWith('"') -and $v.EndsWith('"') -and $v.Length -ge 2) -or ($v.StartsWith("'") -and $v.EndsWith("'") -and $v.Length -ge 2)) {
+                $v = $v.Substring(1, $v.Length - 2).Trim()
+            }
+            [void]$refs.Add($v)
+        }
+    }
+    if ($refs.Count -eq 0) {
+        [void]$errs.Add('no audio file references found')
+    }
+    foreach ($rel in $refs) {
+        if ([string]::IsNullOrWhiteSpace($rel)) {
+            [void]$errs.Add('empty audio path')
+            continue
+        }
+        if ([System.IO.Path]::IsPathRooted($rel) -or $rel -match '^[A-Za-z]:') {
+            [void]$errs.Add("rooted audio path not allowed: $rel")
+            continue
+        }
+        $ext = [System.IO.Path]::GetExtension($rel).ToLowerInvariant()
+        if ($ext -notin @('.wav', '.ogg', '.mp3', '.flac')) {
+            [void]$errs.Add("unsupported audio extension '$ext': $rel")
+        }
+        $full = [System.IO.Path]::GetFullPath((Join-Path $rootNorm $rel))
+        if (-not $full.StartsWith(($rootNorm + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+            [void]$errs.Add("audio path escapes manifest folder: $rel")
+            continue
+        }
+        if (-not [System.IO.File]::Exists($full)) {
+            [void]$errs.Add("missing audio file: $rel")
+        }
+    }
+    return @($errs)
+}
+
+$audiowareDir = Join-Path (Join-Path (Join-Path $RepoRoot 'r6') 'audioware') 'Edgerunners2079'
+$st044 = $false
+try {
+    $tmpAwTest = Join-Path $env:TEMP ("cb2079_aw_selftest_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
+    New-Item -ItemType Directory -Force -Path $tmpAwTest | Out-Null
+    try {
+        [System.IO.File]::WriteAllText((Join-Path $tmpAwTest 'a.ogg'), 'OggS')
+        $goodSample = @('version: 1.0.0', 'sfx:', '  horn_a: a.ogg', '  horn_b:', '    file: a.ogg', '    settings:', '      volume: 1.0')
+        $badSample  = @('version: 1.0.0', 'sfx:', '  missing_id: nope.ogg', '  escape_id:', '    file: ../outside.ogg')
+        $goodErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines $goodSample)
+        $badErrs  = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines $badSample)
+        if ($goodErrs.Count -ne 0 -or $badErrs.Count -lt 2) {
+            Add-Failure 'Check0.4' "Check 0.4 parser self-test failed (goodErrs=$($goodErrs.Count), badErrs=$($badErrs.Count))."
+            $st044 = $true
+        }
+    } finally {
+        Remove-Item -LiteralPath $tmpAwTest -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    if ([System.IO.Directory]::Exists($audiowareDir)) {
+        $mFiles = @(Get-ChildItem -LiteralPath $audiowareDir -File | Where-Object { $_.Extension -in @('.yml', '.yaml') } | Sort-Object Name)
+        if ($mFiles.Count -eq 0) {
+            Add-Failure 'Check0.4' "Audioware folder exists without any .yml/.yaml manifest: $audiowareDir"
+        }
+        if (-not [System.IO.File]::Exists((Join-Path $audiowareDir 'audios.yml'))) {
+            Add-Failure 'Check0.4' 'Audioware folder exists but audios.yml is missing.'
+        }
+        foreach ($mf in $mFiles) {
+            $mErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $audiowareDir -Lines ([System.IO.File]::ReadAllLines($mf.FullName)))
+            foreach ($me in $mErrs) { Add-Failure 'Check0.4' "$($mf.Name): $me" }
+        }
+        if (-not $st044 -and $failures.Count -eq 0) {
+            Write-CheckOk 'Check0.4' "Audioware manifest validation passed ($($mFiles.Count) manifest file(s), parser self-test OK)."
+        }
+    } elseif (-not $st044 -and $failures.Count -eq 0) {
+        Write-CheckOk 'Check0.4' 'Audioware r6/audioware/Edgerunners2079 absent (pre-M3); parser self-test passed, folder optional.'
+    }
+} catch {
+    Add-Failure 'Check0.4' "Audioware manifest validation exception: $($_.Exception.Message)"
+}
+
+# ===========================================================================
 # CHECK 1: Offline scc_lib.dll Compile Against Immutable Vanilla 2.51 Cache
 # ===========================================================================
 Write-Output '--- Running Check 1: Offline REDscript Compile (scc_lib.dll) ---'
@@ -270,6 +371,17 @@ function Invoke-IsolatedSccCompile {
         }
         foreach ($f in @(Get-ChildItem -LiteralPath $SourceScriptsDir -Filter '*.reds' -File)) {
             [System.IO.File]::Copy($f.FullName, (Join-Path $modDest $f.Name), $true)
+        }
+        $depRoot = Join-Path $CacheFull 'dep_scripts'
+        foreach ($depName in @('Codeware', 'Audioware')) {
+            $depSrcDir = Join-Path $depRoot $depName
+            $depDstDir = Join-Path $r6Scripts $depName
+            if ([System.IO.Directory]::Exists($depDstDir)) {
+                Remove-DirWithRetry -Path $depDstDir
+            }
+            if ([System.IO.Directory]::Exists($depSrcDir)) {
+                Copy-Item -LiteralPath $depSrcDir -Destination $depDstDir -Recurse -Force
+            }
         }
 
         $workerScript = Join-Path $workTmp 'scc_worker.ps1'
@@ -405,9 +517,18 @@ Add-Type -TypeDefinition $cs -Language CSharp
         $errLogText = ''
         if ([System.IO.File]::Exists($logPath)) {
             $logLines = [System.IO.File]::ReadAllLines($logPath)
-            $warns = @($logLines | Where-Object { $_ -match '\bWARN\b' })
-            if ($warns.Count -gt 0) {
-                $warnText = ($warns -join "`n")
+            $warnLines = New-Object System.Collections.ArrayList
+            for ($wi = 0; $wi -lt $logLines.Length; $wi++) {
+                if ($logLines[$wi] -match '\bWARN\b') {
+                    [void]$warnLines.Add($logLines[$wi])
+                    for ($wj = $wi + 1; $wj -lt [Math]::Min($logLines.Length, $wi + 5); $wj++) {
+                        if ($logLines[$wj] -match '^\s*-->') { [void]$warnLines.Add($logLines[$wj].Trim()); break }
+                        if ($logLines[$wj] -match '^\s*\[?(INFO|WARN|ERROR)') { break }
+                    }
+                }
+            }
+            if ($warnLines.Count -gt 0) {
+                $warnText = ($warnLines -join "`n")
             }
             if ($exitCode -ne 0) {
                 $errLogText = (($logLines | Select-Object -Last 80) -join "`n")
@@ -447,8 +568,14 @@ function Remove-DirWithRetry {
     }
 }
 
+$depScriptsRoot = Join-Path $CacheFull 'dep_scripts'
+$depCwGlobal = Join-Path (Join-Path $depScriptsRoot 'Codeware') 'Codeware.Global.reds'
+$depAwNatives = Join-Path (Join-Path $depScriptsRoot 'Audioware') 'Natives.reds'
+
 if (-not [System.IO.File]::Exists($sccDllPath) -or -not [System.IO.File]::Exists($bundlePath)) {
     Add-Failure 'Check1' "Vanilla 2.51 cache missing under $CacheFull (run init_vanilla_cache.ps1 first)."
+} elseif ($redsFiles.Count -gt 0 -and (-not [System.IO.File]::Exists($depCwGlobal) -or -not [System.IO.File]::Exists($depAwNatives))) {
+    Add-Failure 'Check1' "Pinned dependency script cache missing under $depScriptsRoot (run tools/sync_dep_scripts.ps1 first)."
 } elseif ($redsFiles.Count -gt 0) {
     $compRes = Invoke-IsolatedSccCompile -SourceScriptsDir $ScriptsDir -SccDll $sccDllPath -VanillaBundle $bundlePath -Label 'pos'
     if ($compRes.ExitCode -ne 0) {
@@ -456,7 +583,7 @@ if (-not [System.IO.File]::Exists($sccDllPath) -or -not [System.IO.File]::Exists
     } elseif (-not [string]::IsNullOrWhiteSpace($compRes.Warnings)) {
         Add-Failure 'Check1' ("REDscript compile emitted warnings (0 warnings required):`n" + $compRes.Warnings)
     } else {
-        Write-CheckOk 'Check1' 'Offline scc_lib.dll compile succeeded with 0 errors and 0 warnings.'
+        Write-CheckOk 'Check1' 'Offline scc_lib.dll compile (with pinned Codeware 1.23.1 + Audioware 1.12.3 staged) succeeded with 0 errors and 0 warnings.'
     }
 
     if ($RunNegativeCompileTest) {
@@ -2321,7 +2448,7 @@ $ssTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079Ga
 $spTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem_SpinnersAndStreet.reds'))
 $gtTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem.reds'))
 $bsTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079BrowserShopUI.reds'))
-Assert-Eq ($vcTxt -match '@addField\(MeshComponent\)\s+public native let visualScale:\s*Vector3;') $true '3s.10 VehicleComp binds native MeshComponent.visualScale without Codeware'
+Assert-Eq ($vcTxt -match '@addField\(MeshComponent\)\s+public native let visualScale') $false '3s.10 VehicleComp does not duplicate Codeware MeshComponent.visualScale native field'
 Assert-Eq ($vcTxt -match 'Cb2079ResolveEffectiveAxleWheelCombo') $true '3s.11 Shared ResolveEffectiveAxleWheelCombo exists on VehicleComponent'
 Assert-Eq ($ssTxt -match 'Cb2079ResolveEffectiveAxleWheelCombo') $true '3s.12 ComputeAxleVisualRadiusM uses shared ResolveEffectiveAxleWheelCombo'
 Assert-Eq ($vcTxt -match 'if effRs >= 1 \{\s*effWs = 0;') $false '3s.13 Old effRs>=1 => effWs=0 clamp is removed'

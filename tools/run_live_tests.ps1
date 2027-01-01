@@ -815,8 +815,33 @@ public static class Cb2079SendInputV2 {
 # ===========================================================================
 # Offline -SelfTest Suite (8 Isolated Checks in Unique %TEMP% Dir)
 # ===========================================================================
-if ($SelfTest) {
-    $stRoot = Join-Path $env:TEMP ("cb2079_gitl_selftest_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
+function Assert-Cb2079AudioPluginPreFlight {
+    param(
+        [Parameter(Mandatory = $true)][string]$TargetGameDir,
+        [string]$ExpectedCodewareSha256 = '2B50B6F33F8F302C25CDFBBACF16C08C906B81B8E972312EBD0ADAE52AB9993F',
+        [string]$ExpectedAudiowareSha256 = '547846096CAA5F6B4287BA48BF7FF67663882307187CC5696C117D9525A2C755'
+    )
+    $cwDllPath = Join-Path $TargetGameDir 'red4ext\plugins\Codeware\Codeware.dll'
+    $awDllPath = Join-Path $TargetGameDir 'red4ext\plugins\audioware\audioware.dll'
+    $cwScriptPath = Join-Path $TargetGameDir 'red4ext\plugins\Codeware\Scripts\Codeware.Global.reds'
+    $awScriptPath = Join-Path $TargetGameDir 'r6\scripts\Audioware\Natives.reds'
+    foreach ($fp in @($cwDllPath, $awDllPath, $cwScriptPath, $awScriptPath)) {
+        if (-not [System.IO.File]::Exists($fp)) {
+            throw "PRE_FLIGHT_DEP_FAIL missing pinned dependency file: $fp"
+        }
+    }
+    $cwHash = (Get-FileHash -LiteralPath $cwDllPath -Algorithm SHA256).Hash
+    $awHash = (Get-FileHash -LiteralPath $awDllPath -Algorithm SHA256).Hash
+    if (-not $cwHash.Equals($ExpectedCodewareSha256, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "PRE_FLIGHT_DEP_FAIL Codeware.dll SHA-256 mismatch (expected $ExpectedCodewareSha256, got $cwHash)"
+    }
+    if (-not $awHash.Equals($ExpectedAudiowareSha256, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "PRE_FLIGHT_DEP_FAIL audioware.dll SHA-256 mismatch (expected $ExpectedAudiowareSha256, got $awHash)"
+    }
+    return $true
+}
+
+if ($SelfTest) {    $stRoot = Join-Path $env:TEMP ("cb2079_gitl_selftest_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
     [System.IO.Directory]::CreateDirectory($stRoot) | Out-Null
     $stFailures = New-Object System.Collections.ArrayList
 
@@ -1198,11 +1223,51 @@ if ($SelfTest) {
             [void]$stFailures.Add("ST13.5 Contact sheet re-run idempotency failed (sheets=$($sheets10Re.Count), raw=$($rawFiltered10Re.Count))")
         }
 
-        if ($stFailures.Count -gt 0) {
-            foreach ($f in $stFailures) { [Console]::Error.WriteLine("SELFTEST_FAIL: $f") }
+        # ST14. Pinned Codeware/Audioware SHA-256 pre-flight (sandboxed, no real GameDir I/O)
+        try {
+            $st14Gd = Join-Path $stRoot 'st14_gd'
+            $st14CwDll = Join-Path $st14Gd 'red4ext\plugins\Codeware\Codeware.dll'
+            $st14AwDll = Join-Path $st14Gd 'red4ext\plugins\audioware\audioware.dll'
+            $st14CwScript = Join-Path $st14Gd 'red4ext\plugins\Codeware\Scripts\Codeware.Global.reds'
+            $st14AwScript = Join-Path $st14Gd 'r6\scripts\Audioware\Natives.reds'
+            foreach ($d in @((Split-Path $st14CwDll -Parent), (Split-Path $st14AwDll -Parent), (Split-Path $st14CwScript -Parent), (Split-Path $st14AwScript -Parent))) {
+                [System.IO.Directory]::CreateDirectory($d) | Out-Null
+            }
+            [System.IO.File]::WriteAllText($st14CwDll, 'ST14_CW_DLL_BYTES')
+            [System.IO.File]::WriteAllText($st14AwDll, 'ST14_AW_DLL_BYTES')
+            [System.IO.File]::WriteAllText($st14CwScript, '// script')
+            [System.IO.File]::WriteAllText($st14AwScript, '// natives')
+            $hCw = (Get-FileHash -LiteralPath $st14CwDll -Algorithm SHA256).Hash
+            $hAw = (Get-FileHash -LiteralPath $st14AwDll -Algorithm SHA256).Hash
+            $okGood = Assert-Cb2079AudioPluginPreFlight -TargetGameDir $st14Gd -ExpectedCodewareSha256 $hCw -ExpectedAudiowareSha256 $hAw
+            if (-not $okGood) { [void]$stFailures.Add('ST14.1 valid sandbox dependency files rejected') }
+
+            $threwWrongHash = $false
+            try { $null = Assert-Cb2079AudioPluginPreFlight -TargetGameDir $st14Gd -ExpectedCodewareSha256 ('0' * 64) -ExpectedAudiowareSha256 $hAw } catch { $threwWrongHash = $true }
+            if (-not $threwWrongHash) { [void]$stFailures.Add('ST14.2 wrong Codeware hash did not fail closed') }
+
+            $threwWrongAw = $false
+            try { $null = Assert-Cb2079AudioPluginPreFlight -TargetGameDir $st14Gd -ExpectedCodewareSha256 $hCw -ExpectedAudiowareSha256 ('0' * 64) } catch { $threwWrongAw = $true }
+            if (-not $threwWrongAw) { [void]$stFailures.Add('ST14.3 wrong Audioware hash did not fail closed') }
+
+            [System.IO.File]::WriteAllText($st14AwDll, 'ST14_AW_DLL_TAMPERED')
+            $threwTamper = $false
+            try { $null = Assert-Cb2079AudioPluginPreFlight -TargetGameDir $st14Gd -ExpectedCodewareSha256 $hCw -ExpectedAudiowareSha256 $hAw } catch { $threwTamper = $true }
+            if (-not $threwTamper) { [void]$stFailures.Add('ST14.4 tampered Audioware DLL bytes did not fail closed') }
+            [System.IO.File]::WriteAllText($st14AwDll, 'ST14_AW_DLL_BYTES')
+
+            [System.IO.File]::Delete($st14AwScript)
+            $threwMissingScript = $false
+            try { $null = Assert-Cb2079AudioPluginPreFlight -TargetGameDir $st14Gd -ExpectedCodewareSha256 $hCw -ExpectedAudiowareSha256 $hAw } catch { $threwMissingScript = $true }
+            if (-not $threwMissingScript) { [void]$stFailures.Add('ST14.5 missing Audioware Natives.reds did not fail closed') }
+        } catch {
+            [void]$stFailures.Add("ST14 exception: $($_.Exception.Message)")
+        }
+
+        if ($stFailures.Count -gt 0) {            foreach ($f in $stFailures) { [Console]::Error.WriteLine("SELFTEST_FAIL: $f") }
             exit 1
         }
-        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11,12,13 failures=0'
+        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11,12,13,14 failures=0'
         exit 0
     } finally {
         if ([System.IO.Directory]::Exists($stRoot)) {
@@ -1277,6 +1342,10 @@ if ($WarmServe) {
 }
 
 $GameFull = Normalize-FullDir $GameDir
+if ($LaunchGame -or $WarmServe) {
+    $null = Assert-Cb2079AudioPluginPreFlight -TargetGameDir $GameFull
+    Write-Output 'PRE_FLIGHT_DEPS_OK codeware=1.23.1 audioware=1.12.3'
+}
 $CetModsRoot = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $GameFull 'bin') 'x64') 'plugins') 'cyber_engine_tweaks') 'mods'
 if ($LaunchGame -or $WarmServe) {
     $null = Sync-CpExclusiveCetHarness -GameDir $GameFull -SourceHarnessDir (Join-Path $PSScriptRoot 'cet_dev_harness') -ActiveCetModName $CetModName

@@ -1,7 +1,6 @@
 module Edgerunners2079
 
-@addField(MeshComponent)
-public native let visualScale: Vector3;
+// MeshComponent.visualScale native field is declared by hard dependency Codeware (Codeware.Global.reds).
 
 public struct Cb2079ResolvedAxleWheelCombo {
     public let effWs: Int32;
