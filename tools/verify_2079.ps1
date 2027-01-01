@@ -1069,7 +1069,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
         }
     }
     # Validate all references in mod YAML files
-    foreach ($myf in @($driftYaml, $beaterYaml, $ecuYaml, $wheelSizeYaml, $iconicYaml, $roadblockYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml, $iconicYaml, $roadblockYaml)) {
         if (-not [System.IO.File]::Exists($myf)) { continue }
         $fName = Split-Path $myf -Leaf
         $inVehicleBlock = $false

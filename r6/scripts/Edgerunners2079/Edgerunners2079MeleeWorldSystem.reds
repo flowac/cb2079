@@ -250,7 +250,34 @@ public final func CheckWeaponAgainstGameplayRestrictions(weaponItem: ItemID, opt
     return true;
 }
 
-// Block DriverCombat firearms & mounted vehicle weapons outside exempt scenes when melee-only is enabled
+// Block entry into DriverCombat firearms / mounted vehicle weapons from driving outside exempt scenes when melee-only is enabled
+@wrapMethod(DriveDecisions)
+public const func ToDriverCombatFirearms(const stateContext: ref<StateContext>, const scriptInterface: ref<StateGameScriptInterface>) -> Bool {
+    let player: ref<PlayerPuppet> = scriptInterface.executionOwner as PlayerPuppet;
+    if IsDefined(player) {
+        let gi: GameInstance = scriptInterface.GetGame();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(stateSys) && stateSys.IsMeleeOnlyEnabled() && !Cb2079QuestExemptions.IsExemptSceneForCombat(gi, player) {
+            return false;
+        }
+    }
+    return wrappedMethod(stateContext, scriptInterface);
+}
+
+@wrapMethod(DriveDecisions)
+public const func ToDriverCombatMountedWeapons(const stateContext: ref<StateContext>, const scriptInterface: ref<StateGameScriptInterface>) -> Bool {
+    let player: ref<PlayerPuppet> = scriptInterface.executionOwner as PlayerPuppet;
+    if IsDefined(player) {
+        let gi: GameInstance = scriptInterface.GetGame();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(stateSys) && stateSys.IsMeleeOnlyEnabled() && !Cb2079QuestExemptions.IsExemptSceneForCombat(gi, player) {
+            return false;
+        }
+    }
+    return wrappedMethod(stateContext, scriptInterface);
+}
+
+// Eject safety net if already inside DriverCombat when melee-only turns on (ToDrive == true forces transition back to drive)
 @wrapMethod(DriverCombatFirearmsDecisions)
 public const func ToDrive(const stateContext: ref<StateContext>, const scriptInterface: ref<StateGameScriptInterface>) -> Bool {
     let player: ref<PlayerPuppet> = scriptInterface.executionOwner as PlayerPuppet;

@@ -1598,6 +1598,10 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         return Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(veh);
     }
 
+    public func IsExemptVehicleObject(veh: ref<VehicleObject>) -> Bool {
+        return Cb2079QuestExemptions.IsExemptVehicleObject(veh);
+    }
+
     public func IsHeroLoreModdableVehicle(recordID: TweakDBID) -> Bool {
         return Cb2079QuestExemptions.IsHeroLoreModdableVehicle(recordID);
     }

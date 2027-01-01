@@ -472,6 +472,21 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return null;
     }
 
+    public func IsPlayerVehicleTracked(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) {
+            return false;
+        }
+        let i: Int32 = ArraySize(this.m_trackedPlayerVehicles) - 1;
+        while i >= 0 {
+            let cur: ref<VehicleObject> = this.m_trackedPlayerVehicles[i];
+            if IsDefined(cur) && cur.IsAttached() && Equals(cur, veh) {
+                return true;
+            }
+            i -= 1;
+        }
+        return false;
+    }
+
     public func TrackPlayerVehicle(veh: ref<VehicleObject>) -> Void {
         if !IsDefined(veh) || !veh.IsAttached() || !IsDefined(veh as CarObject) {
             return;

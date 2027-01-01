@@ -1244,4 +1244,393 @@ return function(register, shared)
         end
         return steps
     end)
+
+    register("probe_panam_turret_melee_only", function(helpers, params)
+        local name = "probe_panam_turret_melee_only"
+        local function moSummary(d)
+            d = d or {}
+            return string.format(
+                "initialMelee=%s offEntered=%s offVehState=%s onBlocked=%s onMaxVehState=%s onSamples=%s onShots=%s onAmmo=%s->%s onStillDriver=%s sceneTier=%s offReentered=%s cleanupDone=%s",
+                tostring(d.initialMelee), tostring(d.offEntered), tostring(d.offVehStateIn), tostring(d.blockedOn),
+                tostring(d.onMaxVehState), tostring(d.onSamples), tostring(d.onShots), tostring(d.onAmmoBefore),
+                tostring(d.onAmmoAfter), tostring(d.onStillDriver), tostring(d.sceneTier), tostring(d.offReentered),
+                tostring(d.cleanupDone))
+        end
+        local function moRestoreState(ctx)
+            ctx.data.moFireWindow = false
+            local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+            local initial = (ctx.data.mo and ctx.data.mo.initialMelee == true)
+            if stateSys then pcall(function() stateSys:SetMeleeOnlyEnabled(initial) end) end
+            if not ctx.data.panamCleaned then cleanupPanam(ctx, helpers) end
+        end
+        local function moAbort(ctx, msg)
+            moRestoreState(ctx)
+            return "abort", "PANAM_MELEE_ONLY_FAIL " .. tostring(msg) .. " | " .. moSummary(ctx.data.mo)
+        end
+        local function moConditionalKey(label, keyName, flagField)
+            local ks = helpers.requestKeyPulseStep(label, keyName, { holdMs = 140, requireAck = true })
+            local innerFn = ks.fn
+            return {
+                name = label,
+                timeoutSec = ks.timeoutSec or 14.0,
+                abortOnTimeout = true,
+                fn = function(ctx, task)
+                    local d = ctx.data.mo
+                    if d and d[flagField] then return "done", "Skipping " .. keyName .. " (already satisfied)" end
+                    return innerFn(ctx, task)
+                end
+            }
+        end
+        local function moPollOff(label, limitSec, doneField, keyLabel)
+            return {
+                name = label,
+                timeoutSec = limitSec + 3.0,
+                fn = function(ctx, _)
+                    local d = ctx.data.mo
+                    local state = readPanamMountedState(d.dcv)
+                    if state.vehState == d.dcv then
+                        d[doneField] = true
+                        d.offVehStateIn = state.vehState
+                        return "done", "Mounted combat state reached (" .. doneField .. ") via " .. keyLabel .. " vehState=" .. tostring(state.vehState)
+                    end
+                    if ctx.stepElapsed >= limitSec then
+                        if doneField == "offEntered" and not ctx.data.moOffFallbackDone then
+                            return "done", "Mounted combat not observed via " .. keyLabel .. " within window; trying fallback binding"
+                        end
+                        return "done", "Mounted combat not observed via " .. keyLabel .. " in this poll window"
+                    end
+                    return "wait"
+                end
+            }
+        end
+        local function moPollBlock(label, limitSec)
+            return {
+                name = label,
+                timeoutSec = limitSec + 3.0,
+                fn = function(ctx, _)
+                    local d = ctx.data.mo
+                    local state = readPanamMountedState(d.dcv)
+                    local st = tonumber(state.vehState) or -1
+                    d.onSamples = (tonumber(d.onSamples) or 0) + 1
+                    if st > (tonumber(d.onMaxVehState) or -1) then d.onMaxVehState = st end
+                    if st == d.dcv then
+                        return "abort", string.format("Melee-only ON failed to block mounted turret state: vehState=%d dcv=%d after %.2fs", st, d.dcv, ctx.stepElapsed)
+                    end
+                    if ctx.stepElapsed >= limitSec then return "done" end
+                    return "wait"
+                end
+            }
+        end
+        local function moWaitDriveAndUnmount(label, doUnmount, timeoutSec)
+            return {
+                name = label,
+                timeoutSec = timeoutSec,
+                fn = function(ctx, _)
+                    local d = ctx.data.mo
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local player = Game.GetPlayer()
+                    local v = ctx.data.pVeh
+                    if not v or not garageSys or not player then return "abort", "Missing vehicle/garage/player during drive/unmount wait" end
+                    local state = readPanamMountedState(d.dcv)
+                    if state.vehState == d.dcv then
+                        ctx.data.moDriveSince = nil
+                        return "wait"
+                    end
+                    if not ctx.data.moDriveSince then
+                        ctx.data.moDriveSince = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.moDriveSince) < 1.5 then return "wait" end
+                    if doUnmount then
+                        if not ctx.data.moUnmounted then
+                            if v:IsPlayerDriver() or player:GetMountedVehicle() ~= nil then
+                                pcall(function() garageSys:UnmountPlayerFromVehicle(v) end)
+                            end
+                            ctx.data.moUnmountT = ctx.stepElapsed
+                            ctx.data.moUnmounted = true
+                            return "wait"
+                        end
+                        if player:GetMountedVehicle() ~= nil or (ctx.stepElapsed - ctx.data.moUnmountT) < 1.5 then
+                            return "wait"
+                        end
+                    end
+                    ctx.data.moDriveSince = nil
+                    ctx.data.moUnmounted = nil
+                    return "done", "Back in drive PSM" .. (doUnmount and " and unmounted" or "")
+                end
+            }
+        end
+
+        local steps = {
+            helpers.waitGameplayReadyStep("panam_mo_wait_ready", 3.0),
+            {
+                name = "init_panam_melee_only_probe",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    if not stateSys then return "abort", "Missing Edgerunners2079StateSystem" end
+                    if not stateSys:IsStateRestored() then return "wait" end
+                    if not ctx.data.mo then
+                        ctx.data.preexistingSlot = stateSys:GetSlotForRecord(TweakDBID.new(PANAM_RECORD))
+                        ctx.data.mo = {
+                            dcv = panamDriverCombatValue(),
+                            initialMelee = stateSys:IsMeleeOnlyEnabled() == true,
+                            onSamples = 0,
+                            onMaxVehState = -1,
+                            onShots = 0
+                        }
+                    end
+                    local d = ctx.data.mo
+                    stateSys:SetMeleeOnlyEnabled(false)
+                    if stateSys:IsMeleeOnlyEnabled() then return "abort", "Failed to clear melee_only at probe start" end
+                    if ctx.data.moObserveOk == nil then
+                        local okObserve = pcall(Observe, "VehicleComponent", "OnWeaponShootEvent", function(_self, _evt)
+                            if ctx.data.moFireWindow then
+                                ctx.data.moShots = (tonumber(ctx.data.moShots) or 0) + 1
+                            end
+                        end)
+                        ctx.data.moObserveOk = okObserve
+                    end
+                    return "done", string.format("Panam melee-only probe initialized dcv=%s initialMelee=%s observe=%s",
+                        tostring(d.dcv), tostring(d.initialMelee), tostring(ctx.data.moObserveOk))
+                end
+            },
+            {
+                name = "stage_panam_melee_only_open_road",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local vs = Game.GetVehicleSystem()
+                    if not garageSys or not uiSys or not vs or not Game.GetPlayer() then return "abort", "Missing garage/UI/VehicleSystem/player" end
+                    if uiSys:IsEcuLaptopOpen() then uiSys:CloseEcuLaptop() end
+                    if not garageSys:PrepareShowcaseStage() then return "abort", "PrepareShowcaseStage failed for Panam melee-only probe" end
+                    vs:EnablePlayerVehicle(PANAM_RECORD, true, false)
+                    return "done", "Open-road stage prepared and Panam enabled"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_panam_mo_stage_3s", 3.0),
+            {
+                name = "summon_and_settle_panam_melee_only",
+                timeoutSec = 35.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local vs = Game.GetVehicleSystem()
+                    local v = ctx.data.pVeh
+                    if not garageSys or not vs then return "abort", "Missing garage/VehicleSystem for Panam summon" end
+                    if not ctx.data.panamSpawnRequested then
+                        ctx.data.panamSpawnRequested = true
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, TweakDBID.new(PANAM_RECORD), false)
+                        return "wait"
+                    end
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and cand:GetRecordID().hash == TweakDBID.new(PANAM_RECORD).hash then
+                            v = cand
+                            ctx.data.pVeh = v
+                        else
+                            return "wait"
+                        end
+                    end
+                    if not ctx.data.moSummonSettleT then
+                        v:TurnEngineOn(true)
+                        v:ForceBrakesUntilStoppedOrFor(10.0)
+                        ctx.data.moSummonSettleT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    v:TurnEngineOn(true)
+                    v:ForceBrakesUntilStoppedOrFor(10.0)
+                    if (ctx.stepElapsed - ctx.data.moSummonSettleT) < 3.0 or math.abs(v:GetLinearVelocity().z) > 0.2 then return "wait" end
+                    return "done", "Panam attached and settled >=3s for melee-only probe"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_panam_mo_summon_3s", 3.0),
+            {
+                name = "mount_panam_melee_only_driver",
+                timeoutSec = 30.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.pVeh
+                    if not garageSys or not v or not v:IsAttached() then return "abort", "Missing garage/Panam for mount" end
+                    if not ctx.data.moMountRequested then
+                        ctx.data.moMountRequested = true
+                        local okM, retM = pcall(function() return garageSys:MountPlayerInVehicle(v) end)
+                        if not okM or retM == false then return "abort", "MountPlayerInVehicle failed: " .. tostring(retM) end
+                        return "wait"
+                    end
+                    if not v:IsPlayerDriver() then return "wait" end
+                    if not ctx.data.moMountSettleT then
+                        ctx.data.moMountSettleT = ctx.stepElapsed
+                        if stateSys then ctx.data.panamSlot = stateSys:GetSlotForRecord(v:GetRecordID()) end
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.moMountSettleT) < 3.0 then return "wait" end
+                    return "done", "Player is Panam driver with >=3s settle before turret tests"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_panam_mo_mount_3s", 3.0),
+            {
+                name = "record_off_baseline_state",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.pVeh
+                    if not stateSys or stateSys:IsMeleeOnlyEnabled() then return "abort", "melee_only must be OFF at baseline" end
+                    local st = readPanamMountedState(ctx.data.mo.dcv)
+                    ctx.data.mo.offVehState0 = st.vehState
+                    if st.vehState == ctx.data.mo.dcv then return "abort", "Already in DriverCombat before OFF baseline key" end
+                    return "done", "OFF baseline drive vehState=" .. tostring(st.vehState)
+                end
+            },
+            moConditionalKey("panam_mo_off_key_alt", "ALT", "offEntered"),
+            moPollOff("panam_mo_off_poll_alt", 4.5, "offEntered", "ALT"),
+            moConditionalKey("panam_mo_off_key_1", "1", "offEntered"),
+            moPollOff("panam_mo_off_poll_1", 4.0, "offEntered", "1"),
+            {
+                name = "verify_melee_off_turret_works",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local d = ctx.data.mo
+                    local v = ctx.data.pVeh
+                    local weapons = snapshotPanamWeapons(v)
+                    d.offWeaponCountIn = weapons.count
+                    if not d.offEntered or weapons.count <= 0 then
+                        return "abort", string.format("Expected Panam turret active with melee_only OFF: entered=%s weaponCount=%d", tostring(d.offEntered), weapons.count)
+                    end
+                    return "done", "melee_only OFF turret entered + weapon materialized (" .. moSummary(d) .. ")"
+                end
+            },
+            helpers.requestKeyPulseStep("panam_mo_exit_combat_b", "B", { holdMs = 140, requireAck = false }),
+            moWaitDriveAndUnmount("panam_mo_return_to_drive_before_on", false, 15.0),
+            {
+                name = "enable_melee_only_for_turret",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local v = ctx.data.pVeh
+                    if not stateSys or not v then return "abort", "Missing stateSys/Panam before enabling melee_only" end
+                    stateSys:SetMeleeOnlyEnabled(true)
+                    if not stateSys:IsMeleeOnlyEnabled() then return "abort", "SetMeleeOnlyEnabled(true) did not stick" end
+                    local d = ctx.data.mo
+                    pcall(function()
+                        local defs = GetAllBlackboardDefs().PlayerStateMachine
+                        local bb = Game.GetBlackboardSystem():GetLocalInstanced(Game.GetPlayer():GetEntityID(), defs)
+                        d.sceneTier = tonumber(bb:GetInt(defs.SceneTier)) or -1
+                    end)
+                    if (tonumber(d.sceneTier) or 0) >= 3 then return "abort", "SceneTier >= 3 exempts combat lockout; refusing to run in exempt scene" end
+                    local weapons = snapshotPanamWeapons(v)
+                    d.onAmmoBefore = weapons.primaryAmmo
+                    d.onWeaponCountBefore = weapons.count
+                    ctx.data.moShots = 0
+                    d.onSamples = 0
+                    d.onMaxVehState = -1
+                    ctx.data.moFireWindow = false
+                    return "done", string.format("melee_only ON sceneTier=%s onAmmoBefore=%s weapons=%s", tostring(d.sceneTier), tostring(d.onAmmoBefore), weapons.itemText)
+                end
+            },
+            moPollBlock("panam_mo_on_block_initial_settle", 1.5),
+            moConditionalKey("panam_mo_on_key_alt", "ALT", "neverFlag"),
+            moPollBlock("panam_mo_on_block_after_alt", 4.0),
+            moConditionalKey("panam_mo_on_key_1", "1", "neverFlag"),
+            moPollBlock("panam_mo_on_block_after_1", 2.5),
+            {
+                name = "open_melee_only_fire_window",
+                timeoutSec = 5.0,
+                fn = function(ctx, _)
+                    ctx.data.moShots = 0
+                    ctx.data.moFireWindow = true
+                    return "done", "Fire window open during melee_only ON"
+                end
+            },
+            helpers.requestMouseStep("panam_mo_on_left_mouse_fire", { button = "LEFT", holdMs = 700 }, { requireAck = true }),
+            moPollBlock("panam_mo_on_block_after_fire", 1.5),
+            {
+                name = "verify_melee_only_turret_blocked",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    ctx.data.moFireWindow = false
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local d = ctx.data.mo
+                    local v = ctx.data.pVeh
+                    if not v or not v:IsAttached() or not v:IsPlayerDriver() then
+                        return "abort", "Player no longer Panam driver during melee_only block test"
+                    end
+                    local st = readPanamMountedState(d.dcv)
+                    local weapons = snapshotPanamWeapons(v)
+                    d.onAmmoAfter = weapons.primaryAmmo
+                    d.onShots = tonumber(ctx.data.moShots) or 0
+                    d.onStillDriver = v:IsPlayerDriver() == true
+                    local ammoDropped = type(d.onAmmoBefore) == "number" and type(d.onAmmoAfter) == "number" and d.onAmmoAfter < d.onAmmoBefore
+                    if st.vehState == d.dcv or d.onShots > 0 or ammoDropped then
+                        return "abort", string.format("Turret fired or entered combat during melee_only ON: vehState=%s shots=%d ammo=%s->%s",
+                            tostring(st.vehState), d.onShots, tostring(d.onAmmoBefore), tostring(d.onAmmoAfter))
+                    end
+                    d.blockedOn = stateSys:IsMeleeOnlyEnabled() == true
+                    if not d.blockedOn then return "abort", "melee_only fact cleared unexpectedly during block window" end
+                    return "done", "melee_only ON suppressed turret mount and fire (" .. moSummary(d) .. ")"
+                end
+            },
+            {
+                name = "disable_melee_only_for_restore_check",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    stateSys:SetMeleeOnlyEnabled(false)
+                    if stateSys:IsMeleeOnlyEnabled() then return "abort", "Failed to clear melee_only for restore check" end
+                    return "done", "melee_only restored OFF"
+                end
+            },
+            panamSettleStep("panam_mo_off_restore_settle_1s", 1.0),
+            moConditionalKey("panam_mo_reentry_key_alt", "ALT", "offReentered"),
+            moPollOff("panam_mo_reentry_poll_alt", 4.5, "offReentered", "ALT"),
+            moConditionalKey("panam_mo_reentry_key_1", "1", "offReentered"),
+            moPollOff("panam_mo_reentry_poll_1", 4.0, "offReentered", "1"),
+            {
+                name = "verify_melee_off_turret_restored",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local d = ctx.data.mo
+                    if not d.offReentered then return "abort", "Panam turret did not re-enter mounted combat after melee_only OFF" end
+                    return "done", "Panam turret re-entered after melee_only OFF (" .. moSummary(d) .. ")"
+                end
+            },
+            helpers.requestKeyPulseStep("panam_mo_exit_combat_final_b", "B", { holdMs = 140, requireAck = false }),
+            moWaitDriveAndUnmount("panam_mo_final_unmount", true, 20.0),
+            {
+                name = "cleanup_panam_melee_only_result",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    moRestoreState(ctx)
+                    ctx.data.mo.cleanupDone = true
+                    if not stateSys or stateSys:IsMeleeOnlyEnabled() ~= ctx.data.mo.initialMelee then
+                        return "abort", "Initial melee_only fact not restored in cleanup"
+                    end
+                    local d = ctx.data.mo
+                    if d.offEntered and d.blockedOn and d.offReentered then
+                        return "done", "PANAM_MELEE_ONLY_PASS | " .. moSummary(d)
+                    end
+                    return "abort", "Core melee-only turret assertions incomplete | " .. moSummary(d)
+                end
+            }
+        }
+        for _, step in ipairs(steps) do
+            if type(step) == "table" and type(step.fn) == "function" then
+                local innerFn = step.fn
+                local cap = tonumber(step.timeoutSec) or 20.0
+                local stepLabel = tostring(step.name)
+                step.fn = function(ctx, task)
+                    local okCall, status, msg = pcall(innerFn, ctx, task)
+                    if not okCall then return moAbort(ctx, "Step exception (" .. stepLabel .. "): " .. tostring(status)) end
+                    if status == "abort" then return moAbort(ctx, tostring(msg or ("Abort in " .. stepLabel))) end
+                    if status == "wait" and ctx.stepElapsed >= math.max(1.0, cap - 1.5) then
+                        return moAbort(ctx, "Step near-timeout guard (" .. stepLabel .. ")")
+                    end
+                    return status, msg
+                end
+            end
+        end
+        return steps
+    end)
 end

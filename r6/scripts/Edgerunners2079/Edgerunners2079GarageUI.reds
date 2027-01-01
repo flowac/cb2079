@@ -267,6 +267,9 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         if !IsDefined(veh) || !veh.IsAttached() {
             return false;
         }
+        if Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(veh) {
+            return false;
+        }
         let gi: GameInstance = this.GetGameInstance();
         let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
         let mgr: ref<PopupsManager> = this.m_popupsManager;
