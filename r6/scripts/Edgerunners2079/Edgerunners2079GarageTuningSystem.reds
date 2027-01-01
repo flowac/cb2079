@@ -1,5 +1,9 @@
 module Edgerunners2079
 
+import Audioware.AudioSettingsExt
+import Audioware.DynamicEmitterEvent
+import Audioware.Tween
+
 public class Cb2079ReapplyCamberCallback extends DelayCallback {
     public let vehicle: wref<VehicleObject>;
     public let slot: Int32;
@@ -115,6 +119,82 @@ public class Cb2079StreetTuneEntry {
 }
 
 public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
+    private let m_a1ProbeEntityId: EntityID;
+
+    // A1 probe bridge: string/ref-only params avoid Lua->script CName/EntityID value marshaling quirks.
+    public func Cb2079A1SetProbeTarget(veh: ref<VehicleObject>) -> Void {
+        if IsDefined(veh) {
+            this.m_a1ProbeEntityId = veh.GetEntityID();
+        }
+    }
+
+    public func Cb2079A1AudioVersion() -> String {
+        return GameInstance.GetAudioSystemExt(this.GetGameInstance()).Version();
+    }
+
+    public func Cb2079A1AudioDuration(soundStr: String) -> Float {
+        return GameInstance.GetAudioSystemExt(this.GetGameInstance()).Duration(StringToName(soundStr));
+    }
+
+    public func Cb2079A1EmittersCount() -> Int32 {
+        return GameInstance.GetAudioSystemExt(this.GetGameInstance()).EmittersCount();
+    }
+
+    public func Cb2079A1RegisterEmitter(tagStr: String) -> Bool {
+        return GameInstance.GetAudioSystemExt(this.GetGameInstance()).RegisterEmitter(this.m_a1ProbeEntityId, StringToName(tagStr));
+    }
+
+    public func Cb2079A1IsEmitterRegistered(tagStr: String) -> Bool {
+        return GameInstance.GetAudioSystemExt(this.GetGameInstance()).IsRegisteredEmitter(this.m_a1ProbeEntityId, StringToName(tagStr));
+    }
+
+    public func Cb2079A1UnregisterEmitter(tagStr: String) -> Bool {
+        return GameInstance.GetAudioSystemExt(this.GetGameInstance()).UnregisterEmitter(this.m_a1ProbeEntityId, StringToName(tagStr));
+    }
+
+    public func Cb2079A1PlayLoopOnVehicle(veh: ref<VehicleObject>, soundStr: String, tagStr: String) -> ref<DynamicEmitterEvent> {
+        let ext: ref<AudioSettingsExt> = new AudioSettingsExt();
+        ext.loop = true;
+        let ev: ref<DynamicEmitterEvent> = DynamicEmitterEvent.Create(StringToName(soundStr), StringToName(tagStr), ext);
+        if IsDefined(veh) {
+            veh.QueueEvent(ev);
+        }
+        return ev;
+    }
+
+    public func Cb2079A1PlayOnceOnVehicle(veh: ref<VehicleObject>, soundStr: String, tagStr: String) -> ref<DynamicEmitterEvent> {
+        let ext: ref<AudioSettingsExt> = null;
+        let ev: ref<DynamicEmitterEvent> = DynamicEmitterEvent.Create(StringToName(soundStr), StringToName(tagStr), ext);
+        if IsDefined(veh) {
+            veh.QueueEvent(ev);
+        }
+        return ev;
+    }
+
+    public func Cb2079A1PlayOnEmitter(soundStr: String, tagStr: String) -> Void {
+        let ext: ref<AudioSettingsExt> = null;
+        GameInstance.GetAudioSystemExt(this.GetGameInstance()).PlayOnEmitter(StringToName(soundStr), this.m_a1ProbeEntityId, StringToName(tagStr), ext);
+    }
+
+    public func Cb2079A1StopOnEmitter(soundStr: String, tagStr: String) -> Void {
+        let tw: ref<Tween> = null;
+        GameInstance.GetAudioSystemExt(this.GetGameInstance()).StopOnEmitter(StringToName(soundStr), this.m_a1ProbeEntityId, StringToName(tagStr), tw);
+    }
+
+    public func Cb2079A1EventPosition(ev: ref<DynamicEmitterEvent>) -> Float {
+        if !IsDefined(ev) {
+            return -1.0;
+        }
+        return ev.Position();
+    }
+
+    public func Cb2079A1EventStop(ev: ref<DynamicEmitterEvent>) -> Void {
+        if IsDefined(ev) {
+            let tw: ref<Tween> = null;
+            ev.Stop(tw);
+        }
+    }
+
     public let m_armorAppliedEntities: array<EntityID>;
     private let m_ecuTargetVehicle: wref<VehicleObject>;
     private let m_lastAttachedVehicle: wref<VehicleObject>;
@@ -1605,3 +1685,4 @@ protected cb func OnAppearanceChangeFinishEvent(evt: ref<entAppearanceChangeFini
     }
     return false;
 }
+

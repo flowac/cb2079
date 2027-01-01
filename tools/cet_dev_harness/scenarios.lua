@@ -64,7 +64,8 @@ Scenarios.catalog = {
     "probe_iconic_callables_panam",
     "probe_panam_turret_control",
     "probe_story_car_exempt_split",
-    "probe_panam_turret_melee_only"
+    "probe_panam_turret_melee_only",
+    "probe_audioware_codeware_boot"
 }
 
 Scenarios.isDestructive = {
@@ -127,7 +128,8 @@ Scenarios.isDestructive = {
     probe_iconic_callables_panam = true,
     probe_panam_turret_control = true,
     probe_story_car_exempt_split = true,
-    probe_panam_turret_melee_only = true
+    probe_panam_turret_melee_only = true,
+    probe_audioware_codeware_boot = false
 }
 
 Scenarios.metadata = {
@@ -189,7 +191,8 @@ Scenarios.metadata = {
     probe_iconic_callables_panam = { desc = "B1 Panam Warhorse callable: record/icon/LocKey, MountedWeapons flats, road summon and >=3s settles, appearance, mount, quest/exempt-split gates, real hood ECU modal, dynamic slot, screenshots, and cleanup" },
     probe_panam_turret_control = { desc = "A2 Panam Warhorse turret control: native weapon materialization, physical mounted-combat entry, manual mouse aim while driving, physical fire telemetry, screenshots, and cleanup" },
     probe_story_car_exempt_split = { desc = "Six story-owned records: exempt-split object gates, car-only ECU eligibility, real hood/trunk modal and dynamic slots, Johnny 911 stock-to-tuned tracking, plus Basilisk/taxi and non-player negative controls" },
-    probe_panam_turret_melee_only = { desc = "Panam Warhorse melee-only turret disarm gate: turret works with cb2079_melee_only OFF, stays in drive state with zero shots/ammo drop while ON, and re-enters mounted combat when OFF again" }
+    probe_panam_turret_melee_only = { desc = "Panam Warhorse melee-only turret disarm gate: turret works with cb2079_melee_only OFF, stays in drive state with zero shots/ammo drop while ON, and re-enters mounted combat when OFF again" },
+    probe_audioware_codeware_boot = { desc = "A1 Audioware/Codeware co-install boot (no -modded) with 1-sound audios.yml: RegisterEmitter 3D emitter playback, loop, Stop mid-play, pause-menu freeze/resume, ECU modal play/preview, explicit and despawn auto-unregister" }
 }
 
 local function assertTrue(cond, msg)
@@ -221,7 +224,8 @@ local SUBMODULES = {
     "persistence_probes",
     "iconic_callable_probes",
     "iconic_panam_probes",
-    "story_exempt_probes"
+    "story_exempt_probes",
+    "audio_probes"
 }
 
 local BUILDERS = {}
