@@ -570,7 +570,7 @@ if ([System.IO.File]::Exists($pursuitRbYaml)) {
     }
 }
 
-# 2.1b Wheel-size & Off-Road Knobby ownable records (96 _wsm/_wlg + 16 _wkn = 112 records -> 172 ownables total with Judy callable; 59 beater + 112 wheel + 1 Judy = 172)
+# 2.1b Wheel-size & Off-Road Knobby ownable records (96 _wsm/_wlg + 16 _wkn = 112 records -> 173 ownables total with Judy + Ozob callables; 59 beater + 112 wheel + 2 iconic = 173)
 if ([System.IO.File]::Exists($wheelSizeYaml)) {
     $wsText = [System.IO.File]::ReadAllText($wheelSizeYaml)
     if ($wsText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
@@ -625,7 +625,7 @@ if ([System.IO.File]::Exists($wheelSizeYaml)) {
     }
 }
 
-# 2.1c Run 4 Judy-only iconic callable record, roster entry, and LocKey
+# 2.1c Run 4 scoped iconic callable records (Judy + Ozob, Panam excluded), roster entries, and LocKeys
 if ([System.IO.File]::Exists($iconicYaml)) {
     $iconicText = [System.IO.File]::ReadAllText($iconicYaml)
     if ($iconicText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
@@ -665,16 +665,53 @@ if ([System.IO.File]::Exists($iconicYaml)) {
             Add-Failure 'Check2' "Judy callable contains forbidden key: $forbiddenKey"
         }
     }
-    foreach ($outOfScopeRecord in @('cb2079_ozob_van_player', 'cb2079_panam_warhorse_player')) {
+    if ($iconicText -notmatch '(?m)^Vehicle\.cb2079_ozob_van_player:\s*$') {
+        Add-Failure 'Check2' 'cb2079_iconic_callables.yaml missing Vehicle.cb2079_ozob_van_player record.'
+    }
+    if ($iconicText -notmatch '!append-once\s+Vehicle\.cb2079_ozob_van_player\b') {
+        Add-Failure 'Check2' 'cb2079_iconic_callables.yaml missing Ozob vehicle_list append-once entry.'
+    }
+    $ozobMatch = [regex]::Match($iconicText, '(?ms)^Vehicle\.cb2079_ozob_van_player:[^\r\n]*\r?\n(?<body>.*?)(?=^\S|\z)')
+    $ozobBlock = if ($ozobMatch.Success) { $ozobMatch.Groups['body'].Value } else { '' }
+    if ($ozobBlock -notmatch '(?m)^\s*\$base:\s*Vehicle\.v_standard25_mahir_supron_player\s*$') {
+        Add-Failure 'Check2' 'Ozob callable must use exact Vehicle.v_standard25_mahir_supron_player base.'
+    }
+    if ($ozobBlock -notmatch '(?m)^\s*entityTemplatePath:\s*.*v_standard25_mahir_supron_01__basic_01\.ent\s*$') {
+        Add-Failure 'Check2' 'Ozob callable entityTemplatePath must use patched Supron basic .ent.'
+    }
+    if ($ozobBlock -notmatch '(?m)^\s*appearanceName:\s*mahir_supron__basic_tap_tap\s*$') {
+        Add-Failure 'Check2' 'Ozob callable has wrong appearanceName.'
+    }
+    if ($ozobBlock -notmatch '(?m)^\s*icon:\s*UIIcon\.mahir_supron__basic_player_01\s*$') {
+        Add-Failure 'Check2' 'Ozob callable has wrong summon-roster icon.'
+    }
+    if ($ozobBlock -notmatch '(?m)^\s*displayName:\s*LocKey#Edgerunners2079_Veh_OzobClownVan\s*$') {
+        Add-Failure 'Check2' 'Ozob callable has wrong displayName LocKey.'
+    }
+    if ($ozobBlock -match '(?im)^\s*priority\s*:\s*Quest\b') {
+        Add-Failure 'Check2' 'Ozob callable must not set priority to Quest.'
+    }
+    foreach ($forbiddenKey in @('Invulnerable', 'IgnoreImpulses', 'DisableAllInteractions')) {
+        if ($ozobBlock -match ('(?im)^\s*' + $forbiddenKey + '\s*:')) {
+            Add-Failure 'Check2' "Ozob callable contains forbidden key: $forbiddenKey"
+        }
+    }
+    foreach ($outOfScopeRecord in @('cb2079_panam_warhorse_player')) {
         if ($iconicText -match [regex]::Escape($outOfScopeRecord)) {
-            Add-Failure 'Check2' "Run 4 Judy-only file contains out-of-scope record token: $outOfScopeRecord"
+            Add-Failure 'Check2' "Out-of-scope record token in scoped iconic callables YAML: $outOfScopeRecord"
         }
     }
 }
 if (-not [System.IO.File]::Exists($locSourceJson)) {
     Add-Failure 'Check2' "Missing localization source: $locSourceJson"
-} elseif ([System.IO.File]::ReadAllText($locSourceJson) -notmatch '"secondaryKey"\s*:\s*"Edgerunners2079_Veh_JudyVan"') {
-    Add-Failure 'Check2' 'onscreens.json missing Edgerunners2079_Veh_JudyVan secondaryKey.'
+} else {
+    $locSrcText = [System.IO.File]::ReadAllText($locSourceJson)
+    if ($locSrcText -notmatch '"secondaryKey"\s*:\s*"Edgerunners2079_Veh_JudyVan"') {
+        Add-Failure 'Check2' 'onscreens.json missing Edgerunners2079_Veh_JudyVan secondaryKey.'
+    }
+    if ($locSrcText -notmatch '"secondaryKey"\s*:\s*"Edgerunners2079_Veh_OzobClownVan"') {
+        Add-Failure 'Check2' 'onscreens.json missing Edgerunners2079_Veh_OzobClownVan secondaryKey.'
+    }
 }
 
 # 2.2 Armed vehicles disarmed & Basilisk NOT disarmed
@@ -1046,7 +1083,7 @@ if ($manifestsPresent) {
 }
 
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 beater + 112 wheel + 1 Judy = 172 total ownables, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, Archive CName parity (Check 2.8), and Browser/ECU Stance UI parity verified.'
+    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 beater + 112 wheel + 2 iconic = 173 total ownables, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, Archive CName parity (Check 2.8), and Browser/ECU Stance UI parity verified.'
 }
 
 # ===========================================================================

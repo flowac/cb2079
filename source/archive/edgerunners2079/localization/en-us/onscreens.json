@@ -28,6 +28,13 @@
               "maleVariant": "Judy's Van",
               "primaryKey": "0",
               "secondaryKey": "Edgerunners2079_Veh_JudyVan"
+            },
+            {
+              "$type": "localizationPersistenceOnScreenEntry",
+              "femaleVariant": "Ozob's Clown Van",
+              "maleVariant": "Ozob's Clown Van",
+              "primaryKey": "0",
+              "secondaryKey": "Edgerunners2079_Veh_OzobClownVan"
             }
           ]
         }

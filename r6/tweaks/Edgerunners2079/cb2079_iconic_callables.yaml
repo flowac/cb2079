@@ -1,5 +1,5 @@
-# Cyberpunk 2079 Run 4: Judy-only iconic player-callable vehicle.
-# Inherits the stock player Columbus; no quest priority or interaction locks.
+# Cyberpunk 2079 Run 4: Judy and Ozob player-callable vehicles (Panam excluded by user scope).
+# Both inherit their stock player bases; no quest priority or interaction locks.
 
 Vehicle.cb2079_judy_van_player:
   $base: Vehicle.v_standard25_villefort_columbus_player
@@ -9,5 +9,13 @@ Vehicle.cb2079_judy_van_player:
   icon: UIIcon.villefort_columbus__basic_player_01
   displayName: LocKey#Edgerunners2079_Veh_JudyVan
 
+Vehicle.cb2079_ozob_van_player:
+  $base: Vehicle.v_standard25_mahir_supron_player
+  entityTemplatePath: base\vehicles\standard\v_standard25_mahir_supron_01__basic_01.ent
+  appearanceName: mahir_supron__basic_tap_tap
+  icon: UIIcon.mahir_supron__basic_player_01
+  displayName: LocKey#Edgerunners2079_Veh_OzobClownVan
+
 Vehicle.vehicle_list.list:
   - !append-once Vehicle.cb2079_judy_van_player
+  - !append-once Vehicle.cb2079_ozob_van_player

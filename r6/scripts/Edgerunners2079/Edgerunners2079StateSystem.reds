@@ -430,8 +430,9 @@ public class Cb2079QuestExemptions {
             || recordID == t"Vehicle.judy_van"
             || recordID == t"Vehicle.sq030_judy_van"
             || recordID == t"Vehicle.q105_judy_van"
-            // Callable Judy inherits the quest .ent but is player-owned and moddable.
-            || recordID == t"Vehicle.cb2079_judy_van_player" {
+            // Callable hero vans inherit quest-era templates but are player-owned and moddable.
+            || recordID == t"Vehicle.cb2079_judy_van_player"
+            || recordID == t"Vehicle.cb2079_ozob_van_player" {
             return true;
         }
         return false;
@@ -733,6 +734,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(gi);
         if IsDefined(vs) {
             vs.EnablePlayerVehicle("Vehicle.cb2079_judy_van_player", true, false);
+            vs.EnablePlayerVehicle("Vehicle.cb2079_ozob_van_player", true, false);
         }
         return freshInit;
     }
@@ -744,6 +746,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.RefreshDynPoolCache();
         this.m_freshStatePending = false;
         this.m_stateRestored = true;
+        this.ReconcileGarageSlots();
         let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGameInstance());
         if IsDefined(garageSys) {
             let req: ref<Cb2079ReapplyAttachedVehiclesRequest> = new Cb2079ReapplyAttachedVehiclesRequest();
@@ -1454,7 +1457,52 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         let vs: ref<VehicleSystem> = GameInstance.GetVehicleSystem(this.GetGameInstance());
         if IsDefined(vs) {
             vs.EnablePlayerVehicle("Vehicle.cb2079_judy_van_player", true, false);
+            vs.EnablePlayerVehicle("Vehicle.cb2079_ozob_van_player", true, false);
         }
+        this.ApplyJudyCallableDefaultTune();
+        this.ApplyOzobCallableDefaultTune();
+    }
+
+    private func ApplyJudyCallableDefaultTune() -> Void {
+        if !this.m_stateRestored {
+            return;
+        }
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGameInstance());
+        if !IsDefined(garageSys) {
+            return;
+        }
+        let slot: Int32 = this.GetOrAllocateSlotForRecord(TDBID.Create("Vehicle.cb2079_judy_van_player"), true);
+        if slot < 17 || slot > Cb2079Facts.MaxSlot() {
+            return;
+        }
+        // Default tune overrides prior slot tune values; stance selector left untouched.
+        this.SetSlotAxlesUnlinked(slot, false);
+        garageSys.SetSlotRimStyle(slot, 8);
+        garageSys.SetSlotTireSidewallPreset(slot, 1);
+        garageSys.SetSlotWheelSizePreset(slot, 1);
+        garageSys.SetSlotSpinnerStyle(slot, 2);
+        garageSys.SetSlotCamberLevel(slot, -30);
+        garageSys.SetSlotRideHeightMm5(slot, -5);
+    }
+
+    private func ApplyOzobCallableDefaultTune() -> Void {
+        if !this.m_stateRestored {
+            return;
+        }
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGameInstance());
+        if !IsDefined(garageSys) {
+            return;
+        }
+        let slot: Int32 = this.GetOrAllocateSlotForRecord(TDBID.Create("Vehicle.cb2079_ozob_van_player"), true);
+        if slot < 17 || slot > Cb2079Facts.MaxSlot() {
+            return;
+        }
+        // Default tune overrides prior slot tune values; stance selector, camber and spinner untouched.
+        this.SetSlotAxlesUnlinked(slot, false);
+        garageSys.SetSlotWheelSizePreset(slot, 1);
+        garageSys.SetSlotRimStyle(slot, 2);
+        garageSys.SetSlotTireSidewallPreset(slot, 3);
+        garageSys.SetSlotRideHeightMm5(slot, 20);
     }
 
     public func CountActiveOwnedSlots() -> Int32 {

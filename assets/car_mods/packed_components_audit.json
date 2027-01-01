@@ -2,10 +2,10 @@
   "allCars": {
     "judy_van": {
       "maxAppComps": 124,
-      "patchComps": 100,
-      "totalComps": 224,
+      "patchComps": 104,
+      "totalComps": 228,
       "ghost6wSpinners": 0,
-      "spinnerStyles": 0,
+      "spinnerStyles": 1,
       "hasTier1b": true,
       "hasTier1w": false,
       "tswSizedTags": [],

@@ -59,7 +59,8 @@ Scenarios.catalog = {
     "b2_stage_slot_over63_tune",
     "b2_verify_persistence_reapplied",
     "b2_save_staged_slot",
-    "probe_iconic_callables_judy"
+    "probe_iconic_callables_judy",
+    "probe_iconic_callables_ozob"
 }
 
 Scenarios.isDestructive = {
@@ -117,7 +118,8 @@ Scenarios.isDestructive = {
     b2_stage_slot_over63_tune = true,
     b2_verify_persistence_reapplied = false,
     b2_save_staged_slot = false,
-    probe_iconic_callables_judy = true
+    probe_iconic_callables_judy = true,
+    probe_iconic_callables_ozob = true
 }
 
 Scenarios.metadata = {
@@ -174,7 +176,8 @@ Scenarios.metadata = {
     b2_stage_slot_over63_tune = { desc = "B2 warm batch 1: attach, mount, and park an Alvarado in dynamic slot 64 with custom wheels/rims and record pre-save runtime visualScale sidecar for b2_save_staged_slot + b2_verify_persistence_reapplied" },
     b2_verify_persistence_reapplied = { desc = "B2 warm batch 2: after load_save, verify slot 64 tune facts and attached runtime rim/scale reapply with bounded fail-closed checks" },
     b2_save_staged_slot = { desc = "B2 staged-slot save step: refuses non-journaled slot tokens and overwrites only the exact-matched currentStagedSlot via OverrideSave (run between two warm batches)" },
-    probe_iconic_callables_judy = { desc = "B1 Run 4 Judy-only callable: record/icon/LocKey, road summon and >=3s settles, appearance, mount, exempt-split gates, real hood ECU modal, dynamic slot, screenshot, and cleanup" }
+    probe_iconic_callables_judy = { desc = "B1 Run 4 Judy callable: record/icon/LocKey, road summon and >=3s settles, custom default tune + 12 live components, appearance, mount, exempt-split gates, real hood ECU modal, dynamic slot, screenshot, and cleanup" },
+    probe_iconic_callables_ozob = { desc = "B1 Run 4 Ozob callable: record/icon/LocKey, road summon and >=3s settles, custom lift/BBS/rock-crawl default tune + 8 live components, Tap-Tap appearance, mount, exempt-split gates, real hood ECU modal, dynamic slot, screenshots, and cleanup" }
 }
 
 local function assertTrue(cond, msg)
