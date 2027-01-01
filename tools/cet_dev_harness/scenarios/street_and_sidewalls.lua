@@ -9,19 +9,8 @@ return function(register, shared)
         local function advanceRaceVehiclesToWaypoint(streetSys, playerVeh, wp)
             local tp = Game.GetTeleportationFacility()
             if not tp or not wp or Vector4.IsXYZZero(wp) then return end
-            local pPos = playerVeh:GetWorldPosition()
-            local dx = wp.x - pPos.x
-            local dy = wp.y - pPos.y
-            local len = math.sqrt(dx * dx + dy * dy)
-            local fx, fy = len > 0.001 and dx / len or 0.0, len > 0.001 and dy / len or 1.0
-            local yaw = math.deg(math.atan2(fy, fx)) - 90.0
             tp:Teleport(playerVeh, Vector4.new(wp.x, wp.y, wp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
             playerVeh:ForceBrakesUntilStoppedOrFor(3.0)
-            local rival = streetSys:GetRivalVehicle()
-            if rival and rival:IsAttached() then
-                tp:Teleport(rival, Vector4.new(wp.x - fx * 40.0 + fy * 3.8, wp.y - fy * 40.0 - fx * 3.8, wp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, yaw))
-                rival:ForceBrakesUntilStoppedOrFor(0.1)
-            end
         end
         return {
             helpers.waitGameplayReadyStep("wait_gameplay_ready"),
