@@ -372,7 +372,7 @@ return function(register, shared)
     register("probe_nos_zero_bursts", function(helpers, params)
         local name = "probe_nos_zero_bursts"
         return {
-            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            helpers.waitGameplayReadyStep("wait_ready", 3.0),
             {
                 name = "prep_stage_maxed_hella",
                 timeoutSec = 25.0,
@@ -415,7 +415,7 @@ return function(register, shared)
                     return "done", "Stage ready (post-teleport simTime settled) and Slot 3 upgraded to maxed T3"
                 end
             },
-            helpers.waitGameplayReadyStep("wait_post_stage_zb", 2.0),
+            helpers.waitGameplayReadyStep("wait_post_stage_zb", 3.0),
             {
                 name = "prep_maxed_hella",
                 timeoutSec = 25.0,
@@ -473,7 +473,7 @@ return function(register, shared)
                         v:ForceBrakesUntilStoppedOrFor(0.2)
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.stagedT) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.stagedT) < 3.0 then return "wait" end
                     local m = pl:GetMountedVehicle()
                     if not m or not m:IsPlayerDriver() then
                         if not ctx.data.mntT or (ctx.stepElapsed - ctx.data.mntT) >= 2.0 then
@@ -489,7 +489,7 @@ return function(register, shared)
                         v:ForceBrakesUntilStoppedOrFor(0.01)
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.mountedAt) < 0.7 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.mountedAt) < 3.0 then return "wait" end
                     local vp0 = v:GetWorldPosition()
                     ctx.data.zbStartPos = Vector4.new(vp0.x, vp0.y, vp0.z + 0.03, 1.0)
                     ctx.data.zbStartYaw = v:GetWorldYaw()
@@ -584,22 +584,37 @@ return function(register, shared)
                             if netGain > 0.5 or ctx.data.dMaxDv > 0.45 then
                                 return "abort", "Uncommanded post-NOS acceleration burst detected: " .. entry
                             end
-                            -- Re-stage Hella cleanly back onto straight for GRIP phase
+                            -- Stop on the settled road instead of teleporting a mounted summoned car.
                             driftSys:StopNosWheelie()
+                            driftSys:StopNosPurge()
+                            driftSys:ReleaseNitrousHold()
+                            driftSys:SetTestBurnoutInputs(false)
                             stateSys:SetDriftMode(false)
-                            if ctx.data.zbStartPos then
-                                Game.GetTeleportationFacility():Teleport(v, ctx.data.zbStartPos, EulerAngles.new(0.0, 0.0, ctx.data.zbStartYaw or 0.0))
-                            end
-                            v:TurnEngineOn(true)
-                            v:ForceBrakesUntilStoppedOrFor(0.01)
+                            v:ForceBrakesUntilStoppedOrFor(3.0)
                             ctx.data.dStep = 4
                             ctx.data.dT = ctx.stepElapsed
                             return "wait"
                         end
                         return "wait"
                     else
-                        if el < 0.55 then return "wait" end
-                        return "done", "DRIFT zero-burst PASS & re-staged for GRIP: " .. (ctx.data.report[1] or "")
+                        if not ctx.data.gripCalmed then
+                            if el < 3.0 then return "wait" end
+                            local stopVel = v:GetLinearVelocity()
+                            local stopSpd = math.sqrt(stopVel.x * stopVel.x + stopVel.y * stopVel.y)
+                            if stopSpd > 0.35 and el < 6.0 then return "wait" end
+                            ctx.data.gripCalmed = true
+                            ctx.data.gripReleaseT = ctx.stepElapsed
+                            v:TurnEngineOn(true)
+                            v:PhysicsWakeUp()
+                            v:ForceBrakesUntilStoppedOrFor(0.01)
+                            driftSys:ReleaseNitrousHold()
+                            driftSys:SetTestBurnoutInputs(false)
+                            return "wait"
+                        end
+                        if (ctx.stepElapsed - ctx.data.gripReleaseT) < 0.45 then return "wait" end
+                        local gripPos = v:GetWorldPosition()
+                        return "done", string.format("DRIFT zero-burst PASS & GRIP road settle complete (pos=%.1f,%.1f,%.1f yaw=%.0f): %s",
+                            gripPos.x, gripPos.y, gripPos.z, v:GetWorldYaw(), ctx.data.report[1] or "")
                     end
                 end
             },

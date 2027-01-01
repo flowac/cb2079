@@ -512,7 +512,7 @@ return function(register, shared)
     register("neon_underglow_and_nos_purge", function(helpers, params)
         local name = "neon_underglow_and_nos_purge"
         return {
-            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            helpers.waitGameplayReadyStep("wait_ready", 3.0),
             {
                 name = "prepare_night_stage",
                 fn = function(_, _)
@@ -524,15 +524,20 @@ return function(register, shared)
                     return "done", "nighttime (23:30) open-road stage ready"
                 end
             },
-            helpers.waitDelayStep("wait_night_settle", 1.0),
+            helpers.waitGameplayReadyStep("wait_night_settle", 3.0),
             {
                 name = "spawn_slammed_maimai_night",
-                timeoutSec = 10.0,
+                timeoutSec = 20.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
                     if not garageSys or not stateSys then
                         return "abort", "Missing GarageTuningSystem or StateSystem"
+                    end
+                    if not ctx.data.nightSpawnClean then
+                        ctx.data.nightSpawnClean = true
+                        garageSys:DespawnShowcaseStanceVehicle(1, 1)
+                        ctx.data.nightVeh = nil
                     end
                     if not ctx.data.spawnedNight then
                         ctx.data.spawnedNight = true
@@ -541,10 +546,28 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    local v = garageSys:GetLastAttachedVehicle()
-                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                    local v = garageSys:ResolveLiveVehicleForSlot(1)
+                    if not v or not v:IsAttached() or stateSys:GetSlotForRecord(v:GetRecordID()) ~= 1 then
+                        local latest = garageSys:GetLastAttachedVehicle()
+                        if latest and latest:IsAttached() and stateSys:GetSlotForRecord(latest:GetRecordID()) == 1 then
+                            v = latest
+                        end
+                    end
+                    if v and v:IsAttached() and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
                         ctx.data.nightVeh = v
-                        return "done", "slammed MaiMai attached"
+                        if not ctx.data.nightAttachT then
+                            ctx.data.nightAttachT = ctx.stepElapsed
+                            return "wait"
+                        end
+                        if (ctx.stepElapsed - ctx.data.nightAttachT) < 3.0 then return "wait" end
+                        return "done", "slammed MaiMai attached and streamed for 3.0s"
+                    end
+                    if not ctx.data.nightSpawnRetried and ctx.stepElapsed >= 6.0 then
+                        ctx.data.nightSpawnRetried = true
+                        garageSys:DespawnShowcaseStanceVehicle(1, 1)
+                        if not garageSys:SpawnBeaterStanceForShowcase(1, 1) then
+                            return "abort", "SpawnBeaterStanceForShowcase(1, 1) retry failed"
+                        end
                     end
                     return "wait"
                 end
@@ -617,7 +640,7 @@ return function(register, shared)
                     return "done", "slammed MaiMai DUB SPINNER staged"
                 end
             },
-            helpers.waitDelayStep("wait_night_app_stream", 1.5),
+            helpers.waitDelayStep("wait_night_app_stream", 3.0),
             {
                 name = "verify_4_zone_underglow",
                 fn = function(ctx, _)
@@ -741,20 +764,72 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    local h = garageSys:GetLastAttachedVehicle()
-                    if h and stateSys:GetSlotForRecord(h:GetRecordID()) == 3 then
+                    local h = garageSys:ResolveLiveVehicleForSlot(3)
+                    if not h or not h:IsAttached() or stateSys:GetSlotForRecord(h:GetRecordID()) ~= 3 then
+                        local latest = garageSys:GetLastAttachedVehicle()
+                        if latest and latest:IsAttached() and stateSys:GetSlotForRecord(latest:GetRecordID()) == 3 then
+                            h = latest
+                        end
+                    end
+                    if h and h:IsAttached() and stateSys:GetSlotForRecord(h:GetRecordID()) == 3 then
                         ctx.data.hellaVeh = h
-                        garageSys:StageShowcaseVehicle(h, 3, 1, 5.8, 140.0)
+                        ctx.data.hellaAttachT = ctx.stepElapsed
                         if not driftSys:IsNosWheelieEligible(h) then
                             return "abort", "RWD/AWD Hella (Slot 3) must be NOS wheelie eligible!"
                         end
-                        ctx.data.wheelieImpBefore = driftSys:GetNosWheelieImpulseCount()
-                        if not driftSys:TriggerNosWheelieForTest(h) then
-                            return "abort", "TriggerNosWheelieForTest(hella) returned false"
-                        end
-                        return "done", "Javelina Slot 15 OK, RWD MaiMai & Hella wheelie-eligible, Hella wheelie latched"
+                        return "done", "Javelina Slot 15 OK, RWD MaiMai & Hella wheelie-eligible, Hella attached"
                     end
                     return "wait"
+                end
+            },
+            {
+                name = "settle_and_stage_hella_for_wheelie",
+                timeoutSec = 12.0,
+                fn = function(ctx, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    local pl = Game.GetPlayer()
+                    local h = ctx.data.hellaVeh
+                    if not garageSys or not pl or not h or not h:IsAttached() then
+                        return "abort", "Missing Hella before wheelie staging"
+                    end
+                    local hp = h:GetWorldPosition()
+                    Game.GetTeleportationFacility():Teleport(pl, Vector4.new(hp.x + 2.5, hp.y, hp.z + 0.3, 1.0), EulerAngles.new(0.0, 0.0, pl:GetWorldYaw()))
+                    h:TurnEngineOn(false)
+                    h:ForceBrakesUntilStoppedOrFor(15.0)
+                    local vel = h:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+                    if spd <= 0.35 then
+                        if not ctx.data.hellaCalmT then ctx.data.hellaCalmT = ctx.stepElapsed end
+                    else
+                        ctx.data.hellaCalmT = nil
+                    end
+                    if (ctx.stepElapsed - (ctx.data.hellaAttachT or 0)) < 3.0 or not ctx.data.hellaCalmT or (ctx.stepElapsed - ctx.data.hellaCalmT) < 0.4 then
+                        return "wait"
+                    end
+                    if not garageSys:StageShowcaseVehicle(h, 3, 1, 5.8, 140.0) then
+                        return "abort", "StageShowcaseVehicle failed for settled Hella"
+                    end
+                    h:ForceBrakesUntilStoppedOrFor(15.0)
+                    return "done", string.format("Hella summon AI parked (spd=%.2f) and staged after >=3.0s stream settle", spd)
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_hella_wheelie_stage_ready", 3.0),
+            {
+                name = "trigger_hella_wheelie_after_settle",
+                fn = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local h = ctx.data.hellaVeh
+                    if not driftSys or not h or not h:IsAttached() then
+                        return "abort", "Missing Hella for wheelie trigger"
+                    end
+                    driftSys:StopNosPurge()
+                    driftSys:StopNosWheelie()
+                    h:ForceBrakesUntilStoppedOrFor(0.01)
+                    ctx.data.wheelieImpBefore = driftSys:GetNosWheelieImpulseCount()
+                    if not driftSys:TriggerNosWheelieForTest(h) then
+                        return "abort", "TriggerNosWheelieForTest(hella) returned false"
+                    end
+                    return "done", "Hella wheelie latched after parked staging and 3.0s post-stage settle"
                 end
             },
             {
@@ -770,7 +845,13 @@ return function(register, shared)
                     end
                     local impAfter = driftSys:GetNosWheelieImpulseCount()
                     if not driftSys:IsNosWheelieActive() or impAfter <= (ctx.data.wheelieImpBefore or 0) then
-                        return "abort", string.format("Hella wheelie did not fire impulses: active=%s imp=%d->%d", tostring(driftSys:IsNosWheelieActive()), ctx.data.wheelieImpBefore or 0, impAfter)
+                        local h = ctx.data.hellaVeh
+                        local vel = h and h:IsAttached() and h:GetLinearVelocity() or nil
+                        local spd = vel and math.sqrt(vel.x * vel.x + vel.y * vel.y) or -1.0
+                        return "abort", string.format("Hella wheelie did not fire impulses: active=%s imp=%d->%d settling=%s rel=%.1f timer=%.2f spd=%.2f drv=%s flip=%s inMenu=%s",
+                            tostring(driftSys:IsNosWheelieActive()), ctx.data.wheelieImpBefore or 0, impAfter,
+                            tostring(driftSys:IsNosWheelieSettling()), driftSys:GetNosWheelieRelPitchDeg(), driftSys:GetNitrousActiveTimer(), spd,
+                            tostring(h and h:IsPlayerDriver()), tostring(h and h:IsFlippedOver()), tostring(helpers.isInMenuNow()))
                     end
                     return "done", string.format("Hella wheelie active=true impulses=%d->%d", ctx.data.wheelieImpBefore or 0, impAfter)
                 end

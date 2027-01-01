@@ -91,6 +91,8 @@ $structNames = @(
     'GarageVehicleID', 'NewMappinID'
 )
 $structPattern = '\bnew\s+(' + ($structNames -join '|') + ')\s*\('
+# Split the digits so this rule's own definition cannot match a legacy-cap scan.
+$legacySlotCapPattern = '\b' + '6' + '3' + '\b'
 
 foreach ($rf in $redsFiles) {
     $content = [System.IO.File]::ReadAllText($rf.FullName)
@@ -120,6 +122,10 @@ foreach ($rf in $redsFiles) {
     # Public enums only
     for ($i = 0; $i -lt $lines.Length; $i++) {
         $ln = $lines[$i]
+        $codeOnlyLn = ($ln -split '//', 2)[0]
+        if ($codeOnlyLn -match $legacySlotCapPattern) {
+            Add-Failure 'Check0' "$($rf.Name):$($i + 1): Legacy literal dynamic-slot cap found; use Cb2079Facts.MaxSlot()."
+        }
         if ($ln -match '^\s*(private\s+|protected\s+)?enum\s+\w+') {
             Add-Failure 'Check0' "$($rf.Name):$($i + 1): Non-public enum declaration found."
         }
@@ -484,8 +490,10 @@ $ammoYaml   = if ([System.IO.File]::Exists($ammoYamlActive)) { $ammoYamlActive }
 $ecuYaml    = Join-Path $TweaksDir 'cb2079_ecu_interactions.yaml'
 
 $wheelSizeYaml = Join-Path $TweaksDir 'cb2079_wheel_sizes.yaml'
+$iconicYaml = Join-Path $TweaksDir 'cb2079_iconic_callables.yaml'
 $pursuitRbYaml = Join-Path $TweaksDir 'cb2079_pursuit_roadblocks.yaml'
-foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml, $pursuitRbYaml)) {
+$locSourceJson = Join-Path $RepoRoot 'source\archive\edgerunners2079\localization\en-us\onscreens.json'
+foreach ($yf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml, $iconicYaml, $pursuitRbYaml)) {
     if (-not [System.IO.File]::Exists($yf)) {
         Add-Failure 'Check2' "Missing TweakXL YAML file: $yf"
     } else {
@@ -562,7 +570,7 @@ if ([System.IO.File]::Exists($pursuitRbYaml)) {
     }
 }
 
-# 2.1b Wheel-size & Off-Road Knobby ownable records (96 _wsm/_wlg + 16 _wkn = 112 records -> 171 ownables total)
+# 2.1b Wheel-size & Off-Road Knobby ownable records (96 _wsm/_wlg + 16 _wkn = 112 records -> 172 ownables total with Judy callable; 59 beater + 112 wheel + 1 Judy = 172)
 if ([System.IO.File]::Exists($wheelSizeYaml)) {
     $wsText = [System.IO.File]::ReadAllText($wheelSizeYaml)
     if ($wsText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
@@ -615,6 +623,58 @@ if ([System.IO.File]::Exists($wheelSizeYaml)) {
             }
         }
     }
+}
+
+# 2.1c Run 4 Judy-only iconic callable record, roster entry, and LocKey
+if ([System.IO.File]::Exists($iconicYaml)) {
+    $iconicText = [System.IO.File]::ReadAllText($iconicYaml)
+    if ($iconicText -notmatch '(?m)^Vehicle\.vehicle_list\.list:\s*$') {
+        Add-Failure 'Check2' 'cb2079_iconic_callables.yaml missing Vehicle.vehicle_list.list block.'
+    }
+    if ($iconicText -notmatch '(?m)^Vehicle\.cb2079_judy_van_player:\s*$') {
+        Add-Failure 'Check2' 'cb2079_iconic_callables.yaml missing Vehicle.cb2079_judy_van_player record.'
+    }
+    if ($iconicText -notmatch '!append-once\s+Vehicle\.cb2079_judy_van_player\b') {
+        Add-Failure 'Check2' 'cb2079_iconic_callables.yaml missing Judy vehicle_list append-once entry.'
+    }
+    $judyMatch = [regex]::Match($iconicText, '(?ms)^Vehicle\.cb2079_judy_van_player:[^\r\n]*\r?\n(?<body>.*?)(?=^\S|\z)')
+    $judyBlock = if ($judyMatch.Success) { $judyMatch.Groups['body'].Value } else { '' }
+    if ($judyBlock -notmatch '(?m)^\s*\$base:\s*Vehicle\.v_standard25_villefort_columbus_player\s*$') {
+        Add-Failure 'Check2' 'Judy callable must use exact Vehicle.v_standard25_villefort_columbus_player base.'
+    }
+    if ($judyBlock -notmatch '(?m)^\s*entityTemplatePath:\s*.*judy_van\.ent\s*$') {
+        Add-Failure 'Check2' 'Judy callable entityTemplatePath must end in judy_van.ent.'
+    }
+    if ($judyBlock -notmatch '(?m)^\s*appearanceName:\s*villefort_columbus__basic_judys_van\s*$') {
+        Add-Failure 'Check2' 'Judy callable has wrong appearanceName.'
+    }
+    if ($judyBlock -notmatch '(?m)^\s*icon:\s*UIIcon\.villefort_columbus__basic_player_01\s*$') {
+        Add-Failure 'Check2' 'Judy callable has wrong summon-roster icon.'
+    }
+    if ($judyBlock -notmatch '(?m)^\s*displayName:\s*LocKey#Edgerunners2079_Veh_JudyVan\s*$') {
+        Add-Failure 'Check2' 'Judy callable has wrong displayName LocKey.'
+    }
+    if ($judyBlock -notmatch '(?m)^\s*headlightColor\s*:') {
+        Add-Failure 'Check2' 'Judy callable missing headlightColor.'
+    }
+    if ($judyBlock -match '(?im)^\s*priority\s*:\s*Quest\b') {
+        Add-Failure 'Check2' 'Judy callable must not set priority to Quest.'
+    }
+    foreach ($forbiddenKey in @('Invulnerable', 'IgnoreImpulses', 'DisableAllInteractions')) {
+        if ($judyBlock -match ('(?im)^\s*' + $forbiddenKey + '\s*:')) {
+            Add-Failure 'Check2' "Judy callable contains forbidden key: $forbiddenKey"
+        }
+    }
+    foreach ($outOfScopeRecord in @('cb2079_ozob_van_player', 'cb2079_panam_warhorse_player')) {
+        if ($iconicText -match [regex]::Escape($outOfScopeRecord)) {
+            Add-Failure 'Check2' "Run 4 Judy-only file contains out-of-scope record token: $outOfScopeRecord"
+        }
+    }
+}
+if (-not [System.IO.File]::Exists($locSourceJson)) {
+    Add-Failure 'Check2' "Missing localization source: $locSourceJson"
+} elseif ([System.IO.File]::ReadAllText($locSourceJson) -notmatch '"secondaryKey"\s*:\s*"Edgerunners2079_Veh_JudyVan"') {
+    Add-Failure 'Check2' 'onscreens.json missing Edgerunners2079_Veh_JudyVan secondaryKey.'
 }
 
 # 2.2 Armed vehicles disarmed & Basilisk NOT disarmed
@@ -903,7 +963,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
     $knownRecords = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $roadblockYaml = Join-Path $TweaksDir 'cb2079_pursuit_roadblocks.yaml'
     # Index all mod-defined YAML records first
-    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml, $roadblockYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ammoYaml, $ecuYaml, $wheelSizeYaml, $iconicYaml, $roadblockYaml)) {
         if ([System.IO.File]::Exists($myf)) {
             foreach ($ln in [System.IO.File]::ReadAllLines($myf)) {
                 if ($ln -match '^([A-Za-z0-9_]+\.[A-Za-z0-9_]+):\s*$') {
@@ -918,13 +978,15 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
         foreach ($ln in [System.IO.File]::ReadAllLines($tf.FullName)) {
             if ($ln -match '^\s*package\s+([A-Za-z0-9_]+)') {
                 $pkg = $Matches[1]
+            } elseif ($ln -match '^([A-Za-z0-9_]+)\s*:\s*UIIcon\b') {
+                [void]$knownRecords.Add("UIIcon.$($Matches[1])")
             } elseif (-not [string]::IsNullOrWhiteSpace($pkg) -and $ln -match '^([A-Za-z0-9_]+)\s*:\s*[A-Za-z0-9_]+') {
                 [void]$knownRecords.Add("$pkg.$($Matches[1])")
             }
         }
     }
     # Validate all references in mod YAML files
-    foreach ($myf in @($driftYaml, $beaterYaml, $ecuYaml, $wheelSizeYaml, $roadblockYaml)) {
+    foreach ($myf in @($driftYaml, $beaterYaml, $ecuYaml, $wheelSizeYaml, $iconicYaml, $roadblockYaml)) {
         if (-not [System.IO.File]::Exists($myf)) { continue }
         $fName = Split-Path $myf -Leaf
         $inVehicleBlock = $false
@@ -937,7 +999,7 @@ if (-not [string]::IsNullOrWhiteSpace($vanillaTweaksDir)) {
             if ($inVehicleBlock -and $ln -match '^\s+(hasTurboCharger|hasSpoiler)\s*:') {
                 Add-Failure 'Check2' "${fName}:$($li + 1): Invalid top-level '$($Matches[1])' on Vehicle record (belongs on VehicleDataPackage)."
             }
-            if ($ln -match '^\s+(\$base|vehDriveModelData|vehDriveModelDataAI|drivingParamsRace|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset|vehWheelDimensionsSetup|wheelsFrictionMap|defaultFrictionPreset|surfaceType|frictionPreset)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
+            if ($ln -match '^\s+(\$base|vehDriveModelData|vehDriveModelDataAI|drivingParamsRace|vehEngineData|tppCameraParams|burnOut|wheelSetup|frontPreset|backPreset|vehWheelDimensionsSetup|wheelsFrictionMap|defaultFrictionPreset|surfaceType|frictionPreset|icon)\s*:\s*([A-Za-z0-9_]+\.[A-Za-z0-9_]+)\s*$') {
                 $refRec = $Matches[2]
                 if (-not $knownRecords.Contains($refRec)) {
                     Add-Failure 'Check2' "${fName}:$($li + 1): Unresolved TweakDB reference '$refRec' in $($Matches[1])."
@@ -984,7 +1046,7 @@ if ($manifestsPresent) {
 }
 
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 vehicle_list records, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, Archive CName parity (Check 2.8), and Browser/ECU Stance UI parity verified.'
+    Write-CheckOk 'Check2' 'TweakXL YAML (Check 2.7 vanilla TweakDB cross-check), 59 beater + 112 wheel + 1 Judy = 172 total ownables, 12 disarms, Fact Registry, Precinct Table, Blacklist order, CET harness, Archive CName parity (Check 2.8), and Browser/ECU Stance UI parity verified.'
 }
 
 # ===========================================================================

@@ -1553,7 +1553,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         if IsDefined(garageSys) {
             let targetVeh: ref<VehicleObject> = veh;
             if !IsDefined(targetVeh) {
-                if slot >= 0 && slot <= 63 {
+                if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
                     targetVeh = garageSys.ResolveLiveVehicleForSlot(slot);
                 } else {
                     targetVeh = garageSys.GetEcuTargetVehicle();
@@ -1567,7 +1567,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             }
             garageSys.SetTuneHandlingSlider(targetVeh, slot, 0, driftVal);
             garageSys.SetTuneHandlingSlider(targetVeh, slot, 2, aeroVal);
-        } else if slot >= 0 && slot <= 63 {
+        } else if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             stateSys.SetSlotHandlingSlider(slot, 0, driftVal);
             stateSys.SetSlotHandlingSlider(slot, 2, aeroVal);
         }

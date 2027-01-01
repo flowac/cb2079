@@ -294,7 +294,7 @@ return function(register, shared)
     register("fix10_real_play_e2e", function(helpers, params)
         local name = "fix10_real_play_e2e"
         return {
-            helpers.waitGameplayReadyStep("wait_gameplay_ready"),
+            helpers.waitGameplayReadyStep("wait_gameplay_ready", 3.0),
             {
                 name = "stage_maimai_camber_neg25",
                 timeoutSec = 25.0,
@@ -320,7 +320,7 @@ return function(register, shared)
                         return "wait"
                     end
                     if not ctx.data.mmSpawnReq then
-                        if ctx.stepElapsed < 0.8 then return "wait" end
+                        if ctx.stepElapsed < 3.0 then return "wait" end
                         ctx.data.mmSpawnReq = true
                         ctx.data.mmSpawnT = ctx.stepElapsed
                         garageSys:SetShowcaseTime(13, 30)
@@ -345,7 +345,7 @@ return function(register, shared)
                             return "wait"
                         end
                     end
-                    if (ctx.stepElapsed - (ctx.data.mmAttachT or 0)) < 2.2 then
+                    if (ctx.stepElapsed - (ctx.data.mmAttachT or 0)) < 3.0 then
                         return "wait"
                     end
                     -- Equip visible TE37 + Thick tires so camber polarity (\ / vs / \) and ride height are crystal clear
@@ -590,7 +590,7 @@ return function(register, shared)
                     if not m or not m:IsPlayerDriver() then return "wait" end
                     driftSys:EnsureTickLoopStarted()
                     if not ctx.data.accMnt1T then ctx.data.accMnt1T = ctx.stepElapsed; return "wait" end
-                    if (ctx.stepElapsed - ctx.data.accMnt1T) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.accMnt1T) < 3.0 then return "wait" end
                     local sp0 = v:GetWorldPosition()
                     ctx.data.stockStartX = sp0.x
                     ctx.data.stockStartY = sp0.y
@@ -654,7 +654,7 @@ return function(register, shared)
                         cand:ForceBrakesUntilStoppedOrFor(0.2)
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.accStaged2T or 0)) < 1.0 then
+                    if (ctx.stepElapsed - (ctx.data.accStaged2T or 0)) < 3.0 then
                         return "wait"
                     end
                     local m = pl and pl:GetMountedVehicle() or nil
@@ -670,7 +670,7 @@ return function(register, shared)
                         return "wait"
                     end
                     if not ctx.data.accMnt2T then ctx.data.accMnt2T = ctx.stepElapsed; return "wait" end
-                    if (ctx.stepElapsed - ctx.data.accMnt2T) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.accMnt2T) < 3.0 then return "wait" end
                     local mp0 = cand:GetWorldPosition()
                     ctx.data.maxStartX = mp0.x
                     ctx.data.maxStartY = mp0.y
@@ -730,6 +730,28 @@ return function(register, shared)
                     return "done", "Moving NOS wheelie triggered from standstill on straight road (zero teleport)"
                 end
             },
+            helpers.requestKeyPulseStep("fix10_moving_wheelie_throttle", "W", {
+                holdMs = 1800,
+                requireAck = true,
+                onTick = function(ctx, _)
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local v = ctx.data.javVeh
+                    if not driftSys or not v or not v:IsAttached() then return end
+                    local relP = driftSys:GetNosWheelieRelPitchDeg()
+                    if relP > (ctx.data.wPeakRelPitch or 0.0) then ctx.data.wPeakRelPitch = relP end
+                    local dr = v:FindComponentByName(CName.new("deformation_rig"))
+                    if dr then
+                        local okQ, q = pcall(function() return dr:GetLocalOrientation() end)
+                        if okQ and q then
+                            local rigP = math.deg(2.0 * math.atan2(q.i, q.r))
+                            if rigP > (ctx.data.wPeakRigPitch or 0.0) then ctx.data.wPeakRigPitch = rigP end
+                        end
+                    end
+                    local vel = v:GetLinearVelocity()
+                    local spd = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+                    if spd > (ctx.data.wPeakSpd or 0.0) then ctx.data.wPeakSpd = spd end
+                end
+            }),
             {
                 name = "monitor_moving_wheelie_mid",
                 timeoutSec = 5.0,
@@ -1049,7 +1071,7 @@ return function(register, shared)
                     if (ctx.stepElapsed - ctx.data.aStopT) < 0.6 then return "wait" end
 
                     local alvSlot = stateSys:GetOrAllocateSlotForRecord(v:GetRecordID(), true)
-                    if alvSlot < 17 or alvSlot > 63 then
+                    if alvSlot < 17 or alvSlot > 127 then
                         return "abort", "Alvarado dynamic pool allocation failed: slot=" .. tostring(alvSlot)
                     end
                     ctx.data.alvSlot = alvSlot
@@ -1162,7 +1184,6 @@ return function(register, shared)
                         v:ForceBrakesUntilStoppedOrFor(15.0)
                         return "wait"
                     end
-                    if ctx.stepElapsed < 0.8 then return "wait" end
                     if v:FindComponentByName(CName.new("cb2079_hella_aero_03_widebody_muscle")) ~= nil then
                         return "abort", "Beater Hella still has legacy widebody flare component!"
                     end
@@ -1174,6 +1195,7 @@ return function(register, shared)
                     local diag = string.format("ws=%d rs=%d sw=%d sp=%d w_br=%s t_br=%s",
                         stSys:GetSlotWheelSize(3), stSys:GetSlotRimStyle(3), stSys:GetSlotTireSidewall(3), stSys:GetSlotSpinnerStyle(3),
                         tostring(wEn), tostring(tEn))
+                    if (not wEn or not tEn) and ctx.stepElapsed < 3.0 then return "wait" end
                     if not wEn or not tEn then
                         return "abort", "Hella stock wheel/tire disabled on spawn! (" .. diag .. ")"
                     end
@@ -1184,23 +1206,35 @@ return function(register, shared)
             },
             {
                 name = "tune_hella_dual_axle_stance",
+                timeoutSec = 10.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local v = ctx.data.hellaVeh
                     if not v or not v:IsAttached() then return "abort", "Missing Hella" end
-                    garageSys:SetTuneAxlesUnlinked(v, 3, true)
-                    garageSys:SetTuneRimStyle(v, 3, 1)
-                    garageSys:SetTuneTireSidewall(v, 3, 2)
-                    garageSys:SetTuneCamber(v, 3, 0, -10)
-                    garageSys:SetTuneCamber(v, 3, 1, -22)
-                    garageSys:SetTuneOffset(v, 3, 0, 4)
-                    garageSys:SetTuneOffset(v, 3, 1, 12)
-                    garageSys:SetTuneRideHeight(v, 3, 0, -4)
-                    garageSys:SetTuneRideHeight(v, 3, 1, 12)
+                    if not ctx.data.hellaTuned then
+                        ctx.data.hellaTuned = true
+                        garageSys:SetTuneAxlesUnlinked(v, 3, true)
+                        ctx.data.tuneOkF = garageSys:SetTuneAxleRimStyle(v, 3, 0, 1)
+                            and garageSys:SetTuneAxleTireSidewall(v, 3, 0, 2)
+                        ctx.data.tuneOkR = garageSys:SetTuneAxleRimStyle(v, 3, 1, 1)
+                            and garageSys:SetTuneAxleTireSidewall(v, 3, 1, 2)
+                        garageSys:SetTuneCamber(v, 3, 0, -10)
+                        garageSys:SetTuneCamber(v, 3, 1, -22)
+                        garageSys:SetTuneOffset(v, 3, 0, 4)
+                        garageSys:SetTuneOffset(v, 3, 1, 12)
+                        garageSys:SetTuneRideHeight(v, 3, 0, -4)
+                        garageSys:SetTuneRideHeight(v, 3, 1, 12)
+                    end
+                    local cR1f = v:FindComponentByName(CName.new("cb2079_rim_1_std_fl"))
+                    local cSw2f = v:FindComponentByName(CName.new("cb2079_tsw_thick_std_fl"))
                     local cR1 = v:FindComponentByName(CName.new("cb2079_rim_1_std_br"))
                     local cSw2 = v:FindComponentByName(CName.new("cb2079_tsw_thick_std_br"))
-                    if not cR1 or not cR1:IsEnabled() or not cSw2 or not cSw2:IsEnabled() then
-                        return "abort", "Hella TE37 rim or Thick sidewall toggle failed"
+                    local allCustomOn = cR1f and cR1f:IsEnabled() and cSw2f and cSw2f:IsEnabled()
+                        and cR1 and cR1:IsEnabled() and cSw2 and cSw2:IsEnabled()
+                    if not allCustomOn and ctx.stepElapsed < 4.0 then return "wait" end
+                    if not ctx.data.tuneOkF or not ctx.data.tuneOkR or not allCustomOn then
+                        return "abort", string.format("Hella TE37/Thick dual-axle toggle failed: okF=%s okR=%s customOn=%s",
+                            tostring(ctx.data.tuneOkF), tostring(ctx.data.tuneOkR), tostring(allCustomOn))
                     end
                     local hellaVan = { "wheel_01_fl_a", "wheel_01_fr_a", "wheel_01_bl_a", "wheel_01_br_a", "tire_01_fl_a", "tire_01_fr_a", "tire_01_bl_a", "tire_01_br_a", "tire_01_fl_a_shadow", "tire_01_fr_a_shadow", "tire_01_bl_a_shadow", "tire_01_br_a_shadow" }
                     for _, cn in ipairs(hellaVan) do
@@ -1209,7 +1243,7 @@ return function(register, shared)
                             return "abort", "Hella vanilla wheel/tire comp still enabled: " .. cn
                         end
                     end
-                    return "done", "Applied TE37/Thick + staggered dual-axle rake & camber to Hella (vanilla wheels hidden)"
+                    return "done", "Applied TE37/Thick on both axles + staggered rake & camber to Hella (vanilla wheels hidden)"
                 end
             },
             {

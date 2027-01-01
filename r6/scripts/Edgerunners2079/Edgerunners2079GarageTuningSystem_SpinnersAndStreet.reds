@@ -478,7 +478,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     // =========================================================================
-    // Unified Dual-Tier All-Car Tune Facade (Slots 0..63 + Street EntityID Table)
+    // Unified Dual-Tier All-Car Tune Facade (Slots 0..127 + Street EntityID Table)
     // =========================================================================
     public static func GetStreetTuneRev(sys: ref<Edgerunners2079GarageTuningSystem>) -> Int32 {
         return sys.m_streetTuneRev;
@@ -569,7 +569,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneAxlesUnlinked(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) && stateSys.GetSlotAxlesUnlinked(slot);
         }
@@ -578,7 +578,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneAxlesUnlinked(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, unlinked: Bool) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotAxlesUnlinked(slot, unlinked);
@@ -648,7 +648,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneFrontCamber(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotCamber(slot) : 0;
         }
@@ -657,7 +657,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearCamber(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearCamber(slot) : 0;
         }
@@ -669,7 +669,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     public static func SetTuneCamber(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32, deg: Int32) -> Bool {
         let clamped: Int32 = Clamp(deg, -30, 30);
         let unlinked: Bool = sys.GetTuneAxlesUnlinked(veh, slot);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             if !unlinked {
@@ -695,7 +695,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneFrontOffset(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotWheelOffset(slot) : 0;
         }
@@ -704,7 +704,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearOffset(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearWheelOffset(slot) : 0;
         }
@@ -716,7 +716,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     public static func SetTuneOffset(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32, step: Int32) -> Bool {
         let clamped: Int32 = Clamp(step, -10, 20);
         let unlinked: Bool = sys.GetTuneAxlesUnlinked(veh, slot);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             if !unlinked {
@@ -742,7 +742,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneFrontRideHeight(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRideHeightMm5(slot) : 0;
         }
@@ -751,7 +751,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearRideHeight(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearRideHeightMm5(slot) : 0;
         }
@@ -763,7 +763,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     public static func SetTuneRideHeight(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32, step: Int32) -> Bool {
         let clamped: Int32 = Clamp(step, -25, 50);
         let unlinked: Bool = sys.GetTuneAxlesUnlinked(veh, slot);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             if !unlinked {
@@ -800,7 +800,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneFrontSplitter(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotFrontSplitter(slot) : 0;
         }
@@ -809,7 +809,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearSpoiler(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearSpoiler(slot) : 0;
         }
@@ -818,7 +818,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneFrontSplitterWelded(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotFrontSplitterWelded(slot) : false;
         }
@@ -827,7 +827,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneFrontSplitterXmas(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotFrontSplitterXmas(slot) : false;
         }
@@ -836,7 +836,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearSpoilerWelded(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearSpoilerWelded(slot) : false;
         }
@@ -845,7 +845,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearSpoilerXmas(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearSpoilerXmas(slot) : false;
         }
@@ -854,7 +854,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneDoubleWingStyle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotDoubleWingStyle(slot) : 0;
         }
@@ -863,7 +863,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneDoubleWingHeightCm(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotDoubleWingHeightCm(slot) : 45;
         }
@@ -875,7 +875,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneEvenMoreFestive(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotEvenMoreFestive(slot) : false;
         }
@@ -884,7 +884,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneEvenMoreFestive(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotEvenMoreFestive(slot, enabled);
@@ -920,7 +920,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneFrontSplitterWelded(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotFrontSplitterWelded(slot, enabled);
@@ -936,7 +936,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneFrontSplitterXmas(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotFrontSplitterXmas(slot, enabled);
@@ -952,7 +952,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneRearSpoilerWelded(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotRearSpoilerWelded(slot, enabled);
@@ -968,7 +968,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneRearSpoilerXmas(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotRearSpoilerXmas(slot, enabled);
@@ -985,7 +985,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
 
     public static func SetTuneDoubleWingStyle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, style: Int32) -> Bool {
         let clamped: Int32 = Clamp(style, 0, 5);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotDoubleWingStyle(slot, clamped);
@@ -1002,7 +1002,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
 
     public static func SetTuneDoubleWingHeightCm(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, heightCm: Int32) -> Bool {
         let clamped: Int32 = Clamp(heightCm, 20, 100);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotDoubleWingHeightCm(slot, clamped);
@@ -1019,7 +1019,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
 
     public static func SetTuneFrontSplitter(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, idx: Int32) -> Bool {
         let clamped: Int32 = Clamp(idx, 0, 7);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotFrontSplitter(slot, clamped);
@@ -1036,7 +1036,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
 
     public static func SetTuneRearSpoiler(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, idx: Int32) -> Bool {
         let clamped: Int32 = Clamp(idx, 0, 9);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotRearSpoiler(slot, clamped);
@@ -1052,7 +1052,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRimStyle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRimStyle(slot) : 0;
         }
@@ -1061,7 +1061,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearRimStyle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearRimStyle(slot) : 0;
         }
@@ -1071,7 +1071,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneWheelSize(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotWheelSize(slot) : 0;
         }
@@ -1080,7 +1080,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearWheelSize(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearWheelSize(slot) : 0;
         }
@@ -1141,7 +1141,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneAxleWheelSize(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32, wheelSize: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let ok: Bool = sys.SetSlotAxleWheelSizePreset(slot, axle, wheelSize);
             if ok && IsDefined(veh) && !Equals(veh, sys.ResolveLiveVehicleForSlot(slot)) {
                 sys.RepairFlatTiresOnVehicle(veh);
@@ -1166,7 +1166,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneAxleRimStyle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32, rimStyle: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let ok: Bool = sys.SetSlotAxleRimStyle(slot, axle, rimStyle);
             if ok && IsDefined(veh) && !Equals(veh, sys.ResolveLiveVehicleForSlot(slot)) {
                 sys.RepairFlatTiresOnVehicle(veh);
@@ -1210,7 +1210,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneTireSidewall(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotTireSidewall(slot) : 0;
         }
@@ -1219,7 +1219,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearTireSidewall(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearTireSidewall(slot) : 0;
         }
@@ -1233,7 +1233,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneAxleTireSidewall(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32, sidewall: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let ok: Bool = sys.SetSlotAxleTireSidewallPreset(slot, axle, sidewall);
             if ok && IsDefined(veh) && !Equals(veh, sys.ResolveLiveVehicleForSlot(slot)) {
                 sys.RepairFlatTiresOnVehicle(veh);
@@ -1254,7 +1254,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneSpinnerStyle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotSpinnerStyle(slot) : 0;
         }
@@ -1263,7 +1263,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearSpinnerStyle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearSpinnerStyle(slot) : 0;
         }
@@ -1286,7 +1286,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
                 return false;
             }
         }
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let ok: Bool = sys.SetSlotAxleSpinnerStyle(slot, axle, clamped);
             if ok && IsDefined(veh) && !Equals(veh, sys.ResolveLiveVehicleForSlot(slot)) {
                 sys.ApplyWheelSizeForSlotToVehicle(veh, slot);
@@ -1308,7 +1308,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneSpinnerSpeedPct(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotSpinnerSpeedPct(slot) : 100;
         }
@@ -1317,7 +1317,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneRearSpinnerSpeedPct(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotRearSpinnerSpeedPct(slot) : 100;
         }
@@ -1331,7 +1331,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneAxleSpinnerSpeedPct(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32, pct: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             return sys.SetSlotAxleSpinnerSpeedPct(slot, axle, pct);
         }
         if !IsDefined(veh) { return false; }
@@ -1345,7 +1345,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneModularPart(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, catId: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotModularPart(slot, catId) : 0;
         }
@@ -1364,7 +1364,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
 
     public static func SetTuneModularPart(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, catId: Int32, level: Int32) -> Bool {
         let lv: Int32 = Clamp(level, 0, 3);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotModularPart(slot, catId, lv);
@@ -1387,7 +1387,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func MaxAllPartsForVehicle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             return sys.UpgradeAllSlotModularParts(slot);
         }
         if !IsDefined(veh) { return false; }
@@ -1400,7 +1400,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneHandlingSlider(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, sliderId: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotHandlingSlider(slot, sliderId) : 0;
         }
@@ -1413,7 +1413,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
 
     public static func SetTuneHandlingSlider(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, sliderId: Int32, val: Int32) -> Bool {
         let clamped: Int32 = Clamp(val, -5, 5);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             if !IsDefined(stateSys) { return false; }
             stateSys.SetSlotHandlingSlider(slot, sliderId, clamped);
@@ -1428,7 +1428,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneLightChannel(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, chId: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotLightChannel(slot, chId) : 0;
         }
@@ -1445,7 +1445,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
 
     public static func SetTuneLightChannel(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, chId: Int32, preset: Int32) -> Bool {
         let p: Int32 = Clamp(preset, 0, 6);
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             return sys.SetSlotLightChannelPreset(slot, chId, p);
         }
         if !IsDefined(veh) { return false; }
@@ -1463,7 +1463,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTunePaint(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return IsDefined(stateSys) ? stateSys.GetSlotPaint(slot) : 0;
         }
@@ -1472,7 +1472,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTunePaint(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, preset: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             return sys.SetSlotPaintPreset(slot, preset);
         }
         if !IsDefined(veh) { return false; }
@@ -1484,7 +1484,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func GetTuneStockDecalsEnabled(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
             return !IsDefined(stateSys) || stateSys.GetSlotStockDecalsEnabled(slot);
         }
@@ -1493,7 +1493,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneStockDecalsEnabled(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool {
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             return sys.SetSlotStockDecalsEnabled(slot, enabled);
         }
         if !IsDefined(veh) { return false; }

@@ -425,7 +425,7 @@ return function(register, shared)
     register("rg_stolen_traffic_drive_and_spinner_20m", function(helpers, params)
         local name = "rg_stolen_traffic_drive_and_spinner_20m"
         return {
-            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            helpers.waitGameplayReadyStep("wait_ready", 3.0),
             {
                 name = "spawn_and_steal_traffic_car",
                 timeoutSec = 25.0,
@@ -452,7 +452,7 @@ return function(register, shared)
                         ctx.data.stT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.stT or 0)) < 0.9 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.stT or 0)) < 3.0 then return "wait" end
                     local recStr = "Vehicle.v_standard2_archer_quartz_player"
                     local recId = TweakDBID.new(recStr)
                     if not ctx.data.spawned then
@@ -474,7 +474,7 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.attT or 0)) < 1.2 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.attT or 0)) < 3.0 then return "wait" end
                     if not ctx.data.mSent then
                         ctx.data.mSent = true
                         v:TurnEngineOn(true)
@@ -482,7 +482,13 @@ return function(register, shared)
                         ctx.data.mT = ctx.stepElapsed
                         return "wait"
                     end
-                    if not v:IsPlayerDriver() or (ctx.stepElapsed - ctx.data.mT) < 1.0 then return "wait" end
+                    if not v:IsPlayerDriver() then return "wait" end
+                    if not ctx.data.mDoneT then
+                        ctx.data.mDoneT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.mDoneT) < 3.0 then return "wait" end
+                    v:ForceBrakesUntilStoppedOrFor(0.01)
                     return "done", "Mounted slot < 0 street car"
                 end
             },
@@ -539,6 +545,8 @@ return function(register, shared)
                     end
                     uiSys:InvokeEcuAction(45, 0, 0); uiSys:InvokeEcuAction(40, 0, -20)
                     uiSys:InvokeEcuAction(45, 1, 0); uiSys:InvokeEcuAction(40, 0, 40)
+                    -- Front getters below require front rim/tire/spinner writes after the rear ride-height edit.
+                    uiSys:InvokeEcuAction(45, 0, 0)
                     -- Rim + Knobby + Reverse Spinner (-200%) + Aero/Welds/Xmas
                     uiSys:InvokeEcuAction(30, 0, 5)    -- DUB Rim
                     uiSys:InvokeEcuAction(29, 0, 3)    -- Rock-Crawler Knobbies
@@ -552,32 +560,47 @@ return function(register, shared)
                 end
             },
             helpers.requestKeyPulseStep("rg_esc_close_traffic_ecu", "ESC"),
-            helpers.waitDelayStep("wait_traffic_ecu_close", 0.6),
+            helpers.waitDelayStep("wait_traffic_ecu_close", 3.0),
             helpers.requestScreenshotStep(name, "tuned_traffic_car", { requireCapture = true }),
             {
                 name = "remount_traffic_for_30m_drive",
-                timeoutSec = 10.0,
+                timeoutSec = 15.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local pl = Game.GetPlayer()
                     local v = ctx.data.tVeh
+                    local slot = ctx.data.tSlot or -1
+                    local ws = garageSys:GetTuneWheelSize(v, slot)
+                    local sw = garageSys:GetTuneTireSidewall(v, slot)
+                    local rhF = garageSys:GetTuneFrontRideHeight(v, slot)
+                    local rhR = garageSys:GetTuneRearRideHeight(v, slot)
+                    local spPct = garageSys:GetTuneSpinnerSpeedPct(v, slot)
+                    if ws ~= 2 or sw ~= 3 or rhF ~= -20 or rhR ~= 40 or spPct ~= -200 then
+                        return "abort", string.format("Traffic car pre-drive tune mismatch: slot=%d wheelSize=%d tireSidewall=%d frontRH=%d rearRH=%d spinnerPct=%d (expected 2,3,-20,40,-200)",
+                            slot, ws, sw, rhF, rhR, spPct)
+                    end
                     if not ctx.data.rm then
                         ctx.data.rm = true
                         ctx.data.rmT = ctx.stepElapsed
-                        v:ForceBrakesUntilStoppedOrFor(0.1)
+                        v:ForceBrakesUntilStoppedOrFor(0.01)
                         local p0 = v:GetWorldPosition()
                         ctx.data.driveStartPos = { x = p0.x, y = p0.y, z = p0.z }
                         garageSys:MountPlayerInVehicle(v)
                         return "wait"
                     end
-                    if not pl:GetMountedVehicle() then
+                    if not pl:GetMountedVehicle() or not v:IsPlayerDriver() then
                         if (ctx.stepElapsed - ctx.data.rmT) > 2.5 and not ctx.data.rmRetry then
                             ctx.data.rmRetry = true
                             garageSys:MountPlayerInVehicle(v)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.rmT) < 0.8 then return "wait" end
+                    if not ctx.data.rmMountedT then
+                        ctx.data.rmMountedT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - ctx.data.rmMountedT) < 3.0 then return "wait" end
+                    v:ForceBrakesUntilStoppedOrFor(0.01)
                     return "done", "Remounted tuned traffic car for >= 30m physical W drive"
                 end
             },
@@ -596,8 +619,14 @@ return function(register, shared)
                     end
                     -- Assert EntityID/slot tune persistence post-drive
                     local slot = ctx.data.tSlot or -1
-                    if garageSys:GetTuneWheelSize(v, slot) ~= 2 or garageSys:GetTuneTireSidewall(v, slot) ~= 3 or garageSys:GetTuneFrontRideHeight(v, slot) ~= -20 or garageSys:GetTuneRearRideHeight(v, slot) ~= 40 or garageSys:GetTuneSpinnerSpeedPct(v, slot) ~= -200 then
-                        return "abort", "Traffic car EntityID/slot tunes did not persist post-drive!"
+                    local ws = garageSys:GetTuneWheelSize(v, slot)
+                    local sw = garageSys:GetTuneTireSidewall(v, slot)
+                    local rhF = garageSys:GetTuneFrontRideHeight(v, slot)
+                    local rhR = garageSys:GetTuneRearRideHeight(v, slot)
+                    local spPct = garageSys:GetTuneSpinnerSpeedPct(v, slot)
+                    if ws ~= 2 or sw ~= 3 or rhF ~= -20 or rhR ~= 40 or spPct ~= -200 then
+                        return "abort", string.format("Traffic car EntityID/slot tunes did not persist post-drive: slot=%d wheelSize=%d tireSidewall=%d frontRH=%d rearRH=%d spinnerPct=%d (expected 2,3,-20,40,-200)",
+                            slot, ws, sw, rhF, rhR, spPct)
                     end
                     v:ForceBrakesUntilStoppedOrFor(12.0)
                     garageSys:UnmountPlayerFromVehicle(v)

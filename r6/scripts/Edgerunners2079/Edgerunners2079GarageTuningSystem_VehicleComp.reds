@@ -936,11 +936,13 @@ public func Cb2079ApplyAeroPartsEx(
         this.Cb2079SetCompLocalPos(n"cb2079_xmas_lip_b", lxPos);
     }
 
-    // Standard wing overlays (sl 2..5, or stacked dw 1..3 when primary is not a standard wing, or sl 8/7 fallback if TIER-1o absent)
+    // Standard wing overlays (sl 2..5, stacked dw 1..3/5, or sl 8/7 fallback if TIER-1o absent)
     let wingTargetPrimary: Bool = isRearWingStd || (sl == 8 && !hasRailRearHw) || (sl == 7 && !hasClkXmasHw);
-    let wingTargetStack: Bool = !isRearWingStd && (dw >= 1 && dw <= 3);
-    let wingWeldOn: Bool = rearWelded && (isRearWingStd || (!isRearWingStd && dw >= 1 && dw <= 3) || (sl == 8 && !hasRailRearHw) || (dw == 5 && !hasRailRearHw && sl == 0));
-    let wingXmasOn: Bool = rearXmas && (wingTargetPrimary || wingTargetStack || (dw == 4 && !hasClkXmasHw) || (dw == 5 && !hasRailRearHw && sl == 0));
+    let keepPrimaryFallback: Bool = (sl == 8 && !hasRailRearHw) || (sl == 7 && !hasClkXmasHw);
+    let useWingOverlayOnStack5: Bool = dw == 5 && !keepPrimaryFallback;
+    let wingTargetStack: Bool = !isRearWingStd && ((dw >= 1 && dw <= 3) || useWingOverlayOnStack5);
+    let wingWeldOn: Bool = rearWelded && (isRearWingStd || wingTargetStack || (sl == 8 && !hasRailRearHw));
+    let wingXmasOn: Bool = rearXmas && (wingTargetPrimary || wingTargetStack || (dw == 4 && !hasClkXmasHw));
 
     if this.m_cb2079StackBaseCached && (wingWeldOn || wingXmasOn) {
         let wOffY: Float = -0.10;
@@ -951,6 +953,10 @@ public func Cb2079ApplyAeroPartsEx(
             else if sl == 3 { wOffY = -0.10; wOffZ = 0.340; }
             else if sl == 4 { wOffY = -0.08; wOffZ = 0.400; }
             else { wOffY = -0.10; wOffZ = 0.280; }
+        } else if useWingOverlayOnStack5 {
+            wOffY = -0.10;
+            wOffZ = 0.260;
+            wAddH = hMeters;
         } else if dw >= 1 && dw <= 3 {
             wOffY = (dw == 2) ? -0.08 : -0.10;
             wOffZ = 0.260;
@@ -959,8 +965,8 @@ public func Cb2079ApplyAeroPartsEx(
             wOffY = -0.10; wOffZ = 0.290;
         } else if sl == 7 {
             wOffY = -0.16; wOffZ = 0.245;
-        } else if dw == 4 || dw == 5 {
-            wOffY = (dw == 4) ? -0.16 : -0.10;
+        } else if dw == 4 {
+            wOffY = -0.16;
             wOffZ = 0.260;
             wAddH = hMeters;
         }
@@ -989,19 +995,14 @@ public func Cb2079ApplyAeroPartsEx(
         this.Cb2079SetCompLocalPos(n"cb2079_xmas_clk_b", clkPos);
     }
 
-    // TIER-1o Dedicated Rear Guardrail overlays (sl 8, sl 9, or stacked dw 5): unpitched W-beam local (0,0) rotated via Rx(pitchDeg)
-    let railRearActive: Bool = hasRailRearHw && (isRearRailPrimary || dw == 5);
+    // TIER-1o Dedicated Rear Guardrail primary overlays (sl 8/9); stack #5 uses the general wing overlays
+    let railRearActive: Bool = hasRailRearHw && isRearRailPrimary;
     let railRearWeldOn: Bool = rearWelded && railRearActive;
     let railRearXmasOn: Bool = rearXmas && railRearActive;
     if railRearActive && this.m_cb2079StackBaseCached && this.m_cb2079LipBaseCached {
         let rrPos: Vector4;
         let rrPitch: Float = -74.0;
-        if dw == 5 && !isRearRailPrimary {
-            rrPos.X = basePos.X;
-            rrPos.Y = basePos.Y - 0.10 * rSY;
-            rrPos.Z = basePos.Z + 0.26 * rSZ + hMeters;
-            rrPitch = -74.0;
-        } else if sl == 9 {
+        if sl == 9 {
             rrPos.X = lipBase.X;
             rrPos.Y = lipBase.Y - 0.068 * rSY;
             rrPos.Z = lipBase.Z + 0.115 * rSZ;

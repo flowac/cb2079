@@ -343,7 +343,7 @@ return function(register, shared)
     -- =========================================================================
     -- WS1 Focused Probe: ECU Drift & Grip Presets across ALL 3 Vehicle Tiers
     --   Tier A: Slot 1 Beater (0..16)
-    --   Tier B: Dynamic Player Pool (17..63)
+    --   Tier B: Dynamic Player Pool (17..127)
     --   Tier C: Street / Traffic Car (slot < 0)
     -- Plus slider-truthful highlight checks even when global DriftMode == true!
     -- =========================================================================
@@ -378,8 +378,8 @@ return function(register, shared)
                             end
                             if tierMode == "beater" and (slot < 0 or slot > 16) then
                                 return "abort", string.format("%s expected beater slot 0..16, got %d", tag, slot)
-                            elseif tierMode == "pool" and (slot < 17 or slot > 63) then
-                                return "abort", string.format("%s expected pool slot 17..63, got %d", tag, slot)
+                            elseif tierMode == "pool" and (slot < 17 or slot > 127) then
+                                return "abort", string.format("%s expected pool slot 17..127, got %d", tag, slot)
                             elseif tierMode == "street" and slot >= 0 then
                                 return "abort", string.format("%s expected street slot < 0, got %d", tag, slot)
                             end

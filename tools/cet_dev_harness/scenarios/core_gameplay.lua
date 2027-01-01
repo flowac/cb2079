@@ -147,7 +147,7 @@ return function(register, shared)
     register("drift_nitrous_hud", function(helpers, params)
         local name = "drift_nitrous_hud"
         return {
-            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            helpers.waitGameplayReadyStep("wait_ready", 3.0),
             {
                 name = "exercise_hold_to_use_nos_10s",
                 fn = function(ctx, _)
@@ -176,23 +176,55 @@ return function(register, shared)
             },
             {
                 name = "prepare_hud_stage",
-                fn = function(_, _)
+                timeoutSec = 8.0,
+                fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    if not garageSys or not garageSys:PrepareShowcaseStage() then
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local driftSys = helpers.getSystem("Edgerunners2079DriftPhysicsSystem")
+                    local pursuitSys = helpers.getSystem("Edgerunners2079PursuitSystem")
+                    local pl = Game.GetPlayer()
+                    if not garageSys then return "abort", "Missing GarageTuningSystem" end
+                    if not ctx.data.hudPreClean then
+                        ctx.data.hudPreClean = true
+                        if uiSys then
+                            if uiSys:IsEcuLaptopOpen() then uiSys:CloseEcuLaptop() end
+                            if uiSys:IsHubOpen() then uiSys:ClosePitStopHub() end
+                        end
+                        if driftSys then
+                            driftSys:StopNosWheelie()
+                            driftSys:StopNosPurge()
+                            driftSys:ReleaseNitrousHold()
+                            driftSys:SetTestBurnoutInputs(false)
+                        end
+                        if pursuitSys then pursuitSys:ClearWantedLevelForTest() end
+                        local mounted = pl and pl:GetMountedVehicle() or nil
+                        if mounted then
+                            mounted:ForceBrakesUntilStoppedOrFor(0.01)
+                            garageSys:UnmountPlayerFromVehicle(mounted)
+                        end
+                        garageSys:ClearEcuTargetVehicle()
+                        garageSys:DespawnShowcaseVehicle(1)
+                        garageSys:DespawnShowcaseVehicle(3)
+                        ctx.data.hudVeh = nil
+                        return "wait"
+                    end
+                    if ctx.stepElapsed < 0.5 then return "wait" end
+                    if not garageSys:PrepareShowcaseStage() then
                         return "abort", "PrepareShowcaseStage() failed for drift_nitrous_hud"
                     end
-                    return "done", "open-road stage prepared for drift_nitrous_hud"
+                    return "done", "open-road stage prepared after UI, vehicle, brake, and wanted cleanup"
                 end
             },
-            helpers.waitDelayStep("wait_hud_stage_settle", 0.8),
+            helpers.waitGameplayReadyStep("wait_hud_stage_settle", 3.0),
             {
                 name = "spawn_and_mount_for_hud_nos_bar",
-                timeoutSec = 12.0,
+                timeoutSec = 25.0,
                 fn = function(ctx, _)
                     local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
                     local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
-                    if not garageSys or not stateSys then
-                        return "abort", "Missing GarageTuningSystem or StateSystem"
+                    local pl = Game.GetPlayer()
+                    if not garageSys or not stateSys or not pl then
+                        return "abort", "Missing GarageTuningSystem, StateSystem, or player"
                     end
                     if not ctx.data.hudVehSpawned then
                         ctx.data.hudVehSpawned = true
@@ -201,17 +233,54 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    local v = garageSys:GetLastAttachedVehicle()
-                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
+                    local v = ctx.data.hudVeh
+                    if not v or not v:IsAttached() then
+                        v = garageSys:ResolveLiveVehicleForSlot(1)
+                        if not v or not v:IsAttached() or stateSys:GetSlotForRecord(v:GetRecordID()) ~= 1 then
+                            local latest = garageSys:GetLastAttachedVehicle()
+                            if latest and latest:IsAttached() and stateSys:GetSlotForRecord(latest:GetRecordID()) == 1 then
+                                v = latest
+                            end
+                        end
+                    end
+                    if v and v:IsAttached() and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
                         ctx.data.hudVeh = v
-                        garageSys:StageShowcaseVehicle(v, 1, 0, 4.0, 0.0)
-                        garageSys:MountPlayerInVehicle(v)
-                        return "done", "mounted MaiMai for live driving HUD + NOS bar capture"
+                        if not ctx.data.hudVehStaged then
+                            ctx.data.hudVehStaged = true
+                            ctx.data.hudVehAttachT = ctx.stepElapsed
+                            garageSys:StageShowcaseVehicle(v, 1, 0, 4.0, 0.0)
+                            v:ForceBrakesUntilStoppedOrFor(15.0)
+                            return "wait"
+                        end
+                        if (ctx.stepElapsed - ctx.data.hudVehAttachT) < 3.0 then return "wait" end
+                        if not ctx.data.hudMountReq then
+                            ctx.data.hudMountReq = true
+                            ctx.data.hudMountReqT = ctx.stepElapsed
+                            v:ForceBrakesUntilStoppedOrFor(0.01)
+                            garageSys:MountPlayerInVehicle(v)
+                            return "wait"
+                        end
+                        local mounted = pl:GetMountedVehicle()
+                        if mounted and v:IsPlayerDriver() then
+                            return "done", "mounted MaiMai for live driving HUD + NOS bar capture"
+                        end
+                        if not ctx.data.hudMountRetried and (ctx.stepElapsed - ctx.data.hudMountReqT) >= 3.0 then
+                            ctx.data.hudMountRetried = true
+                            garageSys:MountPlayerInVehicle(v)
+                        end
+                        return "wait"
+                    end
+                    if not ctx.data.hudSpawnRetried and ctx.stepElapsed >= 6.0 then
+                        ctx.data.hudSpawnRetried = true
+                        garageSys:DespawnShowcaseVehicle(1)
+                        if not garageSys:SpawnBeaterForShowcase(1) then
+                            return "abort", "SpawnBeaterForShowcase(1) retry failed for HUD NOS bar test"
+                        end
                     end
                     return "wait"
                 end
             },
-            helpers.waitDelayStep("wait_hud_mount_settle", 0.9),
+            helpers.waitDelayStep("wait_hud_mount_settle", 3.0),
             {
                 name = "exercise_drift_nitrous_hud",
                 fn = function(ctx, _)
@@ -415,7 +484,7 @@ return function(register, shared)
     register("loss_submersion_busted_loaner", function(helpers, params)
         local name = "loss_submersion_busted_loaner"
         return {
-            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            helpers.waitGameplayReadyStep("wait_ready", 3.0),
             {
                 name = "verify_precincts_and_rebuy_rules",
                 fn = function(_, _)
@@ -454,7 +523,7 @@ return function(register, shared)
                     return "done", "parking-lot stage prepared for live HP clamp smoke/fire test"
                 end
             },
-            helpers.waitGameplayReadyStep("wait_hp_stage_settle", 2.5),
+            helpers.waitGameplayReadyStep("wait_hp_stage_settle", 3.0),
             {
                 name = "spawn_beater_for_hp_clamp",
                 timeoutSec = 10.0,
@@ -494,7 +563,7 @@ return function(register, shared)
                     return "done", "beater staged for HP clamp test"
                 end
             },
-            helpers.waitDelayStep("wait_hp_beater_stream", 1.5),
+            helpers.waitDelayStep("wait_hp_beater_stream", 3.0),
             {
                 name = "damage_hp_clamp_beater",
                 fn = function(ctx, _)
@@ -592,31 +661,65 @@ return function(register, shared)
                 end
             },
             {
+                name = "prepare_unowned_npc_open_road",
+                fn = function(_, _)
+                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
+                    if not garageSys or not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage failed for unowned NPC road spawn"
+                    end
+                    helpers.setTrafficSuppressed(false)
+                    return "done", "open-road stage prepared with native Prevention/traffic spawning enabled"
+                end
+            },
+            helpers.waitGameplayReadyStep("wait_unowned_npc_road_settle", 3.0),
+            {
                 name = "spawn_unowned_npc_car_for_hp_diff",
-                timeoutSec = 15.0,
+                timeoutSec = 30.0,
                 fn = function(ctx, _)
-                    local aiSys = helpers.getSystem("Edgerunners2079AiDriftSystem")
-                    if not aiSys then
-                        return "abort", "Missing Edgerunners2079AiDriftSystem for unowned HP differential probe"
+                    local pl = Game.GetPlayer()
+                    if not pl or not exEntitySpawner or not exEntitySpawner.SpawnRecord then
+                        return "abort", "Missing player or exEntitySpawner for unowned HP differential probe"
                     end
                     if not ctx.data.unownedSpawnReq then
+                        local rec = "Vehicle.v_standard2_archer_quartz"
+                        if not TweakDB:GetRecord(TweakDBID.new(rec)) then
+                            rec = "Vehicle.v_standard2_makigai_maimai"
+                        end
+                        local pp = pl:GetWorldPosition()
+                        local pf = pl:GetWorldForward()
+                        local xf = WorldTransform.new()
+                        WorldTransform.SetPosition(xf, Vector4.new(pp.x + pf.x * 8.0, pp.y + pf.y * 8.0, pp.z + 0.15, 1.0))
+                        WorldTransform.SetOrientation(xf, pl:GetWorldOrientation())
+                        local okSp, eid = pcall(function() return exEntitySpawner.SpawnRecord(rec, xf) end)
+                        if not okSp or not eid then
+                            return "abort", "exEntitySpawner failed to spawn unowned NPC car: " .. tostring(rec)
+                        end
                         ctx.data.unownedSpawnReq = true
-                        if not aiSys:StartPrototypeAtPlayerRoad() then
-                            return "abort", "StartPrototypeAtPlayerRoad() failed for unowned HP diff probe"
+                        ctx.data.unownedEid = eid
+                        ctx.data.unownedRec = rec
+                        return "wait"
+                    end
+                    local npcVeh = ctx.data.unownedNpcVeh
+                    if not npcVeh or not npcVeh:IsAttached() then
+                        npcVeh = Game.FindEntityByID(ctx.data.unownedEid)
+                        if npcVeh and npcVeh:IsAttached() then
+                            ctx.data.unownedNpcVeh = npcVeh
+                            ctx.data.unownedAttachT = ctx.stepElapsed
+                            npcVeh:TurnEngineOn(false)
+                            npcVeh:ForceBrakesUntilStoppedOrFor(15.0)
                         end
                         return "wait"
                     end
-                    if not aiSys:IsRivalActive() then
+                    if not ctx.data.unownedAttachT then ctx.data.unownedAttachT = ctx.stepElapsed end
+                    local el = ctx.stepElapsed - ctx.data.unownedAttachT
+                    if el < 3.0 then
+                        npcVeh:ForceBrakesUntilStoppedOrFor(15.0)
                         return "wait"
                     end
-                    local npcVeh = aiSys:GetRivalVehicle()
-                    if not npcVeh or not npcVeh:IsAttached() then
-                        return "wait"
-                    end
-                    ctx.data.unownedNpcVeh = npcVeh
-                    return "done", "unowned NPC vehicle spawned for differential HP clamp test"
+                    return "done", string.format("Unowned NPC car %s attached and streamed %.2fs for HP differential test", tostring(ctx.data.unownedRec), el)
                 end
             },
+            helpers.waitDelayStep("wait_unowned_npc_stream", 3.0),
             {
                 name = "damage_unowned_npc_car",
                 fn = function(ctx, _)
@@ -650,8 +753,8 @@ return function(register, shared)
                     end
                     local hpPct = lossSys:GetVehicleHealthPercent(v)
                     local isDest = v:IsDestroyed()
-                    if aiSys then
-                        aiSys:StopAndDespawnRival()
+                    if exEntitySpawner and exEntitySpawner.Despawn then
+                        pcall(function() exEntitySpawner.Despawn(v) end)
                     end
                     ctx.data.unownedNpcVeh = nil
                     if (not isDest) and hpPct >= 5.0 then

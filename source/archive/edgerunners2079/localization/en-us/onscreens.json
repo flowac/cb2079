@@ -21,6 +21,13 @@
               "maleVariant": "",
               "primaryKey": "0",
               "secondaryKey": "Edgerunners2079_OpenEcuLaptop"
+            },
+            {
+              "$type": "localizationPersistenceOnScreenEntry",
+              "femaleVariant": "Judy's Van",
+              "maleVariant": "Judy's Van",
+              "primaryKey": "0",
+              "secondaryKey": "Edgerunners2079_Veh_JudyVan"
             }
           ]
         }

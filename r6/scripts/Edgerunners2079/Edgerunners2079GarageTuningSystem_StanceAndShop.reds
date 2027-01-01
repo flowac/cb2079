@@ -31,7 +31,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
         if IsDefined(stateSys) {
             let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
-            if slot >= 0 && slot <= 63 {
+            if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
                 wheelOffset = stateSys.GetSlotWheelOffset(slot);
             }
         }
@@ -354,7 +354,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         let reqSw: Int32 = isRear ? sys.GetTuneRearTireSidewall(veh, slot) : sys.GetTuneFrontTireSidewall(veh, slot);
         let reqRs: Int32 = isRear ? sys.GetTuneRearRimStyle(veh, slot) : sys.GetTuneFrontRimStyle(veh, slot);
         let reqSp: Int32 = isRear ? sys.GetTuneRearSpinnerStyle(veh, slot) : sys.GetTuneFrontSpinnerStyle(veh, slot);
-        let liveVeh: ref<VehicleObject> = IsDefined(veh) ? veh : ((slot >= 0 && slot <= 63) ? sys.ResolveLiveVehicleForSlot(slot) : null);
+        let liveVeh: ref<VehicleObject> = IsDefined(veh) ? veh : ((slot >= 0 && slot <= Cb2079Facts.MaxSlot()) ? sys.ResolveLiveVehicleForSlot(slot) : null);
         if IsDefined(liveVeh) {
             let vc: ref<VehicleComponent> = liveVeh.GetVehicleComponent();
             if IsDefined(vc) {
@@ -388,7 +388,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotRideHeightMm5(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, step10mm: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return false;
         }
         let clamped: Int32 = Clamp(step10mm, -25, 50);
@@ -405,7 +405,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func AdjustSlotRideHeightMm5(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, delta: Int32) -> Int32 {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return 0;
         }
         let nextVal: Int32 = Clamp(stateSys.GetSlotRideHeightMm5(slot) + delta, -25, 50);
@@ -419,7 +419,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotAxleSpinnerStyle(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, axle: Int32, style: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(style, 0, 6);
@@ -452,7 +452,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotAxleSpinnerSpeedPct(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, axle: Int32, pct: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return false;
         }
         let clamped: Int32 = Clamp(pct, -300, 300);
@@ -470,7 +470,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func AdjustSlotSpinnerSpeedPct(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, deltaPct: Int32) -> Int32 {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return 100;
         }
         let nextVal: Int32 = Clamp(stateSys.GetSlotSpinnerSpeedPct(slot) + deltaPct, -300, 300);
@@ -492,7 +492,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotWheelOffset(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, offsetStep: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return false;
         }
         let clamped: Int32 = Clamp(offsetStep, -10, 20);
@@ -509,7 +509,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func AdjustSlotWheelOffset(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, delta: Int32) -> Int32 {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return 0;
         }
         let nextVal: Int32 = Clamp(stateSys.GetSlotWheelOffset(slot) + delta, -10, 20);
@@ -604,16 +604,16 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
                 let stateSys0: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi0);
                 let ps0: ref<VehicleComponentPS> = veh.GetVehiclePS();
                 let hoodOpen0: Bool = IsDefined(ps0) && Equals(ps0.GetDoorState(EVehicleDoor.hood), VehicleDoorState.Open);
-                let camberLvl0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= 63) ? stateSys0.GetSlotCamber(slot) : 0;
-                let wheelOff0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= 63) ? stateSys0.GetSlotWheelOffset(slot) : 0;
+                let camberLvl0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= Cb2079Facts.MaxSlot()) ? stateSys0.GetSlotCamber(slot) : 0;
+                let wheelOff0: Int32 = (IsDefined(stateSys0) && slot >= 0 && slot <= Cb2079Facts.MaxSlot()) ? stateSys0.GetSlotWheelOffset(slot) : 0;
                 let ugPreset0: Int32 = 0;
-                if IsDefined(stateSys0) && slot >= 0 && slot <= 63 {
+                if IsDefined(stateSys0) && slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
                     ugPreset0 = stateSys0.GetSlotLightChannel(slot, 3);
                     if ugPreset0 <= 0 {
                         ugPreset0 = stateSys0.GetFact(Cb2079Facts.SlotLightPreset(slot));
                     }
                 }
-                if camberLvl0 != 0 || wheelOff0 != 0 || ugPreset0 > 0 || hoodOpen0 || (slot >= 0 && slot <= 63) {
+                if camberLvl0 != 0 || wheelOff0 != 0 || ugPreset0 > 0 || hoodOpen0 || (slot >= 0 && slot <= Cb2079Facts.MaxSlot()) {
                     let cb0: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
                     cb0.vehicle = veh;
                     cb0.slot = slot;
@@ -674,7 +674,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
             let camberLvl: Int32 = 0;
             let wheelOff: Int32 = 0;
             let ugPreset: Int32 = 0;
-            if IsDefined(stateSys) && slot >= 0 && slot <= 63 {
+            if IsDefined(stateSys) && slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
                 camberLvl = stateSys.GetSlotCamber(slot);
                 wheelOff = stateSys.GetSlotWheelOffset(slot);
                 ugPreset = stateSys.GetSlotLightChannel(slot, 3);
@@ -682,7 +682,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
                     ugPreset = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot));
                 }
             }
-            if camberLvl != 0 || wheelOff != 0 || ugPreset > 0 || hoodOpen || (slot >= 0 && slot <= 63) {
+            if camberLvl != 0 || wheelOff != 0 || ugPreset > 0 || hoodOpen || (slot >= 0 && slot <= Cb2079Facts.MaxSlot()) {
                 let cb: ref<Cb2079ReapplyCamberCallback> = new Cb2079ReapplyCamberCallback();
                 cb.vehicle = veh;
                 cb.slot = slot;
@@ -754,7 +754,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
         let clamped: Int32 = Clamp(stance, 0, 2);
         let syncedRh: Int32 = clamped == 1 ? -6 : (clamped == 2 ? 11 : 0);
-        let liveVeh: ref<VehicleObject> = IsDefined(veh) ? veh : ((slot >= 0 && slot <= 63) ? sys.ResolveLiveVehicleForSlot(slot) : null);
+        let liveVeh: ref<VehicleObject> = IsDefined(veh) ? veh : ((slot >= 0 && slot <= Cb2079Facts.MaxSlot()) ? sys.ResolveLiveVehicleForSlot(slot) : null);
         // When axles are unlinked, Quick Stance applies ride-height strictly to the active editAxle via live deformation_rig/wheel_data
         if sys.GetTuneAxlesUnlinked(liveVeh, slot) {
             return sys.SetTuneRideHeight(liveVeh, slot, axle, syncedRh);
@@ -836,7 +836,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     }
 
     public static func ApplyDecalsForSlotToVehicle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Void {
-        if !IsDefined(veh) || slot < 0 || slot > 63 {
+        if !IsDefined(veh) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return;
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
@@ -866,7 +866,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     }
 
     public static func ApplyWheelSizeForSlotToVehicle(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Void {
-        if !IsDefined(veh) || slot < 0 || slot > 63 {
+        if !IsDefined(veh) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return;
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
@@ -897,7 +897,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotStockDecalsEnabled(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, enabled: Bool) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return false;
         }
         stateSys.SetSlotStockDecalsEnabled(slot, enabled);
@@ -1044,7 +1044,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     public static func SetSlotAxleWheelSizePreset(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, axle: Int32, wheelSize: Int32) -> Bool {
         let gi: GameInstance = sys.GetGarageGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(wheelSize, 0, 2);
@@ -1081,7 +1081,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     public static func SetSlotAxleTireSidewallPreset(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, axle: Int32, sidewall: Int32) -> Bool {
         let gi: GameInstance = sys.GetGarageGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(sidewall, 0, 3);
@@ -1117,7 +1117,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     public static func SetSlotAxleRimStyle(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, axle: Int32, rimStyle: Int32) -> Bool {
         let gi: GameInstance = sys.GetGarageGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(rimStyle, 0, 8);
@@ -1319,7 +1319,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     public static func UpgradeSlotModularPart(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, catId: Int32) -> Bool {
         let gi: GameInstance = sys.GetGarageGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || catId < 0 || catId > 5 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || catId < 0 || catId > 5 {
             return false;
         }
         if stateSys.IsSlotLostOrImpounded(slot) {
@@ -1356,7 +1356,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func GetUpgradeAllSlotModularCost(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32) -> Int32 {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return 0;
         }
         let total: Int32 = 0;
@@ -1375,7 +1375,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     public static func UpgradeAllSlotModularParts(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32) -> Bool {
         let gi: GameInstance = sys.GetGarageGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let totalCost: Int32 = sys.GetUpgradeAllSlotModularCost(slot);
@@ -1409,7 +1409,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotPaintPreset(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, paintIdx: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(paintIdx, 0, 8);
@@ -1423,7 +1423,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotLightChannelPreset(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, channelId: Int32, preset: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || channelId < 0 || channelId > 3 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || channelId < 0 || channelId > 3 || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(preset, 0, 6);
@@ -1437,7 +1437,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotCamberLevel(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, deg: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(deg, -30, 30);
@@ -1454,7 +1454,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func AdjustSlotCamberDeg(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, delta: Int32) -> Int32 {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return 0;
         }
         let nextVal: Int32 = Clamp(stateSys.GetSlotCamber(slot) + delta, -30, 30);
@@ -1464,7 +1464,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func SetSlotBodykitPreset(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32, kitIdx: Int32) -> Bool {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         let clamped: Int32 = Clamp(kitIdx, 0, sys.GetBodykitMaxIndex(slot));
@@ -1479,7 +1479,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     public static func RepairSlotBodywork(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32) -> Bool {
         let gi: GameInstance = sys.GetGarageGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         if !stateSys.TrySpendMoney(750) {
@@ -1535,7 +1535,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     public static func ExecuteResprayHeatDropForSlot(sys: ref<Edgerunners2079GarageTuningSystem>, slot: Int32) -> Bool {
         let gi: GameInstance = sys.GetGarageGameInstance();
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 || stateSys.IsSlotLostOrImpounded(slot) {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
         if Cb2079Facts.IsCooldownActive(gi, Cb2079Facts.ResprayCdDay(), Cb2079Facts.ResprayCdSec()) {
@@ -1591,7 +1591,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         }
         sys.ApplyAeroForVehicle(veh, slot);
         sys.ApplyDecalsForSlotToVehicle(veh, slot);
-        // WS1: Unified slot 0..63 parity — skip mutating stock wheels on initial attach when ALL front & rear wheel/tire/rim/spinner channels are default (0)
+        // WS1: Unified slot 0..127 parity — skip mutating stock wheels on initial attach when ALL front & rear wheel/tire/rim/spinner channels are default (0)
         if stateSys.HasAnySlotWheelCustom(slot) {
             sys.ApplyWheelSizeForSlotToVehicle(veh, slot);
         }

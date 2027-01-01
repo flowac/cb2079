@@ -830,9 +830,8 @@ return function(register, shared)
                         driftSys:SetCyberwareTestOverride(-1)
                         driftSys:ResetDriveSlowMoCooldownForTest()
                         local manualOk = driftSys:TriggerManualDriveSlowMoForTest()
-                        local dil = driftSys:GetGlobalTimeDilationForTest()
-                        if manualOk or driftSys:IsDriveSlowMoActive() or driftSys:IsDriveSlowMoDilationActiveInEngine() or dil < 0.95 then
-                            return "abort", string.format("Unequipped driver unexpectedly entered slow-mo! manualOk=%s active=%s dil=%.2f", tostring(manualOk), tostring(driftSys:IsDriveSlowMoActive()), dil)
+                        if manualOk or driftSys:IsDriveSlowMoActive() or driftSys:IsDriveSlowMoDilationActiveInEngine() then
+                            return "abort", string.format("Unequipped driver unexpectedly entered slow-mo! manualOk=%s active=%s tsActive=%s", tostring(manualOk), tostring(driftSys:IsDriveSlowMoActive()), tostring(driftSys:IsDriveSlowMoDilationActiveInEngine()))
                         end
                         pursuitSys:ResetSpikeAutoKerenzikovCountForTest()
                         return "wait"

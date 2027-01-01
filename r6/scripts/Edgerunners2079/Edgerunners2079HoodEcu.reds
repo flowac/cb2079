@@ -68,7 +68,7 @@ public func Cb2079IsEcuEligible() -> Bool {
     if !IsDefined(owner) || !IsDefined(owner as CarObject) {
         return false;
     }
-    if Cb2079QuestExemptions.IsExemptVehicleObject(owner) {
+    if Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(owner) {
         return false;
     }
     return true;
@@ -276,7 +276,7 @@ protected cb func OnOpenHood(evt: ref<VehicleOpenHood>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) && veh.IsAttached() && IsDefined(veh as CarObject) {
-        if !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+        if !Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(veh) {
             this.Cb2079SetEcuLaptopVisible(true);
         }
     }
@@ -306,7 +306,7 @@ protected cb func OnOpenTrunk(evt: ref<VehicleOpenTrunk>) -> Bool {
     let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) && veh.IsAttached() && IsDefined(veh as CarObject) && this.Cb2079IsTrunkFallbackCar() {
-        if !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+        if !Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(veh) {
             this.Cb2079SetEcuLaptopVisible(true);
         }
     }

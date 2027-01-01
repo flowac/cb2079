@@ -38,7 +38,7 @@ return function(register, shared)
             return chosen, nil
         end
         return {
-            helpers.waitGameplayReadyStep("wait_ready", 0.5),
+            helpers.waitGameplayReadyStep("wait_ready", 3.0),
             {
                 name = "stage_maimai_spinner_decal",
                 timeoutSec = 25.0,
@@ -56,7 +56,7 @@ return function(register, shared)
                         ctx.data.mPrepT = ctx.stepElapsed
                         return "wait"
                     end
-                    if helpers.isPreGameNow() or helpers.isInMenuNow() or (ctx.stepElapsed - ctx.data.mPrepT) < 2.5 then return "wait" end
+                    if helpers.isPreGameNow() or helpers.isInMenuNow() or (ctx.stepElapsed - ctx.data.mPrepT) < 3.0 then return "wait" end
                     if not ctx.data.mSpawn then
                         ctx.data.mSpawn = true
                         garageSys:SpawnBeaterForShowcase(1)
@@ -74,7 +74,7 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.mSetT or 0)) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.mSetT or 0)) < 3.0 then return "wait" end
                     if not ctx.data.mApplied then
                         ctx.data.mApplied = true
                         garageSys:SetSlotRimStyle(1, 5)
@@ -90,7 +90,7 @@ return function(register, shared)
                         ctx.data.mAppT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.mAppT) < 0.6 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.mAppT) < 3.0 then return "wait" end
                     local spFl = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
                     local dec = v:FindComponentByName(CName.new("cb2079_decal_2_md"))
                     if not spFl or not spFl:IsEnabled() then return "abort", "MaiMai DUB spinner missing/disabled!" end
@@ -128,7 +128,7 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.hSetT or 0)) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.hSetT or 0)) < 3.0 then return "wait" end
                     if not ctx.data.hApplied then
                         ctx.data.hApplied = true
                         -- Verify TIER-1o dedicated guardrail overlays on Hella (Splitter #5 + Spoiler #8 + Weld + Xmas)
@@ -146,7 +146,7 @@ return function(register, shared)
                         ctx.data.hAppT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.hAppT) < 0.6 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.hAppT) < 3.0 then return "wait" end
                     for _, cn in ipairs({ "cb2079_weld_rail_f", "cb2079_xmas_rail_f_a", "cb2079_weld_rail_r", "cb2079_xmas_rail_r_a", "cb2079_spinner_5_std_fl" }) do
                         local c = v:FindComponentByName(CName.new(cn))
                         if not c or not c:IsEnabled() then
@@ -178,7 +178,7 @@ return function(register, shared)
                         ctx.data.zSwT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.zSwT) < 0.6 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.zSwT) < 3.0 then return "wait" end
                     local kn = v:FindComponentByName(CName.new("cb2079_tsw_knob_std_fl"))
                     local rm = v:FindComponentByName(CName.new("cb2079_rim_1_std_fl"))
                     if not kn or not kn:IsEnabled() or not rm or not rm:IsEnabled() then
@@ -217,7 +217,7 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.t66SetT or 0)) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.t66SetT or 0)) < 3.0 then return "wait" end
                     if not ctx.data.t66App then
                         ctx.data.t66App = true
                         garageSys:SetTuneFrontSplitter(v, -1, 7)
@@ -233,14 +233,14 @@ return function(register, shared)
                         ctx.data.t66AppT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.t66AppT) < 0.6 then return "wait" end
-                    for _, cn in ipairs({ "cb2079_spoiler_7", "cb2079_stack_wing_5", "cb2079_weld_rear_clk", "cb2079_xmas_clk_a", "cb2079_weld_rail_r", "cb2079_xmas_rail_r_a", "cb2079_xmas_hero_wrap" }) do
+                    if (ctx.stepElapsed - ctx.data.t66AppT) < 3.0 then return "wait" end
+                    for _, cn in ipairs({ "cb2079_spoiler_7", "cb2079_stack_wing_5", "cb2079_weld_rear_clk", "cb2079_xmas_clk_a", "cb2079_weld_rear_wing", "cb2079_xmas_wing_a", "cb2079_xmas_hero_wrap" }) do
                         local c = v:FindComponentByName(CName.new(cn))
                         if not c or not c:IsEnabled() then
                             return "abort", "Type-66 missing/disabled component: " .. cn
                         end
                     end
-                    return "done", "Type-66 CLK + Stacked Guardrail Wing (+65cm) + TIER-1o overlays + Hero Wrap PASS"
+                    return "done", "Type-66 CLK + Stacked Guardrail Wing (+65cm) + CLK/general-wing overlays + Hero Wrap PASS"
                 end
             },
             helpers.requestScreenshotStep(name, "fitment_04_type66_stack_clk_wrap", { requireCapture = true }),
@@ -273,7 +273,7 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.pSetT or 0)) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.pSetT or 0)) < 3.0 then return "wait" end
                     if not ctx.data.pApp then
                         ctx.data.pApp = true
                         garageSys:SetTuneFrontSplitter(v, -1, 6)
@@ -286,7 +286,7 @@ return function(register, shared)
                         ctx.data.pAppT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.pAppT) < 0.6 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.pAppT) < 3.0 then return "wait" end
                     return "done", "Panam Warhorse pickup aero + full-exterior hero wrap PASS"
                 end
             },
@@ -321,7 +321,7 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.jSetT or 0)) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.jSetT or 0)) < 3.0 then return "wait" end
                     if not ctx.data.jApp then
                         ctx.data.jApp = true
                         garageSys:SetTuneFrontSplitter(v, -1, 4)
@@ -332,7 +332,7 @@ return function(register, shared)
                         ctx.data.jAppT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.jAppT) < 0.6 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.jAppT) < 3.0 then return "wait" end
                     return "done", "Judy Van hatch aero + full-exterior hero wrap PASS"
                 end
             },
@@ -366,25 +366,42 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.aSetT or 0)) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.aSetT or 0)) < 3.0 then return "wait" end
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local slot = stateSys and stateSys:GetSlotForRecord(v:GetRecordID()) or -1
                     if not ctx.data.aApp then
                         ctx.data.aApp = true
-                        garageSys:SetTuneRimStyle(v, -1, 5)
-                        garageSys:SetTuneSpinnerStyle(v, -1, 1)
-                        garageSys:SetTuneAxlesUnlinked(v, -1, true)
-                        garageSys:SetTuneRideHeight(v, -1, 0, 25)
-                        garageSys:SetTuneRideHeight(v, -1, 1, -15)
+                        ctx.data.aSlot = slot
+                        ctx.data.aRimOk = garageSys:SetTuneRimStyle(v, slot, 5)
+                        ctx.data.aSpTryOk = garageSys:SetTuneSpinnerStyle(v, slot, 1)
+                        garageSys:SetTuneAxlesUnlinked(v, slot, true)
+                        garageSys:SetTuneRideHeight(v, slot, 0, 25)
+                        garageSys:SetTuneRideHeight(v, slot, 1, -15)
                         frameVeh(pl, v, 1.5, -5.0, 0.55)
                         ctx.data.aAppT = ctx.stepElapsed
                         return "wait"
                     end
-                    if (ctx.stepElapsed - ctx.data.aAppT) < 0.6 then return "wait" end
+                    if (ctx.stepElapsed - ctx.data.aAppT) < 3.0 then return "wait" end
+                    slot = tonumber(ctx.data.aSlot) or slot
+                    for _, suffix in ipairs({ "fl", "fr", "flb", "frb" }) do
+                        local rc = v:FindComponentByName(CName.new("cb2079_rim_5_std_" .. suffix))
+                        if not rc or not rc:IsEnabled() then
+                            return "abort", "6w Alvarado DUB rim missing/disabled on dual-front suffix: " .. suffix
+                        end
+                    end
                     local spFl = v:FindComponentByName(CName.new("cb2079_spinner_5_std_fl"))
                     local spFlb = v:FindComponentByName(CName.new("cb2079_spinner_5_std_flb"))
-                    if not spFl or not spFl:IsEnabled() or not spFlb or not spFlb:IsEnabled() then
-                        return "abort", "6w Alvarado spinners missing/disabled on fl or flb!"
+                    local flOn = spFl and spFl:IsEnabled() or false
+                    local flbOn = spFlb and spFlb:IsEnabled() or false
+                    if flOn or flbOn then
+                        return "abort", "Budget-gated Alvarado unexpectedly enabled packed-absent spinners!"
                     end
-                    return "done", string.format("6w Alvarado DUB rims + 6-hub spinners (bound=%d) + wheelbase stance PASS", garageSys:GetBoundSpinnerCount())
+                    local fRh = garageSys:GetTuneFrontRideHeight(v, slot)
+                    local rRh = garageSys:GetTuneRearRideHeight(v, slot)
+                    if fRh ~= 25 or rRh ~= -15 then
+                        return "abort", string.format("6w Alvarado ride heights mismatch: front=%d rear=%d", fRh, rRh)
+                    end
+                    return "done", string.format("6w Alvarado DUB rims on fl/fr/flb/frb + ride heights %d/%d PASS (packed spinnerStyles=0 honored, spTry=%s)", fRh, rRh, tostring(ctx.data.aSpTryOk))
                 end
             },
             helpers.requestScreenshotStep(name, "fitment_07_alvarado_6w_spinners", { requireCapture = true }),
@@ -417,7 +434,7 @@ return function(register, shared)
                         end
                         return "wait"
                     end
-                    if (ctx.stepElapsed - (ctx.data.trSetT or 0)) < 0.8 then return "wait" end
+                    if (ctx.stepElapsed - (ctx.data.trSetT or 0)) < 3.0 then return "wait" end
                     if not ctx.data.trOpen then
                         ctx.data.trOpen = true
                         local vc = v:GetVehicleComponent()

@@ -1,0 +1,13 @@
+# Cyberpunk 2079 Run 4: Judy-only iconic player-callable vehicle.
+# Inherits the stock player Columbus; no quest priority or interaction locks.
+
+Vehicle.cb2079_judy_van_player:
+  $base: Vehicle.v_standard25_villefort_columbus_player
+  entityTemplatePath: base\quest\character_vehicles\judy_van.ent
+  appearanceName: villefort_columbus__basic_judys_van
+  headlightColor: [255, 230, 150, 255]
+  icon: UIIcon.villefort_columbus__basic_player_01
+  displayName: LocKey#Edgerunners2079_Veh_JudyVan
+
+Vehicle.vehicle_list.list:
+  - !append-once Vehicle.cb2079_judy_van_player

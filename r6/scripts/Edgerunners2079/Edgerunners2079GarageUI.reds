@@ -297,7 +297,7 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
             if IsDefined(garageSys) {
                 garageSys.ClearEcuTargetVehicle();
             }
-            if IsDefined(hudSys) {
+            if IsDefined(hudSys) && IsDefined(stateSys) && stateSys.IsStateRestored() {
                 hudSys.ShowBanner("ECU LAPTOP BLOCKED - CLOSE ACTIVE POPUP AND RETRY [R]");
             }
         }

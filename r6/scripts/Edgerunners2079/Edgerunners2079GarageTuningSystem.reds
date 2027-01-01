@@ -12,7 +12,7 @@ public class Cb2079ReapplyCamberCallback extends DelayCallback {
         if IsDefined(veh) && veh.IsAttached() {
             let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(veh.GetGame());
             if IsDefined(garageSys) {
-                if this.slot >= 0 && this.slot <= 63 {
+                if this.slot >= 0 && this.slot <= Cb2079Facts.MaxSlot() {
                     let stCb: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(veh.GetGame());
                     if IsDefined(stCb) && stCb.HasAnySlotWheelCustom(this.slot) {
                         garageSys.ApplyWheelSizeForSlotToVehicle(veh, this.slot);
@@ -120,6 +120,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     private let m_lastAttachedVehicle: wref<VehicleObject>;
     private let m_lastMountedVehicle: wref<VehicleObject>;
     private let m_trackedPlayerVehicles: array<wref<VehicleObject>>;
+    private let m_pendingRestoreAttaches: array<wref<VehicleObject>>;
     public let m_streetTunes: array<ref<Cb2079StreetTuneEntry>>;
     public let m_streetTuneRev: Int32;
     public let m_appSwapVehicle: wref<VehicleObject>;
@@ -170,11 +171,27 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
         ArrayClear(this.m_armorAppliedEntities);
-        ArrayClear(this.m_trackedPlayerVehicles);
+        // Attach requests may already have populated these arrays. Preserve live cars;
+        // StateSystem's post-restore request flushes pending attaches and reapplies tunes.
+        let trackedIdx: Int32 = ArraySize(this.m_trackedPlayerVehicles) - 1;
+        while trackedIdx >= 0 {
+            let tracked: ref<VehicleObject> = this.m_trackedPlayerVehicles[trackedIdx];
+            if !IsDefined(tracked) || !tracked.IsAttached() {
+                ArrayErase(this.m_trackedPlayerVehicles, trackedIdx);
+            }
+            trackedIdx -= 1;
+        }
+        let pendingIdx: Int32 = ArraySize(this.m_pendingRestoreAttaches) - 1;
+        while pendingIdx >= 0 {
+            let pending: ref<VehicleObject> = this.m_pendingRestoreAttaches[pendingIdx];
+            if !IsDefined(pending) || !pending.IsAttached() {
+                ArrayErase(this.m_pendingRestoreAttaches, pendingIdx);
+            }
+            pendingIdx -= 1;
+        }
         ArrayClear(this.m_streetTunes);
         this.m_streetTuneRev = 0;
         this.m_ecuTargetVehicle = null;
-        this.m_lastAttachedVehicle = null;
         this.m_lastMountedVehicle = null;
         this.m_appSwapVehicle = null;
         this.m_appSwapGuardUntilSim = 0.0;
@@ -185,6 +202,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         ArrayClear(this.m_armorAppliedEntities);
         ArrayClear(this.m_streetTunes);
         ArrayClear(this.m_trackedPlayerVehicles);
+        ArrayClear(this.m_pendingRestoreAttaches);
         this.m_ecuTargetVehicle = null;
         this.m_lastAttachedVehicle = null;
         this.m_appSwapVehicle = null;
@@ -421,14 +439,14 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     }
 
     public func TrackLastMountedVehicle(veh: ref<VehicleObject>) -> Void {
-        if IsDefined(veh) && veh.IsAttached() && IsDefined(veh as CarObject) && !Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+        if IsDefined(veh) && veh.IsAttached() && IsDefined(veh as CarObject) && !Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(veh) {
             this.m_lastMountedVehicle = veh;
         }
     }
 
     public func ResolveLiveVehicleForSlot(slot: Int32) -> ref<VehicleObject> {
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
-        if !IsDefined(stateSys) || slot < 0 || slot > 63 {
+        if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return null;
         }
         let target: ref<VehicleObject> = this.GetEcuTargetVehicle();
@@ -460,7 +478,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
         let isPlayerCar: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
-        if !isPlayerCar || Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+        if !isPlayerCar || Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(veh) {
             return;
         }
         // Prune dead/detached entries and check if already tracked
@@ -491,7 +509,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         if !IsDefined(ps) {
             return false;
         }
-        if Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+        if Cb2079QuestExemptions.IsNonModdableSpecialVehicleObject(veh) {
             return false;
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
@@ -574,19 +592,85 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         return bestVeh;
     }
 
+    private func ProcessVehicleAttach(veh: ref<VehicleObject>, applyCustomizations: Bool) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return;
+        }
+        this.m_lastAttachedVehicle = veh;
+        this.TrackPlayerVehicle(veh);
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(this.GetGameInstance());
+        if IsDefined(lossSys) {
+            lossSys.ApplyVehicleHpClamp(veh);
+        }
+        if applyCustomizations {
+            this.ApplyPersistedSlotCustomizations(veh);
+        }
+    }
+
+    private func QueuePendingRestoreAttach(veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return;
+        }
+        this.m_lastAttachedVehicle = veh;
+        let i: Int32 = ArraySize(this.m_pendingRestoreAttaches) - 1;
+        let already: Bool = false;
+        while i >= 0 {
+            let cur: ref<VehicleObject> = this.m_pendingRestoreAttaches[i];
+            if !IsDefined(cur) || !cur.IsAttached() {
+                ArrayErase(this.m_pendingRestoreAttaches, i);
+            } else if Equals(cur, veh) {
+                already = true;
+            }
+            i -= 1;
+        }
+        if !already {
+            while ArraySize(this.m_pendingRestoreAttaches) >= 16 {
+                ArrayErase(this.m_pendingRestoreAttaches, 0);
+            }
+            ArrayPush(this.m_pendingRestoreAttaches, veh);
+        }
+    }
+
+    private func FlushPendingRestoreAttaches() -> Void {
+        let i: Int32 = 0;
+        while i < ArraySize(this.m_pendingRestoreAttaches) {
+            let veh: ref<VehicleObject> = this.m_pendingRestoreAttaches[i];
+            this.ProcessVehicleAttach(veh, false);
+            i += 1;
+        }
+        ArrayClear(this.m_pendingRestoreAttaches);
+    }
+
     private func OnCb2079VehicleAttachRequest(request: ref<Cb2079VehicleAttachRequest>) -> Void {
         if !IsDefined(request) {
             return;
         }
         let veh: ref<VehicleObject> = request.vehicle;
-        if IsDefined(veh) {
-            this.m_lastAttachedVehicle = veh;
-            this.TrackPlayerVehicle(veh);
-            let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(this.GetGameInstance());
-            if IsDefined(lossSys) {
-                lossSys.ApplyVehicleHpClamp(veh);
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+        if !IsDefined(stateSys) || !stateSys.IsStateRestored() {
+            this.QueuePendingRestoreAttach(veh);
+            return;
+        }
+        this.ProcessVehicleAttach(veh, true);
+    }
+
+    private func OnCb2079ReapplyAttachedVehiclesRequest(request: ref<Cb2079ReapplyAttachedVehiclesRequest>) -> Void {
+        if !IsDefined(request) {
+            return;
+        }
+        this.FlushPendingRestoreAttaches();
+        let i: Int32 = ArraySize(this.m_trackedPlayerVehicles) - 1;
+        while i >= 0 {
+            let veh: ref<VehicleObject> = this.m_trackedPlayerVehicles[i];
+            if !IsDefined(veh) || !veh.IsAttached() {
+                ArrayErase(this.m_trackedPlayerVehicles, i);
+            } else {
+                let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+                if veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle()) {
+                    this.ApplyPersistedSlotCustomizations(veh);
+                }
             }
-            this.ApplyPersistedSlotCustomizations(veh);
+            i -= 1;
         }
     }
 
@@ -612,7 +696,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             return;
         }
         let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
-        if slot >= 0 && slot <= 63 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             if stateSys.HasAnySlotWheelCustom(slot) {
                 this.ApplyWheelSizeForSlotToVehicle(veh, slot);
             } else {
@@ -972,7 +1056,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         }
         let ugActive: Bool = false;
         let headPreset: Int32 = 0;
-        if IsDefined(stateSys) && slot >= 0 && slot <= 63 {
+        if IsDefined(stateSys) && slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let ugP: Int32 = stateSys.GetSlotLightChannel(slot, 3);
             if ugP <= 0 { ugP = stateSys.GetFact(Cb2079Facts.SlotLightPreset(slot)); }
             ugActive = ugP > 0;
@@ -1042,7 +1126,7 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     }
 
     public func ApplyAllLightChannelsForSlot(veh: ref<VehicleObject>, slot: Int32) -> Void {
-        if !IsDefined(veh) || slot < 0 || slot > 63 {
+        if !IsDefined(veh) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return;
         }
         let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());

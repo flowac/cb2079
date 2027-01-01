@@ -1260,10 +1260,10 @@ local function makeHelpers()
                 name = label or "wait_gameplay_ready",
                 timeoutSec = 25.0,
                 fn = function(ctx, _)
-                    if ctx.stepElapsed < (minSec or 0.5) then
+                    if ctx.stepElapsed < math.max(3.0, tonumber(minSec) or 3.0) then
                         return "wait"
                     end
-                    if not isPreGameNow() and not isInMenuNow() and rpc.simAdvancing and Game.GetPlayer() ~= nil then
+                    if not isPreGameNow() and not isInMenuNow() and not rpc.inInitialLoading and rpc.simAdvancing and Game.GetPlayer() ~= nil then
                         return "done"
                     end
                     return "wait"
@@ -1362,7 +1362,8 @@ local function buildLoadSaveSteps(saveName)
                     return "wait"
                 end
                 if not isPreGameNow() and not isInMenuNow() and not rpc.inInitialLoading and rpc.simAdvancing and Game.GetPlayer() ~= nil then
-                    return "done", "gameplay ready simTime=" .. string.format("%.2f", getSimTimeSec())
+                    ctx.data.simReadyAt = ctx.data.simReadyAt or ctx.stepElapsed
+                    if (ctx.stepElapsed - ctx.data.simReadyAt) >= 3.0 then return "done", "gameplay ready +3s asset settle simTime=" .. string.format("%.2f", getSimTimeSec()) end
                 end
                 return "wait"
             end

@@ -55,7 +55,11 @@ Scenarios.catalog = {
     "probe_parking_lot_survey",
     "probe_step0_runtime_wheel_scale",
     "probe_universal_wheel_size",
-    "probe_wheelie_50_60_drop"
+    "probe_wheelie_50_60_drop",
+    "b2_stage_slot_over63_tune",
+    "b2_verify_persistence_reapplied",
+    "b2_save_staged_slot",
+    "probe_iconic_callables_judy"
 }
 
 Scenarios.isDestructive = {
@@ -109,7 +113,11 @@ Scenarios.isDestructive = {
     probe_parking_lot_survey = false,
     probe_step0_runtime_wheel_scale = true,
     probe_universal_wheel_size = true,
-    probe_wheelie_50_60_drop = true
+    probe_wheelie_50_60_drop = true,
+    b2_stage_slot_over63_tune = true,
+    b2_verify_persistence_reapplied = false,
+    b2_save_staged_slot = false,
+    probe_iconic_callables_judy = true
 }
 
 Scenarios.metadata = {
@@ -148,13 +156,13 @@ Scenarios.metadata = {
     rg_street_race_burnout_and_rivals = { desc = "Real-gameplay: physical W+SPACE burnout trigger, driven traffic-car rival race, and NCPD cruiser fallback race with +1 wanted star" },
     rg_pursuit_drive_spikes_knobby_and_db = { desc = "Real-gameplay: organic pursuit infractions/HUD, PhysX-driven spike strip puncture vs Knobby immunity, asphalt grip delta, and physical [F] H10 apartment computer NCPD DB" },
     rg_cyberware_hop_reflex_cam_hp_coinstall = { desc = "Real-gameplay: real equipped Sandevistan/Kerenzikov spike reflex & barrier hop, real mouse-move chase-cam grace window, real firearm HP clamp & melee-only OFF, and multi-mod co-install health" },
-    probe_visual_fitment_audit = { desc = "Focused visual fitment audit: beater spinners/decals/zPreview, TIER-1o guardrail & CLK overlays, Type-66 fastback stacked wing, Panam pickup & Judy van hero wraps, 6w Alvarado spinners, and NoHood trunk-ECU laptop" },
+    probe_visual_fitment_audit = { desc = "Focused visual fitment audit: beater spinners/decals/zPreview, TIER-1o guardrail & CLK overlays, Type-66 fastback stacked wing, Panam pickup & Judy van hero wraps, 6w Alvarado dual-front rims (packed zero-spinner guard), and trunk/hood ECU laptop" },
     probe_fitment_xform_api_check = { desc = "Tier 3 Step 3a: 1-feature Patch 2.51 CET 1.39 transform/slot/raycast API feasibility probe on 1 settled vehicle (zero screenshots)" },
     probe_fitment_transform_dump = { desc = "Tier 3 Step 3b: Warm numeric transform dump across 8 representative chassis (wheel hubs, resting ride height, attached custom parts, zero screenshots)" },
     probe_spinner_lineup_maimai_type66 = { desc = "Focused early-2000s spinner lineup probe on MaiMai (Slot 1) and Type-66 Javelina (Slot 15): real ECU Tab 1 action 41 across moderate & fat styles, 4-corner binding, 60Hz flywheel rad advance, and zoomed daylight close-up screenshots" },
     probe_wheel_fitment_closeup = { desc = "Focused HUD-free zoomed wheel close-up probe (>=40% wheel framing) on Type-66 Javelina (FL & BL DUB spinner + stock knobby tire), MaiMai (FL DUB spinner), and Galena (BL Cyber spinner + stock & thick sidewall ground contact)" },
     probe_phase0_ent_appearance_size = { desc = "WS2 Phase 0: 1-mesh warm GITL feasibility probe for live entAppearanceEvent default/sm/lg swap on Beater Hella (.app) and kaukaz_bratsk (resource: patch:)" },
-    probe_ws1_ecu_presets_3tier = { desc = "WS1 Focused Probe: Verify ECU Drift/Grip preset slider updates & slider-truthful highlights across all 3 tiers (Slot 1 beater, Slot 17..63 dynamic player pool, and slot < 0 street car)" },
+    probe_ws1_ecu_presets_3tier = { desc = "WS1 Focused Probe: Verify ECU Drift/Grip preset slider updates & slider-truthful highlights across all 3 tiers (Slot 1 beater, Slot 17..127 dynamic player pool, and slot < 0 street car)" },
     probe_ws3_wheelie_sweep = { desc = "WS3 Focused Probe: Single-boot multi-parameter NOS wheelie sweep across Hella (RWD), Javelina (Slot 15 AWD), and MaiMai (short-wheelbase RWD) logging full pitch(t) time-series & smoothness metrics" },
     probe_wheel_combo_garbage_truck = { desc = "WS2 Focused Probe: HUD-free (>= 40% framing) wheel-combo close-ups & matched-size component assertions on kaukaz_bratsk_dumpster, kaukaz_zeya_full, and Beater Hella" },
     probe_maimai_default_wheels = { desc = "WS1 Phase 0 / Regression Probe: Default stock wheels & custom->stock round-trip across MaiMai matrix + tire_flat/entMeshComponent/quartz cohort discriminators with >= 40% HUD-free wheel close-ups" },
@@ -162,7 +170,11 @@ Scenarios.metadata = {
     probe_parking_lot_survey = { desc = "Phase 0 pure-Lua survey of candidate sunlit flat open Night City / Badlands parking lots measuring 12x12m flatness, 360-deg clearance, sky openness, traffic-lane status, and wide 3/4 lot screenshots" },
     probe_step0_runtime_wheel_scale = { desc = "Step 0 zero-deploy feasibility gate: test runtime visualScale (0.85x/1.00x/1.12x, plain vs Toggle vs Toggle+TemporaryHide) on MaiMai custom rim+thick+spinner, MaiMai stock wheel+tire, and Javelina stock wheel+tire" },
     probe_universal_wheel_size = { desc = "Focused Path A1 universal wheel-size probe on sunlit GIM top deck: MaiMai unlinked+thick+custom rim/spinner Small/Stock/Big, rs=5->0 spinner reset, linked zPreview parity, Javelina (hasTier1w:false) & street car (slot<0) wheel size + reapply" },
-    probe_wheelie_50_60_drop = { desc = "Standalone fail-closed 50-60 mph NOS wheelie decay & 60 mph abrupt drop telemetry probe with verified >=110m unobstructed straight runway and park-lock release gate" }
+    probe_wheelie_50_60_drop = { desc = "Standalone fail-closed 50-60 mph NOS wheelie decay & 60 mph abrupt drop telemetry probe with verified >=110m unobstructed straight runway and park-lock release gate" },
+    b2_stage_slot_over63_tune = { desc = "B2 warm batch 1: attach, mount, and park an Alvarado in dynamic slot 64 with custom wheels/rims and record pre-save runtime visualScale sidecar for b2_save_staged_slot + b2_verify_persistence_reapplied" },
+    b2_verify_persistence_reapplied = { desc = "B2 warm batch 2: after load_save, verify slot 64 tune facts and attached runtime rim/scale reapply with bounded fail-closed checks" },
+    b2_save_staged_slot = { desc = "B2 staged-slot save step: refuses non-journaled slot tokens and overwrites only the exact-matched currentStagedSlot via OverrideSave (run between two warm batches)" },
+    probe_iconic_callables_judy = { desc = "B1 Run 4 Judy-only callable: record/icon/LocKey, road summon and >=3s settles, appearance, mount, exempt-split gates, real hood ECU modal, dynamic slot, screenshot, and cleanup" }
 }
 
 local function assertTrue(cond, msg)
@@ -190,7 +202,9 @@ local SUBMODULES = {
     "fitment_probes",
     "wheel_combo_probes",
     "ws1_wheel_probes",
-    "universal_wheel_size_probes"
+    "universal_wheel_size_probes",
+    "persistence_probes",
+    "iconic_callable_probes"
 }
 
 local BUILDERS = {}

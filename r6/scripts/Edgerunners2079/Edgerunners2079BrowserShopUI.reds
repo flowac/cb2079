@@ -479,7 +479,7 @@ private func Cb2079RenderShopPage() -> Void {
             this.Cb2079AddText(root, sdSum, 540.0, 305.0, 15, white);
             this.Cb2079AddButton(root, "SELECT >", 1094.0, 301.0, 144.0, 27.0, btnBg, cyan, 15, 9, 0);
 
-            // Wheel Size & Rim Style row (ALL slots 0..63)
+            // Wheel Size & Rim Style row (ALL slots 0..127)
             this.Cb2079AddRect(root, 380.0, 334.0, 870.0, 31.0, panelBg);
             this.Cb2079AddText(root, axlesUnlinked ? (isRearEdit ? "REAR WHEELS" : "FRONT WHEELS") : "WHEEL / RIM", 394.0, 340.0, 15, axlesUnlinked ? (isRearEdit ? yellow : cyan) : yellow);
             let wsSumB: String = axlesUnlinked
@@ -488,7 +488,7 @@ private func Cb2079RenderShopPage() -> Void {
             this.Cb2079AddText(root, wsSumB, 540.0, 340.0, 14, white);
             this.Cb2079AddButton(root, "SELECT >", 1094.0, 336.0, 144.0, 27.0, btnBg, yellow, 15, 10, 0);
 
-            // Tire Sidewall row (ALL slots 0..63)
+            // Tire Sidewall row (ALL slots 0..127)
             this.Cb2079AddRect(root, 380.0, 369.0, 870.0, 31.0, panelBg);
             this.Cb2079AddText(root, axlesUnlinked ? (isRearEdit ? "REAR TIRE" : "FRONT TIRE") : "TIRE SIDEWALL", 394.0, 375.0, 15, axlesUnlinked ? (isRearEdit ? yellow : cyan) : yellow);
             let swSumB: String = axlesUnlinked
@@ -1143,7 +1143,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             break;
         case 27:
-            if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
+            if data.paramA >= 0 && data.paramA <= Cb2079Facts.MaxSlot() && IsDefined(garageSys) {
                 let wsVal: Int32 = Clamp(data.paramB, 0, 2);
                 if garageSys.SetSlotAxleWheelSizePreset(data.paramA, editAxleClick, wsVal) {
                     let effWs: Int32 = garageSys.GetEffectiveAxleWheelSize(null, data.paramA, editAxleClick);
@@ -1170,7 +1170,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             break;
         case 31:
-            if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
+            if data.paramA >= 0 && data.paramA <= Cb2079Facts.MaxSlot() && IsDefined(garageSys) {
                 let swVal: Int32 = Clamp(data.paramB, 0, 3);
                 if garageSys.SetSlotAxleTireSidewallPreset(data.paramA, editAxleClick, swVal) {
                     let effSw: Int32 = garageSys.GetEffectiveAxleTireSidewall(null, data.paramA, editAxleClick);
@@ -1183,7 +1183,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             break;
         case 32:
-            if data.paramA >= 0 && data.paramA <= 63 && IsDefined(garageSys) {
+            if data.paramA >= 0 && data.paramA <= Cb2079Facts.MaxSlot() && IsDefined(garageSys) {
                 let rsVal: Int32 = Clamp(data.paramB, 0, 8);
                 if garageSys.SetSlotAxleRimStyle(data.paramA, editAxleClick, rsVal) {
                     let effRs: Int32 = garageSys.GetEffectiveAxleRimStyle(null, data.paramA, editAxleClick);

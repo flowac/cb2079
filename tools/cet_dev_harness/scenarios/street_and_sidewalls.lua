@@ -6,6 +6,23 @@ return function(register, shared)
 
     register("burnout_street_race_and_ncpd_star", function(helpers, params)
         local name = "burnout_street_race_and_ncpd_star"
+        local function advanceRaceVehiclesToWaypoint(streetSys, playerVeh, wp)
+            local tp = Game.GetTeleportationFacility()
+            if not tp or not wp or Vector4.IsXYZZero(wp) then return end
+            local pPos = playerVeh:GetWorldPosition()
+            local dx = wp.x - pPos.x
+            local dy = wp.y - pPos.y
+            local len = math.sqrt(dx * dx + dy * dy)
+            local fx, fy = len > 0.001 and dx / len or 0.0, len > 0.001 and dy / len or 1.0
+            local yaw = math.deg(math.atan2(fy, fx)) - 90.0
+            tp:Teleport(playerVeh, Vector4.new(wp.x, wp.y, wp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
+            playerVeh:ForceBrakesUntilStoppedOrFor(3.0)
+            local rival = streetSys:GetRivalVehicle()
+            if rival and rival:IsAttached() then
+                tp:Teleport(rival, Vector4.new(wp.x - fx * 40.0 + fy * 3.8, wp.y - fy * 40.0 - fx * 3.8, wp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, yaw))
+                rival:ForceBrakesUntilStoppedOrFor(0.1)
+            end
+        end
         return {
             helpers.waitGameplayReadyStep("wait_gameplay_ready"),
             {
@@ -112,16 +129,11 @@ return function(register, shared)
                         return "wait"
                     end
                     if st == 3 then
-                        -- Advance player vehicle ONCE per waypoint index (zero 60Hz teleport spam/damage!)
+                        -- Keep the live rival within the non-combat despawn bubble during synthetic waypoint jumps.
                         local curWp = streetSys:GetWaypointIndex()
                         if ctx.data.lastWpIdx1 ~= curWp then
                             ctx.data.lastWpIdx1 = curWp
-                            local wp = streetSys:GetActiveWaypointPos()
-                            local tp = Game.GetTeleportationFacility()
-                            if tp and wp and not Vector4.IsXYZZero(wp) then
-                                tp:Teleport(v, Vector4.new(wp.x, wp.y, wp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
-                                v:ForceBrakesUntilStoppedOrFor(3.0)
-                            end
+                            advanceRaceVehiclesToWaypoint(streetSys, v, streetSys:GetActiveWaypointPos())
                         end
                         return "wait"
                     end
@@ -151,6 +163,15 @@ return function(register, shared)
                         end
                         ctx.data.heatAfter1 = heat
                         return "done", string.format("Race #1 won! isNcpd=%s wantedHeat=%d", tostring(ctx.data.race1IsNcpd), heat)
+                    end
+                    if ctx.stepElapsed > 12.0 then
+                        local pl = Game.GetPlayer()
+                        local mv = pl and pl:GetMountedVehicle() or nil
+                        streetSys:AbortActiveRace()
+                        return "abort", string.format("Race #1 stalled: st=%d wp=%d lastWp=%s lastWinner=%d driver=%s mounted=%s dbg=%s dist=%.1f",
+                            st, streetSys:GetWaypointIndex(), tostring(ctx.data.lastWpIdx1), streetSys:GetLastWinnerInt(),
+                            tostring(v:IsPlayerDriver()), tostring(mv ~= nil), tostring(streetSys:GetLastTriggerDebug()),
+                            streetSys:GetRivalDistance())
                     end
                     return "wait"
                 end
@@ -185,12 +206,7 @@ return function(register, shared)
                         local curWp2 = streetSys:GetWaypointIndex()
                         if ctx.data.lastWpIdx2 ~= curWp2 then
                             ctx.data.lastWpIdx2 = curWp2
-                            local wp = streetSys:GetActiveWaypointPos()
-                            local tp = Game.GetTeleportationFacility()
-                            if tp and wp and not Vector4.IsXYZZero(wp) then
-                                tp:Teleport(v, Vector4.new(wp.x, wp.y, wp.z + 0.15, 1.0), EulerAngles.new(0.0, 0.0, 0.0))
-                                v:ForceBrakesUntilStoppedOrFor(3.0)
-                            end
+                            advanceRaceVehiclesToWaypoint(streetSys, v, streetSys:GetActiveWaypointPos())
                         end
                         return "wait"
                     end

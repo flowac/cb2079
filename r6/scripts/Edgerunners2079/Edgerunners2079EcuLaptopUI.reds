@@ -82,6 +82,19 @@ public func Cb2079ShowEcuLaptop(veh: ref<VehicleObject>, slot: Int32) -> Bool {
     if !IsDefined(veh) || !veh.IsAttached() {
         return false;
     }
+    let gi: GameInstance = veh.GetGame();
+    let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+    if !IsDefined(stateSys) || !stateSys.IsStateRestored() {
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+        if IsDefined(garageSys) {
+            garageSys.ClearEcuTargetVehicle();
+        }
+        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
+        if IsDefined(hudSys) {
+            hudSys.ShowBanner("ECU LAPTOP INITIALIZING - RETRY WHEN READY");
+        }
+        return false;
+    }
     // Idempotent open/pending guard: never cancel a token mid-spawn (<2.0s grace window);
     // only self-heal once >=2.0s elapsed with no live controller mounted.
     if IsDefined(this.m_cb2079EcuToken) {
@@ -853,7 +866,7 @@ private func Cb2079RenderEcuConsole() -> Void {
     let slot: Int32 = this.m_data.m_cb2079Slot;
     let veh: ref<VehicleObject> = this.m_data.m_cb2079Vehicle;
     let vcVeh: ref<VehicleComponent> = IsDefined(veh) ? veh.GetVehicleComponent() : null;
-    let isRegistered: Bool = slot >= 0 && slot <= 63;
+    let isRegistered: Bool = slot >= 0 && slot <= Cb2079Facts.MaxSlot();
     let isBeater: Bool = slot >= 1 && slot <= 4;
     let carTitle: String = "";
     if slot >= 0 && slot <= 16 {
@@ -872,7 +885,7 @@ private func Cb2079RenderEcuConsole() -> Void {
         badge = "PLAYER SLOT #" + IntToString(slot) + "  |  BEATER TIER T" + IntToString(stateSys.GetSlotTier(slot));
     } else if slot >= 0 && slot <= 16 {
         badge = "PLAYER SLOT #" + IntToString(slot) + "  |  SPECIAL";
-    } else if slot >= 17 && slot <= 63 {
+    } else if slot >= 17 && slot <= Cb2079Facts.MaxSlot() {
         badge = "PLAYER SLOT #" + IntToString(slot) + "  |  PERSISTENT POOL";
     } else {
         badge = "STREET / LIVE TUNE  |  ALL TABS UNLOCKED";
@@ -922,7 +935,7 @@ private func Cb2079RenderEcuConsole() -> Void {
     let hasSpinnerHw: Bool = IsDefined(vcVeh) && vcVeh.Cb2079HasSpinnerComponents();
 
     if this.m_cb2079EcuTab == 0 {
-        // TAB 0: DRIVE & HANDLING (Unlocked on ALL cars: Beaters, Trophies, Pool 17..63 & Street!)
+        // TAB 0: DRIVE & HANDLING (Unlocked on ALL cars: Beaters, Trophies, Pool 17..127 & Street!)
         let chaseCamOn: Bool = stateSys.IsChaseCamAutoFollow();
         let chaseLabel: String = chaseCamOn ? "[X] NFS CAM (ON)" : "[ ] NFS CAM (OFF)";
         let unlimitedNosOn: Bool = stateSys.IsUnlimitedNosEnabled();
@@ -1331,7 +1344,7 @@ private func Cb2079RenderEcuConsole() -> Void {
             }
         }
     } else if this.m_cb2079EcuTab == 3 {
-        // TAB 3: MODULAR PERFORMANCE PARTS (Unlocked on ALL cars: Beaters, Trophies, Pool 17..63 & Street!)
+        // TAB 3: MODULAR PERFORMANCE PARTS (Unlocked on ALL cars: Beaters, Trophies, Pool 17..127 & Street!)
         let maxAllCost: Int32 = isRegistered ? garageSys.GetUpgradeAllSlotModularCost(slot) : 0;
         let anyBelowMax: Bool = false;
         let chkC: Int32 = 0;
@@ -1634,7 +1647,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
     let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(gi);
     let veh: ref<VehicleObject> = this.m_data.m_cb2079Vehicle;
     let slot: Int32 = this.m_data.m_cb2079Slot;
-    let isRegistered: Bool = slot >= 0 && slot <= 63;
+    let isRegistered: Bool = slot >= 0 && slot <= Cb2079Facts.MaxSlot();
     let axlesUnlinked: Bool = IsDefined(garageSys) && garageSys.GetTuneAxlesUnlinked(veh, slot);
     let editAxle: Int32 = axlesUnlinked ? Clamp(this.m_cb2079EditAxle, 0, 1) : 0;
 
