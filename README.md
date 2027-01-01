@@ -1,6 +1,6 @@
 # Cyberpunk 2077 - `cb2079`
 
-Modding workspace and REDengine (Patch 2.51) engineering learnings for **Cyberpunk 2077 (Patch 2.51)** (portable Antigravity `skills/`, `agents/`, and `rules/` live in the sibling `../cp-devkit` repo).
+Modding workspace and REDengine (Patch 2.51) engineering learnings for **Cyberpunk 2077 (Patch 2.51)**. Portable Antigravity `skills/`, `agents/`, and `rules/` live in `../cp-devkit`; parallel Kimi Code domain additions live in `../cp-devkit/.kimi` and install into `~/.kimi-code`. Both layouts coexist.
 
 ## Target Mod Stack (Patch 2.51)
 
@@ -22,7 +22,8 @@ Modding workspace and REDengine (Patch 2.51) engineering learnings for **Cyberpu
 | `tools/deploy_to_gamedir.ps1` | Thin typed forwarding shim -> `../cp-devkit/tools/deploy_to_gamedir.ps1` (`Edgerunners2079` defaults + `-Uninstall`). |
 | `tools/init_vanilla_cache.ps1` | Thin typed forwarding shim -> `../cp-devkit/tools/init_vanilla_cache.ps1` (immutable `%LOCALAPPDATA%\cp_broker\vanilla_251_cache`). |
 | `../cp-devkit/tools/test_cp_lock.ps1` | Self-contained, sandboxed offline test suite for `cp_lock.ps1`, `deploy_to_gamedir.ps1`, `init_vanilla_cache.ps1`, and repo shims. |
-| `../cp-devkit/{skills,agents,rules}` | Canonical sibling repo hosting portable Antigravity skills, `/pi` Swarm agent specs, and global routing rules. |
+| `../cp-devkit/{skills,agents,rules}` | Canonical sibling repo hosting Antigravity skills, `/pi` Swarm agent specs, and global routing rules. |
+| `../cp-devkit/.kimi` and `~/.kimi-code` | Parallel Kimi domain-skill source and installed Kimi runtime; generic `pi-*` pipeline roles come from `../Kipe`. |
 
 ## Shared Host Timeshare (`tools/cp_lock.ps1`)
 
