@@ -159,6 +159,23 @@ BEATER_SLOTS = {
     4: "v_standard2_mizutani_hozuki__basic_01",
 }
 
+# Verified non-spinning knuckle/swingarm rig-bone brake deltas for chassis whose brake_* slots
+# are injected into vehicle_slots via AllCars (judy_van) or CarMods (type66__basic_01).
+INJECTED_BRAKE_DELTAS = {
+    "judy_van": {
+        "fl": {"slot": "brake_front_left", "purePos": [0.080, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
+        "fr": {"slot": "brake_front_right", "purePos": [-0.080, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
+        "bl": {"slot": "brake_back_left", "purePos": [-0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
+        "br": {"slot": "brake_back_right", "purePos": [0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
+    },
+    "v_sport2_quadra_type66__basic_01": {
+        "fl": {"slot": "brake_front_left", "purePos": [0.080, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
+        "fr": {"slot": "brake_front_right", "purePos": [-0.080, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
+        "bl": {"slot": "brake_back_left", "purePos": [-0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
+        "br": {"slot": "brake_back_right", "purePos": [0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
+    },
+}
+
 
 def _parse_cli_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -1052,7 +1069,8 @@ def render_contact_sheets_diff_only(manifest, fitment, aero_glbs, wheel_glbs, de
             if rim_name and rim_name in wheel_glbs:
                 vs_r, ts_r = wheel_glbs[rim_name]
                 _spawn_mesh_obj(f"custom_{rim_name}", _xform_slot_to_base(vs_r, 1.0), ts_r, mat_crim)
-            if spin_name and spin_name in wheel_glbs and ct in (cfg.get("brakeDeltas") or {}):
+            tile_b_deltas = cfg.get("brakeDeltas") or INJECTED_BRAKE_DELTAS.get(stem, {})
+            if spin_name and spin_name in wheel_glbs and ct in tile_b_deltas:
                 vs_s, ts_s = wheel_glbs[spin_name]
                 _spawn_mesh_obj(f"custom_{spin_name}", _xform_slot_to_base(vs_s, 1.0), ts_s, mat_spin)
             if tsw_name and tsw_name in wheel_glbs:
@@ -1228,7 +1246,7 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
     failures.extend(hinge_fails)
 
     # 2d. Ghost 6w spinner guard & Gate W4 BRAKE_DELTA_SANITY (||purePos|| <= 0.25 m)
-    b_deltas = cfg.get("brakeDeltas", {})
+    b_deltas = cfg.get("brakeDeltas") or INJECTED_BRAKE_DELTAS.get(stem, {})
     if not cdata.get("is6wFront") and ("flb" in b_deltas or "frb" in b_deltas):
         failures.append(f"GHOST_SPINNER_6WF: {stem} has flb/frb brakeDelta on non-6wFront chassis!")
     if not cdata.get("is6wRear") and ("blb" in b_deltas or "brb" in b_deltas):

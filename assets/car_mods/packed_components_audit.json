@@ -9,9 +9,9 @@
       "hasTier1b": true,
       "hasTier1w": false,
       "tswSizedTags": [],
-      "maxSpinnerAxialMismatchMm": 0.0,
+      "maxSpinnerAxialMismatchMm": 0.0018,
       "maxSpinnerRadialMismatchMm": 0.0,
-      "spinnerParityPairsChecked": 0
+      "spinnerParityPairsChecked": 4
     },
     "panam_vehicle": {
       "maxAppComps": 93,

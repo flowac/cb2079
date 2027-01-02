@@ -49,6 +49,47 @@ return function(register, shared)
         return false
     end
 
+    local function describeEcuBlocker(helpers) return helpers.describeEcuOpenBlocker() end
+
+    local function isEidAttached(eid)
+        if eid == nil then return false end
+        local okE, ent = pcall(function() return Game.FindEntityByID(eid) end)
+        if not okE or ent == nil then return false end
+        local okA, att = pcall(function() return ent:IsAttached() == true end)
+        return okA and att
+    end
+
+    local function tryOpenEcuBounded(st, ctx, uiSys, v, helpers, tag, failPrefix)
+        local attemptsKey, tryTKey = tag .. "Attempts", tag .. "LastTryT"
+        local attempts = st[attemptsKey] or 0
+        if attempts > 0 and (ctx.stepElapsed - (st[tryTKey] or 0)) < 2.0 then return "wait", nil end
+        st[attemptsKey] = attempts + 1
+        st[tryTKey] = ctx.stepElapsed
+        if uiSys:OpenEcuLaptopForVehicle(v) then return "opened", nil end
+        local desc = helpers.describeEcuOpenBlocker()
+        if st[attemptsKey] < 3 and helpers.isEcuBlockerTransient(desc) then
+            table.insert(ctx.logs, string.format("%s_retry_%d: transient blocker | sim=%.3f | %s", tag, st[attemptsKey], helpers.getSimTimeSec(), desc))
+            return "wait", nil
+        end
+        return "abort", string.format("%s (attempt=%d) | sim=%.3f | %s", failPrefix, st[attemptsKey], helpers.getSimTimeSec(), desc)
+    end
+
+    local function wrapStepsWithCleanup(steps, cleanupFn)
+        for _, step in ipairs(steps) do
+            if type(step) == "table" and type(step.fn) == "function" then
+                local innerFn, cap, stepLabel = step.fn, tonumber(step.timeoutSec) or 20.0, tostring(step.name)
+                step.fn = function(ctx, dt)
+                    local okCall, status, msg = pcall(innerFn, ctx, dt)
+                    if not okCall then cleanupFn(); return "abort", "Step exception (" .. stepLabel .. "): " .. tostring(status) end
+                    if status == "abort" then cleanupFn(); return "abort", tostring(msg or ("Abort in " .. stepLabel)) end
+                    if status == "wait" and ctx.stepElapsed >= math.max(1.0, cap - 1.5) then cleanupFn(); return "abort", "Step near-timeout guard (" .. stepLabel .. ")" end
+                    return status, msg
+                end
+            end
+        end
+        return steps
+    end
+
     local function isReg(garageSys, tagStr)
         if garageSys == nil or tagStr == nil then return false end
         local ok, res = pcall(function() return garageSys:Cb2079A1IsEmitterRegistered(tagStr) end)
@@ -453,6 +494,7 @@ return function(register, shared)
                 end
             },
             helpers.waitGameplayReadyStep("a1_ecu_post_tp_ready", 3.0),
+            helpers.waitSimAdvancingNoExclusivePopupStep("a1_ecu_post_tp_sim_ready", 8.0),
 
             {
                 name = "a1_ecu_open_modal",
@@ -527,7 +569,7 @@ return function(register, shared)
                             return "wait"
                         end
                         if not uiSys:OpenEcuLaptopForVehicle(v) then
-                            return "abort", "OpenEcuLaptopForVehicle returned false for probe car"
+                            return "abort", "OpenEcuLaptopForVehicle returned false for probe car | " .. describeEcuBlocker(helpers)
                         end
                         state.ecuPhase = "modal"
                         state.ecuModalStartT = ctx.stepElapsed
@@ -948,6 +990,7 @@ return function(register, shared)
             "a1_loop_on_emitter",
             "a1_ecu_teleport_hood",
             "a1_ecu_post_tp_ready",
+            "a1_ecu_post_tp_sim_ready",
             "a1_ecu_open_modal",
             "a1_ecu_modal_playback",
             "a1_stop_on_emitter_cuts_loop",
@@ -968,31 +1011,737 @@ return function(register, shared)
             if not st then error("audio_probes: missing step " .. name) end
             table.insert(orderedSteps, st)
         end
-        steps = orderedSteps
+        return wrapStepsWithCleanup(orderedSteps, function() cleanupActive(state, helpers) end)
+    end)
 
-        for _, step in ipairs(steps) do
-            if type(step) == "table" and type(step.fn) == "function" then
-                local innerFn = step.fn
-                local cap = tonumber(step.timeoutSec) or 20.0
-                local stepLabel = tostring(step.name)
-                step.fn = function(ctx, dt)
-                    local okCall, status, msg = pcall(innerFn, ctx, dt)
-                    if not okCall then
-                        cleanupActive(state, helpers)
-                        return "abort", "Step exception (" .. stepLabel .. "): " .. tostring(status)
-                    end
-                    if status == "abort" then
-                        cleanupActive(state, helpers)
-                        return "abort", tostring(msg or ("Abort in " .. stepLabel))
-                    end
-                    if status == "wait" and ctx.stepElapsed >= math.max(1.0, cap - 1.5) then
-                        cleanupActive(state, helpers)
-                        return "abort", "Step near-timeout guard (" .. stepLabel .. ")"
-                    end
-                    return status, msg
+    -- =========================================================================
+    -- Milestone 3 C1: Per-car horn defaults, explicit STOCK override, real [Z]
+    -- horn intercept, stim broadcast, AIR HORN release stop & mid-hold unmount
+    -- =========================================================================
+    register("probe_horn_defaults_and_intercept", function(helpers, params)
+        local ROWLEY_REC = "Vehicle.v_sport2_quadra_type66_player"
+        local OZOB_VAN_REC = "Vehicle.cb2079_ozob_van_player"
+        local OZOB_TROPHY_REC = "Vehicle.cb2079_trophy_08_ozob"
+        local MAIMAI_REC = "Vehicle.v_standard2_makigai_maimai_player"
+        local st = {
+            rowleyVeh = nil,
+            ozobVeh = nil,
+            origRowleyHorn = 0,
+            rowleySpawned = false,
+            ozobSpawned = false,
+            airHoldSawActive = false,
+            airHoldMaxPos = -1.0,
+            unmountMidHoldTriggered = false,
+            unmountFailsafeBefore = 0
+        }
+
+        local function cleanupC1()
+            local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+            local garageSys = getGarage(helpers)
+            local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+            local vs = Game.GetVehicleSystem()
+            local function despawnOne(v, rec)
+                if v then
+                    pcall(function()
+                        if hornSys and v:IsAttached() then hornSys:StopAllHornsForVehicle(v, false) end
+                    end)
+                    pcall(function()
+                        if garageSys and v:IsAttached() and v:IsPlayerDriver() then
+                            garageSys:UnmountPlayerFromVehicle(v)
+                        end
+                    end)
+                end
+                if vs and rec then
+                    pcall(function() vs:DespawnPlayerVehicle(GarageVehicleID.Resolve(rec)) end)
                 end
             end
+            despawnOne(st.rowleyVeh, st.rowleySpawned and ROWLEY_REC or nil)
+            despawnOne(st.ozobVeh, st.ozobSpawned and OZOB_VAN_REC or nil)
+            if stateSys then
+                pcall(function() stateSys:SetSlotHorn(16, st.origRowleyHorn or 0) end)
+            end
+            st.rowleyVeh = nil
+            st.ozobVeh = nil
         end
-        return steps
+
+        local steps = {
+            helpers.waitGameplayReadyStep("c1_wait_ready", 3.0),
+            {
+                name = "c1_verify_default_horn_table",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    local garageSys = getGarage(helpers)
+                    if not stateSys or not hornSys or not garageSys then
+                        return "abort", "Missing state/horn/garage system"
+                    end
+                    if not stateSys:IsStateRestored() then return "wait" end
+                    local dRowley = hornSys:GetDefaultHornForRecordString(ROWLEY_REC)
+                    local dOzobVan = hornSys:GetDefaultHornForRecordString(OZOB_VAN_REC)
+                    local dOzobTrophy = hornSys:GetDefaultHornForRecordString(OZOB_TROPHY_REC)
+                    local dMaiMai = hornSys:GetDefaultHornForRecordString(MAIMAI_REC)
+                    if dRowley ~= 2 or dOzobVan ~= 3 or dOzobTrophy ~= 3 or dMaiMai ~= 1 then
+                        return "abort", string.format("Default horn mismatch rowley=%d ozobVan=%d ozobTrophy=%d maimai=%d",
+                            dRowley, dOzobVan, dOzobTrophy, dMaiMai)
+                    end
+                    st.origRowleyHorn = stateSys:GetSlotHorn(16)
+                    stateSys:SetSlotHorn(16, 0)
+                    hornSys:ResetTelemetryForTest()
+                    if not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage failed"
+                    end
+                    return "done", string.format("Default table PASS: rowley=%d(DIXIE) ozobVan=%d(CLOWN) ozobTrophy=%d(CLOWN) maimai=%d(STOCK)",
+                        dRowley, dOzobVan, dOzobTrophy, dMaiMai)
+                end
+            },
+            helpers.waitGameplayReadyStep("c1_wait_post_stage", 3.0),
+            {
+                name = "c1_summon_and_mount_ozob",
+                timeoutSec = 45.0,
+                fn = function(ctx, _)
+                    local garageSys = getGarage(helpers)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    local vs = Game.GetVehicleSystem()
+                    if not garageSys or not hornSys or not vs then return "abort", "Missing systems" end
+                    if not st.ozobSpawned then
+                        st.ozobSpawned = true
+                        vs:EnablePlayerVehicle(OZOB_VAN_REC, true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, TweakDBID.new(OZOB_VAN_REC), false)
+                        return "wait"
+                    end
+                    local v = st.ozobVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and hashEq(cand:GetRecordID(), TweakDBID.new(OZOB_VAN_REC)) then
+                            v = cand
+                            st.ozobVeh = v
+                            st.ozobEid = v:GetEntityID()
+                            st.ozobAttachT = ctx.stepElapsed
+                            pcall(function() v:ForceBrakesUntilStoppedOrFor(15.0) end)
+                        else
+                            return "wait"
+                        end
+                    end
+                    if (ctx.stepElapsed - (st.ozobAttachT or 0)) < 2.5 then return "wait" end
+                    if not st.ozobMountSent then
+                        st.ozobMountSent = true
+                        garageSys:MountPlayerInVehicle(v)
+                        return "wait"
+                    end
+                    if not v:IsPlayerDriver() then return "wait" end
+                    if not st.ozobMountedT then
+                        st.ozobMountedT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - st.ozobMountedT) < 2.5 then return "wait" end
+                    if not hornSys:IsVehicleHornEmitterRegistered(v) then
+                        if (ctx.stepElapsed - st.ozobMountedT) < 8.0 then return "wait" end
+                        return "abort", "Ozob Van horn emitter not registered after mount"
+                    end
+                    local effOz = hornSys:GetEffectiveHornForVehicle(v)
+                    if effOz ~= 3 then
+                        return "abort", "Expected Ozob Clown Van default effective horn=3 (CLOWN), got " .. tostring(effOz)
+                    end
+                    st.preClownIntercepts = hornSys:GetCustomInterceptCount()
+                    return "done", "Mounted Ozob Clown Van (effHorn=3 CLOWN, emitter registered)"
+                end
+            },
+            helpers.requestKeyPulseStep("c1_ozob_clown_z_tap", "Z", { holdMs = 150 }),
+            {
+                name = "c1_verify_ozob_clown_and_despawn",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    local garageSys = getGarage(helpers)
+                    local vs = Game.GetVehicleSystem()
+                    if not hornSys or not garageSys or not vs then return "abort", "Missing systems" end
+                    if not st.ozobVerified then
+                        local ic = hornSys:GetCustomInterceptCount()
+                        local evName = hornSys:GetLastPlayedEventName()
+                        if ic <= (st.preClownIntercepts or 0) then
+                            if ctx.stepElapsed < 1.5 then return "wait" end
+                            local psOz = st.ozobVeh and st.ozobVeh:GetVehiclePS() or nil
+                            local hornEn = psOz and psOz:IsHornEnabled() or false
+                            local isDrv = st.ozobVeh and st.ozobVeh:IsPlayerDriver() or false
+                            return "abort", string.format("Physical [Z] on Ozob Van did not trigger CLOWN intercept (ic=%d pre=%d nc=%d ny=%d held=%s hornEn=%s drv=%s eff=%d last=%s)",
+                                ic, st.preClownIntercepts or 0, hornSys:GetNativePassThroughCount(), hornSys:GetGamepadNosYieldCount(),
+                                tostring(hornSys:IsDriverHornHeld()), tostring(hornEn), tostring(isDrv),
+                                st.ozobVeh and hornSys:GetEffectiveHornForVehicle(st.ozobVeh) or -1,
+                                tostring(evName))
+                        end
+                        if evName ~= "cb2079_horn_clown" then
+                            return "abort", "Expected cb2079_horn_clown on Ozob Van, got " .. tostring(evName)
+                        end
+                        local vcOz = st.ozobVeh and st.ozobVeh:GetVehicleComponent() or nil
+                        if vcOz and vcOz:Cb2079IsNativeHornOn() then
+                            return "abort", "Native m_hornOn latched during Ozob CLOWN intercept"
+                        end
+                        st.ozobVerified = true
+                        if st.ozobVeh and st.ozobVeh:IsAttached() then
+                            hornSys:StopAllHornsForVehicle(st.ozobVeh, false)
+                            garageSys:UnmountPlayerFromVehicle(st.ozobVeh)
+                        end
+                        st.ozobUnmountT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    local pl = Game.GetPlayer()
+                    if (pl and pl:GetMountedVehicle() ~= nil) or (ctx.stepElapsed - (st.ozobUnmountT or 0)) < 1.0 then
+                        return "wait"
+                    end
+                    pcall(function() vs:DespawnPlayerVehicle(GarageVehicleID.Resolve(OZOB_VAN_REC)) end)
+                    st.ozobVeh = nil
+                    st.ozobSpawned = false
+                    return "done", "Ozob Clown Van CLOWN intercept PASS and despawned"
+                end
+            },
+            {
+                name = "c1_summon_and_mount_rowley",
+                timeoutSec = 45.0,
+                fn = function(ctx, _)
+                    local garageSys = getGarage(helpers)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    local vs = Game.GetVehicleSystem()
+                    if not garageSys or not hornSys or not vs then return "abort", "Missing systems" end
+                    if not st.rowleySpawned then
+                        st.rowleySpawned = true
+                        vs:EnablePlayerVehicle(ROWLEY_REC, true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, TweakDBID.new(ROWLEY_REC), false)
+                        return "wait"
+                    end
+                    local v = st.rowleyVeh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and hashEq(cand:GetRecordID(), TweakDBID.new(ROWLEY_REC)) then
+                            v = cand
+                            st.rowleyVeh = v
+                            st.rowleyEid = v:GetEntityID()
+                            st.rowleyAttachT = ctx.stepElapsed
+                            pcall(function() v:ForceBrakesUntilStoppedOrFor(15.0) end)
+                        else
+                            return "wait"
+                        end
+                    end
+                    if (ctx.stepElapsed - (st.rowleyAttachT or 0)) < 2.5 then return "wait" end
+                    if not st.rowleyMountSent then
+                        st.rowleyMountSent = true
+                        garageSys:MountPlayerInVehicle(v)
+                        return "wait"
+                    end
+                    if not v:IsPlayerDriver() then return "wait" end
+                    if not st.rowleyMountedT then
+                        st.rowleyMountedT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - st.rowleyMountedT) < 1.5 then return "wait" end
+                    local eff = hornSys:GetEffectiveHornForVehicle(v)
+                    if eff ~= 2 then
+                        return "abort", "Expected Jen Rowley default effective horn=2 (DIXIE), got " .. tostring(eff)
+                    end
+                    if not hornSys:IsVehicleHornEmitterRegistered(v) then
+                        hornSys:PrepareVehicleHornEmitter(v)
+                        if (ctx.stepElapsed - st.rowleyMountedT) < 3.0 then return "wait" end
+                        return "abort", "Rowley horn emitter not registered after mount"
+                    end
+                    st.preDixieIntercepts = hornSys:GetCustomInterceptCount()
+                    st.preDixieStims = hornSys:GetStimBroadcastCount()
+                    return "done", "Mounted Jen Rowley (Slot 16, effHorn=2 DIXIE, emitter registered)"
+                end
+            },
+            helpers.requestKeyPulseStep("c1_rowley_dixie_z_tap", "Z", {
+                holdMs = 150,
+                onTick = function(ctx, el)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if hornSys then
+                        local ic = hornSys:GetCustomInterceptCount()
+                        local p = hornSys:GetActiveHornPosition()
+                        if ic > (st.preDixieIntercepts or 0) and not st.dixieSawDuringTap then
+                            st.dixieSawDuringTap = true
+                            table.insert(ctx.logs, string.format("dixie_during_tap t=%.3f ic=%d pos=%.3f held=%s reg=%s",
+                                el or 0, ic, p or -9, tostring(hornSys:IsDriverHornHeld()),
+                                tostring(st.rowleyVeh and hornSys:IsVehicleHornEmitterRegistered(st.rowleyVeh))))
+                        end
+                    end
+                end
+            }),
+            {
+                name = "c1_verify_rowley_dixie_intercept",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not hornSys then return "abort", "Missing hornSys" end
+                    local ic = hornSys:GetCustomInterceptCount()
+                    local sc = hornSys:GetStimBroadcastCount()
+                    local evName = hornSys:GetLastPlayedEventName()
+                    if ic <= (st.preDixieIntercepts or 0) then
+                        if ctx.stepElapsed < 1.5 then return "wait" end
+                        return "abort", "Physical [Z] did not trigger custom DIXIE intercept (count=" .. tostring(ic) .. ")"
+                    end
+                    local vcRowley = st.rowleyVeh and st.rowleyVeh:GetVehicleComponent() or nil
+                    if vcRowley and vcRowley:Cb2079IsNativeHornOn() then
+                        return "abort", "Native m_hornOn was unexpectedly latched during custom DIXIE intercept"
+                    end
+                    if evName ~= "cb2079_horn_dixie" then
+                        return "abort", "Expected cb2079_horn_dixie, got " .. tostring(evName)
+                    end
+                    if sc <= (st.preDixieStims or 0) then
+                        return "abort", "StimBroadcasterComponent.TriggerSingleBroadcast did not fire on custom horn"
+                    end
+                    -- Verify DIXIE phrase keeps playing past key release (2.385s clip)
+                    local pNow = hornSys:GetActiveHornPosition()
+                    if not st.dixiePosA then
+                        if pNow < 0 then
+                            if ctx.stepElapsed < 0.8 then return "wait" end
+                            return "abort", string.format("DIXIE handle position negative immediately after tap: %.3f", pNow)
+                        end
+                        st.dixiePosA = pNow
+                        st.dixieT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - st.dixieT) < 0.45 then return "wait" end
+                    local posB = hornSys:GetActiveHornPosition()
+                    if not (posB > st.dixiePosA + 0.15) then
+                        return "abort", string.format("DIXIE did not continue playing after release: posA=%.3f posB=%.3f", st.dixiePosA, posB)
+                    end
+                    return "done", string.format("Rowley DIXIE intercept PASS (ic=%d stim=%d pos=%.3f->%.3f)", ic, sc, st.dixiePosA, posB)
+                end
+            },
+            {
+                name = "c1_set_rowley_explicit_stock",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    local v = st.rowleyVeh
+                    if not stateSys or not hornSys or not v then return "abort", "Missing state/horn/rowley" end
+                    hornSys:StopAllHornsForVehicle(v, false)
+                    stateSys:SetSlotHorn(16, 1)
+                    local raw = stateSys:GetSlotHorn(16)
+                    local eff = hornSys:GetEffectiveHornForVehicle(v)
+                    if raw ~= 1 or eff ~= 1 then
+                        return "abort", string.format("Explicit STOCK did not stick on Rowley: raw=%d eff=%d", raw, eff)
+                    end
+                    st.preStockNative = hornSys:GetNativePassThroughCount()
+                    st.preStockCustom = hornSys:GetCustomInterceptCount()
+                    return "done", "Rowley explicit STOCK=1 stuck (raw=1 eff=1)"
+                end
+            },
+            helpers.requestKeyPulseStep("c1_rowley_stock_z_tap", "Z", { holdMs = 150 }),
+            {
+                name = "c1_verify_rowley_stock_passthrough",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not stateSys or not hornSys then return "abort", "Missing state/horn" end
+                    local nc = hornSys:GetNativePassThroughCount()
+                    local cc = hornSys:GetCustomInterceptCount()
+                    if nc <= (st.preStockNative or 0) then
+                        if ctx.stepElapsed < 1.5 then return "wait" end
+                        return "abort", "Explicit STOCK did not pass through to native horn (nativeCount=" .. tostring(nc) .. ")"
+                    end
+                    if cc ~= (st.preStockCustom or 0) then
+                        return "abort", "Explicit STOCK unexpectedly fired custom intercept"
+                    end
+                    -- Switch Rowley to AIR HORN (4) for sustained hold + release stop test
+                    stateSys:SetSlotHorn(16, 4)
+                    if hornSys:GetEffectiveHornForVehicle(st.rowleyVeh) ~= 4 then
+                        return "abort", "Failed switching Rowley to AIR HORN (4)"
+                    end
+                    st.preAirStopCount = hornSys:GetAirHornReleaseStopCount()
+                    st.airHoldSawActive = false
+                    st.airHoldMaxPos = -1.0
+                    return "done", "Rowley explicit STOCK native pass-through PASS; switched to AIR HORN (4)"
+                end
+            },
+            helpers.requestKeyPulseStep("c1_airhorn_hold_and_release", "Z", {
+                holdMs = 1000,
+                onTick = function(_)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if hornSys then
+                        if hornSys:IsAirHornLoopActive() then
+                            st.airHoldSawActive = true
+                        end
+                        local p = hornSys:GetActiveHornPosition()
+                        if p and p > st.airHoldMaxPos then
+                            st.airHoldMaxPos = p
+                        end
+                    end
+                end
+            }),
+            {
+                name = "c1_verify_airhorn_stopped_on_release",
+                timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not hornSys then return "abort", "Missing hornSys" end
+                    if not st.airHoldSawActive or st.airHoldMaxPos < 0.15 then
+                        return "abort", string.format("AIR HORN did not play while held: sawActive=%s maxPos=%.3f",
+                            tostring(st.airHoldSawActive), st.airHoldMaxPos)
+                    end
+                    if ctx.stepElapsed < 0.25 then return "wait" end
+                    local stopCnt = hornSys:GetAirHornReleaseStopCount()
+                    local stillLoop = hornSys:IsAirHornLoopActive()
+                    local posAfter = hornSys:GetActiveHornPosition()
+                    if stopCnt <= (st.preAirStopCount or 0) or stillLoop or posAfter >= 0.0 then
+                        return "abort", string.format("AIR HORN did not stop on release: stopCnt=%d stillLoop=%s posAfter=%.3f",
+                            stopCnt, tostring(stillLoop), posAfter)
+                    end
+                    st.unmountFailsafeBefore = hornSys:GetFailsafeStopCount()
+                    st.unmountMidHoldTriggered = false
+                    return "done", string.format("AIR HORN held (maxPos=%.3f) and stopped on release PASS (stopCnt=%d)", st.airHoldMaxPos, stopCnt)
+                end
+            },
+            helpers.requestKeyPulseStep("c1_airhorn_mid_hold_unmount", "Z", {
+                holdMs = 1000,
+                onTick = function(_)
+                    if st.unmountMidHoldTriggered then return end
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    local garageSys = getGarage(helpers)
+                    if hornSys and garageSys and st.rowleyVeh and hornSys:IsAirHornLoopActive() and hornSys:GetActiveHornPosition() > 0.15 then
+                        st.unmountMidHoldTriggered = true
+                        garageSys:UnmountPlayerFromVehicle(st.rowleyVeh)
+                    end
+                end
+            }),
+            {
+                name = "c1_verify_unmount_failsafe_and_cleanup",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not hornSys then return "abort", "Missing hornSys" end
+                    if not st.unmountMidHoldTriggered then
+                        return "abort", "Mid-hold unmount never triggered during AIR HORN hold"
+                    end
+                    if hornSys:IsAirHornLoopActive() or hornSys:GetFailsafeStopCount() <= st.unmountFailsafeBefore then
+                        if ctx.stepElapsed < 3.0 then return "wait" end
+                        return "abort", string.format("Unmount fail-safe did not stop AIR HORN: loop=%s fsCnt=%d before=%d",
+                            tostring(hornSys:IsAirHornLoopActive()), hornSys:GetFailsafeStopCount(), st.unmountFailsafeBefore)
+                    end
+                    local ic = hornSys:GetCustomInterceptCount()
+                    local sc = hornSys:GetStimBroadcastCount()
+                    local fs = hornSys:GetFailsafeStopCount()
+                    cleanupC1()
+                    return "done", string.format("C1 PASS: Ozob CLOWN + Rowley DIXIE + explicit STOCK + AIR HORN release/unmount fail-safe (ic=%d stim=%d fs=%d) | sim=%.3f | %s",
+                        ic, sc, fs, helpers.getSimTimeSec(), describeEcuBlocker(helpers))
+                end
+            },
+            {
+                name = "c1_pre_dismiss_settle", timeoutSec = 4.0,
+                fn = function(ctx, _)
+                    local desc = describeEcuBlocker(helpers)
+                    if helpers.isEcuBlockerClean(desc) then return "done", string.format("No active popup after C1 cleanup | sim=%.3f | %s", helpers.getSimTimeSec(), desc) end
+                    if ctx.stepElapsed < 0.6 then return "wait" end
+                    return "done", string.format("Popup active after C1 mid-hold unmount; ready for player ESC dismiss | sim=%.3f | %s", helpers.getSimTimeSec(), desc)
+                end
+            },
+            helpers.requestKeyPulseStep("c1_dismiss_blocker_esc_1", "ESC", { holdMs = 100, when = function(_) return not helpers.isEcuBlockerClean(describeEcuBlocker(helpers)) end }),
+            {
+                name = "c1_post_dismiss_settle_1", timeoutSec = 4.0,
+                fn = function(ctx, _)
+                    local desc = describeEcuBlocker(helpers)
+                    if helpers.isEcuBlockerClean(desc) then return "done", string.format("Blocker dismissed cleanly after ESC #1 | sim=%.3f | %s", helpers.getSimTimeSec(), desc) end
+                    if ctx.stepElapsed < 1.2 then return "wait" end
+                    return "done", string.format("Post-ESC #1 settle state | sim=%.3f | %s", helpers.getSimTimeSec(), desc)
+                end
+            },
+            helpers.requestKeyPulseStep("c1_dismiss_blocker_esc_2", "ESC", { holdMs = 100, when = function(_) return not helpers.isEcuBlockerClean(describeEcuBlocker(helpers)) end }),
+            {
+                name = "c1_teardown_settle", timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local pl = Game.GetPlayer()
+                    local mounted, ozobAtt, rowleyAtt = (pl ~= nil and pl:GetMountedVehicle() ~= nil), isEidAttached(st.ozobEid), isEidAttached(st.rowleyEid)
+                    local desc, simNow = describeEcuBlocker(helpers), helpers.getSimTimeSec()
+                    if (not mounted) and (not ozobAtt) and (not rowleyAtt) and helpers.isEcuBlockerClean(desc) then
+                        if st.teardownBaseSim == nil then
+                            st.teardownBaseSim, st.teardownBaseReal = simNow, ctx.stepElapsed
+                        else
+                            local realDt, simDt = ctx.stepElapsed - st.teardownBaseReal, simNow - st.teardownBaseSim
+                            if realDt >= 0.5 and simDt >= 0.3 then
+                                return "done", string.format("C1 teardown clean (unmounted, both vehicles detached, sim=%.3f +%.3fs/%.2fs) | %s", simNow, simDt, realDt, desc)
+                            end
+                        end
+                    else
+                        st.teardownBaseSim, st.teardownBaseReal = nil, nil
+                    end
+                    if ctx.stepElapsed >= 8.2 then
+                        local simDt = (st.teardownBaseSim ~= nil) and (simNow - st.teardownBaseSim) or 0.0
+                        return "abort", string.format("C1 teardown settle failed (mounted=%s ozobAtt=%s rowleyAtt=%s sim=%.3f delta=%.3f) | %s", tostring(mounted), tostring(ozobAtt), tostring(rowleyAtt), simNow, simDt, desc)
+                    end
+                    return "wait"
+                end
+            }
+        }
+        return wrapStepsWithCleanup(steps, cleanupC1)
+    end)
+
+    -- =========================================================================
+    -- Milestone 3 C2: Real Engine-Bay ECU Tab 2 HORN selector, [TEST HORN]
+    -- bounded preview (custom + STOCK native pulse), persistence & clean reopen
+    -- =========================================================================
+    register("probe_ecu_horn_selector_preview", function(helpers, params)
+        local name = "probe_ecu_horn_selector_preview"
+        local ROWLEY_REC = "Vehicle.v_sport2_quadra_type66_player"
+        local st = {
+            veh = nil,
+            spawned = false,
+            origRowleyHorn = 0,
+            origHoodReq = nil,
+            hoodReqChanged = false
+        }
+
+        local function cleanupC2()
+            local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+            local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+            local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+            local vs = Game.GetVehicleSystem()
+            if hornSys then pcall(function() hornSys:StopEcuHornPreview() end) end
+            if uiSys then
+                pcall(function()
+                    if uiSys:IsEcuLaptopOpen() or uiSys:HasActiveEcuController() then uiSys:CloseEcuLaptop() end
+                end)
+            end
+            if vs and st.spawned then
+                pcall(function() vs:DespawnPlayerVehicle(GarageVehicleID.Resolve(ROWLEY_REC)) end)
+            end
+            if stateSys then
+                pcall(function() stateSys:SetSlotHorn(16, st.origRowleyHorn or 0) end)
+                if st.hoodReqChanged and st.origHoodReq ~= nil then
+                    pcall(function() stateSys:SetHoodRequiredForEcu(st.origHoodReq) end)
+                    st.hoodReqChanged = false
+                end
+            end
+            st.veh = nil
+        end
+
+        local steps = {
+            helpers.waitGameplayReadyStep("c2_wait_ready", 3.0),
+            helpers.waitSimAdvancingNoExclusivePopupStep("c2_wait_sim_ready", 8.0),
+            {
+                name = "c2_stage_showcase",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local garageSys = getGarage(helpers)
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not stateSys or not garageSys or not hornSys then
+                        return "abort", "Missing core/horn systems"
+                    end
+                    if not stateSys:IsStateRestored() then return "wait" end
+                    st.origRowleyHorn = stateSys:GetSlotHorn(16)
+                    stateSys:SetSlotHorn(16, 0)
+                    st.origHoodReq = stateSys:IsHoodRequiredForEcu()
+                    stateSys:SetHoodRequiredForEcu(false)
+                    st.hoodReqChanged = true
+                    hornSys:ResetTelemetryForTest()
+                    if not garageSys:PrepareShowcaseStage() then
+                        return "abort", "PrepareShowcaseStage failed"
+                    end
+                    garageSys:SetShowcaseTime(13, 30)
+                    return "done", string.format("Showcase stage prepared | sim=%.3f | %s",
+                        helpers.getSimTimeSec(), describeEcuBlocker(helpers))
+                end
+            },
+            helpers.waitGameplayReadyStep("c2_wait_post_stage", 3.0),
+            helpers.waitSimAdvancingNoExclusivePopupStep("c2_wait_post_stage_sim", 8.0),
+            {
+                name = "c2_summon_rowley",
+                timeoutSec = 40.0,
+                fn = function(ctx, _)
+                    local garageSys = getGarage(helpers)
+                    local vs = Game.GetVehicleSystem()
+                    if not garageSys or not vs then
+                        return "abort", "Missing garage/vehicle system"
+                    end
+                    if not st.spawned then
+                        st.spawned = true
+                        vs:EnablePlayerVehicle(ROWLEY_REC, true, false)
+                        vs:SpawnPlayerVehicle(gamedataVehicleType.Car, TweakDBID.new(ROWLEY_REC), false)
+                        return "wait"
+                    end
+                    local v = st.veh
+                    if not v or not v:IsAttached() then
+                        local cand = garageSys:GetLastAttachedVehicle()
+                        if cand and cand:IsAttached() and hashEq(cand:GetRecordID(), TweakDBID.new(ROWLEY_REC)) then
+                            v = cand
+                            st.veh = v
+                            st.attachT = ctx.stepElapsed
+                            pcall(function() v:TurnEngineOn(false) end)
+                            pcall(function() v:ForceBrakesUntilStoppedOrFor(15.0) end)
+                        else
+                            return "wait"
+                        end
+                    end
+                    if (ctx.stepElapsed - (st.attachT or 0)) < 3.0 then return "wait" end
+                    positionBesideCar(v, 2.4, 0.8)
+                    return "done", string.format("Rowley staged and player positioned beside car for ECU Tab 2 | sim=%.3f | %s",
+                        helpers.getSimTimeSec(), describeEcuBlocker(helpers))
+                end
+            },
+            helpers.waitGameplayReadyStep("c2_wait_post_tp", 3.0),
+            helpers.waitSimAdvancingNoExclusivePopupStep("c2_wait_post_tp_sim", 8.0),
+            {
+                name = "c2_open_ecu_tab2_default_check",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    local v = st.veh
+                    if not uiSys or not stateSys or not hornSys or not v or not v:IsAttached() then
+                        return "abort", "Missing UI/state/horn/veh"
+                    end
+                    if not st.openSent then
+                        local res, errMsg = tryOpenEcuBounded(st, ctx, uiSys, v, helpers, "c2_open", "OpenEcuLaptopForVehicle returned false")
+                        if res == "abort" then return "abort", errMsg end
+                        if res == "opened" then st.openSent = true end
+                        return "wait"
+                    end
+                    local ready = uiSys:IsEcuLaptopOpen() and uiSys:HasActiveEcuController()
+                        and uiSys:IsEcuRootVisible() and uiSys:GetEcuRootOpacity() >= 0.95
+                        and uiSys:GetEcuChildCount() > 0
+                    if not ready then return "wait" end
+                    if not st.tab2Switched then
+                        st.tab2Switched = true
+                        if not uiSys:InvokeEcuAction(1, 2, 0) then
+                            return "abort", "Failed switching ECU to Tab 2"
+                        end
+                        st.tab2T = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if (ctx.stepElapsed - st.tab2T) < 0.8 then return "wait" end
+                    if uiSys:GetEcuActiveTab() ~= 2 then
+                        return "abort", "ECU active tab is not 2: " .. tostring(uiSys:GetEcuActiveTab())
+                    end
+                    local raw0 = stateSys:GetSlotHorn(16)
+                    local eff0 = hornSys:GetEffectiveHornForVehicleAndSlot(v, 16)
+                    if raw0 ~= 0 or eff0 ~= 2 then
+                        return "abort", string.format("Expected Rowley unset default raw=0 eff=2(DIXIE), got raw=%d eff=%d", raw0, eff0)
+                    end
+                    return "done", string.format("ECU Tab 2 open (root visible, childCount=%s, Rowley default DIXIE highlighted) | sim=%.3f | %s",
+                        tostring(uiSys:GetEcuChildCount()), helpers.getSimTimeSec(), describeEcuBlocker(helpers))
+                end
+            },
+            helpers.requestScreenshotStep(name, "c2_ecu_tab2_horn_default", { requireCapture = true }),
+            {
+                name = "c2_select_airhorn_and_preview_bounded",
+                timeoutSec = 20.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not uiSys or not stateSys or not hornSys then return "abort", "Missing systems" end
+                    if not st.airSelected then
+                        st.airSelected = true
+                        if not uiSys:InvokeEcuAction(57, 16, 4) then
+                            return "abort", "InvokeEcuAction(57, 16, 4) failed"
+                        end
+                        if stateSys:GetSlotHorn(16) ~= 4 then
+                            return "abort", "Slot 16 horn fact did not update to 4 (AIR HORN)"
+                        end
+                        st.prePreviewCnt = hornSys:GetPreviewPlayCount()
+                        if not uiSys:InvokeEcuAction(58, 16, 0) then
+                            return "abort", "InvokeEcuAction(58, 16, 0) [TEST HORN] failed"
+                        end
+                        st.airPrevT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    local elapsed = ctx.stepElapsed - st.airPrevT
+                    if not st.airPrevPosA then
+                        local p = hornSys:GetPreviewHornPosition()
+                        if p >= 0.05 then
+                            st.airPrevPosA = p
+                            st.airPrevPosAT = ctx.stepElapsed
+                        elseif elapsed > 1.0 then
+                            return "abort", "AIR HORN [TEST HORN] preview did not start playing (pos=" .. tostring(p) .. ")"
+                        end
+                        return "wait"
+                    end
+                    if not st.airPrevAdvanced then
+                        if (ctx.stepElapsed - st.airPrevPosAT) < 0.35 then return "wait" end
+                        local pB = hornSys:GetPreviewHornPosition()
+                        if not (pB > st.airPrevPosA + 0.12) then
+                            return "abort", string.format("AIR HORN preview did not advance: %.3f -> %.3f", st.airPrevPosA, pB)
+                        end
+                        st.airPrevPosB = pB
+                        st.airPrevAdvanced = true
+                        return "wait"
+                    end
+                    -- Verify bounded auto-stop cuts AIR HORN preview cleanly (1.40s timer -> <= 2.5s)
+                    local pEnd = hornSys:GetPreviewHornPosition()
+                    if pEnd >= 0.0 then
+                        if elapsed < 3.0 then return "wait" end
+                        return "abort", "AIR HORN [TEST HORN] preview did not auto-stop within 3.0s (pos=" .. tostring(pEnd) .. ")"
+                    end
+                    return "done", string.format("AIR HORN selected & bounded [TEST HORN] preview PASS (pos %.3f->%.3f then auto-stopped)",
+                        st.airPrevPosA, st.airPrevPosB)
+                end
+            },
+            helpers.requestScreenshotStep(name, "c2_ecu_tab2_horn_airhorn", { requireCapture = true }),
+            {
+                name = "c2_test_stock_native_preview_and_set_clown",
+                timeoutSec = 15.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not uiSys or not stateSys or not hornSys then return "abort", "Missing systems" end
+                    if not st.stockTested then
+                        st.stockTested = true
+                        if not uiSys:InvokeEcuAction(57, 16, 1) or stateSys:GetSlotHorn(16) ~= 1 then
+                            return "abort", "Failed selecting STOCK (1) in ECU Tab 2"
+                        end
+                        if not uiSys:InvokeEcuAction(58, 16, 0) then
+                            return "abort", "Failed clicking [TEST HORN] for STOCK"
+                        end
+                        if not hornSys:IsPreviewNativeHornActive() then
+                            return "abort", "STOCK [TEST HORN] did not activate native horn pulse"
+                        end
+                        st.stockPrevT = ctx.stepElapsed
+                        return "wait"
+                    end
+                    if hornSys:IsPreviewNativeHornActive() then
+                        if (ctx.stepElapsed - st.stockPrevT) < 1.2 then return "wait" end
+                        return "abort", "STOCK [TEST HORN] native horn pulse did not auto-stop after 0.35s"
+                    end
+                    -- Finally pick CLOWN (3) to verify persistence across close + reopen
+                    if not uiSys:InvokeEcuAction(57, 16, 3) or stateSys:GetSlotHorn(16) ~= 3 then
+                        return "abort", "Failed selecting CLOWN (3) before close/reopen"
+                    end
+                    return "done", "STOCK 0.35s native preview PASS; selected CLOWN (3) before close"
+                end
+            },
+            helpers.requestKeyPulseStep("c2_ecu_close_esc", "ESC"),
+            helpers.waitGameplayReadyStep("c2_wait_after_close", 3.0),
+            helpers.waitSimAdvancingNoExclusivePopupStep("c2_wait_after_close_sim", 8.0),
+            {
+                name = "c2_reopen_verify_persisted_and_cleanup",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local uiSys = helpers.getSystem("Edgerunners2079GarageUI")
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    local v = st.veh
+                    if not uiSys or not stateSys or not hornSys or not v then return "abort", "Missing systems" end
+                    if not st.reopenSent then
+                        if uiSys:IsEcuLaptopOpen() or uiSys:HasActiveEcuController() then return "abort", "Physical ESC did not close ECU modal" end
+                        local res, errMsg = tryOpenEcuBounded(st, ctx, uiSys, v, helpers, "c2_reopen", "Re-opening ECU modal failed")
+                        if res == "abort" then return "abort", errMsg end
+                        if res == "opened" then st.reopenSent = true end
+                        return "wait"
+                    end
+                    if not (uiSys:IsEcuLaptopOpen() and uiSys:HasActiveEcuController() and uiSys:IsEcuRootVisible()) then return "wait" end
+                    uiSys:InvokeEcuAction(1, 2, 0)
+                    local rawAfter, effAfter = stateSys:GetSlotHorn(16), hornSys:GetEffectiveHornForVehicleAndSlot(v, 16)
+                    if rawAfter ~= 3 or effAfter ~= 3 then
+                        return "abort", string.format("Horn choice did not persist across close/reopen: raw=%d eff=%d", rawAfter, effAfter)
+                    end
+                    cleanupC2()
+                    return "done", string.format("C2 PASS: ECU Tab 2 HORN selector, bounded custom/native [TEST HORN] previews, and close/reopen persistence verified | sim=%.3f | %s",
+                        helpers.getSimTimeSec(), describeEcuBlocker(helpers))
+                end
+            }
+        }
+        return wrapStepsWithCleanup(steps, cleanupC2)
     end)
 end

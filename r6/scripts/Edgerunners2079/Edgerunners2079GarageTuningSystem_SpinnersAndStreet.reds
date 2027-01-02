@@ -1507,4 +1507,28 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
         return true;
     }
 
+    public static func GetTuneHornRaw(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32) -> Int32 {
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
+            return IsDefined(stateSys) ? stateSys.GetSlotHorn(slot) : 0;
+        }
+        let st: ref<Cb2079StreetTuneEntry> = sys.FindStreetTune(veh);
+        return IsDefined(st) ? Clamp(st.horn, 0, 4) : 0;
+    }
+
+    public static func SetTuneHorn(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, horn: Int32) -> Bool {
+        let clamped: Int32 = Clamp(horn, 0, 4);
+        if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
+            if !IsDefined(stateSys) { return false; }
+            stateSys.SetSlotHorn(slot, clamped);
+            return true;
+        }
+        if !IsDefined(veh) { return false; }
+        let st: ref<Cb2079StreetTuneEntry> = sys.GetOrCreateStreetTune(veh);
+        st.horn = clamped;
+        sys.m_streetTuneRev += 1;
+        return true;
+    }
+
 }

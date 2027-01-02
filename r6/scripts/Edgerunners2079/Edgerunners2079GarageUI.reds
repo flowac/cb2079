@@ -230,6 +230,20 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         return IsDefined(mgr);
     }
 
+    public func DescribeEcuOpenBlockerForTest() -> String {
+        let mgr: ref<PopupsManager> = this.m_popupsManager;
+        if !IsDefined(mgr) {
+            return "noPopupsManager";
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        let restored: Bool = IsDefined(stateSys) && stateSys.IsStateRestored();
+        return mgr.Cb2079DescribeEcuOpenBlockerForTest()
+            + " ecuOpen=" + ToString(this.m_ecuLaptopOpen)
+            + " ecuCtrl=" + ToString(this.HasActiveEcuController())
+            + " restored=" + ToString(restored);
+    }
+
     public func IsEcuLaptopOpen() -> Bool {
         return this.m_ecuLaptopOpen;
     }

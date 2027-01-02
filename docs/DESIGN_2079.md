@@ -16,7 +16,7 @@ NFS Carbon's iconic Drift Mode feels different from normal racing because the ca
 3. **Maintains forward drive while sliding sideways** instead of stalling out from tire scrub, and
 4. **Snaps cleanly left-to-right** on downhill switchbacks with a wide, dynamic drift camera.
 
-Patch 2.51's `tools/redmod/tweaks/base/gameplay/static_data/database/vehicles/` exposes **exact physics levers** to achieve this natively (with zero extra runtime deps beyond TweakXL + REDscript):
+Patch 2.51's `tools/redmod/tweaks/base/gameplay/static_data/database/vehicles/` exposes **exact physics levers** to achieve this natively (drift physics itself requires only TweakXL + REDscript; *note: at the full-mod level, the earlier "zero extra runtime deps" stance was superseded in Milestone 0 by pinned **`Codeware 1.23.1`** + **`Audioware 1.12.3`** for 3D spatial custom vehicle horns — still with zero REDmod and zero `-modded`, see `AGENTS.md` §2 & `docs/ARCHITECTURE.md`*):
 
 ### Layer A — TweakXL Physics Preset (`VehicleDriveModelData` + `DriveHelper`s)
 

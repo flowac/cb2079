@@ -116,6 +116,7 @@ public class Cb2079StreetTuneEntry {
     public let part3: Int32;
     public let part4: Int32;
     public let part5: Int32;
+    public let horn: Int32;
 }
 
 public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
@@ -400,6 +401,8 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func SetTunePaint(veh: ref<VehicleObject>, slot: Int32, preset: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTunePaint(this, veh, slot, preset); }
     public func GetTuneStockDecalsEnabled(veh: ref<VehicleObject>, slot: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneStockDecalsEnabled(this, veh, slot); }
     public func SetTuneStockDecalsEnabled(veh: ref<VehicleObject>, slot: Int32, enabled: Bool) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneStockDecalsEnabled(this, veh, slot, enabled); }
+    public func GetTuneHornRaw(veh: ref<VehicleObject>, slot: Int32) -> Int32 { return Edgerunners2079GarageTuningSpinnerStreetOps.GetTuneHornRaw(this, veh, slot); }
+    public func SetTuneHorn(veh: ref<VehicleObject>, slot: Int32, horn: Int32) -> Bool { return Edgerunners2079GarageTuningSpinnerStreetOps.SetTuneHorn(this, veh, slot, horn); }
 
     // Thin delegators to Edgerunners2079GarageTuningStanceOps (keeps identical public RTTI/signatures)
     public func CycleCamberPreset() -> Int32 { return Edgerunners2079GarageTuningStanceOps.CycleCamberPreset(this); }

@@ -311,6 +311,13 @@ SPINNER_MESHES = [
     (12, "base\\vehicles\\cb2079\\wheels\\wheel_12_bellagio_spinner.mesh"),
 ]
 
+STANDARD_BRAKE_SLOT_DEFS = [
+    ("brake_front_left", "break_front_left"),
+    ("brake_front_right", "break_front_right"),
+    ("brake_back_left", "swingarm_back_left"),
+    ("brake_back_right", "swingarm_back_right"),
+]
+
 # Verified non-spinning knuckle/swingarm bones on v_sport2_quadra_type66_01__basic_01.rig
 # (CarMods injects these 4 brake_* slots into v_sport2_quadra_type66__basic_01.ent)
 TYPE66_BASIC_BRAKE_DELTAS = {
@@ -319,6 +326,86 @@ TYPE66_BASIC_BRAKE_DELTAS = {
     "bl": {"purePos": [-0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
     "br": {"purePos": [0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
 }
+
+# Verified non-spinning knuckle/swingarm bones on v_standard25_villefort_columbus_01__basic_01.rig
+# (AllCars judy_van_patch.ent replaces vehicle_slots in-place via ArchiveXL resource: patch:
+# preserving all vanilla slots + appending brake_{front,back}_{left,right} -> break_front_*/swingarm_back_*)
+JUDY_VAN_BRAKE_DELTAS = {
+    "fl": {"purePos": [0.080, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
+    "fr": {"purePos": [-0.080, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
+    "bl": {"purePos": [-0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 0.0, 1.0]},
+    "br": {"purePos": [0.001, 0.0, 0.0], "pureOri": [0.0, 0.0, 1.0, 0.0]},
+}
+
+ALLCARS_INJECT_BRAKE_SLOTS_STEMS = {"judy_van"}
+
+# Per-chassis preferred spinner style ordering when <= 230 budget only admits a subset of styles
+# (Judy Van has maxAppComps=124 + 100 base patch comps = 224 -> 1 style = +4 comps = 228 <= 230;
+# prioritize style 6 cyber tri-blade to match Judy's callable default sp=2 -> compId 6).
+CHASSIS_PREFERRED_SPINNER_IDS = {
+    "judy_van": [6, 5, 9, 10, 11, 12],
+}
+
+CORNER_TO_BRAKE_SLOT = {
+    "fl": "brake_front_left",
+    "fr": "brake_front_right",
+    "bl": "brake_back_left",
+    "br": "brake_back_right",
+    "flb": "brake_front_left_b",
+    "frb": "brake_front_right_b",
+    "blb": "brake_back_left_b",
+    "brb": "brake_back_right_b",
+}
+
+
+def make_patched_vehicle_slots_pair(orig_ent_obj, next_hid, brake_slot_defs):
+    """Clone donor vehicle_slots entSlotComponent (preserving exact name + vanilla CRUID for
+    ArchiveXL in-place MergeComponents replacement) and append missing brake_* slots."""
+    rc = orig_ent_obj["Data"]["RootChunk"]
+    orig_vs_comp = None
+    orig_vs_chunk = None
+    for c in (rc.get("components") or []):
+        if c.get("$type") == "entSlotComponent" and (c.get("name") or {}).get("$value") == "vehicle_slots":
+            orig_vs_comp = c
+            break
+    for ch in ((rc.get("compiledData") or {}).get("Data", {}).get("Chunks") or []):
+        if ch.get("$type") == "entSlotComponent" and (ch.get("name") or {}).get("$value") == "vehicle_slots":
+            orig_vs_chunk = ch
+            break
+    if orig_vs_comp is None or orig_vs_chunk is None:
+        raise RuntimeError("Donor .ent missing vehicle_slots entSlotComponent for in-place brake slot injection")
+    comp_id = str(orig_vs_comp.get("id", ""))
+    chunk_id = str(orig_vs_chunk.get("id", ""))
+    if not comp_id or comp_id != chunk_id:
+        raise RuntimeError(f"Donor vehicle_slots CRUID mismatch: comp={comp_id} chunk={chunk_id}")
+    pt_data = (orig_vs_chunk.get("parentTransform") or {}).get("Data") or {}
+    if (pt_data.get("bindName") or {}).get("$value") != "deformation_rig":
+        raise RuntimeError(f"Unexpected donor vehicle_slots bindName: {pt_data.get('bindName')}")
+
+    vs_comp = copy.deepcopy(orig_vs_comp)
+    vs_chunk = copy.deepcopy(orig_vs_chunk)
+    next_hid += 1
+    hid = str(next_hid)
+    if isinstance(vs_comp.get("parentTransform"), dict) and "HandleRefId" in vs_comp["parentTransform"]:
+        vs_comp["parentTransform"]["HandleRefId"] = hid
+    if isinstance(vs_chunk.get("parentTransform"), dict) and "HandleId" in vs_chunk["parentTransform"]:
+        vs_chunk["parentTransform"]["HandleId"] = hid
+
+    for obj in (vs_comp, vs_chunk):
+        slots = obj.get("slots")
+        if not isinstance(slots, list):
+            raise RuntimeError("Donor vehicle_slots missing slots list")
+        existing = {(s.get("slotName") or {}).get("$value", "") for s in slots}
+        for s_name, b_name in brake_slot_defs:
+            if s_name not in existing:
+                slots.append({
+                    "$type": "entSlot",
+                    "boneName": {"$type": "CName", "$storage": "string", "$value": b_name},
+                    "relativePosition": {"$type": "Vector3", "X": 0, "Y": 0, "Z": 0},
+                    "relativeRotation": {"$type": "Quaternion", "i": 0, "j": 0, "k": 0, "r": 1},
+                    "slotName": {"$type": "CName", "$storage": "string", "$value": s_name},
+                })
+    return vs_comp, vs_chunk, chunk_id, next_hid
 
 
 def cmd_allcars_emit(args):
@@ -364,6 +451,7 @@ def cmd_allcars_emit(args):
     stem_6w_audit = {}
     stem_body_width = {}
     stem_brake_deltas = {}
+    stem_replaced_vs_cruid = {}
 
     for stem in sorted(chassis_manifest.keys()):
         cdata = chassis_manifest[stem]
@@ -379,7 +467,8 @@ def cmd_allcars_emit(args):
 
         is_6w_f = bool(cdata.get("is6wFront", False))
         is_6w_r = bool(cdata.get("is6wRear", False))
-        has_brakes = bool(cdata.get("hasBrakes", False))
+        inject_brake_slots = stem in ALLCARS_INJECT_BRAKE_SLOTS_STEMS
+        has_brakes = bool(cdata.get("hasBrakes", False)) or inject_brake_slots
         if stem == "v_sport2_quadra_type66__basic_01":
             has_brakes = True
         has_brakes_fb = bool(cdata.get("hasBrakesFrontB", False))
@@ -458,6 +547,19 @@ def cmd_allcars_emit(args):
         cruid_dict = {"0": "0"}
         dep_set = set()
         c_idx = 1
+        replaced_vanilla_comps = 0
+
+        if inject_brake_slots:
+            vs_comp, vs_chunk, vs_cruid, next_h = make_patched_vehicle_slots_pair(ent_obj, next_h, STANDARD_BRAKE_SLOT_DEFS)
+            comps.append(vs_comp)
+            chunks.append(vs_chunk)
+            cruid_dict[str(c_idx)] = vs_cruid
+            c_idx += 1
+            replaced_vanilla_comps = 1
+            stem_replaced_vs_cruid[stem] = vs_cruid
+
+        def net_comps():
+            return len(comps) - replaced_vanilla_comps
 
         def add_mesh(c_name, m_path, s_name, pos_m, yaw_d, sc_xyz, pos_bits_ov=None, quat_ov=None, mesh_app="default"):
             nonlocal cruid_counter, next_h, c_idx
@@ -538,7 +640,7 @@ def cmd_allcars_emit(args):
         add_light("cb2079_xmas_light", xmas_l_pos, 2.8, 20, (255, 210, 140))
 
         def emit_tier1o_overlays():
-            if (max_app + len(comps) + 8) <= 230:
+            if (max_app + net_comps() + 8) <= 230:
                 add_mesh("cb2079_weld_rail_f", "base\\vehicles\\cb2079\\aero\\cb2079_weld_rail_f.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
                 add_mesh("cb2079_xmas_rail_f_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_f_a.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
                 add_mesh("cb2079_xmas_rail_f_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_f_b.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
@@ -548,7 +650,7 @@ def cmd_allcars_emit(args):
                 add_mesh("cb2079_xmas_clk_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_clk_a.mesh", "Base", wing_pos, 0.0, clk_scale)
                 add_mesh("cb2079_xmas_clk_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_clk_b.mesh", "Base", wing_pos, 0.0, clk_scale)
             else:
-                print(f"  [TIER-1o OVERLAYS DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
+                print(f"  [TIER-1o OVERLAYS DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= 230")
 
         is_heavy_multi_axle = (is_6w_f or is_6w_r) and (not is_beater) and (stem not in hero_wrap_map)
         # Keep 4w & hero priority unchanged (TIER-1o before wheels); defer TIER-1o on non-hero 6w/8w trucks
@@ -558,12 +660,12 @@ def cmd_allcars_emit(args):
 
         # 2. ECU laptop + 6 lights + universal std wheels/sidewalls/spinners + wheel sizes on non-beaters
         if not is_beater:
-            if (max_app + len(comps) + 1) <= 230:
+            if (max_app + net_comps() + 1) <= 230:
                 add_mesh("cb2079_ecu_laptop", "base\\vehicles\\cb2079\\props\\cb2079_ecu_laptop.mesh", "Base", ecu_pos, ecu_yaw, [1.0, 1.0, 1.0])
             else:
-                print(f"  [TIER-1d ECU DROP] {stem}: maxApp={max_app}, total={max_app + len(comps)} <= 230")
+                print(f"  [TIER-1d ECU DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= 230")
 
-            if (max_app + len(comps) + 6) <= 230:
+            if (max_app + net_comps() + 6) <= 230:
                 add_light("cb2079_underglow_l", lights_cfg["L"], 2.5, 22, (0, 240, 255))
                 add_light("cb2079_underglow_r", lights_cfg["R"], 2.5, 22, (0, 240, 255))
                 add_light("cb2079_underglow_f", lights_cfg["F"], 2.2, 18, (0, 240, 255))
@@ -571,7 +673,7 @@ def cmd_allcars_emit(args):
                 add_light("cb2079_nos_light", lights_cfg["Nos"], 2.4, 26, (0, 210, 255))
                 add_light("cb2079_nos_purge_light", lights_cfg["Purge"], 2.0, 24, (0, 230, 255))
             else:
-                print(f"  [TIER-1c LIGHTS DROP] {stem}: maxApp={max_app}, total={max_app + len(comps)} <= 230")
+                print(f"  [TIER-1c LIGHTS DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= 230")
 
             wheel_corners = [
                 ("fl", "wheel_front_left", "front", *get_corner_rim_cfg("fl", front_w_scale, front_w_bits)),
@@ -591,7 +693,7 @@ def cmd_allcars_emit(args):
                 ]
 
             wheel_add_count = (len(RIM_MESHES) + len(TSW_MESHES)) * len(wheel_corners)
-            fit_wheels_no_spinners = (max_app + len(comps) + wheel_add_count) <= 230
+            fit_wheels_no_spinners = (max_app + net_comps() + wheel_add_count) <= 230
 
             if fit_wheels_no_spinners:
                 for rm_id, rm_mesh in RIM_MESHES:
@@ -601,7 +703,7 @@ def cmd_allcars_emit(args):
                     for tag, slot, _axk, sc, bits in wheel_corners:
                         add_mesh(f"cb2079_tsw_{tm_tag}_std_{tag}", tm_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
             else:
-                print(f"  [TIER-1b WHEELS DROP] {stem}: maxApp={max_app}, total={max_app + len(comps)} <= 230")
+                print(f"  [TIER-1b WHEELS DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= 230")
 
             # TIER-1a: Per-style budget-gated spinners (decoupled from TIER-1b wheels, placed ahead of TIER-1w!)
             added_spinner_styles = 0
@@ -609,6 +711,8 @@ def cmd_allcars_emit(args):
                 b_deltas = fit_rec.get("brakeDeltas") or {}
                 if not b_deltas and stem == "v_sport2_quadra_type66__basic_01":
                     b_deltas = TYPE66_BASIC_BRAKE_DELTAS
+                elif not b_deltas and stem == "judy_van":
+                    b_deltas = JUDY_VAN_BRAKE_DELTAS
                 if b_deltas:
                     stem_brake_deltas[stem] = b_deltas
                 brake_corners = [
@@ -628,8 +732,14 @@ def cmd_allcars_emit(args):
                         ("brb", "brake_back_right_b", *get_corner_rim_cfg("brb", rear_b_scale, rear_b_bits), [0.001, 0.0, 0.0], 180.0),
                     ]
                 bc_n = len(brake_corners)
-                for sp_id, sp_mesh in SPINNER_MESHES:
-                    if (max_app + len(comps) + bc_n) > 230:
+                pref_order = CHASSIS_PREFERRED_SPINNER_IDS.get(stem)
+                if pref_order:
+                    sp_by_id = {sid: smesh for sid, smesh in SPINNER_MESHES}
+                    spinner_iter = [(sid, sp_by_id[sid]) for sid in pref_order if sid in sp_by_id]
+                else:
+                    spinner_iter = SPINNER_MESHES
+                for sp_id, sp_mesh in spinner_iter:
+                    if (max_app + net_comps() + bc_n) > 230:
                         continue
                     for tag, slot, sc, bits, def_pos, def_yaw in brake_corners:
                         sp_pos_m = def_pos
@@ -649,12 +759,12 @@ def cmd_allcars_emit(args):
                         add_mesh(f"cb2079_spinner_{sp_id}_std_{tag}", sp_mesh, slot, sp_pos_m, def_yaw, sc, quat_ov=sp_quat)
                     added_spinner_styles += 1
                 if added_spinner_styles == 0:
-                    print(f"  [TIER-1a SPINNERS DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
+                    print(f"  [TIER-1a SPINNERS DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= 230")
                     slotless_brake_patches.append(stem + "_patch.ent")
                 elif added_spinner_styles < len(SPINNER_MESHES):
-                    print(f"  [TIER-1a SPINNERS GATED] {stem}: kept {added_spinner_styles}/{len(SPINNER_MESHES)} styles, total={max_app + len(comps)} <= 230")
+                    print(f"  [TIER-1a SPINNERS GATED] {stem}: kept {added_spinner_styles}/{len(SPINNER_MESHES)} styles, total={max_app + net_comps()} <= 230")
                 # Companion recessed DUB barrel (+4/+6/+8 comps) when TIER-1b dropped so OEM wheel faces never occlude spinners
-                if added_spinner_styles > 0 and not fit_wheels_no_spinners and (max_app + len(comps) + len(wheel_corners)) <= 230:
+                if added_spinner_styles > 0 and not fit_wheels_no_spinners and (max_app + net_comps() + len(wheel_corners)) <= 230:
                     dub_barrel_mesh = "base\\vehicles\\cb2079\\wheels\\wheel_05_dub_barrel.mesh"
                     for tag, slot, _axk, sc, bits in wheel_corners:
                         add_mesh(f"cb2079_rim_5_std_{tag}", dub_barrel_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
@@ -683,7 +793,7 @@ def cmd_allcars_emit(args):
 
             ws_add_count = 4 * len(wheel_corners)
             has_tier1w = False
-            if (max_app + len(comps) + ws_add_count) <= 230:
+            if (max_app + net_comps() + ws_add_count) <= 230:
                 has_tier1w = True
                 for tag, slot, axk, sc, bits in wheel_corners:
                     dw = pick_donor_part(donor_wheels, tag)
@@ -710,13 +820,13 @@ def cmd_allcars_emit(args):
                             t_sc = [round(sc[0], 5), round(sc[1] * ws_mul, 5), round(sc[2] * ws_mul, 5)]
                             add_mesh(f"cb2079_tire_{sz_tag}_{tag}", "base\\vehicles\\cb2079\\wheels\\tire_01_ultrathin.mesh", slot, [0.0, 0.0, 0.0], 0.0, t_sc, pos_bits_ov=bits)
             else:
-                print(f"  [TIER-1w WHEEL-SIZE DROP] {stem}: maxApp={max_app}, patch={len(comps)}, total={max_app + len(comps)} <= 230")
+                print(f"  [TIER-1w WHEEL-SIZE DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= 230")
 
             # TIER-1tsw-sz (Path B): Per-sidewall budget-gated sm/lg custom tire sidewalls matching donor rim-ratio scale
             if fit_wheels_no_spinners and has_tier1w:
                 tsw_sz_cost = 2 * len(wheel_corners)
                 for tm_tag, tm_mesh in TSW_MESHES:
-                    if (max_app + len(comps) + tsw_sz_cost) <= 230:
+                    if (max_app + net_comps() + tsw_sz_cost) <= 230:
                         for tag, slot, _axk, sc, bits in wheel_corners:
                             for sz_tag, ws_mul in (("sm", 0.85), ("lg", 1.12)):
                                 t_sc = [round(sc[0], 5), round(sc[1] * ws_mul, 5), round(sc[2] * ws_mul, 5)]
@@ -725,9 +835,9 @@ def cmd_allcars_emit(args):
             if is_heavy_multi_axle:
                 emit_tier1o_overlays()
 
-        total_budget = max_app + len(comps)
-        if total_budget > 230:
-            raise RuntimeError(f"HARD BUDGET GATE FAIL on {stem}: maxApp({max_app}) + patch({len(comps)}) = {total_budget} > 230!")
+        total_budget = max_app + net_comps()
+        if total_budget > 230 or (max_app + len(comps)) > 230:
+            raise RuntimeError(f"HARD BUDGET GATE FAIL on {stem}: maxApp({max_app}) + netPatch({net_comps()}) = {total_budget}, raw = {max_app + len(comps)} > 230!")
 
         prc["components"] = comps
         prc["compiledData"]["Data"]["Chunks"] = chunks
@@ -746,7 +856,8 @@ def cmd_allcars_emit(args):
             "file": patch_file,
             "stem": stem,
             "targets": len(targets),
-            "comps": len(comps),
+            "comps": net_comps(),
+            "rawComps": len(comps),
             "is6wF": is_6w_f,
             "is6wR": is_6w_r,
             "hasBrakes": has_brakes,
@@ -775,6 +886,7 @@ def cmd_allcars_emit(args):
         "stem6wAudit": stem_6w_audit,
         "stemBodyWidth": stem_body_width,
         "stemBrakeDeltas": stem_brake_deltas,
+        "stemReplacedVehicleSlotsCruid": stem_replaced_vs_cruid,
         "xlTargetsTotal": sum(len(v) for v in xl_map.values()),
     }
     write_json(args.meta_out, meta, compact=False)
@@ -805,11 +917,21 @@ def compute_spinner_parity_mm(chunks, brake_deltas):
         if m_sp:
             ct = m_sp.group(2)
             lp = ch["localTransform"]["Position"]
+            lo = ch["localTransform"]["Orientation"]
             vs = ch["visualScale"]
+            pt_data = (ch.get("parentTransform") or {}).get("Data") or {}
+            bn = str((pt_data.get("bindName") or {}).get("$value", ""))
+            sn = str((pt_data.get("slotName") or {}).get("$value", ""))
+            exp_slot = CORNER_TO_BRAKE_SLOT.get(ct, "")
+            if bn != "vehicle_slots" or sn != exp_slot:
+                raise RuntimeError(
+                    f"Spinner slot binding fail on {cn}: got bind={bn} slot={sn}, expected vehicle_slots::{exp_slot}"
+                )
             spinners_by_ct.setdefault(ct, []).append((
                 cn,
                 [int(lp["x"]["Bits"]) / 131072.0, int(lp["y"]["Bits"]) / 131072.0, int(lp["z"]["Bits"]) / 131072.0],
                 [float(vs["X"]), float(vs["Y"]), float(vs["Z"])],
+                [float(lo["i"]), float(lo["j"]), float(lo["k"]), float(lo["r"])],
             ))
     max_ax_mm = 0.0
     max_rad_mm = 0.0
@@ -819,14 +941,24 @@ def compute_spinner_parity_mm(chunks, brake_deltas):
             continue
         bd = brake_deltas[ct]
         p_rim, sc_rim = rim5_by_ct[ct]
+        exp_ori = None
         if "pureOri" in bd and "purePos" in bd:
             qbw = [float(x) for x in bd["pureOri"]]
             tbw = [float(x) for x in bd["purePos"]]
             rp = rotate_vec_by_quat(qbw, p_rim)
             exp_pos = [rp[0] + tbw[0], rp[1] + tbw[1], rp[2] + tbw[2]]
+            exp_ori = qbw
         else:
             exp_pos = [float(x) for x in bd["pos"]]
-        for _cn, p_sp, sc_sp in sp_list:
+            if "ori" in bd:
+                exp_ori = [float(x) for x in bd["ori"]]
+        for cn, p_sp, sc_sp, q_sp in sp_list:
+            if exp_ori is not None:
+                q_dot = abs(sum(a * b for a, b in zip(q_sp, exp_ori)))
+                if q_dot < 0.999:
+                    raise RuntimeError(
+                        f"Spinner orientation parity fail on {cn}: got {q_sp}, expected {exp_ori} (|dot|={q_dot:.4f})"
+                    )
             dx = abs(p_sp[0] - exp_pos[0]) * 1000.0
             dyz = math.hypot(p_sp[1] - exp_pos[1], p_sp[2] - exp_pos[2]) * 1000.0
             ax_sc_mm = abs(sc_sp[0] - sc_rim[0]) * 255.0
@@ -849,6 +981,7 @@ def cmd_allcars_verify(args):
     stem_6w = meta["stem6wAudit"]
     stem_body_w = meta["stemBodyWidth"]
     stem_brake_deltas = meta.get("stemBrakeDeltas") or {}
+    stem_replaced_vs_cruid = meta.get("stemReplacedVehicleSlotsCruid") or {}
 
     rt_files = sorted(glob.glob(os.path.join(args.rt_json_dir, "*.ent.json")))
     if len(rt_files) != len(built_patches):
@@ -857,6 +990,8 @@ def cmd_allcars_verify(args):
     global_cruids = set()
     rt_cnames = set()
     allcars_audit = {}
+    judy_spinner6_corners = set()
+    judy_replaced_vs_count = 0
 
     for jf in rt_files:
         fname = os.path.basename(jf)
@@ -879,6 +1014,7 @@ def cmd_allcars_verify(args):
         has_t1b = False
         has_t1w = False
         tsw_sized = set()
+        replaced_vanilla_comps = 0
         is_6w_f = bool((stem_6w.get(ent_stem) or {}).get("F", False))
         is_6w_r = bool((stem_6w.get(ent_stem) or {}).get("R", False))
 
@@ -887,6 +1023,30 @@ def cmd_allcars_verify(args):
             cn = str((ch.get("name") or {}).get("$value", ""))
             ct = str(ch.get("$type", ""))
             cid = str(ch.get("id", ""))
+            if ct == "entSlotComponent":
+                exp_vs_cid = stem_replaced_vs_cruid.get(ent_stem)
+                if cn != "vehicle_slots" or not exp_vs_cid or cid != exp_vs_cid:
+                    raise RuntimeError(
+                        f"Unexpected entSlotComponent in {fname}::{cn} cid={cid} (expected vehicle_slots cid={exp_vs_cid})"
+                    )
+                pt_data = (ch.get("parentTransform") or {}).get("Data") or {}
+                if str((pt_data.get("bindName") or {}).get("$value", "")) != "deformation_rig":
+                    raise RuntimeError(f"vehicle_slots bindName fail in {fname}: {pt_data.get('bindName')}")
+                slot_map = {
+                    str((s.get("slotName") or {}).get("$value", "")): str((s.get("boneName") or {}).get("$value", ""))
+                    for s in (ch.get("slots") or [])
+                }
+                if len(slot_map) < 54:
+                    raise RuntimeError(f"vehicle_slots truncated in {fname}: only {len(slot_map)} slots")
+                for req_slot, req_bone in STANDARD_BRAKE_SLOT_DEFS:
+                    if slot_map.get(req_slot) != req_bone:
+                        raise RuntimeError(
+                            f"vehicle_slots missing brake slot {req_slot}->{req_bone} in {fname} (got {slot_map.get(req_slot)})"
+                        )
+                replaced_vanilla_comps += 1
+                if ent_stem == "judy_van":
+                    judy_replaced_vs_count += 1
+                continue
             if cn.startswith("cb2079_"):
                 rt_cnames.add(cn)
             if cid in global_cruids:
@@ -914,6 +1074,10 @@ def cmd_allcars_verify(args):
                 m_sp = re.match(r"^cb2079_spinner_(5|6|9|10|11|12)_std_fl$", cn)
                 if m_sp:
                     spinner_style_ids.add(int(m_sp.group(1)))
+                if ent_stem == "judy_van":
+                    m_j6 = re.match(r"^cb2079_spinner_6_std_(fl|fr|bl|br)$", cn)
+                    if m_j6:
+                        judy_spinner6_corners.add(m_j6.group(1))
                 if cn == "cb2079_rim_1_std_fl":
                     has_t1b = True
                 if cn == "cb2079_wheel_lg_fl":
@@ -932,9 +1096,10 @@ def cmd_allcars_verify(args):
             raise RuntimeError(f"Ghost 6w _b spinner guard fail on {fname}: {ghost_6w}")
 
         max_app = int(stem_max_app.get(ent_stem, 0))
-        total_comps = max_app + len(comps)
-        if total_comps > 230:
-            raise RuntimeError(f"RT budget guard fail on {fname}: {total_comps} > 230")
+        net_patch_comps = len(comps) - replaced_vanilla_comps
+        total_comps = max_app + net_patch_comps
+        if total_comps > 230 or (max_app + len(comps)) > 230:
+            raise RuntimeError(f"RT budget guard fail on {fname}: net={total_comps}, raw={max_app + len(comps)} > 230")
         sp_ax_mm, sp_rad_mm, sp_checked = compute_spinner_parity_mm(chunks[1:], stem_brake_deltas.get(ent_stem))
         if sp_checked > 0 and (sp_ax_mm > 0.5 or sp_rad_mm > 0.5):
             raise RuntimeError(
@@ -942,7 +1107,7 @@ def cmd_allcars_verify(args):
             )
         allcars_audit[ent_stem] = {
             "maxAppComps": max_app,
-            "patchComps": len(comps),
+            "patchComps": net_patch_comps,
             "totalComps": total_comps,
             "ghost6wSpinners": ghost_6w,
             "spinnerStyles": len(spinner_style_ids),
@@ -977,13 +1142,28 @@ def cmd_allcars_verify(args):
         if spoiler_pos_y["cb2079_spoiler_6"] > spoiler_pos_y["cb2079_spoiler_7"]:
             raise RuntimeError(f"Spoiler anchor guard fail in {fname}: Lip > Wing")
 
-    # Verify Panam & Judy present + Type-66 Javelina 6/6 spinner styles <= 230
+    # Verify Panam & Judy present + Type-66 Javelina 6/6 spinner styles <= 230 + Judy Van spinner_6 parity gate
     files_set = {p["file"] for p in built_patches}
     if "panam_vehicle_patch.ent" not in files_set or "judy_van_patch.ent" not in files_set:
         raise RuntimeError("Hero quest vehicle patch missing (panam_vehicle or judy_van)")
     jav_aud = allcars_audit.get("v_sport2_quadra_type66_nomad__basic_01")
     if not jav_aud or jav_aud.get("spinnerStyles", 0) != 6 or jav_aud.get("totalComps", 999) > 230:
         raise RuntimeError(f"Type-66 Javelina spinner gate fail: {jav_aud}")
+    judy_aud = allcars_audit.get("judy_van")
+    if (
+        not judy_aud
+        or judy_aud.get("spinnerStyles", 0) < 1
+        or judy_aud.get("totalComps", 999) > 230
+        or judy_aud.get("spinnerParityPairsChecked", 0) < 4
+        or judy_aud.get("maxSpinnerAxialMismatchMm", 999.0) > 0.5
+        or judy_aud.get("maxSpinnerRadialMismatchMm", 999.0) > 0.5
+        or judy_spinner6_corners != {"fl", "fr", "bl", "br"}
+        or judy_replaced_vs_count != 1
+    ):
+        raise RuntimeError(
+            f"Judy Van spinner_6 / brake-slot gate fail: aud={judy_aud}, "
+            f"spinner6_corners={sorted(judy_spinner6_corners)}, replaced_vs={judy_replaced_vs_count}"
+        )
 
     with open(args.cnames_out, "w", encoding="utf-8", newline="\r\n") as fh:
         fh.write("\n".join(sorted(rt_cnames)) + "\n")
@@ -1786,19 +1966,13 @@ def patch_trophy_ent_json(src_path, redirect_map, app_depot_dir, out_path, add_b
         raise RuntimeError(f"patch_trophy_ent_json matched {matched}/{len(redirect_map)} in '{src_path}'")
     if add_brake_slots:
         rc = ent_obj["Data"]["RootChunk"]
-        brake_slot_defs = [
-            ("brake_front_left", "break_front_left"),
-            ("brake_front_right", "break_front_right"),
-            ("brake_back_left", "swingarm_back_left"),
-            ("brake_back_right", "swingarm_back_right"),
-        ]
         for arr in (rc.get("components") or [], (rc.get("compiledData") or {}).get("Data", {}).get("Chunks") or []):
             for comp in arr:
                 if comp.get("$type") == "entSlotComponent" and (comp.get("name") or {}).get("$value") == "vehicle_slots":
                     slots = comp.get("slots")
                     if isinstance(slots, list):
                         existing = {(s.get("slotName") or {}).get("$value", "") for s in slots}
-                        for s_name, b_name in brake_slot_defs:
+                        for s_name, b_name in STANDARD_BRAKE_SLOT_DEFS:
                             if s_name not in existing:
                                 slots.append({
                                     "$type": "entSlot",

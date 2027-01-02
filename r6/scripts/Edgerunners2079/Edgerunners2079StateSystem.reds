@@ -27,6 +27,8 @@ public class Cb2079Facts {
     public static func UnlimitedNosOff() -> CName { return n"cb2079_unlimited_nos_off"; }
     public static func RequireHoodForEcu() -> CName { return n"cb2079_ecu_require_hood"; }
     public static func MeleeOnlyEnabled() -> CName { return n"cb2079_melee_only"; }
+    public static func JudyCallableSeeded() -> CName { return n"cb2079_judy_callable_seeded"; }
+    public static func OzobCallableSeeded() -> CName { return n"cb2079_ozob_callable_seeded"; }
 
     // NCPD Police Violations DB — Lifetime summary facts
     public static func DbPursuitsTotal() -> CName { return n"cb2079_db_pursuits_total"; }
@@ -372,6 +374,10 @@ public class Cb2079Facts {
 
     public static func SlotEvenMoreFestive(slot: Int32) -> CName {
         return StringToName("cb2079_s" + IntToString(slot) + "_even_festive");
+    }
+
+    public static func SlotHorn(slot: Int32) -> CName {
+        return StringToName("cb2079_s" + IntToString(slot) + "_horn");
     }
 
     public static func IsCooldownActive(gi: GameInstance, dayFact: CName, secFact: CName) -> Bool {
@@ -807,6 +813,14 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
 
     public func SetMeleeOnlyEnabled(enabled: Bool) -> Void {
         this.SetFact(Cb2079Facts.MeleeOnlyEnabled(), enabled ? 1 : 0);
+    }
+
+    public func IsJudyCallableSeeded() -> Bool {
+        return this.GetFact(Cb2079Facts.JudyCallableSeeded()) > 0;
+    }
+
+    public func IsOzobCallableSeeded() -> Bool {
+        return this.GetFact(Cb2079Facts.OzobCallableSeeded()) > 0;
     }
 
     // Overflow-safe cumulative fact add (capped at 2,000,000,000)
@@ -1399,6 +1413,7 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotRearTireSidewall(slot), 0);
         this.SetFact(Cb2079Facts.SlotRimStyle(slot), 0);
         this.SetFact(Cb2079Facts.SlotRearRimStyle(slot), 0);
+        this.SetFact(Cb2079Facts.SlotHorn(slot), 0);
     }
 
     public func RevokeAllRecordsForSlot(slot: Int32) -> Void {
@@ -1470,42 +1485,52 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if !this.m_stateRestored {
             return;
         }
-        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGameInstance());
-        if !IsDefined(garageSys) {
+        if this.GetFact(Cb2079Facts.JudyCallableSeeded()) > 0 {
             return;
         }
         let slot: Int32 = this.GetOrAllocateSlotForRecord(TDBID.Create("Vehicle.cb2079_judy_van_player"), true);
         if slot < 17 || slot > Cb2079Facts.MaxSlot() {
             return;
         }
-        // Default tune overrides prior slot tune values; stance selector left untouched.
+        // One-time silent default seed via pure StateSystem facts (zero HUD banners; stance untouched).
         this.SetSlotAxlesUnlinked(slot, false);
-        garageSys.SetSlotRimStyle(slot, 8);
-        garageSys.SetSlotTireSidewallPreset(slot, 1);
-        garageSys.SetSlotWheelSizePreset(slot, 1);
-        garageSys.SetSlotSpinnerStyle(slot, 2);
-        garageSys.SetSlotCamberLevel(slot, -30);
-        garageSys.SetSlotRideHeightMm5(slot, -5);
+        this.SetSlotRimStyle(slot, 8);
+        this.SetSlotRearRimStyle(slot, 8);
+        this.SetSlotTireSidewall(slot, 1);
+        this.SetSlotRearTireSidewall(slot, 1);
+        this.SetSlotWheelSize(slot, 1);
+        this.SetSlotRearWheelSize(slot, 1);
+        this.SetSlotSpinnerStyle(slot, 2);
+        this.SetSlotRearSpinnerStyle(slot, 2);
+        this.SetSlotCamberDeg(slot, -30);
+        this.SetSlotRearCamberDeg(slot, -30);
+        this.SetSlotRideHeightMm5(slot, -5);
+        this.SetSlotRearRideHeightMm5(slot, -5);
+        this.SetFact(Cb2079Facts.JudyCallableSeeded(), 1);
     }
 
     private func ApplyOzobCallableDefaultTune() -> Void {
         if !this.m_stateRestored {
             return;
         }
-        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGameInstance());
-        if !IsDefined(garageSys) {
+        if this.GetFact(Cb2079Facts.OzobCallableSeeded()) > 0 {
             return;
         }
         let slot: Int32 = this.GetOrAllocateSlotForRecord(TDBID.Create("Vehicle.cb2079_ozob_van_player"), true);
         if slot < 17 || slot > Cb2079Facts.MaxSlot() {
             return;
         }
-        // Default tune overrides prior slot tune values; stance selector, camber and spinner untouched.
+        // One-time silent default seed via pure StateSystem facts (zero HUD banners; stance, camber and spinner untouched).
         this.SetSlotAxlesUnlinked(slot, false);
-        garageSys.SetSlotWheelSizePreset(slot, 1);
-        garageSys.SetSlotRimStyle(slot, 2);
-        garageSys.SetSlotTireSidewallPreset(slot, 3);
-        garageSys.SetSlotRideHeightMm5(slot, 20);
+        this.SetSlotWheelSize(slot, 1);
+        this.SetSlotRearWheelSize(slot, 1);
+        this.SetSlotRimStyle(slot, 2);
+        this.SetSlotRearRimStyle(slot, 2);
+        this.SetSlotTireSidewall(slot, 3);
+        this.SetSlotRearTireSidewall(slot, 3);
+        this.SetSlotRideHeightMm5(slot, 20);
+        this.SetSlotRearRideHeightMm5(slot, 20);
+        this.SetFact(Cb2079Facts.OzobCallableSeeded(), 1);
     }
 
     public func CountActiveOwnedSlots() -> Int32 {
@@ -2033,6 +2058,17 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func SetSlotRimStyle(slot: Int32, rimStyle: Int32) -> Void {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return; }
         this.SetFact(Cb2079Facts.SlotRimStyle(slot), Clamp(rimStyle, 0, 8));
+    }
+
+    // Per-slot Custom Horn (ALL slots 0..127: 0=unset/car-default, 1=STOCK, 2=DIXIE, 3=CLOWN, 4=AIR HORN)
+    public func GetSlotHorn(slot: Int32) -> Int32 {
+        if slot < 0 || slot > Cb2079Facts.MaxSlot() { return 0; }
+        return Clamp(this.GetFact(Cb2079Facts.SlotHorn(slot)), 0, 4);
+    }
+
+    public func SetSlotHorn(slot: Int32, horn: Int32) -> Void {
+        if slot < 0 || slot > Cb2079Facts.MaxSlot() { return; }
+        this.SetFact(Cb2079Facts.SlotHorn(slot), Clamp(horn, 0, 4));
     }
 
     // Per-slot Rear Axle Wheel/Tire/Rim/Spinner Facts (biased storage -> legacy saves cleanly fall back to front until edited)

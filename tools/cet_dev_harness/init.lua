@@ -18,50 +18,21 @@ local showOverlay = false
 local statusLines = {}
 
 local rpc = {
-    pollAccum = 0.0,
-    hbAccum = 0.0,
-    inEngagement = false,
-    inInitUser = false,
-    inInitialLoading = false,
-    loadingSkipReady = false,
-    onMainMenu = false,
-    simAdvancing = false,
-    simAdvancingTicks = 0,
-    lastSimStamp = -1.0,
-    saveController = nil,
-    systemRequestsHandler = nil,
-    savesList = {},
-    saveMetaByName = {},
-    saveMetaByIndex = {},
-    savesGen = 0,
-    activeTask = nil,
-    lastResultId = "",
-    hudForcedHidden = false,
-    fppCameraDirty = false,
-    qaTrafficSuppressed = false,
-    qaTrafficWasSuppressed = false,
-    qaTrafficSweepAccum = 0.0,
-    qaTrafficSweeps = 0,
-    qaClearedVehicles = 0,
-    qaClearedPeds = 0,
-    qaProtectedEntities = {},
-    qaProtectedCount = 0,
-    qaSavedGameOptions = {},
-    qaLastGameOptionsApplied = {},
-    qaLastSweepPos = nil,
-    qaSweepLastErr = nil,
-    qaPreventionDisabled = false,
-    qaPreventionWasDisabled = false,
-    qaClearedWantedCount = 0,
-    qaLastWantedClearClock = -999.0,
-    splineRec = {
-        active = false,
-        routeName = "route_01",
-        minDist = 10.0,
-        lastPos = nil,
-        points = {},
-        outFile = "gitl_spline_route_01.json"
-    }
+    pollAccum = 0.0, hbAccum = 0.0,
+    inEngagement = false, inInitUser = false, inInitialLoading = false,
+    loadingSkipReady = false, onMainMenu = false,
+    simAdvancing = false, simAdvancingTicks = 0, lastSimStamp = -1.0,
+    saveController = nil, systemRequestsHandler = nil,
+    savesList = {}, saveMetaByName = {}, saveMetaByIndex = {}, savesGen = 0,
+    activeTask = nil, lastResultId = "",
+    hudForcedHidden = false, fppCameraDirty = false,
+    qaTrafficSuppressed = false, qaTrafficWasSuppressed = false,
+    qaTrafficSweepAccum = 0.0, qaTrafficSweeps = 0, qaClearedVehicles = 0, qaClearedPeds = 0,
+    qaProtectedEntities = {}, qaProtectedCount = 0, qaSavedGameOptions = {}, qaLastGameOptionsApplied = {},
+    qaLastSweepPos = nil, qaSweepLastErr = nil,
+    qaPreventionDisabled = false, qaPreventionWasDisabled = false,
+    qaClearedWantedCount = 0, qaLastWantedClearClock = -999.0,
+    splineRec = { active = false, routeName = "route_01", minDist = 10.0, lastPos = nil, points = {}, outFile = "gitl_spline_route_01.json" }
 }
 
 local function logInfo(msg)
@@ -216,6 +187,37 @@ local function getSystem(shortName)
     return nil
 end
 
+local function describeEcuOpenBlockerInternal()
+    local uiSys = getSystem("Edgerunners2079GarageUI")
+    if not uiSys then return "noGarageUI" end
+    local ok, desc = pcall(function() return uiSys:DescribeEcuOpenBlockerForTest() end)
+    return (ok and type(desc) == "string" and desc ~= "") and desc or ("descErr:" .. tostring(desc))
+end
+
+local ECU_BLOCKING_TOKENS = {
+    "ecu,", "tutorial,", "vehicleRadio,", "vehiclesMgr,", "carColor,",
+    "twintone,", "frameSwitcher,", "shard,", "codex,", "ponr,", "patchNotes,", "expansion,"
+}
+
+local function isEcuBlockerCleanInternal(desc)
+    if type(desc) ~= "string" then return false end
+    for _, req in ipairs({ "canShow=true", "blocking=false", "inMenu=false", "dilationActive=false", "paused=false", "restored=true" }) do
+        if desc:find(req, 1, true) == nil then return false end
+    end
+    for _, tok in ipairs(ECU_BLOCKING_TOKENS) do
+        if desc:find(tok, 1, true) ~= nil then return false end
+    end
+    return true
+end
+
+local function isEcuBlockerTransientInternal(desc)
+    if type(desc) ~= "string" then return false end
+    for _, tok in ipairs({ "restored=false", "dilationActive=true", "vehicleRadio,", "tutorial,", "vehiclesMgr,", "inMenu=true" }) do
+        if desc:find(tok, 1, true) ~= nil then return true end
+    end
+    return false
+end
+
 local function getPlayerPosTable()
     local ok, p = pcall(function()
         local pl = Game.GetPlayer()
@@ -240,22 +242,12 @@ local function buildLiveSnapshot()
     local pursuitSys = getSystem("Edgerunners2079PursuitSystem")
 
     local snap = {
-        simTime = getSimTimeSec(),
-        isPreGame = isPreGameNow(),
-        inMenu = isInMenuNow(),
-        playerPos = getPlayerPosTable(),
+        simTime = getSimTimeSec(), isPreGame = isPreGameNow(), inMenu = isInMenuNow(), playerPos = getPlayerPosTable(),
         systemsPresent = {
-            state = stateSys ~= nil,
-            drift = driftSys ~= nil,
-            hud = hudSys ~= nil,
-            loss = lossSys ~= nil,
-            blacklist = blSys ~= nil,
-            melee = meleeSys ~= nil,
-            garageUI = uiSys ~= nil,
+            state = stateSys ~= nil, drift = driftSys ~= nil, hud = hudSys ~= nil, loss = lossSys ~= nil,
+            blacklist = blSys ~= nil, melee = meleeSys ~= nil, garageUI = uiSys ~= nil,
             garageTuning = getSystem("Edgerunners2079GarageTuningSystem") ~= nil,
-            aiDrift = aiSys ~= nil,
-            streetRace = streetSys ~= nil,
-            pursuit = pursuitSys ~= nil
+            aiDrift = aiSys ~= nil, streetRace = streetSys ~= nil, pursuit = pursuitSys ~= nil
         }
     }
     if stateSys then
@@ -362,6 +354,7 @@ local function buildLiveSnapshot()
             snap.ecuRootOpacity = uiSys:GetEcuRootOpacity()
             snap.ecuTab = uiSys:GetEcuActiveTab()
             snap.hasPopupsManager = uiSys:HasPopupsManager()
+            snap.ecuOpenBlocker = uiSys:DescribeEcuOpenBlockerForTest()
             snap.hubOpen = uiSys:IsHubOpen()
             snap.activeHubId = uiSys:GetActiveHubId()
         end)
@@ -1026,6 +1019,9 @@ local function makeHelpers()
         isPreGameNow = isPreGameNow,
         isInMenuNow = isInMenuNow,
         getSimTimeSec = getSimTimeSec,
+        describeEcuOpenBlocker = describeEcuOpenBlockerInternal,
+        isEcuBlockerClean = isEcuBlockerCleanInternal,
+        isEcuBlockerTransient = isEcuBlockerTransientInternal,
         setHudHidden = setHudHiddenInternal,
         setTrafficSuppressed = setTrafficSuppressedInternal,
         isTrafficSuppressed = function()
@@ -1100,9 +1096,11 @@ local function makeHelpers()
         requestKeyPulseStep = function(label, keySpec, opts)
             local requireAck = true
             local onTick = nil
+            local whenFn = nil
             if type(opts) == "table" then
                 if opts.requireAck == false then requireAck = false end
                 if type(opts.onTick) == "function" then onTick = opts.onTick end
+                if type(opts.when) == "function" then whenFn = opts.when end
             end
             local keyName = type(keySpec) == "string" and keySpec or (type(keySpec) == "table" and tostring(keySpec.key or "") or "")
             local vkNum = type(keySpec) == "table" and tonumber(keySpec.vk) or 0
@@ -1115,6 +1113,9 @@ local function makeHelpers()
                 abortOnTimeout = requireAck,
                 fn = function(ctx, _)
                     if not ctx.data._inReqSent then
+                        if whenFn and (not whenFn(ctx)) then
+                            return "done", "key pulse skipped (condition false)"
+                        end
                         ctx.data._inReqSent = true
                         ctx.data._inReqId = tostring(ctx.id) .. "_" .. tostring(label or keyName)
                         os.remove(FILE_INPUT_ACK)
@@ -1265,6 +1266,30 @@ local function makeHelpers()
                     end
                     if not isPreGameNow() and not isInMenuNow() and not rpc.inInitialLoading and rpc.simAdvancing and Game.GetPlayer() ~= nil then
                         return "done"
+                    end
+                    return "wait"
+                end
+            }
+        end,
+        waitSimAdvancingNoExclusivePopupStep = function(label, budgetSec)
+            local stepName, budget, baseSim, baseReal = (label or "wait_sim_advancing_no_exclusive_popup"), math.max(2.0, tonumber(budgetSec) or 8.0), nil, nil
+            return {
+                name = stepName, timeoutSec = budget + 2.0,
+                fn = function(ctx, _)
+                    local simNow, desc = getSimTimeSec(), describeEcuOpenBlockerInternal()
+                    local readyNow = (not isPreGameNow()) and (not isInMenuNow()) and (not rpc.inInitialLoading) and (Game.GetPlayer() ~= nil) and isEcuBlockerCleanInternal(desc)
+                    if not readyNow then
+                        baseSim, baseReal = nil, nil
+                    elseif baseSim == nil then
+                        baseSim, baseReal = simNow, ctx.stepElapsed
+                    else
+                        local realDt, simDt = ctx.stepElapsed - baseReal, simNow - baseSim
+                        if realDt >= 0.5 and simDt >= 0.3 then
+                            return "done", string.format("sim advancing + no exclusive popup (sim=%.3f +%.3fs/%.2fs) | %s", simNow, simDt, realDt, desc)
+                        end
+                    end
+                    if ctx.stepElapsed >= budget then
+                        return "abort", string.format("Sim/popup readiness gate failed (%s) after %.1fs (sim=%.3f delta=%.3f) | %s", stepName, ctx.stepElapsed, simNow, (baseSim ~= nil) and (simNow - baseSim) or 0.0, desc)
                     end
                     return "wait"
                 end
@@ -1539,94 +1564,29 @@ end
 
 local function registerSaveLoadObservers()
     -- Native RTTI name: gameuiInGameMenuGameController (NOT bare inGameMenuGameController)
-    Observe("gameuiInGameMenuGameController", "OnInitialize", function(self)
-        pcall(function() rpc.systemRequestsHandler = self:GetSystemRequestsHandler() end)
-    end)
-
-    Observe("SingleplayerMenuGameController", "OnInitialize", function(self)
-        rpc.onMainMenu = true
-        rpc.saveController = self
-        writeHeartbeat()
-    end)
-
-    Observe("SingleplayerMenuGameController", "OnUninitialize", function(_)
-        rpc.onMainMenu = false
-        rpc.saveController = nil
-        writeHeartbeat()
-    end)
-
-    Observe("LoadGameMenuGameController", "OnInitialize", function(self)
-        rpc.saveController = self
-    end)
-
-    Observe("LoadGameMenuGameController", "OnUninitialize", function(_)
-        rpc.saveController = nil
-    end)
-
+    Observe("gameuiInGameMenuGameController", "OnInitialize", function(self) pcall(function() rpc.systemRequestsHandler = self:GetSystemRequestsHandler() end) end)
+    Observe("SingleplayerMenuGameController", "OnInitialize", function(self) rpc.onMainMenu = true; rpc.saveController = self; writeHeartbeat() end)
+    Observe("SingleplayerMenuGameController", "OnUninitialize", function(_) rpc.onMainMenu = false; rpc.saveController = nil; writeHeartbeat() end)
+    Observe("LoadGameMenuGameController", "OnInitialize", function(self) rpc.saveController = self end)
+    Observe("LoadGameMenuGameController", "OnUninitialize", function(_) rpc.saveController = nil end)
     -- Never let OnQuickLoadSavesReady overwrite savesList; only observe OnSavesForLoadReady
-    Observe("LoadGameMenuGameController", "OnSavesForLoadReady", function(_, saves)
+    local function onSavesReady(_, saves)
         rpc.savesList = {}
-        if saves then
-            for i = 1, #saves do
-                table.insert(rpc.savesList, tostring(saves[i]))
-            end
-        end
+        if saves then for i = 1, #saves do table.insert(rpc.savesList, tostring(saves[i])) end end
         rpc.savesGen = rpc.savesGen + 1
-    end)
-
-    Observe("SingleplayerMenuGameController", "OnSavesForLoadReady", function(_, saves)
-        rpc.savesList = {}
-        if saves then
-            for i = 1, #saves do
-                table.insert(rpc.savesList, tostring(saves[i]))
-            end
-        end
-        rpc.savesGen = rpc.savesGen + 1
-    end)
-
-    Observe("EngagementScreenGameController", "OnInitialize", function(_)
-        rpc.inEngagement = true
-        writeHeartbeat()
-    end)
-
-    Observe("EngagementScreenGameController", "OnUninitialize", function(_)
-        rpc.inEngagement = false
-        writeHeartbeat()
-    end)
-
-    Observe("InitializeUserScreenGameController", "OnInitialize", function(_)
-        rpc.inInitUser = true
-        writeHeartbeat()
-    end)
-
-    Observe("InitializeUserScreenGameController", "OnUninitialize", function(_)
-        rpc.inInitUser = false
-        writeHeartbeat()
-    end)
-
+    end
+    Observe("LoadGameMenuGameController", "OnSavesForLoadReady", onSavesReady)
+    Observe("SingleplayerMenuGameController", "OnSavesForLoadReady", onSavesReady)
+    Observe("EngagementScreenGameController", "OnInitialize", function(_) rpc.inEngagement = true; writeHeartbeat() end)
+    Observe("EngagementScreenGameController", "OnUninitialize", function(_) rpc.inEngagement = false; writeHeartbeat() end)
+    Observe("InitializeUserScreenGameController", "OnInitialize", function(_) rpc.inInitUser = true; writeHeartbeat() end)
+    Observe("InitializeUserScreenGameController", "OnUninitialize", function(_) rpc.inInitUser = false; writeHeartbeat() end)
     Observe("InitialLoadingScreenLogicController", "OnInitialize", function(_)
-        rpc.inInitialLoading = true
-        rpc.loadingSkipReady = false
-        rpc.simAdvancing = false
-        rpc.simAdvancingTicks = 0
-        rpc.lastSimStamp = -1.0
-        writeHeartbeat()
+        rpc.inInitialLoading = true; rpc.loadingSkipReady = false; rpc.simAdvancing = false; rpc.simAdvancingTicks = 0; rpc.lastSimStamp = -1.0; writeHeartbeat()
     end)
-
-    Observe("InitialLoadingScreenLogicController", "OnUninitialize", function(_)
-        rpc.inInitialLoading = false
-        rpc.loadingSkipReady = false
-        writeHeartbeat()
-    end)
-
-    Observe("InitialLoadingScreenLogicController", "OnAnimReadyForLoadingSkipEvent", function(_)
-        rpc.loadingSkipReady = true
-        writeHeartbeat()
-    end)
-
-    Observe("PatchNotesGameController", "OnInitialize", function(self)
-        pcall(function() self:Close() end)
-    end)
+    Observe("InitialLoadingScreenLogicController", "OnUninitialize", function(_) rpc.inInitialLoading = false; rpc.loadingSkipReady = false; writeHeartbeat() end)
+    Observe("InitialLoadingScreenLogicController", "OnAnimReadyForLoadingSkipEvent", function(_) rpc.loadingSkipReady = true; writeHeartbeat() end)
+    Observe("PatchNotesGameController", "OnInitialize", function(self) pcall(function() self:Close() end) end)
 end
 
 registerForEvent("onInit", function()

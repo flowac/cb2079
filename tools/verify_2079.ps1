@@ -238,6 +238,138 @@ if ($failures.Count -eq 0) {
 # ===========================================================================
 Write-Output '--- Running Check 0.4: Audioware Manifest Validation ---'
 
+function Strip-Cb2079YamlComment {
+    param([string]$Line)
+    $inSingle = $false
+    $inDouble = $false
+    $len = $Line.Length
+    for ($i = 0; $i -lt $len; $i++) {
+        $ch = $Line[$i]
+        if ($inDouble) {
+            if ($ch -eq '\' -and ($i + 1) -lt $len) {
+                $i++
+                continue
+            }
+            if ($ch -eq '"') {
+                $inDouble = $false
+            }
+            continue
+        }
+        if ($inSingle) {
+            if ($ch -eq "'" -and ($i + 1) -lt $len -and $Line[$i + 1] -eq "'") {
+                $i++
+                continue
+            }
+            if ($ch -eq "'") {
+                $inSingle = $false
+            }
+            continue
+        }
+        if ($ch -eq '"') {
+            $inDouble = $true
+            continue
+        }
+        if ($ch -eq "'") {
+            $inSingle = $true
+            continue
+        }
+        if ($ch -eq '#') {
+            if ($i -eq 0 -or $Line[$i - 1] -eq ' ' -or $Line[$i - 1] -eq "`t") {
+                return $Line.Substring(0, $i)
+            }
+        }
+    }
+    return $Line
+}
+
+function Unquote-Cb2079YamlScalar {
+    param([string]$Raw)
+    $v = $Raw.Trim()
+    if ($v.Length -eq 0) {
+        return @{ Ok = $true; Value = ''; Quoted = $false }
+    }
+    $first = $v[0]
+    if ($first -eq '"') {
+        if ($v.Length -lt 2 -or $v[$v.Length - 1] -ne '"') {
+            return @{ Ok = $false; Value = $v; Quoted = $true }
+        }
+        $inner = $v.Substring(1, $v.Length - 2)
+        $sb = New-Object System.Text.StringBuilder
+        for ($i = 0; $i -lt $inner.Length; $i++) {
+            $ch = $inner[$i]
+            if ($ch -eq '\' -and ($i + 1) -lt $inner.Length) {
+                $nxt = $inner[$i + 1]
+                if ($nxt -eq '"' -or $nxt -eq '\') {
+                    [void]$sb.Append($nxt)
+                    $i++
+                    continue
+                }
+            }
+            [void]$sb.Append($ch)
+        }
+        return @{ Ok = $true; Value = $sb.ToString(); Quoted = $true }
+    }
+    if ($first -eq "'") {
+        if ($v.Length -lt 2 -or $v[$v.Length - 1] -ne "'") {
+            return @{ Ok = $false; Value = $v; Quoted = $true }
+        }
+        $inner = $v.Substring(1, $v.Length - 2).Replace("''", "'")
+        return @{ Ok = $true; Value = $inner; Quoted = $true }
+    }
+    return @{ Ok = $true; Value = $v; Quoted = $false }
+}
+
+function Split-Cb2079YamlKeyValue {
+    param([string]$TrimmedLine)
+    $inSingle = $false
+    $inDouble = $false
+    $len = $TrimmedLine.Length
+    for ($i = 0; $i -lt $len; $i++) {
+        $ch = $TrimmedLine[$i]
+        if ($inDouble) {
+            if ($ch -eq '\' -and ($i + 1) -lt $len) {
+                $i++
+                continue
+            }
+            if ($ch -eq '"') {
+                $inDouble = $false
+            }
+            continue
+        }
+        if ($inSingle) {
+            if ($ch -eq "'" -and ($i + 1) -lt $len -and $TrimmedLine[$i + 1] -eq "'") {
+                $i++
+                continue
+            }
+            if ($ch -eq "'") {
+                $inSingle = $false
+            }
+            continue
+        }
+        if ($ch -eq '"') {
+            $inDouble = $true
+            continue
+        }
+        if ($ch -eq "'") {
+            $inSingle = $true
+            continue
+        }
+        if ($ch -eq ':') {
+            $atEnd = (($i + 1) -eq $len)
+            $followedByWs = ((-not $atEnd) -and ($TrimmedLine[$i + 1] -eq ' ' -or $TrimmedLine[$i + 1] -eq "`t"))
+            if ($atEnd -or $followedByWs) {
+                $rawKey = $TrimmedLine.Substring(0, $i).Trim()
+                $rawVal = if ($atEnd) { '' } else { $TrimmedLine.Substring($i + 1).Trim() }
+                if ($rawKey.Length -eq 0) {
+                    return $null
+                }
+                return @{ RawKey = $rawKey; RawVal = $rawVal }
+            }
+        }
+    }
+    return $null
+}
+
 function Get-Cb2079AudioManifestErrors {
     param(
         [string]$ManifestDir,
@@ -245,29 +377,122 @@ function Get-Cb2079AudioManifestErrors {
     )
     $errs = New-Object System.Collections.ArrayList
     $rootNorm = [System.IO.Path]::GetFullPath($ManifestDir).TrimEnd('\', '/')
-    $text = ($Lines -join "`n")
-    if ($text -notmatch '(?m)^version\s*:\s*\S+') {
-        [void]$errs.Add('missing top-level version field')
-    }
+    $audioSections = @('sfx', 'onos', 'voices', 'music', 'playlist', 'jingles', 'dialogs')
+    $inlineAudioSections = @('sfx', 'onos', 'voices', 'music', 'jingles')
+    $hasVersion = $false
+    $currentSection = $null
+    $sectionEntryIndent = -1
+    $seenIds = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $refs = New-Object System.Collections.ArrayList
+
     foreach ($rawLn in $Lines) {
-        $ln = ($rawLn -split '#', 2)[0]
+        if ($null -eq $rawLn) { continue }
+        $ln = Strip-Cb2079YamlComment -Line $rawLn
         if ([string]::IsNullOrWhiteSpace($ln)) { continue }
-        $val = $null
-        if ($ln -match '^\s*(?:-\s+)?file\s*:\s*(.+?)\s*$') {
-            $val = $Matches[1]
-        } elseif ($ln -match '^\s*-\s+([^:]+\.(?:ogg|wav|mp3|flac))\s*$') {
-            $val = $Matches[1]
-        } elseif ($ln -match '^\s+[A-Za-z0-9_\-]+\s*:\s*([^:]+\.(?:ogg|wav|mp3|flac))\s*$') {
-            $val = $Matches[1]
-        }
-        if ($null -ne $val) {
-            $v = $val.Trim()
-            if (($v.StartsWith('"') -and $v.EndsWith('"') -and $v.Length -ge 2) -or ($v.StartsWith("'") -and $v.EndsWith("'") -and $v.Length -ge 2)) {
-                $v = $v.Substring(1, $v.Length - 2).Trim()
+
+        $trimmed = $ln.TrimStart(" `t")
+        $indent = $ln.Length - $trimmed.Length
+
+        if ($trimmed.StartsWith('- ') -or $trimmed -eq '-') {
+            if ($null -ne $currentSection -and $indent -gt 0) {
+                $itemRaw = if ($trimmed.Length -gt 1) { $trimmed.Substring(1).Trim() } else { '' }
+                if ($itemRaw.Length -eq 0) { continue }
+                $itemKv = Split-Cb2079YamlKeyValue -TrimmedLine $itemRaw
+                if ($null -ne $itemKv) {
+                    $ikUnq = Unquote-Cb2079YamlScalar -Raw $itemKv.RawKey
+                    if (-not $ikUnq.Ok) {
+                        [void]$errs.Add("malformed quoted key: $($itemKv.RawKey)")
+                        continue
+                    }
+                    if ($ikUnq.Value -eq 'file') {
+                        $ivUnq = Unquote-Cb2079YamlScalar -Raw $itemKv.RawVal
+                        if (-not $ivUnq.Ok) {
+                            [void]$errs.Add("malformed quoted audio path: $($itemKv.RawVal)")
+                        } else {
+                            [void]$refs.Add($ivUnq.Value.Trim())
+                        }
+                    }
+                } else {
+                    $ivUnq = Unquote-Cb2079YamlScalar -Raw $itemRaw
+                    if (-not $ivUnq.Ok) {
+                        [void]$errs.Add("malformed quoted audio path: $itemRaw")
+                    } else {
+                        [void]$refs.Add($ivUnq.Value.Trim())
+                    }
+                }
             }
-            [void]$refs.Add($v)
+            continue
         }
+
+        $kv = Split-Cb2079YamlKeyValue -TrimmedLine $trimmed
+        if ($null -eq $kv) { continue }
+
+        $kUnq = Unquote-Cb2079YamlScalar -Raw $kv.RawKey
+        if (-not $kUnq.Ok) {
+            [void]$errs.Add("malformed quoted key: $($kv.RawKey)")
+            continue
+        }
+        $keyName = $kUnq.Value
+        $rawVal = $kv.RawVal
+
+        if ($indent -eq 0) {
+            $sectionEntryIndent = -1
+            if ($keyName -eq 'version') {
+                $currentSection = $null
+                $vUnq = Unquote-Cb2079YamlScalar -Raw $rawVal
+                if (-not $vUnq.Ok) {
+                    [void]$errs.Add("malformed quoted version: $rawVal")
+                } elseif (-not [string]::IsNullOrWhiteSpace($vUnq.Value)) {
+                    $hasVersion = $true
+                }
+            } elseif ($audioSections -contains $keyName) {
+                $currentSection = $keyName
+            } else {
+                $currentSection = $null
+            }
+            continue
+        }
+
+        if ($null -eq $currentSection) { continue }
+
+        if ($sectionEntryIndent -lt 0 -or $indent -lt $sectionEntryIndent) {
+            $sectionEntryIndent = $indent
+        }
+
+        if ($indent -eq $sectionEntryIndent) {
+            if (-not $seenIds.Add($keyName)) {
+                [void]$errs.Add("duplicate audio id: $keyName")
+            }
+            if ($rawVal.Length -gt 0 -and ($inlineAudioSections -contains $currentSection)) {
+                $vUnq = Unquote-Cb2079YamlScalar -Raw $rawVal
+                if (-not $vUnq.Ok) {
+                    [void]$errs.Add("malformed quoted audio path for '$keyName': $rawVal")
+                } else {
+                    [void]$refs.Add($vUnq.Value.Trim())
+                }
+            }
+            continue
+        }
+
+        if ($keyName -eq 'file') {
+            $vUnq = Unquote-Cb2079YamlScalar -Raw $rawVal
+            if (-not $vUnq.Ok) {
+                [void]$errs.Add("malformed quoted audio path: $rawVal")
+            } else {
+                [void]$refs.Add($vUnq.Value.Trim())
+            }
+        } elseif (($currentSection -eq 'voices' -or $currentSection -eq 'onos') -and ($keyName -eq 'fem' -or $keyName -eq 'male') -and $rawVal.Length -gt 0) {
+            $vUnq = Unquote-Cb2079YamlScalar -Raw $rawVal
+            if (-not $vUnq.Ok) {
+                [void]$errs.Add("malformed quoted audio path: $rawVal")
+            } else {
+                [void]$refs.Add($vUnq.Value.Trim())
+            }
+        }
+    }
+
+    if (-not $hasVersion) {
+        [void]$errs.Add('missing top-level version field')
     }
     if ($refs.Count -eq 0) {
         [void]$errs.Add('no audio file references found')
@@ -277,7 +502,7 @@ function Get-Cb2079AudioManifestErrors {
             [void]$errs.Add('empty audio path')
             continue
         }
-        if ([System.IO.Path]::IsPathRooted($rel) -or $rel -match '^[A-Za-z]:') {
+        if ([System.IO.Path]::IsPathRooted($rel) -or $rel -match '^[A-Za-z]:' -or $rel.StartsWith('/') -or $rel.StartsWith('\')) {
             [void]$errs.Add("rooted audio path not allowed: $rel")
             continue
         }
@@ -285,7 +510,13 @@ function Get-Cb2079AudioManifestErrors {
         if ($ext -notin @('.wav', '.ogg', '.mp3', '.flac')) {
             [void]$errs.Add("unsupported audio extension '$ext': $rel")
         }
-        $full = [System.IO.Path]::GetFullPath((Join-Path $rootNorm $rel))
+        $full = $null
+        try {
+            $full = [System.IO.Path]::GetFullPath((Join-Path $rootNorm $rel))
+        } catch {
+            [void]$errs.Add("invalid audio path: $rel")
+            continue
+        }
         if (-not $full.StartsWith(($rootNorm + '\'), [StringComparison]::OrdinalIgnoreCase)) {
             [void]$errs.Add("audio path escapes manifest folder: $rel")
             continue
@@ -302,14 +533,97 @@ $st044 = $false
 try {
     $tmpAwTest = Join-Path $env:TEMP ("cb2079_aw_selftest_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
     New-Item -ItemType Directory -Force -Path $tmpAwTest | Out-Null
+    $tmpAwSub = Join-Path $tmpAwTest 'sub'
+    New-Item -ItemType Directory -Force -Path $tmpAwSub | Out-Null
     try {
         [System.IO.File]::WriteAllText((Join-Path $tmpAwTest 'a.ogg'), 'OggS')
-        $goodSample = @('version: 1.0.0', 'sfx:', '  horn_a: a.ogg', '  horn_b:', '    file: a.ogg', '    settings:', '      volume: 1.0')
-        $badSample  = @('version: 1.0.0', 'sfx:', '  missing_id: nope.ogg', '  escape_id:', '    file: ../outside.ogg')
+        [System.IO.File]::WriteAllText((Join-Path $tmpAwSub 'track#1.ogg'), 'OggS')
+
+        # Positive cases: unquoted, single/double-quoted inline & nested paths, dotted/quoted keys, # comments, # inside quotes, list items
+        $goodSample = @(
+            'version: 1.0.0 # semver comment',
+            'sfx:',
+            '  horn_a: a.ogg # trailing comment',
+            '  horn_dq: "a.ogg" # double-quoted inline',
+            "  horn_sq: 'a.ogg' # single-quoted inline",
+            '  cb2079.horn_dot: "sub/track#1.ogg" # hash inside quotes',
+            '  "horn_qkey": ''sub/track#1.ogg''',
+            '  horn_nested:',
+            '    file: "a.ogg"',
+            '    settings:',
+            '      volume: 1.0',
+            '  horn_nested_sq:',
+            "    file: 'a.ogg'",
+            'playlist:',
+            '  pl_1:',
+            '    - "a.ogg"',
+            "    - file: 'sub/track#1.ogg'"
+        )
         $goodErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines $goodSample)
-        $badErrs  = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines $badSample)
-        if ($goodErrs.Count -ne 0 -or $badErrs.Count -lt 2) {
-            Add-Failure 'Check0.4' "Check 0.4 parser self-test failed (goodErrs=$($goodErrs.Count), badErrs=$($badErrs.Count))."
+        if ($goodErrs.Count -ne 0) {
+            Add-Failure 'Check0.4' ("Check 0.4 positive self-test failed: " + ($goodErrs -join '; '))
+            $st044 = $true
+        }
+
+        # Negative case 1: comment-only version line
+        $negVerErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines @('version: # TODO', 'sfx:', '  horn_a: a.ogg'))
+        if (($negVerErrs -join "`n") -notmatch 'missing top-level version field') {
+            Add-Failure 'Check0.4' 'Check 0.4 self-test failed to reject comment-only version line.'
+            $st044 = $true
+        }
+
+        # Negative case 2: quoted missing file
+        $negMissingErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines @('version: 1.0.0', 'sfx:', '  missing_q: "nope.ogg"'))
+        if (($negMissingErrs -join "`n") -notmatch 'missing audio file:\s*nope\.ogg') {
+            Add-Failure 'Check0.4' 'Check 0.4 self-test failed to reject quoted missing file.'
+            $st044 = $true
+        }
+
+        # Negative case 3: inline Windows drive-letter & Unix rooted paths (unquoted and quoted)
+        $negRootErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines @(
+            'version: 1.0.0',
+            'sfx:',
+            '  win_abs: C:\foo.ogg',
+            '  win_abs_q: "C:/foo.ogg"',
+            '  unix_abs: /abs.ogg',
+            "  unix_abs_sq: '/abs2.ogg'"
+        ))
+        $rootMatches = @($negRootErrs | Where-Object { $_ -match 'rooted audio path not allowed' })
+        if ($rootMatches.Count -lt 4) {
+            Add-Failure 'Check0.4' ("Check 0.4 self-test failed to reject all 4 rooted paths (caught $($rootMatches.Count)/4).")
+            $st044 = $true
+        }
+
+        # Negative case 4: parent traversal (nested and inline quoted)
+        $negEscErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines @(
+            'version: 1.0.0',
+            'sfx:',
+            '  escape_inline: "../outside.ogg"',
+            '  escape_nested:',
+            '    file: ../outside2.ogg'
+        ))
+        $escMatches = @($negEscErrs | Where-Object { $_ -match 'escapes manifest folder' })
+        if ($escMatches.Count -lt 2) {
+            Add-Failure 'Check0.4' ("Check 0.4 self-test failed to reject path traversal (caught $($escMatches.Count)/2).")
+            $st044 = $true
+        }
+
+        # Negative case 5: unsupported audio extension
+        $negExtErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines @('version: 1.0.0', 'sfx:', '  bad_ext: "bad.aac"'))
+        if (($negExtErrs -join "`n") -notmatch 'unsupported audio extension') {
+            Add-Failure 'Check0.4' 'Check 0.4 self-test failed to reject unsupported audio extension.'
+            $st044 = $true
+        }
+
+        # Negative case 6: duplicate audio ID (including quoted duplicate of unquoted ID)
+        $negDupErrs = @(Get-Cb2079AudioManifestErrors -ManifestDir $tmpAwTest -Lines @(
+            'version: 1.0.0',
+            'sfx:',
+            '  dup_id: a.ogg',
+            '  "dup_id": "a.ogg"'
+        ))
+        if (($negDupErrs -join "`n") -notmatch 'duplicate audio id:\s*dup_id') {
+            Add-Failure 'Check0.4' 'Check 0.4 self-test failed to reject duplicate audio ID.'
             $st044 = $true
         }
     } finally {
@@ -998,7 +1312,8 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_steelie_kn_fl', 'cb2079_steelie_kn_fr', 'cb2079_steelie_kn_bl', 'cb2079_steelie_kn_br',
         'cb2079_wheel_kn_fl',   'cb2079_wheel_kn_fr',   'cb2079_wheel_kn_bl',   'cb2079_wheel_kn_br',
         'cb2079_spike_strip_f', 'cb2079_spike_strip_b', 'cb2079_spike_light_f', 'cb2079_spike_light_b',
-        'cb2079_drv_slowmo'
+        'cb2079_drv_slowmo',
+        'cb2079_horn_dixie', 'cb2079_horn_clown', 'cb2079_horn_airhorn'
     )
     foreach ($fName in $usedFacts) {
         if ($fName -match '^cb2079_(spinner_(5|6|9|10|11|12)_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-7]|spoiler_[1-9]|stack_sleeve|stack_wing_[1-5]|weld_(front|plow|rail_f|rail_r|rear_lip|rear_wing|rear_clk)|xmas_(front|plow|rail_f|rail_r|lip|wing|clk)_[ab]|xmas_tail_[1-3]|xmas_(cord|light|hero_wrap))$') {
@@ -1013,7 +1328,7 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         if ($stateText -notmatch [regex]::Escape($fName)) {
             Add-Failure 'Check2' "Fact '$fName' used in scripts but not declared in Edgerunners2079StateSystem.reds."
         }
-        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|camber_deg|rcamber_deg|stance|bodykit|fsplitter|rspoiler|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size|wheel_offset|woff_mm5|rwoff_mm5|rheight_mm10|rrheight_mm10|axles_unlink|spinner_style|spinner_spd|tire_sidewall|rim_style|tdb_lo|tdb_hi|tdb_top)$')
+        $isSlotFact = ($fName -match '^cb2079_s(\d+)_(tier|lost|impounded|camber|camber_deg|rcamber_deg|stance|bodykit|fsplitter|rspoiler|paint|light_preset|light_head|light_brake|light_interior|light_utility|armor|engine|trans|nitrous|susp|brakes|tune_drift|tune_nos|tune_aero|decal_stock|decal|decal_size|decal_zone|decal_u|decal_v|decal_n|decal_rot|wheel_size|wheel_offset|woff_mm5|rwoff_mm5|rheight_mm10|rrheight_mm10|axles_unlink|spinner_style|spinner_spd|tire_sidewall|rim_style|tdb_lo|tdb_hi|tdb_top|horn)$')
         $isBlFact   = ($fName -match '^cb2079_bl_defeated_(0[1-9]|10)$')
         $isPursuitHistFact = ($fName -match '^cb2079_ph[0-4]_(meta|dur|cost|bounty|inf)$')
         if (-not $isSlotFact -and -not $isBlFact -and -not $isPursuitHistFact -and ($archText -notmatch [regex]::Escape($fName))) {
@@ -2457,8 +2772,130 @@ Assert-Eq ($spTxt -match 'RevokeAllRecordsForSlot') $true '3s.15 SetTuneAxlesUnl
 Assert-Eq ($bsTxt -match 'TIRE SIDEWALL & OFF-ROAD KNOBBIES \(ALL CARS\)') $true '3s.16 Browser Shop Popup 11 header updated to (ALL CARS)'
 Assert-Eq ($driftTxt -match 'public func GetVehicleHudSpeedMph' -and $driftTxt -match 'speed_to_multiplier' -and $driftTxt -match 'm_whTaperStartMph\s*=\s*50\.0;' -and $driftTxt -match 'm_whCutoffMph\s*=\s*60\.0;') $true '3s.17 DriftPhysicsSystem uses vanilla car_hud speed_to_multiplier HUD MPH curve for 50..60 HUD mph wheelie taper & cutoff'
 
+# 3t. One-Time Silent Judy/Ozob Callable Seeding & Reload User-Edit Preservation
+function Invoke-SimCallableSeeding {
+    param(
+        [hashtable]$State,
+        [bool]$Restored,
+        [int]$JudySlot,
+        [int]$OzobSlot
+    )
+    if (-not $Restored) { return }
+    if ($State.judySeeded -le 0 -and $JudySlot -ge 17 -and $JudySlot -le 127) {
+        $State.judy.unl = $false
+        $State.judy.ws = 1; $State.judy.rws = 1
+        $State.judy.rs = 8; $State.judy.rrs = 8
+        $State.judy.sw = 1; $State.judy.rsw = 1
+        $State.judy.sp = 2; $State.judy.rsp = 2
+        $State.judy.cam = -30; $State.judy.rcam = -30
+        $State.judy.rh = -5; $State.judy.rrh = -5
+        $State.judySeeded = 1
+    }
+    if ($State.ozobSeeded -le 0 -and $OzobSlot -ge 17 -and $OzobSlot -le 127) {
+        $State.ozob.unl = $false
+        $State.ozob.ws = 1; $State.ozob.rws = 1
+        $State.ozob.rs = 2; $State.ozob.rrs = 2
+        $State.ozob.sw = 3; $State.ozob.rsw = 3
+        $State.ozob.rh = 20; $State.ozob.rrh = 20
+        $State.ozobSeeded = 1
+    }
+}
+
+$simSeed = @{
+    judySeeded = 0; ozobSeeded = 0; bannerCount = 0
+    judy = @{ unl = $false; ws = 0; rws = 0; rs = 0; rrs = 0; sw = 0; rsw = 0; sp = 0; rsp = 0; cam = 0; rcam = 0; rh = 0; rrh = 0; stance = 0 }
+    ozob = @{ unl = $false; ws = 0; rws = 0; rs = 0; rrs = 0; sw = 0; rsw = 0; sp = 0; rsp = 0; cam = 0; rcam = 0; rh = 0; rrh = 0; stance = 0 }
+}
+Invoke-SimCallableSeeding -State $simSeed -Restored $false -JudySlot 17 -OzobSlot 18
+Assert-Eq ($simSeed.judySeeded -eq 0 -and $simSeed.ozobSeeded -eq 0 -and $simSeed.judy.rs -eq 0 -and $simSeed.ozob.rs -eq 0) $true '3t.1 Pre-restore does not seed Judy/Ozob or latch seeded facts'
+
+Invoke-SimCallableSeeding -State $simSeed -Restored $true -JudySlot -1 -OzobSlot 18
+Assert-Eq ($simSeed.judySeeded -eq 0 -and $simSeed.ozobSeeded -eq 1 -and $simSeed.ozob.rs -eq 2 -and $simSeed.ozob.sw -eq 3 -and $simSeed.ozob.rh -eq 20 -and $simSeed.ozob.stance -eq 0) $true '3t.2 Failed slot allocation does not latch Judy seeded fact while valid Ozob seeds once'
+
+Invoke-SimCallableSeeding -State $simSeed -Restored $true -JudySlot 17 -OzobSlot 18
+Assert-Eq ($simSeed.judySeeded -eq 1 -and $simSeed.judy.unl -eq $false -and $simSeed.judy.ws -eq 1 -and $simSeed.judy.rs -eq 8 -and $simSeed.judy.sw -eq 1 -and $simSeed.judy.sp -eq 2 -and $simSeed.judy.cam -eq -30 -and $simSeed.judy.rh -eq -5 -and $simSeed.judy.stance -eq 0 -and $simSeed.bannerCount -eq 0) $true '3t.3 Unseeded Judy receives exact default tune silently with stance untouched'
+
+# Simulate player ECU edits followed by save reload (OnRestored -> ReconcileGarageSlots)
+$simSeed.judy.rs = 3; $simSeed.judy.sp = 0; $simSeed.judy.cam = -10; $simSeed.judy.rh = 5
+$simSeed.ozob.rs = 1; $simSeed.ozob.sw = 2; $simSeed.ozob.rh = -10
+Invoke-SimCallableSeeding -State $simSeed -Restored $true -JudySlot 17 -OzobSlot 18
+Assert-Eq ($simSeed.judy.rs -eq 3 -and $simSeed.judy.sp -eq 0 -and $simSeed.judy.cam -eq -10 -and $simSeed.judy.rh -eq 5 -and $simSeed.ozob.rs -eq 1 -and $simSeed.ozob.sw -eq 2 -and $simSeed.ozob.rh -eq -10 -and $simSeed.bannerCount -eq 0) $true '3t.4 Subsequent reload preserves player ECU edits on Judy and Ozob with zero banners'
+
+# Static source invariants on Edgerunners2079StateSystem.reds
+$stSrc = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079StateSystem.reds'))
+Assert-Eq ($stSrc -match 'public static func JudyCallableSeeded\(\)\s*->\s*CName\s*\{\s*return n"cb2079_judy_callable_seeded";\s*\}') $true '3t.5 Cb2079Facts declares JudyCallableSeeded fact'
+Assert-Eq ($stSrc -match 'public static func OzobCallableSeeded\(\)\s*->\s*CName\s*\{\s*return n"cb2079_ozob_callable_seeded";\s*\}') $true '3t.6 Cb2079Facts declares OzobCallableSeeded fact'
+$mJudyFn = [regex]::Match($stSrc, '(?s)private func ApplyJudyCallableDefaultTune\(\) -> Void \{.*?\n    \}')
+$mOzobFn = [regex]::Match($stSrc, '(?s)private func ApplyOzobCallableDefaultTune\(\) -> Void \{.*?\n    \}')
+Assert-Eq ($mJudyFn.Success -and $mOzobFn.Success) $true '3t.7 ApplyJudyCallableDefaultTune and ApplyOzobCallableDefaultTune functions located'
+if ($mJudyFn.Success -and $mOzobFn.Success) {
+    $judyBody = $mJudyFn.Value
+    $ozobBody = $mOzobFn.Value
+    Assert-Eq ($judyBody -match 'GetFact\(Cb2079Facts\.JudyCallableSeeded\(\)\)\s*>\s*0' -and $judyBody -match 'SetFact\(Cb2079Facts\.JudyCallableSeeded\(\),\s*1\)') $true '3t.8 ApplyJudyCallableDefaultTune gates on and latches JudyCallableSeeded'
+    Assert-Eq ($ozobBody -match 'GetFact\(Cb2079Facts\.OzobCallableSeeded\(\)\)\s*>\s*0' -and $ozobBody -match 'SetFact\(Cb2079Facts\.OzobCallableSeeded\(\),\s*1\)') $true '3t.9 ApplyOzobCallableDefaultTune gates on and latches OzobCallableSeeded'
+    Assert-Eq (($judyBody -notmatch 'Edgerunners2079GarageTuningSystem|garageSys\.|ShowBanner|Edgerunners2079HudSystem|SlotStance') -and ($ozobBody -notmatch 'Edgerunners2079GarageTuningSystem|garageSys\.|ShowBanner|Edgerunners2079HudSystem|SlotStance')) $true '3t.10 Callable seeders use pure StateSystem setters only (zero banners, zero SlotStance write)'
+}
+
+# 3u. Milestone 3 Custom Horns: Per-Car Defaults, Explicit STOCK Override, H6 Latch Clear & Gamepad NOS Coordination
+function Eval-DefaultHornForRecord {
+    param([string]$Record)
+    if ($Record -eq 'Vehicle.v_sport2_quadra_type66_player' -or $Record -eq 'Vehicle.v_sport2_quadra_type66_rowley') { return 2 }
+    if ($Record -eq 'Vehicle.cb2079_ozob_van_player' -or $Record -eq 'Vehicle.cb2079_trophy_08_ozob') { return 3 }
+    return 1
+}
+function Eval-EffectiveHorn {
+    param([string]$Record, [int]$RawFact)
+    if ($RawFact -ge 1 -and $RawFact -le 4) { return $RawFact }
+    return (Eval-DefaultHornForRecord $Record)
+}
+function Eval-HornActionRoute {
+    param([bool]$IsKbm, [bool]$IsExemptScene, [int]$EffHorn, [bool]$IsRelease, [bool]$WasNativeHornOn)
+    $gamepadNosClaim = (-not $IsKbm) -and (-not $IsExemptScene)
+    if ($gamepadNosClaim) {
+        $clearNative = ($IsRelease -and $WasNativeHornOn)
+        return "YIELD_NOS:clearNative=${clearNative}:consume=False"
+    }
+    if ($EffHorn -le 1) {
+        return 'NATIVE_STOCK:consume=False'
+    }
+    if ($IsRelease) {
+        $stopAir = ($EffHorn -eq 4)
+        return "CUSTOM_RELEASE:stopAir=${stopAir}:clearNative=${WasNativeHornOn}:consume=False"
+    }
+    return "CUSTOM_PRESS:horn=${EffHorn}:clearNative=${WasNativeHornOn}:consume=False"
+}
+
+Assert-Eq (Eval-EffectiveHorn 'Vehicle.v_sport2_quadra_type66_player' 0) 2 '3u.1 Jen Rowley defaults to DIXIE (2) when fact is 0'
+Assert-Eq (Eval-EffectiveHorn 'Vehicle.cb2079_ozob_van_player' 0) 3 '3u.2 Ozob Clown Van defaults to CLOWN (3) when fact is 0'
+Assert-Eq (Eval-EffectiveHorn 'Vehicle.cb2079_trophy_08_ozob' 0) 3 '3u.3 Slot 7 Ozob Alvarado defaults to CLOWN (3) when fact is 0'
+Assert-Eq (Eval-EffectiveHorn 'Vehicle.v_standard2_makigai_maimai_player' 0) 1 '3u.4 Standard car defaults to STOCK (1) when fact is 0'
+Assert-Eq (Eval-EffectiveHorn 'Vehicle.v_sport2_quadra_type66_player' 1) 1 '3u.5 Explicit STOCK (1) sticks on Jen Rowley without reverting to DIXIE'
+Assert-Eq (Eval-EffectiveHorn 'Vehicle.cb2079_ozob_van_player' 1) 1 '3u.6 Explicit STOCK (1) sticks on Ozob Van without reverting to CLOWN'
+Assert-Eq (Eval-HornActionRoute $false $false 2 $false $false) 'YIELD_NOS:clearNative=False:consume=False' '3u.7 Gamepad VehicleHorn press yields to DriftPhysicsSystem NOS without Consume(consumer)'
+Assert-Eq (Eval-HornActionRoute $true  $false 2 $false $false) 'CUSTOM_PRESS:horn=2:clearNative=False:consume=False' '3u.8 KBM VehicleHorn press fires custom DIXIE horn cleanly'
+Assert-Eq (Eval-HornActionRoute $true  $false 4 $true  $true)  'CUSTOM_RELEASE:stopAir=True:clearNative=True:consume=False' '3u.9 Intercepted AIR HORN release stops loop and clears latched native m_hornOn (H6)'
+Assert-Eq (Eval-HornActionRoute $true  $false 2 $true  $false) 'CUSTOM_RELEASE:stopAir=False:clearNative=False:consume=False' '3u.10 Intercepted DIXIE release lets phrase finish naturally'
+Assert-Eq (Eval-HornActionRoute $true  $false 1 $false $false) 'NATIVE_STOCK:consume=False' '3u.11 Effective STOCK horn passes through to native vanilla horn'
+
+# Static source invariants on Edgerunners2079HornSystem.reds & Edgerunners2079EcuLaptopUI.reds
+$hornFile = Join-Path $ScriptsDir 'Edgerunners2079HornSystem.reds'
+Assert-Eq ([System.IO.File]::Exists($hornFile)) $true '3u.12 Edgerunners2079HornSystem.reds exists'
+if ([System.IO.File]::Exists($hornFile)) {
+    $hornSrc = [System.IO.File]::ReadAllText($hornFile)
+    Assert-Eq ($hornSrc -match '@wrapMethod\(VehicleComponent\)\s*\r?\n\s*private\s+(final\s+)?func\s+OnGameDetach\s*\(') $true '3u.13 VehicleComponent wraps OnGameDetach() (not nonexistent OnDetach)'
+    Assert-Eq ($hornSrc -match '@wrapMethod\(VehicleComponent\)\s*\r?\n[^\r\n]*\bfunc\s+OnDetach\s*\(') $false '3u.14 VehicleComponent never wraps nonexistent OnDetach()'
+    $hornCodeOnly = (($hornSrc -split "`r?`n") | ForEach-Object { ($_ -split '//', 2)[0] }) -join "`n"
+    Assert-Eq ($hornCodeOnly -match 'ListenerActionConsumer\.Consume\s*\(') $false '3u.15 VehicleComponent.OnAction never calls ListenerActionConsumer.Consume(consumer)'
+    Assert-Eq ($hornSrc -match 'ShouldClaimGamepadVehicleHornForNos\s*\(') $true '3u.16 VehicleComponent.OnAction coordinates gamepad VehicleHorn with DriftPhysicsSystem NOS'
+    Assert-Eq ($hornSrc -match 'if\s+IsDefined\(stimComp\)\s*\{\s*stimComp\.TriggerSingleBroadcast\(veh,\s*gamedataStimType\.VehicleHorn\);') $true '3u.17 TriggerSingleBroadcast is null-guarded on GetStimBroadcasterComponent()'
+    Assert-Eq ($hornSrc -match 'if\s+this\.m_hornOn\s*\{\s*this\.ToggleVehicleHorn\(false\);\s*this\.m_hornOn\s*=\s*false;') $true '3u.18 H6 guard clears native m_hornOn via ToggleVehicleHorn(false) on intercepted release'
+    Assert-Eq ($hornSrc -match 'keepPlayerHorn') $true '3u.18b OnVehicleHornOffDelayEvent guards live player driver phrases from stale summon-arrival honk timers'
+}
+$ecuSrc = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079EcuLaptopUI.reds'))
+Assert-Eq ($ecuSrc -match 'private func BuildTabBodyHornSection\(' -and $ecuSrc -match 'case 57:' -and $ecuSrc -match 'case 58:' -and $ecuSrc -match 'StopEcuHornPreview\(') $true '3u.19 ECU Tab 2 builds Horn section via helper function with actionIds 57/58 and StopEcuHornPreview cleanup'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3s) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3u) passed.'
 }
 
 # ===========================================================================

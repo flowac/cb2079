@@ -65,7 +65,11 @@ Scenarios.catalog = {
     "probe_panam_turret_control",
     "probe_story_car_exempt_split",
     "probe_panam_turret_melee_only",
-    "probe_audioware_codeware_boot"
+    "probe_audioware_codeware_boot",
+    "probe_horn_defaults_and_intercept",
+    "probe_ecu_horn_selector_preview",
+    "callable_seed_stage_user_edits",
+    "callable_seed_verify_reload_persisted"
 }
 
 Scenarios.isDestructive = {
@@ -129,7 +133,11 @@ Scenarios.isDestructive = {
     probe_panam_turret_control = true,
     probe_story_car_exempt_split = true,
     probe_panam_turret_melee_only = true,
-    probe_audioware_codeware_boot = false
+    probe_audioware_codeware_boot = false,
+    probe_horn_defaults_and_intercept = true,
+    probe_ecu_horn_selector_preview = true,
+    callable_seed_stage_user_edits = true,
+    callable_seed_verify_reload_persisted = false
 }
 
 Scenarios.metadata = {
@@ -192,7 +200,11 @@ Scenarios.metadata = {
     probe_panam_turret_control = { desc = "A2 Panam Warhorse turret control: native weapon materialization, physical mounted-combat entry, manual mouse aim while driving, physical fire telemetry, screenshots, and cleanup" },
     probe_story_car_exempt_split = { desc = "Six story-owned records: exempt-split object gates, car-only ECU eligibility, real hood/trunk modal and dynamic slots, Johnny 911 stock-to-tuned tracking, plus Basilisk/taxi and non-player negative controls" },
     probe_panam_turret_melee_only = { desc = "Panam Warhorse melee-only turret disarm gate: turret works with cb2079_melee_only OFF, stays in drive state with zero shots/ammo drop while ON, and re-enters mounted combat when OFF again" },
-    probe_audioware_codeware_boot = { desc = "A1 Audioware/Codeware co-install boot (no -modded) with 1-sound audios.yml: RegisterEmitter 3D emitter playback, loop, Stop mid-play, pause-menu freeze/resume, ECU modal play/preview, explicit and despawn auto-unregister" }
+    probe_audioware_codeware_boot = { desc = "A1 Audioware/Codeware co-install boot (no -modded) with 1-sound audios.yml: RegisterEmitter 3D emitter playback, loop, Stop mid-play, pause-menu freeze/resume, ECU modal play/preview, explicit and despawn auto-unregister" },
+    probe_horn_defaults_and_intercept = { desc = "M3 C1 Custom Horns: per-car defaults (Rowley DIXIE, Ozob Van/Alvarado CLOWN, MaiMai STOCK), explicit STOCK override, real [Z] intercept + stim broadcast, AIR HORN release stop & mid-hold unmount fail-safe" },
+    probe_ecu_horn_selector_preview = { desc = "M3 C2 ECU Tab 2 HORN selector & [TEST HORN]: default highlight without AUTO, actionIds 57/58, bounded custom AIR HORN & 0.35s STOCK native previews, Tab 2 screenshots, and close/reopen persistence" },
+    callable_seed_stage_user_edits = { desc = "F2+F5 reload-persistence batch 1: verify one-time silent Judy/Ozob seeded defaults, apply distinct ECU & horn user edits, and write callable_edits_expected.txt sidecar for b2_save_staged_slot" },
+    callable_seed_verify_reload_persisted = { desc = "F2+F5 reload-persistence batch 3: after OverrideSave + ReloadSave, verify Judy & Ozob user ECU edits and explicit horn overrides survived OnRestored without overwrite" }
 }
 
 local function assertTrue(cond, msg)

@@ -1,3 +1,6 @@
 version: 1.0.0
 sfx:
   cb2079_a1_probe_tone: sfx/a1_probe_tone.ogg
+  cb2079_horn_dixie: sfx/horn_dixie.ogg
+  cb2079_horn_clown: sfx/horn_clown.ogg
+  cb2079_horn_airhorn: sfx/horn_airhorn.ogg

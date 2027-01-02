@@ -26,7 +26,8 @@ public class Cb2079EcuActionData extends inkUserData {
     // 41=SetSpinnerStyle (paramA=slot, paramB=0..6),
     // 42=AdjustSpinnerSpeed (paramA=slot, paramB=deltaPct),
     // 43=SetSpinnerSpeedDirect (paramA=slot, paramB=pct 25..300),
-    // 44..55=AxleUnlink/AeroStyling/DoubleWing/Festive, 56=ToggleUnlimitedNos
+    // 44..55=AxleUnlink/AeroStyling/DoubleWing/Festive, 56=ToggleUnlimitedNos,
+    // 57=SetHorn (paramA=slot, paramB=1..4), 58=TestHornPreview (paramA=slot)
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -75,6 +76,53 @@ public func Cb2079IsEcuOpenOrPending() -> Bool {
         }
     }
     return false;
+}
+
+@addMethod(PopupsManager)
+public func Cb2079DescribeEcuOpenBlockerForTest() -> String {
+    let canShow: Bool = this.CanShowExclusivePopUp();
+    let activeTokens: String = "";
+    if IsDefined(this.m_cb2079EcuToken) { activeTokens += "ecu,"; }
+    if IsDefined(this.m_tutorialToken) { activeTokens += "tutorial,"; }
+    if IsDefined(this.m_vehicleRadioToken) { activeTokens += "vehicleRadio,"; }
+    if IsDefined(this.m_vehiclesManagerToken) { activeTokens += "vehiclesMgr,"; }
+    if IsDefined(this.m_vehicleVisualCustomizationSelectorToken) { activeTokens += "carColor,"; }
+    if IsDefined(this.m_twintoneOverride) { activeTokens += "twintone,"; }
+    if IsDefined(this.m_frameSwitcherToken) { activeTokens += "frameSwitcher,"; }
+    if IsDefined(this.m_shardToken) { activeTokens += "shard,"; }
+    if IsDefined(this.m_phoneMessageToken) { activeTokens += "phoneMsg,"; }
+    if IsDefined(this.m_codexToken) { activeTokens += "codex,"; }
+    if IsDefined(this.m_ponrToken) { activeTokens += "ponr,"; }
+    if IsDefined(this.m_patchNotesToken) { activeTokens += "patchNotes,"; }
+    if IsDefined(this.m_expansionToken) { activeTokens += "expansion,"; }
+    if Equals(activeTokens, "") { activeTokens = "none"; }
+
+    let dilationActive: Bool = false;
+    let dilationVal: Float = 1.0;
+    let isPaused: Bool = false;
+    let simNow: Float = 0.0;
+    let player: ref<GameObject> = this.GetPlayerControlledObject();
+    if IsDefined(player) {
+        let gi: GameInstance = player.GetGame();
+        simNow = EngineTime.ToFloat(GameInstance.GetSimTime(gi));
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(gi);
+        if IsDefined(ts) {
+            dilationActive = ts.IsTimeDilationActive();
+            dilationVal = ts.GetActiveTimeDilation();
+            isPaused = ts.IsPausedState();
+        }
+    }
+    return "canShow=" + ToString(canShow)
+        + " inMenu=" + ToString(this.m_isInMenu)
+        + " photo=" + ToString(this.m_isInPhotoMode)
+        + " phone=" + ToString(this.m_isOnPhone)
+        + " blocking=" + ToString(this.m_isBlockingPopupOpened)
+        + " activePopUp=" + ToString(this.m_activePopUp)
+        + " tokens=" + activeTokens
+        + " dilationActive=" + ToString(dilationActive)
+        + " dilation=" + FloatToStringPrec(dilationVal, 3)
+        + " paused=" + ToString(isPaused)
+        + " sim=" + FloatToStringPrec(simNow, 3);
 }
 
 @addMethod(PopupsManager)
@@ -644,6 +692,10 @@ private func Cb2079CleanupEcuSession() -> Void {
             uiSystem.PopGameContext(UIGameContext.ModalPopup);
             this.m_cb2079EcuContextPushed = false;
         }
+        let hornSys: ref<Edgerunners2079HornSystem> = Edgerunners2079HornSystem.Get(gi);
+        if IsDefined(hornSys) {
+            hornSys.StopEcuHornPreview();
+        }
         let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
         if IsDefined(uiSys) {
             uiSys.UnregisterEcuController(this);
@@ -673,6 +725,10 @@ private func Cb2079AttachEcuSession(player: ref<PlayerPuppet>) -> Void {
         let veh: ref<VehicleObject> = this.m_data.m_cb2079Vehicle;
         if IsDefined(veh) {
             garageSys.SetEcuTargetVehicle(veh);
+            let hornSys: ref<Edgerunners2079HornSystem> = Edgerunners2079HornSystem.Get(gi);
+            if IsDefined(hornSys) {
+                hornSys.PrepareVehicleHornEmitter(veh);
+            }
         }
     }
     let firstRender: Bool = !IsDefined(this.m_cb2079EcuRoot);
@@ -778,6 +834,56 @@ private func BuildTabStanceSpinnerSection(
         curY += 32.0;
     }
     return curY;
+}
+
+@addMethod(ShardNotificationController)
+private func BuildTabBodyHornSection(
+    canvas: ref<inkCanvas>,
+    garageSys: ref<Edgerunners2079GarageTuningSystem>,
+    hornSys: ref<Edgerunners2079HornSystem>,
+    veh: ref<VehicleObject>,
+    slot: Int32,
+    panelBg: HDRColor,
+    btnBg: HDRColor,
+    activeBg: HDRColor,
+    cyan: HDRColor,
+    yellow: HDRColor,
+    white: HDRColor,
+    muted: HDRColor
+) -> Void {
+    let rawHorn: Int32 = IsDefined(garageSys) ? garageSys.GetTuneHornRaw(veh, slot) : 0;
+    let effHorn: Int32 = IsDefined(hornSys) ? hornSys.GetEffectiveHornForVehicleAndSlot(veh, slot) : 1;
+    let effName: String = IsDefined(hornSys) ? hornSys.GetHornDisplayName(effHorn) : "STOCK";
+
+    // Positioned cleanly in Tab 2 open region y=584..820 above footer toast (y=836)
+    this.Cb2079AddText(canvas, "CUSTOM HORN (3D VEHICLE AUDIO)", 20.0, 590.0, 14, yellow);
+    let modeBadge: String = rawHorn == 0 ? "CAR DEFAULT" : "SAVED CHOICE";
+    this.Cb2079AddText(canvas, modeBadge, 540.0, 590.0, 13, rawHorn == 0 ? muted : cyan);
+
+    this.Cb2079AddRect(canvas, 20.0, 612.0, 640.0, 114.0, panelBg);
+
+    let labels: array<String>;
+    ArrayPush(labels, "STOCK");
+    ArrayPush(labels, "DIXIE");
+    ArrayPush(labels, "CLOWN");
+    ArrayPush(labels, "AIR HORN");
+
+    let hi: Int32 = 0;
+    while hi < 4 {
+        let hornId: Int32 = hi + 1;
+        let bx: Float = 30.0 + Cast<Float>(hi) * 157.0;
+        let isSel: Bool = effHorn == hornId;
+        this.Cb2079AddButton(canvas, labels[hi], bx, 622.0, 149.0, 38.0, isSel ? activeBg : btnBg, isSel ? cyan : white, 57, slot, hornId);
+        if isSel {
+            this.Cb2079AddOutline(canvas, bx, 622.0, 149.0, 38.0, 2.0, cyan);
+        }
+        hi += 1;
+    }
+
+    this.Cb2079AddText(canvas, "ACTIVE HORN: " + effName, 30.0, 678.0, 15, cyan);
+    this.Cb2079AddText(canvas, "PRESS [Z] IN DRIVER SEAT", 30.0, 700.0, 12, muted);
+    this.Cb2079AddButton(canvas, "[TEST HORN]", 438.0, 674.0, 212.0, 40.0, activeBg, yellow, 58, slot, 0);
+    this.Cb2079AddOutline(canvas, 438.0, 674.0, 212.0, 40.0, 2.0, yellow);
 }
 
 @addMethod(ShardNotificationController)
@@ -1220,6 +1326,9 @@ private func Cb2079RenderEcuConsole() -> Void {
 
             this.Cb2079AddButton(canvas, "REPAIR BODY (750 E$)", 20.0, 534.0, 314.0, 40.0, activeBg, white, 11, slot, 0);
             this.Cb2079AddButton(canvas, "RESPRAY HEAT-DROP (1000)", 346.0, 534.0, 314.0, 40.0, activeBg, yellow, 12, slot, 0);
+
+            let hornSysTab2: ref<Edgerunners2079HornSystem> = Edgerunners2079HornSystem.Get(gi);
+            this.BuildTabBodyHornSection(canvas, garageSys, hornSysTab2, veh, slot, panelBg, btnBg, activeBg, cyan, yellow, white, muted);
         } else {
             let pTitle: String = "SELECTOR";
             if this.m_cb2079EcuPopup == 1 { pTitle = "PAINT SWATCHES (LIVE)"; }
@@ -2099,6 +2208,28 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 let nextUnlNos: Bool = !stateSys.IsUnlimitedNosEnabled();
                 stateSys.SetUnlimitedNosEnabled(nextUnlNos);
                 this.m_cb2079EcuToast = nextUnlNos ? "UNLIMITED NOS: ON (ZERO DRAIN ON BOOST & PURGE)" : "UNLIMITED NOS: OFF (10s FULL-TANK BURN & REGEN)";
+            }
+            break;
+        case 57:
+            if IsDefined(garageSys) {
+                let hVal: Int32 = Clamp(paramB, 1, 4);
+                garageSys.SetTuneHorn(veh, slot, hVal);
+                let hornSys57: ref<Edgerunners2079HornSystem> = Edgerunners2079HornSystem.Get(gi);
+                if IsDefined(hornSys57) {
+                    hornSys57.StopEcuHornPreview();
+                    this.m_cb2079EcuToast = "HORN SET TO: " + hornSys57.GetHornDisplayName(hVal);
+                } else {
+                    this.m_cb2079EcuToast = "HORN UPDATED";
+                }
+            }
+            break;
+        case 58:
+            let hornSys58: ref<Edgerunners2079HornSystem> = Edgerunners2079HornSystem.Get(gi);
+            if IsDefined(hornSys58) && IsDefined(veh) {
+                let playedHorn: Int32 = hornSys58.TriggerEcuHornPreview(veh, slot);
+                this.m_cb2079EcuToast = "TESTING HORN: " + hornSys58.GetHornDisplayName(playedHorn);
+            } else {
+                this.m_cb2079EcuToast = "HORN TEST UNAVAILABLE (NO TARGET VEHICLE)";
             }
             break;
         default:

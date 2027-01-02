@@ -401,4 +401,126 @@ return function(register, shared)
             }
         }
     end)
+
+    -- =========================================================================
+    -- F2 + F5 3-batch OverrideSave + ReloadSave persistence probe for Judy/Ozob
+    -- one-time silent callable seeding + user ECU edit & horn preservation
+    -- =========================================================================
+    local CALLABLE_SIDECAR = "callable_edits_expected.txt"
+    local JUDY_REC = "Vehicle.cb2079_judy_van_player"
+    local OZOB_REC = "Vehicle.cb2079_ozob_van_player"
+
+    register("callable_seed_stage_user_edits", function(helpers, params)
+        return {
+            helpers.waitGameplayReadyStep("cs_wait_ready", 3.0),
+            {
+                name = "cs_verify_initial_seed_and_apply_user_edits",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not stateSys or not hornSys then
+                        return "abort", "Missing state/horn systems"
+                    end
+                    if not stateSys:IsStateRestored() then return "wait" end
+                    if not stateSys:IsJudyCallableSeeded() or not stateSys:IsOzobCallableSeeded() then
+                        return "abort", string.format("Callable seeded facts not latched on fresh load: judy=%s ozob=%s",
+                            tostring(stateSys:IsJudyCallableSeeded()), tostring(stateSys:IsOzobCallableSeeded()))
+                    end
+                    local jSlot = stateSys:GetSlotForRecord(TweakDBID.new(JUDY_REC))
+                    local oSlot = stateSys:GetSlotForRecord(TweakDBID.new(OZOB_REC))
+                    if jSlot < 17 or jSlot > 127 or oSlot < 17 or oSlot > 127 or jSlot == oSlot then
+                        return "abort", string.format("Invalid Judy/Ozob slots: jSlot=%d oSlot=%d", jSlot, oSlot)
+                    end
+                    -- Verify initial silent seeded defaults before applying user edits
+                    if stateSys:GetSlotRimStyle(jSlot) ~= 8 or stateSys:GetSlotSpinnerStyle(jSlot) ~= 2 or stateSys:GetSlotCamber(jSlot) ~= -30 or stateSys:GetSlotRideHeightMm5(jSlot) ~= -5 then
+                        return "abort", string.format("Judy initial seeded defaults mismatch (slot=%d rs=%d sp=%d cam=%d rh=%d)",
+                            jSlot, stateSys:GetSlotRimStyle(jSlot), stateSys:GetSlotSpinnerStyle(jSlot), stateSys:GetSlotCamber(jSlot), stateSys:GetSlotRideHeightMm5(jSlot))
+                    end
+                    if stateSys:GetSlotRimStyle(oSlot) ~= 2 or stateSys:GetSlotTireSidewall(oSlot) ~= 3 or stateSys:GetSlotRideHeightMm5(oSlot) ~= 20 then
+                        return "abort", string.format("Ozob initial seeded defaults mismatch (slot=%d rs=%d sw=%d rh=%d)",
+                            oSlot, stateSys:GetSlotRimStyle(oSlot), stateSys:GetSlotTireSidewall(oSlot), stateSys:GetSlotRideHeightMm5(oSlot))
+                    end
+                    -- Apply distinct player ECU edits + explicit horn overrides to both cars
+                    stateSys:SetSlotRimStyle(jSlot, 3)
+                    stateSys:SetSlotRearRimStyle(jSlot, 3)
+                    stateSys:SetSlotSpinnerStyle(jSlot, 0)
+                    stateSys:SetSlotRearSpinnerStyle(jSlot, 0)
+                    stateSys:SetSlotCamberDeg(jSlot, -10)
+                    stateSys:SetSlotRearCamberDeg(jSlot, -10)
+                    stateSys:SetSlotRideHeightMm5(jSlot, 5)
+                    stateSys:SetSlotRearRideHeightMm5(jSlot, 5)
+                    stateSys:SetSlotHorn(jSlot, 4) -- AIR HORN
+
+                    stateSys:SetSlotRimStyle(oSlot, 1)
+                    stateSys:SetSlotRearRimStyle(oSlot, 1)
+                    stateSys:SetSlotTireSidewall(oSlot, 2)
+                    stateSys:SetSlotRearTireSidewall(oSlot, 2)
+                    stateSys:SetSlotRideHeightMm5(oSlot, -10)
+                    stateSys:SetSlotRearRideHeightMm5(oSlot, -10)
+                    stateSys:SetSlotHorn(oSlot, 1) -- Explicit STOCK overriding Ozob CLOWN default
+
+                    local fh = io.open(CALLABLE_SIDECAR, "wb")
+                    if not fh then return "abort", "Cannot write " .. CALLABLE_SIDECAR end
+                    fh:write(string.format("%d,%d\n", jSlot, oSlot))
+                    fh:close()
+                    return "done", string.format("Verified initial Judy/Ozob seeds and staged user ECU + horn edits (jSlot=%d oSlot=%d)", jSlot, oSlot)
+                end
+            }
+        }
+    end)
+
+    register("callable_seed_verify_reload_persisted", function(helpers, params)
+        return {
+            helpers.waitGameplayReadyStep("cs_wait_ready_after_reload", 3.0),
+            {
+                name = "cs_verify_user_edits_survived_reload",
+                timeoutSec = 25.0,
+                fn = function(ctx, _)
+                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
+                    local hornSys = helpers.getSystem("Edgerunners2079HornSystem")
+                    if not stateSys or not hornSys then
+                        return "abort", "Missing state/horn systems"
+                    end
+                    if not stateSys:IsStateRestored() then return "wait" end
+                    if not stateSys:IsJudyCallableSeeded() or not stateSys:IsOzobCallableSeeded() then
+                        return "abort", "Seeded latch facts lost after reload"
+                    end
+                    local fh = io.open(CALLABLE_SIDECAR, "rb")
+                    if not fh then return "abort", "Missing " .. CALLABLE_SIDECAR end
+                    local line = (fh:read("*l") or ""):gsub("%s+$", "")
+                    fh:close()
+                    local jsStr, osStr = line:match("^(%d+),(%d+)$")
+                    local expJ = tonumber(jsStr)
+                    local expO = tonumber(osStr)
+                    if not expJ or not expO then return "abort", "Malformed sidecar: " .. tostring(line) end
+
+                    local jSlot = stateSys:GetSlotForRecord(TweakDBID.new(JUDY_REC))
+                    local oSlot = stateSys:GetSlotForRecord(TweakDBID.new(OZOB_REC))
+                    if jSlot ~= expJ or oSlot ~= expO then
+                        return "abort", string.format("Reloaded slots mismatch: j=%d(exp %d) o=%d(exp %d)", jSlot, expJ, oSlot, expO)
+                    end
+                    -- Assert Judy user edits were NOT clobbered back to default preset (rs=8/sp=2/cam=-30/rh=-5)
+                    local jRs = stateSys:GetSlotRimStyle(jSlot)
+                    local jSp = stateSys:GetSlotSpinnerStyle(jSlot)
+                    local jCam = stateSys:GetSlotCamber(jSlot)
+                    local jRh = stateSys:GetSlotRideHeightMm5(jSlot)
+                    local jHorn = stateSys:GetSlotHorn(jSlot)
+                    if jRs ~= 3 or jSp ~= 0 or jCam ~= -10 or jRh ~= 5 or jHorn ~= 4 then
+                        return "abort", string.format("Judy edits clobbered on reload: rs=%d sp=%d cam=%d rh=%d horn=%d", jRs, jSp, jCam, jRh, jHorn)
+                    end
+                    -- Assert Ozob user edits + explicit STOCK=1 horn were NOT clobbered back to default preset (rs=2/sw=3/rh=20/CLOWN)
+                    local oRs = stateSys:GetSlotRimStyle(oSlot)
+                    local oSw = stateSys:GetSlotTireSidewall(oSlot)
+                    local oRh = stateSys:GetSlotRideHeightMm5(oSlot)
+                    local oHorn = stateSys:GetSlotHorn(oSlot)
+                    if oRs ~= 1 or oSw ~= 2 or oRh ~= -10 or oHorn ~= 1 then
+                        return "abort", string.format("Ozob edits clobbered on reload: rs=%d sw=%d rh=%d horn=%d", oRs, oSw, oRh, oHorn)
+                    end
+                    return "done", string.format("PASS: Judy(slot=%d rs=3 sp=0 cam=-10 rh=5 horn=4) & Ozob(slot=%d rs=1 sw=2 rh=-10 horn=1 STOCK) user edits survived OverrideSave+ReloadSave intact",
+                        jSlot, oSlot)
+                end
+            }
+        }
+    end)
 end

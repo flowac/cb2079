@@ -730,6 +730,23 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         return IsDefined(this.m_inputListeningPlayer);
     }
 
+    // Coordinates gamepad VehicleHorn (X/Square) ownership with Edgerunners2079HornSystem:
+    // on gamepad during active driving, VehicleHorn drives NOS/purge rather than honking.
+    // On KBM (PlayerLastUsedKBM() == true), NOS uses LeanFB so VehicleHorn always belongs to horns.
+    public func ShouldClaimGamepadVehicleHornForNos(player: ref<PlayerPuppet>, veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(player) || !IsDefined(veh) || !veh.IsPlayerDriver() {
+            return false;
+        }
+        if player.PlayerLastUsedKBM() {
+            return false;
+        }
+        let gi: GameInstance = this.GetGameInstance();
+        if Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
+            return false;
+        }
+        return true;
+    }
+
     public func SetNosHoldForTest(held: Bool) -> Bool {
         if !held {
             this.m_nosPhysicalKeyDown = false;
