@@ -71,17 +71,33 @@ TILES_CACHE_DIR = os.path.join(CACHE_DIR, "tiles")
 RESULTS_DIR = os.path.join(REPO_ROOT, "tools", "test_results")
 
 # Threshold constants (single source of truth matching module docstring)
+BUDGET_CEILING = 233
 SPLITTER_GROUND_MIN_MM = 18.0
 STEER_BUMP_MIN_MM = 6.0
 ZFIGHT_DIST_M = 0.0005  # 0.5 mm
 ZFIGHT_DOT_MIN = 0.98
 HOVER_MOUNT_P10_MAX_MM = 15.0
+BULB_WIRE_MAX_GAP_MM = 10.5
+SOCKET_WIRE_MAX_GAP_MM = 4.0
+BULB_SOCKET_MAX_GAP_MM = 3.0
+DUCT_TAPE_HOVER_P50_MAX_MM = 8.0
+DUCT_TAPE_HOVER_P25_MAX_MM = 5.0
+DUCT_TAPE_MIN_CLEAR_MM = 0.5
 
 R_LIP_REF = 0.2995
 R_BORE_REF = 0.2550
 R_SPINNER_MAX_REF = 0.2410
 X_RIM_REF_OUT = -0.2760
 W_RIM_REF = 0.3000
+
+WHEEL_SIZE_MULS = {
+    3: 0.65,
+    1: 0.85,
+    0: 1.00,
+    2: 1.10,
+    4: 1.25,
+}
+WHEEL_SIZE_SORTED = (3, 1, 0, 2, 4)
 
 CORNER_TO_SLOT = {
     "fl": "wheel_front_left",
@@ -118,6 +134,7 @@ ALL_CUSTOM_TSWS = [
 ]
 
 _GLB_TRIS_CACHE = {}
+_GLB_MAT_CACHE = {}
 
 HERO_STEMS = [
     "panam_vehicle",
@@ -131,14 +148,25 @@ HERO_STEMS = [
 ]
 
 HERO_WRAP_FILES = {
-    "panam_vehicle": "cb2079_xmas_hero_wrap_panam.glb",
-    "judy_van": "cb2079_xmas_hero_wrap_judy.glb",
-    "v_standard2_archer_hella__basic_01": "cb2079_xmas_hero_wrap_hella.glb",
-    "v_standard2_makigai_maimai_01_basic_01": "cb2079_xmas_hero_wrap_maimai.glb",
-    "v_standard2_thorton_galena_01__basic_01": "cb2079_xmas_hero_wrap_galena.glb",
-    "v_standard2_mizutani_hozuki__basic_01": "cb2079_xmas_hero_wrap_hozuki.glb",
-    "v_sport2_quadra_type66_nomad__basic_01": "cb2079_xmas_hero_wrap_javelina.glb",
-    "v_sport2_quadra_type66__basic_01": "cb2079_xmas_hero_wrap_rowley.glb",
+    "panam_vehicle": "cb2079_xmas_hero_wrap_panam_a.glb",
+    "judy_van": "cb2079_xmas_hero_wrap_judy_a.glb",
+    "v_standard2_archer_hella__basic_01": "cb2079_xmas_hero_wrap_hella_a.glb",
+    "v_standard2_makigai_maimai_01_basic_01": "cb2079_xmas_hero_wrap_maimai_a.glb",
+    "v_standard2_thorton_galena_01__basic_01": "cb2079_xmas_hero_wrap_galena_a.glb",
+    "v_standard2_mizutani_hozuki__basic_01": "cb2079_xmas_hero_wrap_hozuki_a.glb",
+    "v_sport2_quadra_type66_nomad__basic_01": "cb2079_xmas_hero_wrap_javelina_a.glb",
+    "v_sport2_quadra_type66__basic_01": "cb2079_xmas_hero_wrap_rowley_a.glb",
+}
+
+HERO_WRAP_B_FILES = {
+    "panam_vehicle": "cb2079_xmas_hero_wrap_panam_b.glb",
+    "judy_van": "cb2079_xmas_hero_wrap_judy_b.glb",
+    "v_standard2_archer_hella__basic_01": "cb2079_xmas_hero_wrap_hella_b.glb",
+    "v_standard2_makigai_maimai_01_basic_01": "cb2079_xmas_hero_wrap_maimai_b.glb",
+    "v_standard2_thorton_galena_01__basic_01": "cb2079_xmas_hero_wrap_galena_b.glb",
+    "v_standard2_mizutani_hozuki__basic_01": "cb2079_xmas_hero_wrap_hozuki_b.glb",
+    "v_sport2_quadra_type66_nomad__basic_01": "cb2079_xmas_hero_wrap_javelina_b.glb",
+    "v_sport2_quadra_type66__basic_01": "cb2079_xmas_hero_wrap_rowley_b.glb",
 }
 
 HERO_CORD_FILES = {
@@ -186,6 +214,8 @@ def _parse_cli_args():
     p.add_argument("--stems", default="", help="Optional comma-separated stems filter")
     p.add_argument("--tier1-only", "--skip-render", dest="tier1_only", action="store_true", help="Skip Tier 2 contact sheets (0 images)")
     p.add_argument("--force-render", action="store_true", help="Force Tier 2 contact sheets regardless of diff stamps")
+    p.add_argument("--render-wheel-sheet-only", action="store_true", help="Render only the 5-size + +200mm offset Tier 2 contact sheet")
+    p.add_argument("--render-aero-xmas-sheet-only", action="store_true", help="Render only the F4 aero xmas close-up Tier 2 contact sheet")
     p.add_argument("--no-cache", action="store_true", help="Bypass per-chassis Tier 1 SHA-256 cache")
     p.add_argument("--ignore-truth", action="store_true", help="Ignore assets/car_mods/fitment_truth.json overrides")
     p.add_argument("--self-test-negative", action="store_true", help="Seed -3 cm ground splitter + +4 cm hover spoiler and assert non-zero failure")
@@ -240,6 +270,283 @@ def load_glb_tris(glb_path):
 
     _GLB_TRIS_CACHE[glb_path] = (verts, tris)
     return (verts, tris)
+
+
+def load_glb_by_material(glb_path):
+    """Import a GLB once, returning cached dict {material_name_lower: (verts, tris)} in object space."""
+    if glb_path in _GLB_MAT_CACHE:
+        return _GLB_MAT_CACHE[glb_path]
+    if not os.path.exists(glb_path):
+        _GLB_MAT_CACHE[glb_path] = {}
+        return {}
+
+    before = set(bpy.data.objects.keys())
+    bpy.ops.import_scene.gltf(filepath=glb_path)
+    new_objs = [bpy.data.objects[k] for k in bpy.data.objects.keys() if k not in before]
+    bpy.context.view_layer.update()
+
+    by_mat = {}
+    for obj in collect_gltf_real_meshes(new_objs):
+        mw = obj.matrix_world.copy()
+        me = obj.data
+        me.calc_loop_triangles()
+        mat_names = [m.name.lower() if m is not None else "default" for m in me.materials]
+        if not mat_names:
+            mat_names = [obj.name.lower()]
+        # Split triangles by material_index
+        grouped_tris = {}
+        for lt in me.loop_triangles:
+            mi = lt.material_index if lt.material_index < len(mat_names) else 0
+            # Strip Blender .001/.002 duplicate suffix for deterministic matching
+            mkey = re.sub(r"\.\d{3}$", "", mat_names[mi])
+            grouped_tris.setdefault(mkey, []).append(tuple(lt.vertices))
+        wverts = [mw @ v.co for v in me.vertices]
+        for mkey, tlist in grouped_tris.items():
+            entry = by_mat.setdefault(mkey, ([], []))
+            ev, et = entry
+            vmap = {}
+            for t in tlist:
+                nt = []
+                for vi in t:
+                    if vi not in vmap:
+                        vmap[vi] = len(ev)
+                        ev.append(wverts[vi])
+                    nt.append(vmap[vi])
+                et.append(tuple(nt))
+
+    for obj in new_objs:
+        mesh_data = obj.data if obj.type == "MESH" else None
+        bpy.data.objects.remove(obj, do_unlink=True)
+        if mesh_data is not None and mesh_data.users == 0:
+            bpy.data.meshes.remove(mesh_data)
+
+    _GLB_MAT_CACHE[glb_path] = by_mat
+    return by_mat
+
+
+def _extract_connected_components(verts, tris):
+    """Split (verts, tris) into 3D-connected components (welding glTF UV/sharp-normal split vertices within 0.2 mm)."""
+    if not verts or not tris:
+        return []
+    n = len(verts)
+    parent = list(range(n))
+
+    def _find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a, b):
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    # Weld coincident 3D positions (glTF splits vertices at UV seams and sharp edges)
+    pos_rep = {}
+    for vi, v in enumerate(verts):
+        key = (int(round(v.x * 5000.0)), int(round(v.y * 5000.0)), int(round(v.z * 5000.0)))
+        prev = pos_rep.get(key)
+        if prev is None:
+            pos_rep[key] = vi
+        else:
+            _union(prev, vi)
+
+    for i0, i1, i2 in tris:
+        _union(i0, i1)
+        _union(i1, i2)
+
+    comp_tris = {}
+    for t in tris:
+        r = _find(t[0])
+        comp_tris.setdefault(r, []).append(t)
+
+    out = []
+    for tlist in comp_tris.values():
+        vmap = {}
+        cverts = []
+        ctris = []
+        for t in tlist:
+            nt = []
+            for vi in t:
+                if vi not in vmap:
+                    vmap[vi] = len(cverts)
+                    cverts.append(verts[vi])
+                nt.append(vmap[vi])
+            ctris.append(tuple(nt))
+        xs = [v.x for v in cverts]
+        ys = [v.y for v in cverts]
+        zs = [v.z for v in cverts]
+        diag = math.sqrt((max(xs) - min(xs)) ** 2 + (max(ys) - min(ys)) ** 2 + (max(zs) - min(zs)) ** 2)
+        out.append((cverts, ctris, diag))
+    return out
+
+
+def audit_bulb_wire_detach(label, by_mat_a, by_mat_b=None):
+    """
+    Tier 1 Gate BULB_WIRE_DETACH:
+      1) Partitions xmas_wire_green in _a into wire strands (bbox_diag >= 0.05m) vs sockets (diag < 0.05m).
+      2) Asserts EVERY socket clasps a wire strand (min dist <= SOCKET_WIRE_MAX_GAP_MM).
+      3) Asserts EVERY bulb in _a and _b sits on a real socket (<= BULB_SOCKET_MAX_GAP_MM)
+         AND within BULB_WIRE_MAX_GAP_MM of a wire strand (prevents floating socket+bulb pairs).
+    """
+    fails = []
+    wire_verts, wire_tris = by_mat_a.get("xmas_wire_green", ([], []))
+    if not wire_verts or not wire_tris:
+        return [f"BULB_WIRE_DETACH: {label} missing xmas_wire_green geometry"]
+
+    wire_comps = _extract_connected_components(wire_verts, wire_tris)
+    strand_verts, strand_tris = [], []
+    sock_verts, sock_tris = [], []
+    sock_comps = []
+    sv_off, sk_off = 0, 0
+    for cv, ct, diag in wire_comps:
+        if diag >= 0.050:
+            strand_verts.extend(cv)
+            strand_tris.extend((t[0] + sv_off, t[1] + sv_off, t[2] + sv_off) for t in ct)
+            sv_off = len(strand_verts)
+        elif diag >= 0.004:
+            sock_comps.append((cv, ct, diag))
+            sock_verts.extend(cv)
+            sock_tris.extend((t[0] + sk_off, t[1] + sk_off, t[2] + sk_off) for t in ct)
+            sk_off = len(sock_verts)
+
+    bvh_strand = bvh_from_verts_tris(strand_verts, strand_tris)
+    bvh_wire_all = bvh_from_verts_tris(wire_verts, wire_tris)
+    if bvh_strand is None:
+        return [f"BULB_WIRE_DETACH: {label} found zero wire strands (diag>=50mm)"]
+
+    # Check every unmerged socket clasps a wire strand (exact 0.0 mm if triangle-overlapping strand)
+    worst_sock_mm = 0.0
+    bad_socks = 0
+    for cv, ct, _ in sock_comps:
+        bvh_c = bvh_from_verts_tris(cv, ct)
+        if bvh_c is not None and bvh_c.overlap(bvh_strand):
+            dmin = 0.0
+        else:
+            dmin = min((bvh_strand.find_nearest(v)[3] * 1000.0) for v in cv)
+        if dmin > worst_sock_mm:
+            worst_sock_mm = dmin
+        if dmin > SOCKET_WIRE_MAX_GAP_MM:
+            bad_socks += 1
+    if bad_socks > 0:
+        fails.append(
+            f"BULB_WIRE_DETACH: {label} {bad_socks}/{len(sock_comps)} sockets detached from wire "
+            f"(worst={worst_sock_mm:.1f}mm > {SOCKET_WIRE_MAX_GAP_MM:.1f}mm)"
+        )
+
+    # Check every bulb across _a and _b:
+    #   - <= BULB_WIRE_MAX_GAP_MM from wire strands only (catches floating socket+bulb pairs)
+    #   - <= BULB_SOCKET_MAX_GAP_MM from wire_all (strands + sockets, catches unseated bulbs whether socket welded to strand or not)
+    bulb_sources = [("a", by_mat_a)]
+    if by_mat_b:
+        bulb_sources.append(("b", by_mat_b))
+    total_bulbs = 0
+    bad_bulbs_wire = 0
+    bad_bulbs_sock = 0
+    worst_bw_mm = 0.0
+    worst_bs_mm = 0.0
+    for phase_tag, bm in bulb_sources:
+        for mname, (bvs, bts) in bm.items():
+            if not mname.startswith("xmas_bulb_"):
+                continue
+            for cv, _, diag in _extract_connected_components(bvs, bts):
+                if diag < 0.004:
+                    continue
+                total_bulbs += 1
+                dw = min((bvh_strand.find_nearest(v)[3] * 1000.0) for v in cv)
+                if dw > worst_bw_mm:
+                    worst_bw_mm = dw
+                if dw > BULB_WIRE_MAX_GAP_MM:
+                    bad_bulbs_wire += 1
+                if bvh_wire_all is not None:
+                    ds = min((bvh_wire_all.find_nearest(v)[3] * 1000.0) for v in cv)
+                    if ds > worst_bs_mm:
+                        worst_bs_mm = ds
+                    if ds > BULB_SOCKET_MAX_GAP_MM:
+                        bad_bulbs_sock += 1
+    if total_bulbs == 0:
+        fails.append(f"BULB_WIRE_DETACH: {label} found zero bulb components")
+    if bad_bulbs_wire > 0:
+        fails.append(
+            f"BULB_WIRE_DETACH: {label} {bad_bulbs_wire}/{total_bulbs} bulbs detached from wire "
+            f"(worst={worst_bw_mm:.1f}mm > {BULB_WIRE_MAX_GAP_MM:.1f}mm)"
+        )
+    if bad_bulbs_sock > 0:
+        fails.append(
+            f"BULB_WIRE_DETACH: {label} {bad_bulbs_sock}/{total_bulbs} bulbs unseated from socket "
+            f"(worst={worst_bs_mm:.1f}mm > {BULB_SOCKET_MAX_GAP_MM:.1f}mm)"
+        )
+    return fails
+
+
+def audit_duct_tape_hover(label, by_mat_a, target_bvh, offset=(0.0, 0.0, 0.0), pitch_deg=0.0):
+    """
+    Tier 1 Gate DUCT_TAPE_HOVER:
+      For every connected xmas_duct_tape strip against target_bvh:
+        - p25 skin clearance <= DUCT_TAPE_HOVER_P25_MAX_MM (flush tape wings on target skin)
+        - p50 median clearance <= DUCT_TAPE_HOVER_P50_MAX_MM (zero 16-25mm hover)
+        - min clearance >= DUCT_TAPE_MIN_CLEAR_MM (zero < 0.5mm Z-fighting)
+    """
+    fails = []
+    if target_bvh is None:
+        return [f"DUCT_TAPE_HOVER: {label} missing target BVH"]
+    tverts, ttris = by_mat_a.get("xmas_duct_tape", ([], []))
+    if not tverts or not ttris:
+        return [f"DUCT_TAPE_HOVER: {label} missing xmas_duct_tape geometry"]
+
+    q_rot = Quaternion((math.cos(math.radians(pitch_deg) * 0.5), math.sin(math.radians(pitch_deg) * 0.5), 0.0, 0.0)) if abs(pitch_deg) > 1e-6 else None
+    wverts = transform_verts(tverts, offset, (1.0, 1.0, 1.0), q_rot)
+    strips = _extract_connected_components(wverts, ttris)
+    if not strips:
+        return [f"DUCT_TAPE_HOVER: {label} zero connected tape strips"]
+
+    hover_p50_bad = 0
+    hover_p25_bad = 0
+    zfight_bad = 0
+    worst_p50 = 0.0
+    worst_p25 = 0.0
+    min_all = 999.0
+    for cv, _, _ in strips:
+        dists = []
+        for v in cv:
+            loc, _, _, d = target_bvh.find_nearest(v)
+            if loc is not None:
+                dists.append(d * 1000.0)
+        if not dists:
+            continue
+        dmin = min(dists)
+        dp25 = percentile(dists, 0.25)
+        dp50 = percentile(dists, 0.50)
+        if dp50 > worst_p50:
+            worst_p50 = dp50
+        if dp25 > worst_p25:
+            worst_p25 = dp25
+        if dmin < min_all:
+            min_all = dmin
+        if dp50 > DUCT_TAPE_HOVER_P50_MAX_MM:
+            hover_p50_bad += 1
+        if dp25 > DUCT_TAPE_HOVER_P25_MAX_MM:
+            hover_p25_bad += 1
+        if dmin < DUCT_TAPE_MIN_CLEAR_MM:
+            zfight_bad += 1
+
+    if hover_p50_bad > 0:
+        fails.append(
+            f"DUCT_TAPE_HOVER: {label} {hover_p50_bad}/{len(strips)} strips hover "
+            f"(worst_p50={worst_p50:.1f}mm > {DUCT_TAPE_HOVER_P50_MAX_MM:.1f}mm)"
+        )
+    if hover_p25_bad > 0:
+        fails.append(
+            f"DUCT_TAPE_HOVER: {label} {hover_p25_bad}/{len(strips)} strip wings unseated "
+            f"(worst_p25={worst_p25:.1f}mm > {DUCT_TAPE_HOVER_P25_MAX_MM:.1f}mm)"
+        )
+    if zfight_bad > 0:
+        fails.append(
+            f"DUCT_TAPE_HOVER: {label} {zfight_bad}/{len(strips)} strips below Z-fight floor "
+            f"(min={min_all:.2f}mm < {DUCT_TAPE_MIN_CLEAR_MM:.1f}mm)"
+        )
+    return fails
 
 
 def _part_matrix(p):
@@ -905,24 +1212,28 @@ def render_contact_sheets_diff_only(manifest, fitment, aero_glbs, wheel_glbs, de
     if sheet2_dirty or not os.path.isfile(s2_out):
         _stitch_contact_sheet(tiles_beaters, 2, 2, s2_out)
 
-    # 3. Hero wraps & cords (8 tiles)
+    # 3. Hero wraps & cords (8 tiles: _a steady + _b flickering bulbs + cord)
     tiles_hero = []
     sheet3_dirty = False
     for idx, stem in enumerate(HERO_STEMS):
         tp = os.path.join(TILES_CACHE_DIR, f"hero_{idx}_{stem}.png")
-        sig = _sha256_str(glb_sig([HERO_WRAP_FILES[stem], HERO_CORD_FILES[stem]]))
+        sig = _sha256_str(glb_sig([HERO_WRAP_FILES[stem], HERO_WRAP_B_FILES[stem], HERO_CORD_FILES[stem]]))
         if tile_needs_render(f"hero_{idx}", sig, tp):
             clear_scene()
             mat_body = _make_mat("Body", (0.45, 0.48, 0.54, 1.0), 0.35, 0.35)
             mat_glass = _make_mat("Glass", (0.10, 0.16, 0.24, 1.0), 0.1, 0.1)
             mat_wheel = _make_mat("Wheel", (0.12, 0.12, 0.14, 1.0), 0.2, 0.7)
-            mat_wrap = _make_mat("Wrap", (0.15, 0.95, 0.45, 1.0), 0.1, 0.25)
+            mat_wrap_a = _make_mat("WrapA", (0.15, 0.92, 0.35, 1.0), 0.1, 0.25)
+            mat_wrap_b = _make_mat("WrapB", (1.00, 0.78, 0.10, 1.0), 0.1, 0.20)
             mat_cord = _make_mat("Cord", (1.0, 0.20, 0.20, 1.0), 0.1, 0.25)
             _add_assembled_car_to_scene(chassis_map[stem], glb_dir, mat_body, mat_glass, mat_wheel)
-            vw, tw = load_glb_tris(os.path.join(CUSTOM_GLB_DIR, HERO_WRAP_FILES[stem]))
+            vw_a, tw_a = load_glb_tris(os.path.join(CUSTOM_GLB_DIR, HERO_WRAP_FILES[stem]))
+            vw_b, tw_b = load_glb_tris(os.path.join(CUSTOM_GLB_DIR, HERO_WRAP_B_FILES[stem]))
             vc, tc = load_glb_tris(os.path.join(CUSTOM_GLB_DIR, HERO_CORD_FILES[stem]))
-            if vw and tw:
-                _spawn_mesh_obj("hero_wrap", vw, tw, mat_wrap)
+            if vw_a and tw_a:
+                _spawn_mesh_obj("hero_wrap_a", vw_a, tw_a, mat_wrap_a)
+            if vw_b and tw_b:
+                _spawn_mesh_obj("hero_wrap_b", vw_b, tw_b, mat_wrap_b)
             if vc and tc:
                 _spawn_mesh_obj("hero_cord", vc, tc, mat_cord)
             ctr, half = _scene_bbox()
@@ -1010,7 +1321,7 @@ def render_contact_sheets_diff_only(manifest, fitment, aero_glbs, wheel_glbs, de
             cdata = chassis_map[stem]
             cfg = fitment["chassis"][stem]
             sname = CORNER_TO_SLOT[ct]
-            ws_mul = 0.85 if ws_mode == 1 else (1.12 if ws_mode == 2 else 1.0)
+            ws_mul = WHEEL_SIZE_MULS.get(ws_mode, 1.0)
             t_wslot = _get_wheel_slot_mat(cdata, ct)
             t_wslot_inv = t_wslot.inverted()
 
@@ -1094,11 +1405,357 @@ def render_contact_sheets_diff_only(manifest, fitment, aero_glbs, wheel_glbs, de
     if tiles_wfit and (sheet5_dirty or not os.path.isfile(s5_out)):
         _stitch_contact_sheet(tiles_wfit, 4, 2, s5_out)
 
+    # 6. 5-Size (0.65/0.85/1.0/1.1/1.25) + +200mm Offset Contact Sheet (3x2 grid, < 2 MB)
+    r6, sk6 = render_wheel_sizes_offset_sheet(manifest, fitment, wheel_glbs, stamps=stamps, force_render=force_render)
+    tiles_rendered += r6
+    tiles_skipped += sk6
+
+    # 7. F4 Aero Xmas Close-Up Contact Sheet (flush tape, bulbs-on-wire, 2nd-wing xmas, hero wrap _a/_b)
+    r7, sk7 = render_aero_xmas_f4_sheet(manifest, fitment, aero_glbs, stamps=stamps, force_render=force_render)
+    tiles_rendered += r7
+    tiles_skipped += sk7
+
     os.makedirs(CACHE_DIR, exist_ok=True)
     with open(RENDER_STAMPS_PATH, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(stamps, fh, indent=2)
     print(f"[TIER 2] Diff-only contact sheets: rendered={tiles_rendered} tile(s), skipped_cached={tiles_skipped} tile(s).")
     return tiles_rendered, tiles_skipped
+
+
+def render_aero_xmas_f4_sheet(manifest, fitment, aero_glbs, stamps=None, force_render=False):
+    """Tier 2 3x2 close-up contact sheet (< 2 MB) inspecting F4 flush tape, bulbs-on-wire, 2nd-wing xmas, and hero wrap _a/_b."""
+    os.makedirs(SAMPLES_DIR, exist_ok=True)
+    os.makedirs(TILES_CACHE_DIR, exist_ok=True)
+    glb_dir = manifest["glbDir"]
+    chassis_map = manifest["chassis"]
+    own_stamps = stamps is None
+    if own_stamps:
+        stamps = {}
+        if os.path.isfile(RENDER_STAMPS_PATH):
+            try:
+                with open(RENDER_STAMPS_PATH, "r", encoding="utf-8") as fh:
+                    stamps = json.load(fh)
+            except Exception:
+                stamps = {}
+
+    def _spawn_xmas_colored(glb_name, offset=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0), pitch_deg=0.0, is_phase_b=False):
+        gp = os.path.join(CUSTOM_GLB_DIR, glb_name if glb_name.endswith(".glb") else (glb_name + ".glb"))
+        by_mat = load_glb_by_material(gp)
+        mat_wire = _make_mat("XmasWire", (0.06, 0.34, 0.11, 1.0), 0.1, 0.55)
+        mat_tape = _make_mat("DuctTape", (0.76, 0.78, 0.80, 1.0), 0.25, 0.45)
+        mat_dead = _make_mat("BulbDead", (0.28, 0.30, 0.32, 1.0), 0.05, 0.30)
+        mat_a_r = _make_mat("BulbAR", (1.00, 0.12, 0.10, 1.0), 0.0, 0.20)
+        mat_a_g = _make_mat("BulbAG", (0.10, 0.96, 0.25, 1.0), 0.0, 0.20)
+        mat_a_y = _make_mat("BulbAY", (1.00, 0.86, 0.12, 1.0), 0.0, 0.20)
+        mat_b_c = _make_mat("BulbBC", (0.10, 0.90, 1.00, 1.0), 0.0, 0.15)
+        mat_b_m = _make_mat("BulbBM", (1.00, 0.15, 0.90, 1.0), 0.0, 0.15)
+        q_rot = Quaternion((math.cos(math.radians(pitch_deg) * 0.5), math.sin(math.radians(pitch_deg) * 0.5), 0.0, 0.0)) if abs(pitch_deg) > 1e-6 else None
+        for mkey, (vs, ts) in by_mat.items():
+            if not vs or not ts:
+                continue
+            wvs = transform_verts(vs, offset, scale, q_rot)
+            if "tape" in mkey:
+                m_use = mat_tape
+            elif "wire" in mkey:
+                m_use = mat_wire
+            elif "dead" in mkey:
+                m_use = mat_dead
+            elif is_phase_b:
+                m_use = mat_b_m if ("overdrive" in mkey or "red" in mkey or "yellow" in mkey) else mat_b_c
+            else:
+                if "red" in mkey:
+                    m_use = mat_a_r
+                elif "yellow" in mkey:
+                    m_use = mat_a_y
+                else:
+                    m_use = mat_a_g
+            _spawn_mesh_obj(f"{glb_name}_{mkey}", wvs, ts, m_use)
+
+    sig_files = [
+        "cb2079_spoiler_6", "cb2079_xmas_lip_a", "cb2079_xmas_lip_b",
+        "cb2079_splitter_7", "cb2079_xmas_plow_a", "cb2079_xmas_plow_b",
+        "cb2079_spoiler_8", "cb2079_xmas_rail_r_a", "cb2079_xmas_rail_r_b",
+        "cb2079_spoiler_3", "cb2079_stack_sleeve", "cb2079_stack_wing_1",
+        "cb2079_xmas_wing_a", "cb2079_xmas_wing_b",
+        "cb2079_xmas_hero_wrap_hella_a", "cb2079_xmas_hero_wrap_hella_b",
+        "cb2079_xmas_hero_wrap_panam_a", "cb2079_xmas_hero_wrap_panam_b",
+    ]
+    sig_parts = []
+    for nm in sig_files:
+        gp = os.path.join(CUSTOM_GLB_DIR, nm + ".glb")
+        if os.path.isfile(gp):
+            st = os.stat(gp)
+            sig_parts.append(f"{nm}:{st.st_mtime_ns}:{st.st_size}")
+    base_sig = _sha256_str("|".join(sig_parts))
+
+    tiles = []
+    rendered = 0
+    skipped = 0
+    dirty = False
+
+    def _run_tile(idx, lbl, build_fn):
+        nonlocal rendered, skipped, dirty
+        tp = os.path.join(TILES_CACHE_DIR, f"f4xmas_{idx}_{lbl}.png")
+        sig = _sha256_str(f"{base_sig}|{lbl}|v1")
+        if force_render or (stamps.get(f"f4xmas_{idx}") != sig) or (not os.path.isfile(tp)):
+            clear_scene()
+            cam_pos, cam_look, lens = build_fn()
+            _render_tile(cam_pos, cam_look, tp, res_x=520, res_y=360, lens=lens)
+            stamps[f"f4xmas_{idx}"] = sig
+            rendered += 1
+            dirty = True
+        else:
+            skipped += 1
+        tiles.append(tp)
+
+    # Tile 0: Close-up Wicker Bill (#6) flush tape + bulbs-on-wire
+    def _t0():
+        mat_aero = _make_mat("Aero", (0.22, 0.24, 0.28, 1.0), 0.35, 0.40)
+        vb, tb = aero_glbs["cb2079_spoiler_6"]
+        _spawn_mesh_obj("spoiler_6", vb, tb, mat_aero)
+        _spawn_xmas_colored("cb2079_xmas_lip_a", (0, 0, 0), (1, 1, 1), 0.0, False)
+        _spawn_xmas_colored("cb2079_xmas_lip_b", (0, 0, 0), (1, 1, 1), 0.0, True)
+        return (-0.42, -0.46, 0.24), (0.05, -0.02, 0.04), 52.0
+
+    # Tile 1: Close-up Guardrail V-Plow (#7) flush tape + bulbs-on-wire
+    def _t1():
+        mat_aero = _make_mat("Aero", (0.36, 0.38, 0.42, 1.0), 0.55, 0.35)
+        vb, tb = aero_glbs["cb2079_splitter_7"]
+        _spawn_mesh_obj("splitter_7", vb, tb, mat_aero)
+        _spawn_xmas_colored("cb2079_xmas_plow_a", (0, 0, 0), (1, 1, 1), 0.0, False)
+        _spawn_xmas_colored("cb2079_xmas_plow_b", (0, 0, 0), (1, 1, 1), 0.0, True)
+        return (-0.52, 0.62, 0.32), (0.06, 0.14, 0.08), 50.0
+
+    # Tile 2: Close-up Rear Guardrail (#8) flush tape + bulbs-on-wire
+    def _t2():
+        mat_aero = _make_mat("Aero", (0.38, 0.40, 0.44, 1.0), 0.55, 0.35)
+        vb, tb = aero_glbs["cb2079_spoiler_8"]
+        _spawn_mesh_obj("spoiler_8", vb, tb, mat_aero)
+        _spawn_xmas_colored("cb2079_xmas_rail_r_a", (0, -0.10, 0.290), (1, 1, 1), -74.0, False)
+        _spawn_xmas_colored("cb2079_xmas_rail_r_b", (0, -0.10, 0.290), (1, 1, 1), -74.0, True)
+        return (-0.55, -0.68, 0.48), (0.05, -0.10, 0.28), 50.0
+
+    # Tile 3: Dual-spoiler simultaneous xmas (primary sl=3 + 2nd stacked dw=1) on Hella
+    def _t3():
+        stem = "v_standard2_archer_hella__basic_01"
+        mat_body = _make_mat("Body", (0.36, 0.40, 0.46, 1.0), 0.35, 0.38)
+        mat_glass = _make_mat("Glass", (0.10, 0.14, 0.20, 1.0), 0.1, 0.1)
+        mat_wheel = _make_mat("Wheel", (0.12, 0.12, 0.13, 1.0), 0.2, 0.7)
+        mat_aero = _make_mat("Aero", (0.18, 0.20, 0.24, 1.0), 0.45, 0.32)
+        _add_assembled_car_to_scene(chassis_map[stem], glb_dir, mat_body, mat_glass, mat_wheel)
+        cfg = fitment["chassis"][stem]
+        wp = cfg["wingSpoilerPos"]
+        rs = cfg["rearAeroScale"]
+        for nm, pos in [
+            ("cb2079_spoiler_3", wp),
+            ("cb2079_stack_sleeve", [wp[0], wp[1], wp[2] + 0.264 * rs[2]]),
+            ("cb2079_stack_wing_1", [wp[0], wp[1], wp[2] + 0.550 * rs[2]]),
+        ]:
+            vs, ts = aero_glbs[nm]
+            _spawn_mesh_obj(nm, transform_verts(vs, pos, rs), ts, mat_aero)
+        p1 = [wp[0], wp[1] - 0.10 * rs[1], wp[2] + 0.340 * rs[2]]
+        p2 = [wp[0], wp[1] - 0.10 * rs[1], wp[2] + (0.550 + 0.260) * rs[2]]
+        _spawn_xmas_colored("cb2079_xmas_wing_a", p1, rs, 0.0, False)
+        _spawn_xmas_colored("cb2079_xmas_wing_b", p1, rs, 0.0, True)
+        _spawn_xmas_colored("cb2079_xmas_wing_a", p2, rs, 0.0, False)
+        _spawn_xmas_colored("cb2079_xmas_wing_b", p2, rs, 0.0, True)
+        return (wp[0] - 1.55, wp[1] - 1.65, wp[2] + 0.92), (wp[0], wp[1] - 0.05, wp[2] + 0.52), 46.0
+
+    # Tile 4: Hero wrap Hella close-up (hood/roof flush tape + wire + steady Phase A + flickering Phase B)
+    def _t4():
+        stem = "v_standard2_archer_hella__basic_01"
+        mat_body = _make_mat("Body", (0.36, 0.40, 0.46, 1.0), 0.35, 0.38)
+        mat_glass = _make_mat("Glass", (0.10, 0.14, 0.20, 1.0), 0.1, 0.1)
+        mat_wheel = _make_mat("Wheel", (0.12, 0.12, 0.13, 1.0), 0.2, 0.7)
+        _add_assembled_car_to_scene(chassis_map[stem], glb_dir, mat_body, mat_glass, mat_wheel)
+        _spawn_xmas_colored("cb2079_xmas_hero_wrap_hella_a", (0, 0, 0), (1, 1, 1), 0.0, False)
+        _spawn_xmas_colored("cb2079_xmas_hero_wrap_hella_b", (0, 0, 0), (1, 1, 1), 0.0, True)
+        return (-1.25, 1.65, 1.25), (0.0, 0.55, 0.55), 52.0
+
+    # Tile 5: Hero wrap Panam close-up (_a steady + _b flickering cyan/magenta bulbs on wire)
+    def _t5():
+        stem = "panam_vehicle"
+        mat_body = _make_mat("Body", (0.38, 0.36, 0.34, 1.0), 0.35, 0.42)
+        mat_glass = _make_mat("Glass", (0.10, 0.14, 0.20, 1.0), 0.1, 0.1)
+        mat_wheel = _make_mat("Wheel", (0.12, 0.12, 0.13, 1.0), 0.2, 0.7)
+        _add_assembled_car_to_scene(chassis_map[stem], glb_dir, mat_body, mat_glass, mat_wheel)
+        _spawn_xmas_colored("cb2079_xmas_hero_wrap_panam_a", (0, 0, 0), (1, 1, 1), 0.0, False)
+        _spawn_xmas_colored("cb2079_xmas_hero_wrap_panam_b", (0, 0, 0), (1, 1, 1), 0.0, True)
+        return (-1.55, 1.35, 1.45), (0.0, 0.25, 0.65), 48.0
+
+    _run_tile(0, "wicker_close", _t0)
+    _run_tile(1, "plow_close", _t1)
+    _run_tile(2, "rail_r_close", _t2)
+    _run_tile(3, "dual_wing_hella", _t3)
+    _run_tile(4, "hero_hella_ab", _t4)
+    _run_tile(5, "hero_panam_ab", _t5)
+
+    out_png = os.path.join(SAMPLES_DIR, "audit_sheet_aero_xmas_f4.png")
+    if tiles and (dirty or not os.path.isfile(out_png)):
+        _stitch_contact_sheet(tiles, 3, 2, out_png)
+    if own_stamps:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(RENDER_STAMPS_PATH, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(stamps, fh, indent=2)
+    return rendered, skipped
+
+
+def render_wheel_sizes_offset_sheet(manifest, fitment, wheel_glbs, stamps=None, force_render=False):
+    """Tier 2 3x2 Blender contact sheet (< 2 MB) verifying all 5 wheel sizes (0.65..1.25) and +200mm poke offset."""
+    os.makedirs(SAMPLES_DIR, exist_ok=True)
+    os.makedirs(TILES_CACHE_DIR, exist_ok=True)
+    glb_dir = manifest["glbDir"]
+    chassis_map = manifest["chassis"]
+    own_stamps = stamps is None
+    if own_stamps:
+        stamps = {}
+        if os.path.isfile(RENDER_STAMPS_PATH):
+            try:
+                with open(RENDER_STAMPS_PATH, "r", encoding="utf-8") as fh:
+                    stamps = json.load(fh)
+            except Exception:
+                stamps = {}
+
+    stem = "v_standard2_archer_hella__basic_01"
+    if stem not in chassis_map or stem not in fitment["chassis"]:
+        stem = sorted(chassis_map.keys())[0]
+    cdata = chassis_map[stem]
+    cfg = fitment["chassis"][stem]
+    ct = "fl"
+    sname = CORNER_TO_SLOT[ct]
+    cfit = (cfg.get("corners") or {}).get(ct)
+    sc = cfit["scale"] if cfit else cfg["axles"]["front"]["scale"]
+    rx = (cfit["rimPosXBits"] / 131072.0) if cfit else (cfg["axles"]["front"]["posXBits"] / 131072.0)
+    r_front = float(cfg["rFront"])
+    t_wslot = _get_wheel_slot_mat(cdata, ct)
+    t_wslot_inv = t_wslot.inverted()
+
+    # Exact resting ground Z for FL stock tire so all 5 wheel sizes sit flush on asphalt plane via applied_body lift
+    axle_gz = float(cfg["groundZ"])
+    for p in cdata.get("exteriorParts", []):
+        if p.get("tag") == "tire" and p.get("slot") == sname and "shadow" not in p.get("name", "").lower():
+            vs0, _ = load_glb_tris(os.path.join(glb_dir, p["glbKey"] + ".glb"))
+            if vs0:
+                m0 = _part_matrix(p)
+                axle_gz = min((m0 @ v).z for v in vs0)
+                break
+
+    # Tuple: (lbl, ws_mode, offset_m, rim_name, spin_name, tsw_name)
+    specs = [
+        ("ws3_065x", 3, 0.000, "wheel_01_te37", None, None),
+        ("ws1_085x", 1, 0.000, "wheel_01_te37", None, None),
+        ("ws0_100x", 0, 0.000, "wheel_01_te37", None, None),
+        ("ws2_110x", 2, 0.000, "wheel_01_te37", None, None),
+        ("ws4_125x", 4, 0.000, "wheel_01_te37", None, None),
+        ("off_p200mm", 0, 0.200, "wheel_05_dub_barrel", "wheel_05_dub_spinner", None),
+    ]
+    glb_sig_parts = []
+    for nm in ("wheel_01_te37", "wheel_05_dub_barrel", "wheel_05_dub_spinner"):
+        gp = os.path.join(CUSTOM_GLB_DIR, nm + ".glb")
+        if os.path.isfile(gp):
+            st = os.stat(gp)
+            glb_sig_parts.append(f"{nm}:{st.st_mtime_ns}:{st.st_size}")
+    w_sig = _sha256_str("|".join(glb_sig_parts))
+
+    tiles = []
+    rendered = 0
+    skipped = 0
+    dirty = False
+    hub_ref_w = t_wslot @ Vector((rx - 0.14 * sc[0], 0.0, 0.0))
+
+    for idx, (lbl, ws_mode, off_m, rim_name, spin_name, tsw_name) in enumerate(specs):
+        tp = os.path.join(TILES_CACHE_DIR, f"ws5off_{idx}_{lbl}.png")
+        sig = _sha256_str(json.dumps(cfg, sort_keys=True) + f"|{w_sig}|{lbl}|ws={ws_mode}|off={off_m:.3f}")
+        need = force_render or (stamps.get(f"ws5off_{idx}") != sig) or (not os.path.isfile(tp))
+        if need:
+            clear_scene()
+            mat_body = _make_mat("Body", (0.46, 0.52, 0.60, 1.0), 0.35, 0.35)
+            mat_glass = _make_mat("Glass", (0.10, 0.16, 0.24, 1.0), 0.1, 0.1)
+            mat_tire = _make_mat("StockTire", (0.11, 0.11, 0.12, 1.0), 0.1, 0.80)
+            mat_srim = _make_mat("StockRim", (0.68, 0.72, 0.78, 1.0), 0.80, 0.25)
+            mat_crim = _make_mat("CustomRim", (0.90, 0.92, 0.96, 1.0), 0.90, 0.16)
+            mat_spin = _make_mat("Spinner", (1.0, 0.76, 0.10, 1.0), 0.95, 0.12)
+            mat_cal = _make_mat("Caliper", (0.85, 0.12, 0.10, 1.0), 0.5, 0.35)
+            mat_gnd = _make_mat("Asphalt", (0.18, 0.19, 0.21, 1.0), 0.0, 0.92)
+
+            ws_mul = WHEEL_SIZE_MULS[ws_mode]
+            delta_r = (ws_mul - 1.0) * r_front
+            body_dz = Vector((0.0, 0.0, delta_r))
+            # Outboard left wheel shift in slot space (-X outboard)
+            slot_off_x = -off_m
+
+            # Add matte asphalt reference strip at exact resting ground Z
+            gx0, gx1 = hub_ref_w.x - 1.4, hub_ref_w.x + 2.2
+            gy0, gy1 = hub_ref_w.y - 2.4, hub_ref_w.y + 2.4
+            g_vs = [
+                Vector((gx0, gy0, axle_gz)), Vector((gx1, gy0, axle_gz)),
+                Vector((gx1, gy1, axle_gz)), Vector((gx0, gy1, axle_gz)),
+            ]
+            _spawn_mesh_obj("asphalt_ground", g_vs, [(0, 1, 2), (0, 2, 3)], mat_gnd)
+
+            for p in cdata.get("exteriorParts", []):
+                ptag = p["tag"]
+                pslot = p.get("slot", "")
+                pname_low = p.get("name", "").lower()
+                pmesh_low = p.get("mesh", "").lower()
+                if "shadow" in pname_low or "shadow" in pmesh_low:
+                    continue
+                if ptag == "wheel" and rim_name is not None and pslot == sname:
+                    continue
+                if ptag == "tire" and tsw_name is not None and pslot == sname:
+                    continue
+                vs, ts = load_glb_tris(os.path.join(glb_dir, p["glbKey"] + ".glb"))
+                if not vs or not ts:
+                    continue
+                mat_m = _part_matrix(p)
+                if pslot == sname and ptag in ("wheel", "tire"):
+                    ms = t_wslot_inv @ mat_m
+                    wvs = []
+                    for v in vs:
+                        vs_s = ms @ v
+                        wvs.append((t_wslot @ Vector((vs_s.x + slot_off_x, vs_s.y * ws_mul, vs_s.z * ws_mul))) + body_dz)
+                elif pslot == sname and ptag == "caliper":
+                    ms = t_wslot_inv @ mat_m
+                    wvs = [(t_wslot @ Vector(((ms @ v).x + slot_off_x, (ms @ v).y, (ms @ v).z))) + body_dz for v in vs]
+                else:
+                    wvs = [(mat_m @ v) + body_dz for v in vs]
+                m_use = mat_body if ptag == "solid" else (mat_glass if ptag == "glass" else (mat_cal if ptag == "caliper" else (mat_srim if ptag == "wheel" else mat_tire)))
+                _spawn_mesh_obj(p["name"], wvs, ts, m_use)
+
+            def _xform_slot(vs_loc):
+                return [(t_wslot @ Vector((v.x * sc[0] + rx + slot_off_x, v.y * sc[1] * ws_mul, v.z * sc[2] * ws_mul))) + body_dz for v in vs_loc]
+
+            if rim_name and rim_name in wheel_glbs:
+                vs_r, ts_r = wheel_glbs[rim_name]
+                _spawn_mesh_obj(f"custom_{rim_name}", _xform_slot(vs_r), ts_r, mat_crim)
+            if spin_name and spin_name in wheel_glbs:
+                vs_s, ts_s = wheel_glbs[spin_name]
+                _spawn_mesh_obj(f"custom_{spin_name}", _xform_slot(vs_s), ts_s, mat_spin)
+
+            # Fixed framing distance across all 5 sizes (and slightly pulled back + front-angled on +200mm poke)
+            if off_m > 0.05:
+                cam_pos = (hub_ref_w.x - 1.35, hub_ref_w.y + 1.45, hub_ref_w.z + 0.16)
+                cam_look = (hub_ref_w.x - 0.12, hub_ref_w.y + 0.02, hub_ref_w.z + 0.02)
+            else:
+                cam_d = max(1.38, r_front * 3.85)
+                cam_pos = (hub_ref_w.x - cam_d * 0.94, hub_ref_w.y + cam_d * 0.36, hub_ref_w.z + 0.08)
+                cam_look = (hub_ref_w.x + 0.02, hub_ref_w.y, hub_ref_w.z + 0.02)
+            _render_tile(cam_pos, cam_look, tp, res_x=480, res_y=360, lens=50.0)
+            stamps[f"ws5off_{idx}"] = sig
+            rendered += 1
+            dirty = True
+        else:
+            skipped += 1
+        tiles.append(tp)
+
+    out_png = os.path.join(SAMPLES_DIR, "audit_sheet_wheel_sizes_offset.png")
+    if tiles and (dirty or not os.path.isfile(out_png)):
+        _stitch_contact_sheet(tiles, 3, 2, out_png)
+    if own_stamps:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(RENDER_STAMPS_PATH, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(stamps, fh, indent=2)
+    return rendered, skipped
 
 
 def _get_wheel_slot_mat(cdata, ctag):
@@ -1179,8 +1836,9 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
     sl3_bvh = bvh_from_verts_tris(sl3_w, sl3_ts)
     sl6_bvh = bvh_from_verts_tris(sl6_w, sl6_ts)
 
-    # 2b / 2g / W4. 5x3 Steer {-35,-20,0,+20,+35} x Bump/Droop {-droop, 0, +bump} sweep (>= 6.0 mm)
-    # across stock, thin, thick, and sm front envelopes
+    # 2b / 2g / W4. 5x3 Steer {-35,-20,0,+20,+35} x Bump/Droop {-droop, 0, +bump} sweep:
+    # - Canonical envelopes (stock, thin, thick, sm 0.85x): strict >= 6.0 mm
+    # - F2 extreme stance envelopes (tiny 0.65x, +200mm outboard poke): strict zero-clip >= 2.0 mm
     r_front = float(cfg["rFront"])
     w_front = float(cfg["axles"]["front"]["width"])
     rim_sc_f = float(cfg.get("rimScaleFront", r_front * 0.8378 / R_LIP_REF))
@@ -1204,6 +1862,19 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
         failures.append(
             f"STEER_BUMP_CLIP: {stem} min={steer_min_mm:.1f}mm < {STEER_BUMP_MIN_MM:.0f}mm "
             f"(pose={steer_worst}, bump={bump_m*100:.0f}cm, droop={droop_m*100:.0f}cm)"
+        )
+    # Dedicated F2 extreme-stance zero-clip sweeps (0.65x tiny & +200mm outboard poke >= 2.0 mm across all 98 chassis)
+    tiny_mm, tiny_w = check_steer_bump_sweep(fl_hub, fr_hub, 0.65 * r_front, w_front, bump_m, droop_m, sweep_targets)
+    if tiny_mm < 2.0:
+        failures.append(
+            f"TINY_065_SPLITTER_CLIP: {stem} min={tiny_mm:.1f}mm < 2.0mm (pose={tiny_w})"
+        )
+    fl_poke = fl_hub + Vector((-0.200, 0.0, 0.0))
+    fr_poke = fr_hub + Vector((0.200, 0.0, 0.0))
+    poke_mm, poke_w = check_steer_bump_sweep(fl_poke, fr_poke, r_front, w_front, bump_m, droop_m, sweep_targets)
+    if poke_mm < 2.0:
+        failures.append(
+            f"POKE_200MM_SPLITTER_CLIP: {stem} min={poke_mm:.1f}mm < 2.0mm (pose={poke_w})"
         )
 
     # 2c. Rear lip & wing spoiler proximity
@@ -1485,32 +2156,32 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
                     f"STOCK_RIM_TSW_AXIAL: {stem} {ct} |X_tsw_bead_out({x_tsw_bead_out:.4f}) - X_target({target_out_x:.4f})| = {abs(x_tsw_bead_out - target_out_x)*1000.0:.1f}mm > 6.0mm"
                 )
 
-            # Exhaustive Path B combo sweep across ws in {0=std, 1=sm, 2=lg} x sw in {0..3}
+            # Exhaustive Path A1 5-size combo sweep across ws in {3=0.65, 1=0.85, 0=1.00, 2=1.10, 4=1.25} x sw in {0..3}
             force_tsw_std_on_lg = bool(cfit.get("_testForceTswStdOnLg", False))
-            for ws_c in (0, 1, 2):
-                ws_mul_c = 0.85 if ws_c == 1 else (1.12 if ws_c == 2 else 1.0)
+            for ws_c in WHEEL_SIZE_SORTED:
+                ws_mul_c = WHEEL_SIZE_MULS[ws_c]
                 r_rim_c = r_srim * ws_mul_c
-                # sw == 0: donor-cloned stock rim + donor-cloned stock tire (both scaled by ws_mul_c)
+                # sw == 0: stock rim + stock tire scaled together by Path A1 ws_mul_c
                 if has_stire:
                     r_st_c = r_stire_out * ws_mul_c
-                    min_st_margin = min(0.008, max(0.002, (r_stire_out - r_srim) * 0.80))
+                    min_st_margin = min(0.008 * min(1.0, ws_mul_c), max(0.0015, (r_stire_out - r_srim) * 0.80 * min(1.0, ws_mul_c)))
                     if (r_st_c - r_rim_c) < min_st_margin:
                         failures.append(
                             f"COMBO_TIRE_INSIDE_RIM: {stem} {ct} ws={ws_c} sw=0 R_tire({r_st_c:.4f}) - R_rim({r_rim_c:.4f}) = {(r_st_c - r_rim_c)*1000.0:.1f}mm < {min_st_margin*1000.0:.1f}mm"
                         )
-                # sw in 1..3: donor-cloned rim (ws_mul_c) + Path B matched tsw_{thin,thick,knob}_{std,sm,lg}
+                # sw in 1..3: rim (ws_mul_c) + Path A1 scaled tsw_{thin,thick,knob}_std
                 for sw_c, tsw_k in ((1, "tire_01_ultrathin"), (2, "tire_02_thick"), (3, "tire_03_knobby")):
                     if tsw_k not in tsw_rmax_local:
                         continue
                     tsw_mul_c = 1.0 if (force_tsw_std_on_lg and ws_c == 2) else ws_mul_c
                     r_t_out = tsw_rmax_local[tsw_k] * rim_sc[1] * tsw_mul_c
                     r_t_lip = 0.2990 * rim_sc[1] * tsw_mul_c
-                    min_combo_margin = 0.0065 if ws_c == 1 else 0.008
+                    min_combo_margin = 0.008 * min(1.0, ws_mul_c)
                     if (r_t_out - r_rim_c) < min_combo_margin:
                         failures.append(
                             f"COMBO_TIRE_INSIDE_RIM: {stem} {ct} ws={ws_c} sw={sw_c} R_tire({r_t_out:.4f}) - R_rim({r_rim_c:.4f}) = {(r_t_out - r_rim_c)*1000.0:.1f}mm < {min_combo_margin*1000.0:.1f}mm"
                         )
-                    max_bead_gap = 0.007 if ws_c == 2 else 0.006
+                    max_bead_gap = 0.006 * max(1.0, ws_mul_c)
                     if abs(r_t_lip - r_rim_c) > max_bead_gap:
                         failures.append(
                             f"COMBO_BEAD_GAP: {stem} {ct} ws={ws_c} sw={sw_c} |R_tsw_lip({r_t_lip:.4f}) - R_rim({r_rim_c:.4f})| = {abs(r_t_lip - r_rim_c)*1000.0:.1f}mm > {max_bead_gap*1000.0:.1f}mm"
@@ -1521,28 +2192,32 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
                             f"COMBO_AXIAL_GAP: {stem} {ct} ws={ws_c} sw={sw_c} |X_tsw({x_tsw_bead_out:.4f}) - X_target({target_out_x:.4f})| diff={diff_mm:.1f}mm > 6.0mm (excess={diff_mm - 6.0:.1f}mm)"
                         )
 
-            # WHEEL_SIZE_MONOTONIC: sm (0.85x) < std (1.00x) < lg (1.12x) for donor rim & active tires
-            r_rim_sm, r_rim_std, r_rim_lg = r_srim * 0.85, r_srim, r_srim * 1.12
-            if not (r_rim_sm < r_rim_std < r_rim_lg):
-                failures.append(f"WHEEL_SIZE_MONOTONIC: {stem} {ct} rim radii not monotonic ({r_rim_sm:.4f}, {r_rim_std:.4f}, {r_rim_lg:.4f})")
+            # WHEEL_SIZE_MONOTONIC: strict 5-size ordering 0.65x < 0.85x < 1.00x < 1.10x < 1.25x
+            rim_seq = [r_srim * WHEEL_SIZE_MULS[w] for w in WHEEL_SIZE_SORTED]
+            if not all(rim_seq[i] < rim_seq[i + 1] for i in range(len(rim_seq) - 1)):
+                failures.append(f"WHEEL_SIZE_MONOTONIC: {stem} {ct} rim radii not monotonic ({[round(x, 4) for x in rim_seq]})")
             if has_stire:
-                r_t_sm, r_t_std, r_t_lg = r_stire_out * 0.85, r_stire_out, r_stire_out * 1.12
-                if not (r_t_sm < r_t_std < r_t_lg):
-                    failures.append(f"WHEEL_SIZE_MONOTONIC: {stem} {ct} donor tire radii not monotonic ({r_t_sm:.4f}, {r_t_std:.4f}, {r_t_lg:.4f})")
+                tire_seq = [r_stire_out * WHEEL_SIZE_MULS[w] for w in WHEEL_SIZE_SORTED]
+                if not all(tire_seq[i] < tire_seq[i + 1] for i in range(len(tire_seq) - 1)):
+                    failures.append(f"WHEEL_SIZE_MONOTONIC: {stem} {ct} donor tire radii not monotonic ({[round(x, 4) for x in tire_seq]})")
 
-            # Custom rims (rs 1..8 at eff_ws=0) vs custom sidewalls (sw 1..3 at eff_ws=0)
+            # Custom rims (rs 1..8) vs custom sidewalls (sw 1..3) across all 5 Path A1 wheel sizes
             for rn in ALL_CUSTOM_RIMS:
                 if rn not in wheel_glbs or not wheel_glbs[rn][0]:
                     continue
-                r_crim_lip = max(math.hypot(v.y * rim_sc[1], v.z * rim_sc[2]) for v in wheel_glbs[rn][0])
-                for sw_c, tsw_k in ((1, "tire_01_ultrathin"), (2, "tire_02_thick"), (3, "tire_03_knobby")):
-                    if tsw_k not in tsw_rmax_local:
-                        continue
-                    r_t_std_c = tsw_rmax_local[tsw_k] * rim_sc[1]
-                    if (r_t_std_c - r_crim_lip) < 0.008:
-                        failures.append(
-                            f"COMBO_TIRE_INSIDE_RIM: {stem} {ct} rs={rn} sw={sw_c} R_tire({r_t_std_c:.4f}) - R_rim({r_crim_lip:.4f}) = {(r_t_std_c - r_crim_lip)*1000.0:.1f}mm < 8.0mm"
-                        )
+                r_crim_lip_base = max(math.hypot(v.y * rim_sc[1], v.z * rim_sc[2]) for v in wheel_glbs[rn][0])
+                for ws_c in WHEEL_SIZE_SORTED:
+                    ws_mul_c = WHEEL_SIZE_MULS[ws_c]
+                    r_crim_lip = r_crim_lip_base * ws_mul_c
+                    min_cr_margin = 0.008 * min(1.0, ws_mul_c)
+                    for sw_c, tsw_k in ((1, "tire_01_ultrathin"), (2, "tire_02_thick"), (3, "tire_03_knobby")):
+                        if tsw_k not in tsw_rmax_local:
+                            continue
+                        r_t_c = tsw_rmax_local[tsw_k] * rim_sc[1] * ws_mul_c
+                        if (r_t_c - r_crim_lip) < min_cr_margin:
+                            failures.append(
+                                f"COMBO_TIRE_INSIDE_RIM: {stem} {ct} rs={rn} ws={ws_c} sw={sw_c} R_tire({r_t_c:.4f}) - R_rim({r_crim_lip:.4f}) = {(r_t_c - r_crim_lip)*1000.0:.1f}mm < {min_cr_margin*1000.0:.1f}mm"
+                            )
 
         # Gate W4 resting body-arch clearance on FL corner (exclude undercarriage axle/chassis shafts; check true fenders/bumpers)
         if ct == "fl" and bvh_solid is not None:
@@ -1584,7 +2259,7 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
                     bvh_tl = bvh_from_verts_tris(tb_lift, tts)
                     arch_ov_knob_lift = len(bvh_tl.overlap(bvh_arch)) if bvh_tl else 0
 
-    # Gate W3: Real 3D Mesh-Bottom zPreview Parity across ALL 98 chassis + 4 beaters (donor-cloned ws_{1,2} + Path B tsw_{sm,lg})
+    # Gate W3: Real 3D Mesh-Bottom zPreview Parity across ALL 98 chassis + 4 beaters (all 5 Path A1 sizes x 4 sidewalls)
     for ct, r_key, rim_sc_key in (("fl", "rFront", "rimScaleFront"), ("bl", "rRear", "rimScaleRear")):
         cfit = corners_cfg.get(ct)
         if not cfit or ct not in axle_stock_bottom_z:
@@ -1599,45 +2274,42 @@ def audit_single_chassis(stem, cdata, cfg, glb_dir, donors_dir, aero_glbs, sp_mi
         def _min_z_base(vs_loc, sc_xyz, px_m):
             return min((t_wslot @ Vector((v.x * sc_xyz[0] + px_m, v.y * sc_xyz[1], v.z * sc_xyz[2]))).z for v in vs_loc)
 
-        mode_min_z = {"stock": axle_gz}
+        mode_min_z = {"ws_0": axle_gz}
         for sw_i, tsw_k in ((1, "tire_01_ultrathin"), (2, "tire_02_thick"), (3, "tire_03_knobby")):
             if tsw_k in wheel_glbs and wheel_glbs[tsw_k][0]:
                 tvs_g = wheel_glbs[tsw_k][0]
-                mode_min_z[f"tsw_{sw_i}"] = _min_z_base(tvs_g, rim_sc_c, rim_px_c)
-                mode_min_z[f"tsw_{sw_i}_sm"] = _min_z_base(tvs_g, [rim_sc_c[0], rim_sc_c[1] * 0.85, rim_sc_c[2] * 0.85], rim_px_c)
-                mode_min_z[f"tsw_{sw_i}_lg"] = _min_z_base(tvs_g, [rim_sc_c[0], rim_sc_c[1] * 1.12, rim_sc_c[2] * 1.12], rim_px_c)
+                for ws_k, ws_m in WHEEL_SIZE_MULS.items():
+                    mode_min_z[f"tsw_{sw_i}_ws{ws_k}"] = _min_z_base(tvs_g, [rim_sc_c[0], rim_sc_c[1] * ws_m, rim_sc_c[2] * ws_m], rim_px_c)
         if ct in axle_stock_tire_local:
             st_vs_slot, _, _ = axle_stock_tire_local[ct]
-            # All 98 chassis + 4 beaters clone their own donor tire with pure radial (1.0, 0.85, 0.85) / (1.0, 1.12, 1.12)
-            mode_min_z["ws_1"] = min((t_wslot @ Vector((v.x, v.y * 0.85, v.z * 0.85))).z for v in st_vs_slot)
-            mode_min_z["ws_2"] = min((t_wslot @ Vector((v.x, v.y * 1.12, v.z * 1.12))).z for v in st_vs_slot)
+            # Path A1 scales each chassis's own donor tire with pure radial (1.0, ws_mul, ws_mul) across all 5 sizes
+            for ws_k, ws_m in WHEEL_SIZE_MULS.items():
+                if ws_k != 0:
+                    mode_min_z[f"ws_{ws_k}"] = min((t_wslot @ Vector((v.x, v.y * ws_m, v.z * ws_m))).z for v in st_vs_slot)
 
-        min_lift_ax = -max(0.06, r_ax * 0.48)
-        for ws in (0, 1, 2):
+        min_body_lift_ax = -max(0.12, r_ax * 0.68)
+        for ws in WHEEL_SIZE_SORTED:
+            ws_mul = WHEEL_SIZE_MULS[ws]
             for sw in (0, 1, 2, 3):
                 for rs in (0, 1, 5):
-                    eff_ws = 0 if rs >= 1 else ws
-                    ws_mul = 0.85 if eff_ws == 1 else (1.12 if eff_ws == 2 else 1.0)
                     if sw in (1, 2, 3):
-                        mkey = f"tsw_{sw}" if eff_ws == 0 else f"tsw_{sw}_{'sm' if eff_ws == 1 else 'lg'}"
+                        mkey = f"tsw_{sw}_ws{ws}"
                         tsw_ref = 0.3140 if sw == 1 else (0.3926 if sw == 2 else 0.4850)
                         r_vis = ws_mul * tsw_ref * rim_sc_ax
-                    elif eff_ws == 1:
-                        mkey = "ws_1"
-                        r_vis = 0.85 * r_ax
-                    elif eff_ws == 2:
-                        mkey = "ws_2"
-                        r_vis = 1.12 * r_ax
                     else:
-                        mkey = "stock"
-                        r_vis = r_ax
+                        mkey = f"ws_{ws}"
+                        r_vis = ws_mul * r_ax
                     if mkey not in mode_min_z:
                         continue
                     delta_r = r_vis - r_ax
-                    if mkey == "stock" and abs(delta_r) > 1e-6:
+                    if ws == 0 and sw == 0 and abs(delta_r) > 1e-6:
                         failures.append(f"ZPREVIEW_STOCK_SHIFT: {stem} {ct} ws={ws} sw={sw} rs={rs} deltaR={delta_r*1000.0:.2f}mm != 0")
-                    applied_body = max(min_lift_ax, min(0.65, delta_r))
+                    applied_body = max(min_body_lift_ax, min(0.90, delta_r))
                     wheel_off_z = delta_r - applied_body
+                    if abs(wheel_off_z) > 1e-4:
+                        failures.append(
+                            f"ZPREVIEW_BODY_CLAMPED: {stem} {ct} mode={mkey} deltaR={delta_r:.4f} clamped appliedBody={applied_body:.4f} (wheelOffZ={wheel_off_z*1000.0:.1f}mm)"
+                        )
                     eff_bottom_z = mode_min_z[mkey] + applied_body + wheel_off_z
                     err_mm = abs(eff_bottom_z - axle_gz) * 1000.0
                     if err_mm > max_zprev_err_mm:
@@ -1731,6 +2403,9 @@ def parse_failure_triage_item(msg):
         "BUDGET_OVER_230",
         "BEATER_BUDGET_OVER_230",
         "BEATER_COMBINED_OVER_230",
+        "BUDGET_OVER_233",
+        "BEATER_BUDGET_OVER_233",
+        "BEATER_COMBINED_OVER_233",
         "PACKED_GHOST_SPINNER",
         "GHOST_SPINNER_6WF",
         "GHOST_SPINNER_6WR",
@@ -1959,8 +2634,8 @@ def audit_stock_wheel_catalog_and_defaults(manifest, catalog_reds_path=None):
 
 
 def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_local, travel_table, wheel_glbs):
-    """Seed 6 violations (SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP, BRAKE_DELTA_SANITY, COMBO_TIRE_INSIDE_RIM, FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING) and assert all 6 fire non-zero."""
-    print("=== [SELF-TEST NEGATIVE] Seeding 6 gates: SPLITTER_GROUND + HOVER_MOUNT + RIM_STOCK_TIRE_CLIP (W1) + BRAKE_DELTA_SANITY (W4) + COMBO_TIRE_INSIDE_RIM (W2-Combo) + FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING (WS1) ===")
+    """Seed 8 violations (SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP, BRAKE_DELTA_SANITY, COMBO_TIRE_INSIDE_RIM, FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING, BULB_WIRE_DETACH, DUCT_TAPE_HOVER) and assert all 8 fire non-zero."""
+    print("=== [SELF-TEST NEGATIVE] Seeding 8 gates: SPLITTER_GROUND + HOVER_MOUNT + RIM_STOCK_TIRE_CLIP (W1) + BRAKE_DELTA_SANITY (W4) + COMBO_TIRE_INSIDE_RIM (W2-Combo) + FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING (WS1) + BULB_WIRE_DETACH + DUCT_TAPE_HOVER ===")
     stem = "v_sport2_quadra_type66_nomad__basic_01"
     if stem not in manifest["chassis"]:
         stem = "v_standard2_archer_hella__basic_01"
@@ -2005,6 +2680,25 @@ def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_lo
         if os.path.isfile(tmp_cat):
             os.remove(tmp_cat)
 
+    # Seed 7 (BULB_WIRE_DETACH): Synthetic bulb component floating +22 mm off the wire strand
+    lip_a_mat = load_glb_by_material(os.path.join(CUSTOM_GLB_DIR, "cb2079_xmas_lip_a.glb"))
+    lip_b_mat = load_glb_by_material(os.path.join(CUSTOM_GLB_DIR, "cb2079_xmas_lip_b.glb"))
+    bad_b = {}
+    for mk, (vs, ts) in lip_b_mat.items():
+        if mk.startswith("xmas_bulb_"):
+            bad_b[mk] = ([v + Vector((0.0, 0.0, 0.022)) for v in vs], ts)
+        else:
+            bad_b[mk] = (vs, ts)
+    fails.extend(audit_bulb_wire_detach("seed_lip_detached", lip_a_mat, bad_b))
+
+    # Seed 8 (DUCT_TAPE_HOVER): Synthetic duct tape hovering +20 mm above spoiler_6
+    sl6_bvh = bvh_from_verts_tris(aero_glbs["cb2079_spoiler_6"][0], aero_glbs["cb2079_spoiler_6"][1])
+    bad_tape_a = dict(lip_a_mat)
+    if "xmas_duct_tape" in bad_tape_a:
+        tv, tt = bad_tape_a["xmas_duct_tape"]
+        bad_tape_a["xmas_duct_tape"] = ([v + Vector((0.0, 0.0, 0.020)) for v in tv], tt)
+    fails.extend(audit_duct_tape_hover("seed_lip_hover_tape", bad_tape_a, sl6_bvh))
+
     has_ground = any(f.startswith("SPLITTER_GROUND:") for f in fails)
     has_hover = any(f.startswith("HOVER_MOUNT:") for f in fails)
     has_w1_rim = any(f.startswith("RIM_STOCK_TIRE_CLIP:") for f in fails)
@@ -2012,16 +2706,23 @@ def run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_lo
     has_combo_inside = any(f.startswith("COMBO_TIRE_INSIDE_RIM:") for f in fails)
     has_ws1_flat = any(f.startswith("FLAT_TIRE_CATALOG_LEAK:") for f in fails)
     has_ws1_missing = any(f.startswith("STOCK_WHEEL_DEFAULT_MISSING:") for f in fails)
+    has_bulb_detach = any(f.startswith("BULB_WIRE_DETACH:") for f in fails)
+    has_tape_hover = any(f.startswith("DUCT_TAPE_HOVER:") for f in fails)
     print(f"  Seeded violations ({len(fails)}):")
     for f in fails:
         print(f"    [FAIL] {f}")
-    if has_ground and has_hover and has_w1_rim and has_w4_brake and has_combo_inside and has_ws1_flat and has_ws1_missing:
-        print("[SELF_TEST_NEGATIVE_PASS] All 6 named gates SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP (W1), BRAKE_DELTA_SANITY (W4), COMBO_TIRE_INSIDE_RIM (W2-Combo), and FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING (WS1) fired as expected (exiting non-zero=2).")
+    if (
+        has_ground and has_hover and has_w1_rim and has_w4_brake
+        and has_combo_inside and has_ws1_flat and has_ws1_missing
+        and has_bulb_detach and has_tape_hover
+    ):
+        print("[SELF_TEST_NEGATIVE_PASS] All 8 named gates SPLITTER_GROUND, HOVER_MOUNT, RIM_STOCK_TIRE_CLIP (W1), BRAKE_DELTA_SANITY (W4), COMBO_TIRE_INSIDE_RIM (W2-Combo), FLAT_TIRE_CATALOG_LEAK/STOCK_WHEEL_DEFAULT_MISSING (WS1), BULB_WIRE_DETACH, and DUCT_TAPE_HOVER fired as expected (exiting non-zero=2).")
         sys.exit(2)
     print(
-        f"[SELF_TEST_NEGATIVE_BROKEN] Expected all 6 gates: SPLITTER_GROUND={has_ground}, "
+        f"[SELF_TEST_NEGATIVE_BROKEN] Expected all 8 gates: SPLITTER_GROUND={has_ground}, "
         f"HOVER_MOUNT={has_hover}, RIM_STOCK_TIRE_CLIP={has_w1_rim}, BRAKE_DELTA_SANITY={has_w4_brake}, "
-        f"COMBO_TIRE_INSIDE_RIM={has_combo_inside}, FLAT_TIRE_CATALOG_LEAK={has_ws1_flat}, STOCK_WHEEL_DEFAULT_MISSING={has_ws1_missing}!"
+        f"COMBO_TIRE_INSIDE_RIM={has_combo_inside}, FLAT_TIRE_CATALOG_LEAK={has_ws1_flat}, "
+        f"STOCK_WHEEL_DEFAULT_MISSING={has_ws1_missing}, BULB_WIRE_DETACH={has_bulb_detach}, DUCT_TAPE_HOVER={has_tape_hover}!"
     )
     sys.exit(3)
 
@@ -2128,6 +2829,16 @@ def main():
     if args.self_test_negative:
         run_negative_self_test(manifest, fitment, donors_dir, aero_glbs, sp_min_z_local, travel_table, wheel_glbs)
 
+    if args.render_wheel_sheet_only:
+        r_cnt, sk_cnt = render_wheel_sizes_offset_sheet(manifest, fitment, wheel_glbs, force_render=args.force_render)
+        print(f"[TIER 2 WHEEL SHEET] rendered={r_cnt}, skipped_cached={sk_cnt}")
+        return
+
+    if args.render_aero_xmas_sheet_only:
+        r_cnt, sk_cnt = render_aero_xmas_f4_sheet(manifest, fitment, aero_glbs, force_render=args.force_render)
+        print(f"[TIER 2 AERO XMAS SHEET] rendered={r_cnt}, skipped_cached={sk_cnt}")
+        return
+
     # Load per-chassis Tier 1 SHA-256 cache
     audit_cache = {}
     if not args.no_cache and os.path.isfile(AUDIT_CACHE_PATH):
@@ -2224,12 +2935,14 @@ def main():
         ("cb2079_spoiler_7", "cb2079_xmas_clk_a", (0, 0.0, 0.245), 0.0, 22.0),
         ("cb2079_stack_wing_4", "cb2079_weld_rear_clk", (0, 0.0, 0.260), 0.0, 15.0),
         ("cb2079_stack_wing_4", "cb2079_xmas_clk_a", (0, 0.0, 0.260), 0.0, 22.0),
+        ("cb2079_stack_wing_4", "cb2079_xmas_wing_a", (0, -0.16, 0.260), 0.0, 22.0),
         ("cb2079_spoiler_8", "cb2079_weld_rail_r", (0, -0.10, 0.290), -74.0, 15.0),
         ("cb2079_spoiler_8", "cb2079_xmas_rail_r_a", (0, -0.10, 0.290), -74.0, 22.0),
         ("cb2079_spoiler_9", "cb2079_weld_rail_r", (0, -0.068, 0.115), -30.0, 15.0),
         ("cb2079_spoiler_9", "cb2079_xmas_rail_r_a", (0, -0.068, 0.115), -30.0, 22.0),
         ("cb2079_stack_wing_5", "cb2079_weld_rail_r", (0, -0.10, 0.260), -74.0, 15.0),
         ("cb2079_stack_wing_5", "cb2079_xmas_rail_r_a", (0, -0.10, 0.260), -74.0, 22.0),
+        ("cb2079_stack_wing_5", "cb2079_xmas_wing_a", (0, -0.10, 0.260), 25.5, 22.0),
     ]
     for tgt, ov, off, pitch, max_med_mm in (front_overlay_cases + rear_overlay_cases):
         if tgt not in aero_bvhs or ov not in aero_glbs:
@@ -2239,7 +2952,47 @@ def main():
         dmin, dmed, dp90 = audit_overlay_hug(ov_v, aero_bvhs[tgt])
         if dmed > max_med_mm:
             failures.append(f"OVERLAY_FLOAT: {ov} on {tgt} median={dmed:.1f}mm > {max_med_mm}mm (min={dmin:.1f}, p90={dp90:.1f})")
-    print(f"  Checked {len(front_overlay_cases) + len(rear_overlay_cases)} aero-overlay combinations.")
+
+    # Gate 1b: BULB_WIRE_DETACH across all 7 aero/guardrail/plow xmas pairs + 3 whipping tails
+    xmas_aero_pairs = [
+        ("xmas_front", "cb2079_xmas_front_a.glb", "cb2079_xmas_front_b.glb"),
+        ("xmas_lip", "cb2079_xmas_lip_a.glb", "cb2079_xmas_lip_b.glb"),
+        ("xmas_wing", "cb2079_xmas_wing_a.glb", "cb2079_xmas_wing_b.glb"),
+        ("xmas_clk", "cb2079_xmas_clk_a.glb", "cb2079_xmas_clk_b.glb"),
+        ("xmas_plow", "cb2079_xmas_plow_a.glb", "cb2079_xmas_plow_b.glb"),
+        ("xmas_rail_f", "cb2079_xmas_rail_f_a.glb", "cb2079_xmas_rail_f_b.glb"),
+        ("xmas_rail_r", "cb2079_xmas_rail_r_a.glb", "cb2079_xmas_rail_r_b.glb"),
+    ]
+    xmas_a_mats = {}
+    for lbl, fa, fb in xmas_aero_pairs:
+        pa = os.path.join(CUSTOM_GLB_DIR, fa)
+        pb = os.path.join(CUSTOM_GLB_DIR, fb)
+        ma = load_glb_by_material(pa)
+        mb = load_glb_by_material(pb)
+        xmas_a_mats[fa[:-4]] = ma
+        failures.extend(audit_bulb_wire_detach(lbl, ma, mb))
+    for ti in (1, 2, 3):
+        tp_glb = os.path.join(CUSTOM_GLB_DIR, f"cb2079_xmas_tail_{ti}.glb")
+        if os.path.isfile(tp_glb):
+            assert_gltf_vertex_budget(tp_glb, 58000)
+            failures.extend(audit_bulb_wire_detach(f"xmas_tail_{ti}", load_glb_by_material(tp_glb), None))
+
+    # Gate 1c: DUCT_TAPE_HOVER across all 7 canonical aero/guardrail/plow xmas target surfaces
+    tape_aero_cases = [
+        ("cb2079_xmas_front_a", "cb2079_splitter_2", (0.0, 0.0, 0.0), 0.0),
+        ("cb2079_xmas_lip_a", "cb2079_spoiler_6", (0.0, 0.0, 0.0), 0.0),
+        ("cb2079_xmas_wing_a", "cb2079_spoiler_3", (0.0, -0.10, 0.340), 0.0),
+        ("cb2079_xmas_wing_a", "cb2079_stack_wing_1", (0.0, -0.10, 0.260), 0.0),
+        ("cb2079_xmas_clk_a", "cb2079_spoiler_7", (0.0, 0.0, 0.245), 0.0),
+        ("cb2079_xmas_rail_f_a", "cb2079_splitter_5", (0.0, 0.0, 0.0), 0.0),
+        ("cb2079_xmas_plow_a", "cb2079_splitter_7", (0.0, 0.0, 0.0), 0.0),
+        ("cb2079_xmas_rail_r_a", "cb2079_spoiler_8", (0.0, -0.10, 0.290), -74.0),
+    ]
+    for ov_key, tgt_key, off, pitch in tape_aero_cases:
+        if ov_key in xmas_a_mats and tgt_key in aero_bvhs:
+            failures.extend(audit_duct_tape_hover(f"{ov_key}@{tgt_key}", xmas_a_mats[ov_key], aero_bvhs[tgt_key], off, pitch))
+
+    print(f"  Checked {len(front_overlay_cases) + len(rear_overlay_cases)} aero-overlay combinations + {len(xmas_aero_pairs)} bulb/wire pairs + {len(tape_aero_cases)} tape pairs.")
 
     # -----------------------------------------------------------------------
     # GATE 2: All 98 Chassis Exterior BVH Audit (either merged from shards or direct)
@@ -2288,10 +3041,10 @@ def main():
     # GATE 3: Packed Archive Budget & Beater Spinner Axial Parity (<= 0.5 mm)
     # -----------------------------------------------------------------------
     if packed_audit is not None:
-        print("=== [AUDIT 3/5] Packed Archive Budget & Beater Spinner Axial Parity ===")
+        print(f"=== [AUDIT 3/5] Packed Archive Budget (<= {BUDGET_CEILING}) & Beater Spinner Axial Parity ===")
         for stem, info in packed_audit.get("allCars", {}).items():
-            if info["totalComps"] > 230:
-                failures.append(f"BUDGET_OVER_230: {stem} totalComps={info['totalComps']} > 230")
+            if info["totalComps"] > BUDGET_CEILING:
+                failures.append(f"BUDGET_OVER_{BUDGET_CEILING}: {stem} totalComps={info['totalComps']} > {BUDGET_CEILING}")
             if info.get("ghost6wSpinners", 0) > 0:
                 failures.append(f"PACKED_GHOST_SPINNER: {stem} has {info['ghost6wSpinners']} ghost _b spinners")
             if info.get("maxSpinnerAxialMismatchMm", 0.0) > 0.5 or info.get("maxSpinnerRadialMismatchMm", 0.0) > 0.5:
@@ -2315,13 +3068,13 @@ def main():
             "hozuki": "v_standard2_mizutani_hozuki__basic_01",
         }
         for bname, binfo in packed_audit.get("beaters", {}).items():
-            if binfo["maxComps"] > 230:
-                failures.append(f"BEATER_BUDGET_OVER_230: {bname} maxComps={binfo['maxComps']} > 230")
+            if binfo["maxComps"] > BUDGET_CEILING:
+                failures.append(f"BEATER_BUDGET_OVER_{BUDGET_CEILING}: {bname} maxComps={binfo['maxComps']} > {BUDGET_CEILING}")
             bst = beater_stem_map.get(bname)
             if bst and bst in allcars_aud:
                 comb = int(binfo["maxComps"]) + int(allcars_aud[bst]["patchComps"])
-                if comb > 230:
-                    failures.append(f"BEATER_COMBINED_OVER_230: {bname} app={binfo['maxComps']} + patch={allcars_aud[bst]['patchComps']} = {comb} > 230")
+                if comb > BUDGET_CEILING:
+                    failures.append(f"BEATER_COMBINED_OVER_{BUDGET_CEILING}: {bname} app={binfo['maxComps']} + patch={allcars_aud[bst]['patchComps']} = {comb} > {BUDGET_CEILING}")
             if binfo.get("maxSpinnerAxialMismatchMm", 0.0) > 0.5 or binfo.get("maxSpinnerRadialMismatchMm", 0.0) > 0.5:
                 failures.append(
                     f"BEATER_SPINNER_GAP: {bname} axial={binfo.get('maxSpinnerAxialMismatchMm', 0.0):.2f}mm radial={binfo.get('maxSpinnerRadialMismatchMm', 0.0):.2f}mm > 0.5mm"
@@ -2330,17 +3083,22 @@ def main():
         print("=== [AUDIT 3/5] packed_components_audit.json not present yet (skipping) ===")
 
     # -----------------------------------------------------------------------
-    # GATE 4: All 8 Hero Wraps & Cords vs Full Assembled Exteriors (skipped if single-stem filter excludes)
+    # GATE 4: All 8 Hero Wraps (_a/_b) & Cords vs Full Assembled Exteriors
     # -----------------------------------------------------------------------
     wanted_set = {s.strip() for s in args.stems.split(",") if s.strip()} if args.stems else None
     hero_list = [s for s in HERO_STEMS if (wanted_set is None or s in wanted_set)]
     if hero_list:
-        print(f"=== [AUDIT 4/5] {len(hero_list)} Hero Wraps & Cords vs Full Assembled Exteriors ===")
+        print(f"=== [AUDIT 4/5] {len(hero_list)} Hero Wraps (_a/_b) & Cords vs Full Assembled Exteriors ===")
         for stem in hero_list:
             cdata = chassis_map[stem]
             ext_solid_glass = [p for p in cdata.get("exteriorParts", []) if p["tag"] in ("solid", "glass")]
             bvh_full, _ = build_bvh_from_parts(ext_solid_glass, glb_dir)
-            for label, fname in (("wrap", HERO_WRAP_FILES[stem]), ("cord", HERO_CORD_FILES[stem])):
+            hero_paths = {}
+            for label, fname in (
+                ("wrap_a", HERO_WRAP_FILES[stem]),
+                ("wrap_b", HERO_WRAP_B_FILES[stem]),
+                ("cord", HERO_CORD_FILES[stem]),
+            ):
                 gp = os.path.join(CUSTOM_GLB_DIR, fname)
                 if not os.path.exists(gp):
                     failures.append(f"HERO_MISSING: {gp}")
@@ -2350,6 +3108,7 @@ def main():
                 if not vs:
                     failures.append(f"HERO_EMPTY: {gp}")
                     continue
+                hero_paths[label] = gp
                 step = max(1, len(vs) // 400)
                 min_d = 9999.0
                 for i in range(0, len(vs), step):
@@ -2358,6 +3117,15 @@ def main():
                         min_d = d * 1000.0
                 if min_d < 1.0:
                     failures.append(f"HERO_CLIP: {stem} {label} min_surface_dist={min_d:.2f}mm < 1.0mm")
+            if "wrap_a" in hero_paths and "wrap_b" in hero_paths:
+                wa_mat = load_glb_by_material(hero_paths["wrap_a"])
+                wb_mat = load_glb_by_material(hero_paths["wrap_b"])
+                failures.extend(audit_bulb_wire_detach(f"hero_wrap_{stem}", wa_mat, wb_mat))
+                failures.extend(audit_duct_tape_hover(f"hero_wrap_{stem}", wa_mat, bvh_full))
+            if "cord" in hero_paths:
+                cord_mat = load_glb_by_material(hero_paths["cord"])
+                if "xmas_duct_tape" in cord_mat:
+                    failures.extend(audit_duct_tape_hover(f"hero_cord_{stem}", cord_mat, bvh_full))
 
     # -----------------------------------------------------------------------
     # GATE 5: All 4 Beaters x 4 Decal Zones (p90 <= 20.0 mm across md & lg)

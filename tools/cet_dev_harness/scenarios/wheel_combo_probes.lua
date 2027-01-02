@@ -1335,7 +1335,7 @@ return function(register, shared)
                     if garageSys:GetTuneFrontSpinnerSpeedPct(v, 3) ~= 200 or garageSys:GetTuneRearSpinnerSpeedPct(v, 3) ~= -150 then
                         return "abort", string.format("SpinnerSpeedPct F/R mismatch: %d/%d", garageSys:GetTuneFrontSpinnerSpeedPct(v, 3), garageSys:GetTuneRearSpinnerSpeedPct(v, 3))
                     end
-                    -- Assert independent F vs R Path A1 visual components AND exact 0.85x vs 1.12x runtime visualScale (zero false-green ORs!)
+                    -- Assert independent F vs R Path A1 visual components AND exact 0.85x vs 1.10x runtime visualScale (zero false-green ORs!)
                     local fRimC = v:FindComponentByName(CName.new("cb2079_rim_1_std_fl"))
                     local rRimC = v:FindComponentByName(CName.new("cb2079_rim_5_std_bl"))
                     local fSwC = v:FindComponentByName(CName.new("cb2079_tsw_thin_std_fl"))
@@ -1363,7 +1363,7 @@ return function(register, shared)
                         return "abort", "Failed reading Path A1 visualScale on Hella staggered rims!"
                     end
                     local ratioRF = vsR.y / vsF.y
-                    local expectedRF = 1.12 / 0.85
+                    local expectedRF = 1.10 / 0.85
                     if math.abs(ratioRF - expectedRF) > 0.08 then
                         return "abort", string.format("Hella staggered visualScale ratio R/F=%.3f != expected %.3f (fY=%.4f rY=%.4f)!", ratioRF, expectedRF, vsF.y, vsR.y)
                     end

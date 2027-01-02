@@ -1511,7 +1511,7 @@ return function(register, shared)
                     if not v or not v:IsAttached() then return "abort", "Missing traffic car" end
                     if not ctx.data.wsLgSet then
                         ctx.data.wsLgSet = true
-                        garageSys:SetTuneWheelSize(v, -1, 2) -- BIG 1.12x
+                        garageSys:SetTuneWheelSize(v, -1, 2) -- BIG 1.10x
                         frameSide(pl, v, 4.4)
                         ctx.data.wsLgT = ctx.stepElapsed
                         return "wait"
@@ -1520,10 +1520,10 @@ return function(register, shared)
                     local wLg = v:FindComponentByName(CName.new(ctx.data.tWheelName or "wheel_01_fl_a"))
                     local okLg, vsLg = pcall(function() return wLg and wLg.visualScale or nil end)
                     local ratioLg = (okLg and vsLg and ctx.data.tBaseWheelY and ctx.data.tBaseWheelY > 0.01) and (vsLg.y / ctx.data.tBaseWheelY) or -1.0
-                    if not wLg or not wLg:IsEnabled() or math.abs(ratioLg - 1.12) > 0.02 then
+                    if not wLg or not wLg:IsEnabled() or math.abs(ratioLg - 1.10) > 0.02 then
                         return "abort", string.format("Traffic car BIG Path A1 visualScale failed: comp=%s en=%s ratio=%.3f", tostring(ctx.data.tWheelName), tostring(wLg and wLg:IsEnabled()), ratioLg)
                     end
-                    return "done", string.format("Traffic car Wheel Size BIG (1.12x, ratio=%.3f) PASS", ratioLg)
+                    return "done", string.format("Traffic car Wheel Size BIG (1.10x, ratio=%.3f) PASS", ratioLg)
                 end
             },
             helpers.requestScreenshotStep(name, "probe_traffic_ws_big", { requireCapture = true }),

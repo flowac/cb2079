@@ -1484,43 +1484,49 @@ public class Edgerunners2079PursuitSystem extends ScriptableSystem {
 
 @wrapMethod(VehicleComponent)
 protected cb func OnGridDestruction(evt: ref<VehicleGridDestructionEvent>) -> Bool {
-    let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
+    // Snapshot original max collision delta BEFORE directional armor filters evt,
+    // preserving outgoing NCPD/traffic ramming detection even when V's front/rear armor absorbs self-damage.
+    let origMaxDelta: Float = 0.0;
+    if IsDefined(veh) && IsDefined(evt) {
+        let k: Int32 = 0;
+        while k < 16 {
+            let d0: Float = AbsF(evt.desiredChange[k]);
+            if d0 > origMaxDelta {
+                origMaxDelta = d0;
+            }
+            k += 1;
+        }
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        if IsDefined(lossSys) {
+            lossSys.ApplyDirectionalArmorToGridDestruction(veh, this, evt);
+        }
+    }
+    let ret: Bool = wrappedMethod(evt);
     if IsDefined(veh) && IsDefined(evt) {
         let other: ref<VehicleObject> = evt.otherVehicle as VehicleObject;
         let isPlayerSrc: Bool = veh.IsPlayerDriver();
         let isPlayerOther: Bool = IsDefined(other) && other.IsPlayerDriver();
-        if isPlayerSrc || isPlayerOther {
-            let maxDelta: Float = 0.0;
-            let i: Int32 = 0;
-            while i < 16 {
-                let d: Float = AbsF(evt.desiredChange[i]);
-                if d > maxDelta {
-                    maxDelta = d;
-                }
-                i += 1;
-            }
-            if maxDelta >= 0.08 {
-                let pSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(veh.GetGame());
-                if IsDefined(pSys) && pSys.IsPursuitActive() {
-                    let req: ref<Cb2079PursuitDamageRequest> = new Cb2079PursuitDamageRequest();
-                    req.kind = 2;
-                    req.magnitude = maxDelta;
-                    if isPlayerSrc {
-                        req.targetEntityId = veh.GetEntityID();
-                        req.hasOtherVehicle = IsDefined(other);
-                        if IsDefined(other) {
-                            req.otherEntityId = other.GetEntityID();
-                            req.isPreventionTarget = other.IsPrevention();
-                        }
-                    } else {
-                        req.targetEntityId = other.GetEntityID();
-                        req.hasOtherVehicle = true;
-                        req.otherEntityId = veh.GetEntityID();
-                        req.isPreventionTarget = veh.IsPrevention();
+        if (isPlayerSrc || isPlayerOther) && origMaxDelta >= 0.08 {
+            let pSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(veh.GetGame());
+            if IsDefined(pSys) && pSys.IsPursuitActive() {
+                let req: ref<Cb2079PursuitDamageRequest> = new Cb2079PursuitDamageRequest();
+                req.kind = 2;
+                req.magnitude = origMaxDelta;
+                if isPlayerSrc {
+                    req.targetEntityId = veh.GetEntityID();
+                    req.hasOtherVehicle = IsDefined(other);
+                    if IsDefined(other) {
+                        req.otherEntityId = other.GetEntityID();
+                        req.isPreventionTarget = other.IsPrevention();
                     }
-                    pSys.QueueRequest(req);
+                } else {
+                    req.targetEntityId = other.GetEntityID();
+                    req.hasOtherVehicle = true;
+                    req.otherEntityId = veh.GetEntityID();
+                    req.isPreventionTarget = veh.IsPrevention();
                 }
+                pSys.QueueRequest(req);
             }
         }
     }

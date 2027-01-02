@@ -870,7 +870,7 @@ return function(register, shared)
                     local v = ctx.data.mmVeh
                     if not ctx.data.mmLgSet then
                         ctx.data.mmLgSet = true
-                        garageSys:SetTuneAxleWheelSize(v, 1, 0, 2) -- Front BIG (1.12x)
+                        garageSys:SetTuneAxleWheelSize(v, 1, 0, 2) -- Front BIG (1.10x)
                         ctx.data.mmLgT = ctx.stepElapsed
                         return "wait"
                     end
@@ -879,7 +879,7 @@ return function(register, shared)
                     local tY, tOn = getCompVsY(v, "cb2079_tsw_thick_std_fl")
                     local rRatio = (rY and ctx.data.mmBaseRimY > 0.01) and (rY / ctx.data.mmBaseRimY) or -1
                     local tRatio = (tY and ctx.data.mmBaseTswY > 0.01) and (tY / ctx.data.mmBaseTswY) or -1
-                    if not rOn or not tOn or math.abs(rRatio - 1.12) > 0.02 or math.abs(tRatio - 1.12) > 0.02 then
+                    if not rOn or not tOn or math.abs(rRatio - 1.10) > 0.02 or math.abs(tRatio - 1.10) > 0.02 then
                         return "abort", string.format("MaiMai unlinked rs=2+thick BIG failed: rOn=%s rRatio=%.3f tOn=%s tRatio=%.3f",
                             tostring(rOn), rRatio, tostring(tOn), tRatio)
                     end
@@ -888,9 +888,9 @@ return function(register, shared)
                     end
                     local wpLg = tryWorldPosFromComp(v:FindComponentByName(CName.new("cb2079_rim_2_std_fl")))
                     ctx.data.mmHubZLg = wpLg and wpLg.z or nil
-                    -- Monotonic zPreview ground-contact check: hub Z rises as tire grows (0.85 < 1.00 < 1.12)
+                    -- Monotonic zPreview ground-contact check: hub Z rises as tire grows (0.85 < 1.00 < 1.10)
                     if ctx.data.mmHubZSm and ctx.data.mmHubZStd and ctx.data.mmHubZLg then
-                        if not (ctx.data.mmHubZSm < ctx.data.mmHubZStd - 0.015 and ctx.data.mmHubZStd < ctx.data.mmHubZLg - 0.012) then
+                        if not (ctx.data.mmHubZSm < ctx.data.mmHubZStd - 0.015 and ctx.data.mmHubZStd < ctx.data.mmHubZLg - 0.010) then
                             return "abort", string.format("MaiMai hub Z not monotonic for zPreview ground contact: sm=%.4f std=%.4f lg=%.4f",
                                 ctx.data.mmHubZSm, ctx.data.mmHubZStd, ctx.data.mmHubZLg)
                         end
@@ -900,7 +900,7 @@ return function(register, shared)
                 end
             },
             helpers.requestScreenshotStep(name, "wsz_03_mm_unlink_rs2_thick_lg", { requireCapture = true }),
-            -- Part 2: Spinner at 1.12x + Bug #1 (rs=5->0 clears spinnerStyle) + Bug #2 (linked rs=2, ws=2 parity)
+            -- Part 2: Spinner at 1.10x + Bug #1 (rs=5->0 clears spinnerStyle) + Bug #2 (linked rs=2, ws=2 parity)
             {
                 name = "mm_spinner_big_and_matrix_bugs",
                 timeoutSec = 14.0,
@@ -921,14 +921,14 @@ return function(register, shared)
                         if (ctx.stepElapsed - ctx.data.mmSpT) < 0.75 then return "wait" end
                         local r5Y, r5On = getCompVsY(v, "cb2079_rim_5_std_fl")
                         local s5Y, s5On = getCompVsY(v, "cb2079_spinner_5_std_fl")
-                        if not r5On or not s5On or math.abs((r5Y / ctx.data.mmBaseR5Y) - 1.12) > 0.02 or math.abs((s5Y / ctx.data.mmBaseS5Y) - 1.12) > 0.02 then
-                            return "abort", string.format("MaiMai spinner+barrel BIG 1.12x failed: r5On=%s(%.3f) s5On=%s(%.3f)",
+                        if not r5On or not s5On or math.abs((r5Y / ctx.data.mmBaseR5Y) - 1.10) > 0.02 or math.abs((s5Y / ctx.data.mmBaseS5Y) - 1.10) > 0.02 then
+                            return "abort", string.format("MaiMai spinner+barrel BIG 1.10x failed: r5On=%s(%.3f) s5On=%s(%.3f)",
                                 tostring(r5On), r5Y and (r5Y / ctx.data.mmBaseR5Y) or -1, tostring(s5On), s5Y and (s5Y / ctx.data.mmBaseS5Y) or -1)
                         end
                         if not isCompOn(v, "wheel_bl_02") or not isCompOn(v, "tire_01_bl_a") then
                             return "abort", "MaiMai unlinked rear stock wheel/tire turned OFF on Front DUB spinner BIG!"
                         end
-                        return "done", "MaiMai unlinked DUB spinner + barrel + thick BIG (1.12x) PASS"
+                        return "done", "MaiMai unlinked DUB spinner + barrel + thick BIG (1.10x) PASS"
                     end
                     return "wait"
                 end
@@ -953,7 +953,7 @@ return function(register, shared)
                             return "abort", string.format("Bug #1 FAIL: rs=5->0 left spinner stuck! fSp=%d spOn=%s r5On=%s oemOn=%s",
                                 fSp, tostring(isCompOn(v, "cb2079_spinner_5_std_fl")), tostring(isCompOn(v, "cb2079_rim_5_std_fl")), tostring(isCompOn(v, "wheel_fl_02")))
                         end
-                        -- Now test Bug #2: Re-link axles with rs=2, sw=2, ws=2 -> both front & rear scale 1.12x & effWs==2
+                        -- Now test Bug #2: Re-link axles with rs=2, sw=2, ws=2 -> both front & rear scale 1.10x & effWs==2
                         ctx.data.b1Phase = "relink_both"
                         garageSys:SetTuneAxleRimStyle(v, 1, 0, 2)
                         garageSys:SetTuneAxlesUnlinked(v, 1, false)
@@ -965,11 +965,11 @@ return function(register, shared)
                     local effR = garageSys:GetEffectiveAxleWheelSize(v, 1, 1)
                     local fY, fOn = getCompVsY(v, "cb2079_rim_2_std_fl")
                     local rY, rOn = getCompVsY(v, "cb2079_rim_2_std_bl")
-                    if effF ~= 2 or effR ~= 2 or not fOn or not rOn or math.abs((fY / ctx.data.mmBaseRimY) - 1.12) > 0.02 or math.abs((rY / ctx.data.mmBaseRearRimY) - 1.12) > 0.02 then
+                    if effF ~= 2 or effR ~= 2 or not fOn or not rOn or math.abs((fY / ctx.data.mmBaseRimY) - 1.10) > 0.02 or math.abs((rY / ctx.data.mmBaseRearRimY) - 1.10) > 0.02 then
                         return "abort", string.format("Bug #2 FAIL: re-link rs=2+thick+BIG mismatch eff=(%d,%d) fOn=%s(%.3f) rOn=%s(%.3f)",
                             effF, effR, tostring(fOn), fY and (fY / ctx.data.mmBaseRimY) or -1, tostring(rOn), rY and (rY / ctx.data.mmBaseRearRimY) or -1)
                     end
-                    return "done", "Bug #1 (rs=5->0 clears spinnerStyle=0 + OEM restored) & Bug #2 (re-link rs=2+thick+BIG both axles 1.12x) PASS"
+                    return "done", "Bug #1 (rs=5->0 clears spinnerStyle=0 + OEM restored) & Bug #2 (re-link rs=2+thick+BIG both axles 1.10x) PASS"
                 end
             },
             -- Part 3a: Any-Car Support — Slot 15 Javelina (hasTier1w: false) unlinked Small / Big on stock wheels & tires
@@ -1053,14 +1053,14 @@ return function(register, shared)
                     local v = ctx.data.javVeh
                     if not ctx.data.javLgSet then
                         ctx.data.javLgSet = true
-                        garageSys:SetTuneAxleWheelSize(v, 15, 0, 2) -- Front BIG (1.12x)
+                        garageSys:SetTuneAxleWheelSize(v, 15, 0, 2) -- Front BIG (1.10x)
                         ctx.data.javLgT = ctx.stepElapsed
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.javLgT) < 0.75 then return "wait" end
                     local wY, wOn = getCompVsY(v, ctx.data.javWName)
                     local tY, tOn = getCompVsY(v, ctx.data.javTName)
-                    if not wOn or not tOn or math.abs((wY / ctx.data.javBaseWY) - 1.12) > 0.02 or math.abs((tY / ctx.data.javBaseTY) - 1.12) > 0.02 then
+                    if not wOn or not tOn or math.abs((wY / ctx.data.javBaseWY) - 1.10) > 0.02 or math.abs((tY / ctx.data.javBaseTY) - 1.10) > 0.02 then
                         return "abort", string.format("Javelina Front BIG failed: w=%.3f t=%.3f",
                             wY and (wY / ctx.data.javBaseWY) or -1, tY and (tY / ctx.data.javBaseTY) or -1)
                     end
@@ -1138,7 +1138,7 @@ return function(register, shared)
                         ctx.data.stBaseWY = getCompVsY(v, wName)
                         ctx.data.stTuned = true
                         garageSys:SetTuneAxlesUnlinked(v, -1, true)
-                        garageSys:SetTuneAxleWheelSize(v, -1, 0, 2) -- Front BIG (1.12x)
+                        garageSys:SetTuneAxleWheelSize(v, -1, 0, 2) -- Front BIG (1.10x)
                         garageSys:SetTuneAxleWheelSize(v, -1, 1, 1) -- Rear SMALL (0.85x)
                         garageSys:SetTuneAxleTireSidewall(v, -1, 0, 2) -- Front THICK
                         -- Test Bug #3: ReapplyStreetTuneToVehicle preserves street wheels/rims/sidewalls/stance
@@ -1148,8 +1148,8 @@ return function(register, shared)
                     end
                     if (ctx.stepElapsed - ctx.data.stTuneT) < 0.8 then return "wait" end
                     local wY, wOn = getCompVsY(v, ctx.data.stWName)
-                    if not wOn or math.abs((wY / ctx.data.stBaseWY) - 1.12) > 0.02 then
-                        return "abort", string.format("Street car BIG 1.12x + ReapplyStreetTuneToVehicle failed: on=%s ratio=%.3f",
+                    if not wOn or math.abs((wY / ctx.data.stBaseWY) - 1.10) > 0.02 then
+                        return "abort", string.format("Street car BIG 1.10x + ReapplyStreetTuneToVehicle failed: on=%s ratio=%.3f",
                             tostring(wOn), wY and (wY / ctx.data.stBaseWY) or -1)
                     end
                     if not ctx.data.stFramed then
@@ -1159,7 +1159,7 @@ return function(register, shared)
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.stFT) < 0.6 then return "wait" end
-                    return "done", string.format("Street car (%s, slot<0) unlinked BIG(1.12x) + ReapplyStreetTuneToVehicle PASS", tostring(ctx.data.stRec))
+                    return "done", string.format("Street car (%s, slot<0) unlinked BIG(1.10x) + ReapplyStreetTuneToVehicle PASS", tostring(ctx.data.stRec))
                 end
             },
             helpers.requestScreenshotStep(name, "wsz_07_street_big", { requireCapture = true }),

@@ -51,8 +51,10 @@ from _car_mod_common import (
 from build_aero_styling_pack import (
     add_tube_along_points,
     add_twisted_green_wire,
+    add_xmas_socket,
     add_xmas_bulb,
     add_wrinkly_duct_tape_strip,
+    _nearest_wavy_pt_and_dir,
     _ensure_all_mats_present,
     render_combo_grid,
 )
@@ -247,11 +249,12 @@ def shrinkwrap_points_to_body(raw_pts, body_obj, offset=0.005):
     return shrunk
 
 
-def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, seed):
+def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats_a, wrap_mats_b, seed):
     """
-    Build TWO cleanly split static meshes for one hero car (zero visual change to approved geometry):
-      1. cb2079_xmas_cord_<hero>      : ONLY Shrinkwrap safety-orange extension cord + black plug + 5 duct-tape anchors (Rear [XMAS LIGHTS])
-      2. cb2079_xmas_hero_wrap_<hero> : ONLY the 11-pass rear-roof + C-pillar + exterior body twisted green wire + pointy bulbs + tape ([EVEN MORE FESTIVE])
+    Build THREE cleanly split static meshes for one hero car:
+      1. cb2079_xmas_cord_<hero>        : Shrinkwrap safety-orange extension cord + black plug + 5 conformal flush duct-tape anchors
+      2. cb2079_xmas_hero_wrap_<hero>_a : Conformal flush duct tape + twisted green wire + ALL ribbed sockets + dead & steady Phase A bulbs
+      3. cb2079_xmas_hero_wrap_<hero>_b : Flickering Phase B multicolor bulbs + EV=16.0 overdriven bulbs (toggled at 2-12 Hz in REDscript)
     """
     rng = random.Random(seed)
     verts_co = [v.co for v in body_obj.data.vertices]
@@ -272,14 +275,14 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
         ctrl_world.append(Vector((wx, wy, wz)))
 
     raw_pts = sample_catmull_rom(ctrl_world, n_samples=48)
-    shrunk_pts = shrinkwrap_points_to_body(raw_pts, body_obj, offset=0.0125)
+    shrunk_pts = shrinkwrap_points_to_body(raw_pts, body_obj, offset=0.0080)
 
     # 5 pinned duct-tape anchor indices along the 48-point orange extension cord
     tape_indices = [5, 14, 24, 34, 42]
     tape_set = set(tape_indices)
 
-    # Subtle realistic gravity sag (-1.0..-1.8 cm) between tape anchors, clamped strictly outside body skin (zero clip!)
-    sag_m = min(0.016, sag_cm * 0.007)
+    # Subtle realistic gravity sag (-0.8..-1.4 cm) between tape anchors, clamped strictly outside body skin (zero clip!)
+    sag_m = min(0.013, sag_cm * 0.0055)
     bvh = build_bvh_from_objects([body_obj])
     body_center_c = Vector((0.5 * (min_x + max_x), 0.5 * (min_y + max_y), 0.5 * (min_z + max_z)))
     z_spine_c = min_z + 0.32 * dz_h
@@ -289,17 +292,17 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
         if i in range(6, 42) and i not in tape_set:
             d_near = min(abs(i - ti) for ti in tape_indices)
             sag_frac = math.sin(min(1.0, d_near / 5.0) * math.pi * 0.5)
-            q.z -= sag_m * sag_frac * rng.uniform(0.65, 0.95)
+            q.z -= sag_m * sag_frac * rng.uniform(0.60, 0.90)
         loc_n, norm_n, _, d_n = bvh.find_nearest(q)
-        if loc_n is not None and d_n < 0.0115:
+        if loc_n is not None and d_n < 0.0076:
             out_v = Vector((loc_n.x - body_center_c.x, 0.20 * (loc_n.y - body_center_c.y), max(0.0, loc_n.z - z_spine_c)))
             out_v = out_v.normalized() if out_v.length > 1e-4 else Vector((-0.85, 0.0, 0.52)).normalized()
-            q = loc_n + out_v * 0.0125
+            q = loc_n + out_v * 0.0080
         final_pts.append(q)
 
     # Gently tuck final 2 points toward the rear-left window seal WITHOUT penetrating glass!
-    final_pts[-2].x += 0.002
-    final_pts[-1].x += 0.004
+    final_pts[-2].x += 0.001
+    final_pts[-1].x += 0.002
 
     # Programmatic Shrinkwrap proximity assertions
     max_anchor_d = 0.0
@@ -321,7 +324,7 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
 
     # Build Mesh 1 (cord only): 0=xmas_cord_orange, 1=xmas_plug_black, 2=xmas_duct_tape
     bm_cord = bmesh.new()
-    add_tube_along_points(bm_cord, final_pts, radius=0.0060, mat_idx=0, segments=7, closed=False)
+    add_tube_along_points(bm_cord, final_pts, radius=0.0055, mat_idx=0, segments=7, closed=False)
 
     # Molded black plug connector at the spoiler-side start
     p_start = final_pts[0]
@@ -329,43 +332,58 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
     q_plug = Vector((0.0, 1.0, 0.0)).rotation_difference(t_start).to_euler("XYZ")
     add_box(bm_cord, p_start - t_start * 0.015, (0.024, 0.042, 0.020), mat_idx=1, rot_euler=q_plug, bevel=0.003, bevel_segs=1)
 
-    # 5 wrinkly silver-gray duct-tape anchor rectangles pinning the orange extension cord
+    # 5 conformal flush silver-gray duct-tape anchor rectangles pinning the orange extension cord directly to car body
     for ti in tape_indices:
         p = final_pts[ti]
         t_cord = (final_pts[min(len(final_pts) - 1, ti + 1)] - final_pts[max(0, ti - 1)]).normalized()
         loc, norm, _, _ = bvh.find_nearest(p)
-        n_surf = norm.normalized() if (norm is not None and norm.length > 1e-4) else Vector((-1.0, 0.0, 0.3)).normalized()
-        if n_surf.dot(Vector((-0.85, 0.0, 0.52))) < 0.0:
+        out_hint = Vector((p.x - body_center_c.x, 0.20 * (p.y - body_center_c.y), max(0.0, p.z - z_spine_c)))
+        out_hint = out_hint.normalized() if out_hint.length > 1e-4 else Vector((-0.85, 0.0, 0.52)).normalized()
+        n_surf = norm.normalized() if (norm is not None and norm.length > 1e-4) else out_hint.copy()
+        if n_surf.dot(out_hint) < 0.0:
             n_surf = -n_surf
         cross_t = n_surf.cross(t_cord)
         if cross_t.length < 1e-4:
             cross_t = Vector((0.0, 0.0, 1.0))
         cross_t.normalize()
-        crooked_t = (cross_t + t_cord * rng.uniform(-0.28, 0.28)).normalized()
+        crooked_t = (cross_t + t_cord * rng.uniform(-0.22, 0.22)).normalized()
         add_wrinkly_duct_tape_strip(
-            bm_cord, p + n_surf * 0.0055, tangent_vec=crooked_t, normal_vec=n_surf,
-            length=0.105, width=0.048, mat_idx=2, rng=rng, curl=0.0040
+            bm_cord, p, tangent_vec=crooked_t, normal_vec=n_surf,
+            length=0.092, width=0.044, mat_idx=2, rng=rng, curl=0.0005,
+            target_bvh=bvh, wire_pt=p, wire_dir=t_cord, wire_radius=0.0056,
+            wire_clearance=0.0012, skin_clearance=0.0014, outward_hint=out_hint
         )
-    # Monotonic outward BVH push-out pass on EVERY cord/plug/tape vertex (>= 3.5 mm outside full assembled exterior!)
+    # Guard ONLY stray cord/plug/tape vertices that dip below 1.20 mm (preserves flush 1.2..2.2 mm duct tape!)
     for v in bm_cord.verts:
         out_v = Vector((v.co.x - body_center_c.x, 0.20 * (v.co.y - body_center_c.y), max(0.0, v.co.z - z_spine_c)))
         out_v = out_v.normalized() if out_v.length > 1e-4 else Vector((-0.85, 0.0, 0.52)).normalized()
-        for _ in range(20):
-            loc_n, _, _, d_n = bvh.find_nearest(v.co)
+        for _ in range(48):
+            loc_n, norm_n, _, d_n = bvh.find_nearest(v.co)
             if loc_n is None:
                 break
-            proj = (v.co - loc_n).dot(out_v)
-            if d_n >= 0.0038 and proj >= 0.0015:
+            delta = v.co - loc_n
+            proj = delta.dot(out_v)
+            if d_n >= 0.00120 and proj >= 0.0005:
                 break
-            v.co += out_v * max(0.003, 0.0055 - max(0.0, proj))
+            if delta.length > 1e-5 and delta.dot(out_v) > 0.15 * delta.length:
+                step_dir = delta.normalized()
+                step_len = max(0.0006, 0.00130 - d_n)
+            elif norm_n is not None and norm_n.length > 1e-5 and norm_n.dot(out_v) > 0.15:
+                step_dir = norm_n.normalized()
+                step_len = max(0.0012, 0.00140 - d_n)
+            else:
+                step_dir = out_v
+                step_len = max(0.0025, 0.00150 - proj)
+            v.co += step_dir * step_len
     min_cord_cl = min((bvh.find_nearest(v.co)[3] for v in bm_cord.verts), default=0.01)
-    assert min_cord_cl >= 0.0020, f"{key}: cord vertex clips full exterior ({min_cord_cl*1000:.2f}mm < 2.0mm)!"
+    assert min_cord_cl >= 0.0010, f"{key}: cord vertex clips full exterior ({min_cord_cl*1000:.2f}mm < 1.0mm)!"
     _ensure_all_mats_present(bm_cord, len(cord_mats), anchor=final_pts[0])
     cord_obj = finalize_mesh_object(f"cb2079_xmas_cord_{key}", bm_cord, cord_mats, paint_mat_idx=-1)
 
-    # Build Mesh 2 (hero wrap only):
-    #   0=xmas_duct_tape, 1=xmas_wire_green, 2=xmas_bulb_dead, 3=red, 4=green, 5=blue, 6=yellow, 7=overdrive(EV16)
-    bm = bmesh.new()
+    # Build Mesh 2a (_a base/steady): 0=xmas_duct_tape, 1=xmas_wire_green, 2=xmas_bulb_dead, 3=red, 4=green, 5=blue, 6=yellow
+    # Build Mesh 2b (_b flicker+EV16): 0=red, 1=green, 2=blue, 3=yellow, 4=overdrive(EV16)
+    bm_a = bmesh.new()
+    bm_b = bmesh.new()
 
     # 11-12 Dense Multi-Pass Sloppy Shrinkwrap Loops tailored per body shape (pickup / van / hatchback / sedan-coupe)
     # blanketing the ACTUAL REAR (-Y) HALF OF EVERY ROOF all the way to the rear roof header/tailgate top edge
@@ -464,64 +482,86 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
             wy = min_y + fy * dx_len
             wz = min_z + fz * dz_h
             l_world.append(Vector((wx, wy, wz)))
-        # Smooth 28-sample Shrinkwrap curve at 16 mm offset with sample_step=0.019 (actual glTF submesh ~36k < 58,000 cap on all 8 hero cars!)
+        # Smooth 28-sample Shrinkwrap curve at 8.5 mm offset (close body hug with zero clip, < 58,000 verts/submesh!)
         l_raw = sample_catmull_rom(l_world, n_samples=28)
-        l_shrunk = shrinkwrap_points_to_body(l_raw, body_obj, offset=0.016)
+        l_shrunk = shrinkwrap_points_to_body(l_raw, body_obj, offset=0.0085)
         l_pts = []
+        l_norms = []
         l_tape_idx = [5, 14, 23]
         for i, p in enumerate(l_shrunk):
             q = p.copy()
             if i not in l_tape_idx and 2 <= i <= 25:
-                q.z -= 0.008 * math.sin((i % 8) / 8.0 * math.pi)
-                loc_n, nn, s_cl = _outward_clear(q)
-                if loc_n is not None and s_cl < 0.014:
-                    q = loc_n + nn * 0.016
+                q.z -= 0.005 * math.sin((i % 8) / 8.0 * math.pi)
+            loc_n, nn, s_cl = _outward_clear(q)
+            if loc_n is not None and s_cl < 0.0076:
+                q = loc_n + nn * 0.0085
             l_pts.append(q)
+            l_norms.append(nn if nn is not None else Vector((0.0, 0.0, 1.0)))
 
-        add_twisted_green_wire(bm, l_pts, rng, strand_r=0.0026, twist_r=0.0030, pitch=0.068, mat_idx=1, messiness=0.80, sample_step=0.019)
+        wavy_pts, wavy_norms = add_twisted_green_wire(
+            bm_a, l_pts, rng, strand_r=0.0024, twist_r=0.0026, pitch=0.064, mat_idx=1,
+            messiness=0.58, sample_step=0.019, normals=l_norms,
+            target_bvh=bvh, min_clear=0.0076, max_clear=0.016,
+            body_center=body_center, z_spine=z_spine
+        )
 
-        # Place bold real pointy mini Christmas bulbs (~25% dead, ~55% multicolor, ~20% EV=16.0 overdriven)
-        for i in range(2, len(l_pts) - 2, 3):
-            p = l_pts[i]
+        # Place bold real pointy mini Christmas bulbs DIRECTLY on wavy_pts, split cleanly into _a (steady/dead) & _b (flicker/EV16)!
+        acc_s = 0.0
+        bulb_step = 0.145
+        next_s = 0.08
+        for i in range(1, len(wavy_pts) - 1):
+            acc_s += (wavy_pts[i] - wavy_pts[i - 1]).length
+            if acc_s < next_s:
+                continue
+            next_s = acc_s + bulb_step
+            p = wavy_pts[i]
             _, n_out, _ = _outward_clear(p)
             if n_out is None:
-                n_out = Vector((0.0, -0.5, 0.85)).normalized()
-            n_crooked = (n_out + Vector((rng.uniform(-0.30, 0.30), rng.uniform(-0.30, 0.30), rng.uniform(-0.18, 0.18)))).normalized()
-            if n_crooked.dot(n_out) < 0.35:
+                n_out = wavy_norms[i]
+            n_crooked = (n_out + Vector((rng.uniform(-0.26, 0.26), rng.uniform(-0.26, 0.26), rng.uniform(-0.16, 0.16)))).normalized()
+            if n_crooked.dot(n_out) < 0.45:
                 n_crooked = n_out
+            # Ensure bulb tip & socket base clear full exterior without needing per-vertex detach pushes
+            if bvh.find_nearest(p + n_crooked * 0.036)[3] < 0.004 or bvh.find_nearest(p + n_crooked * 0.018)[3] < 0.004:
+                n_crooked = n_out
+            if bvh.find_nearest(p - n_crooked * 0.002)[3] < 0.0014:
+                loc_p, norm_p, _, d_p = bvh.find_nearest(p)
+                if loc_p is not None and d_p < 0.0045:
+                    n_crooked = (p - loc_p).normalized() if (p - loc_p).length > 1e-5 else n_out
             roll = rng.random()
             if roll < 0.25:
-                b_mat = 2  # dead dark glass
-                rad, blen = 0.0078, 0.028
+                # ~25% dead dark glass bulb on _a
+                add_xmas_bulb(bm_a, p, n_crooked, socket_mat_idx=1, bulb_mat_idx=2, radius=0.0074, length=0.027)
+            elif roll < 0.56:
+                # ~31% steady multicolor bulb on _a
+                add_xmas_bulb(bm_a, p, n_crooked, socket_mat_idx=1, bulb_mat_idx=3 + (bulb_color_idx % 4), radius=0.0078, length=0.029)
             elif roll < 0.80:
-                b_mat = 3 + (bulb_color_idx % 4)  # red/green/blue/yellow
-                rad, blen = 0.0082, 0.031
+                # ~24% flickering multicolor bulb on _b (ribbed green socket stays on _a!)
+                add_xmas_socket(bm_a, p, n_crooked, socket_mat_idx=1)
+                add_xmas_bulb(bm_b, p, n_crooked, socket_mat_idx=None, bulb_mat_idx=(bulb_color_idx % 4), radius=0.0078, length=0.029)
             else:
-                b_mat = 7  # EV=16.0 extra-bright overdriven!
-                rad, blen = 0.0090, 0.034
-            add_xmas_bulb(bm, p, n_crooked, socket_mat_idx=1, bulb_mat_idx=b_mat, radius=rad, length=blen)
+                # ~20% EV=16.0 extra-bright overdriven surge bulb on _b (ribbed green socket stays on _a!)
+                add_xmas_socket(bm_a, p, n_crooked, socket_mat_idx=1)
+                add_xmas_bulb(bm_b, p, n_crooked, socket_mat_idx=None, bulb_mat_idx=4, radius=0.0086, length=0.032)
             bulb_color_idx += 1
 
-        # Pin each light wrap loop with 3 wrinkly silver-gray duct-tape strips
+        # Pin each light wrap loop with 3 conformal flush silver-gray duct-tape strips over actual wavy_pts!
         for ti in l_tape_idx:
-            p = l_pts[ti]
-            t_w = (l_pts[min(len(l_pts) - 1, ti + 1)] - l_pts[max(0, ti - 1)]).normalized()
-            _, n_s, _ = _outward_clear(p)
+            anchor_ref = l_pts[ti]
+            wp, wdir = _nearest_wavy_pt_and_dir(wavy_pts, lambda p: (p - anchor_ref).length)
+            _, n_s, _ = _outward_clear(wp)
             if n_s is None:
                 n_s = Vector((0.0, 0.0, 1.0))
-            ct = n_s.cross(t_w)
+            ct = n_s.cross(wdir)
             if ct.length < 1e-4:
                 ct = Vector((1.0, 0.0, 0.0))
             ct.normalize()
-            add_wrinkly_duct_tape_strip(bm, p + n_s * 0.004, tangent_vec=ct, normal_vec=n_s,
-                                        length=0.095, width=0.044, mat_idx=0, rng=rng)
-
-    # Final monotonic outward BVH push-out pass on EVERY wire & bulb/socket vertex (ZERO full-exterior/glass/door clip!)
-    wire_bulb_verts = set()
-    for f in bm.faces:
-        if f.material_index >= 1:
-            for v in f.verts:
-                wire_bulb_verts.add(v)
+            add_wrinkly_duct_tape_strip(
+                bm_a, wp, tangent_vec=ct, normal_vec=n_s,
+                length=0.088, width=0.042, mat_idx=0, rng=rng, curl=0.0005,
+                target_bvh=bvh, wire_pt=wp, wire_dir=wdir, wire_radius=0.0052,
+                wire_clearance=0.0012, skin_clearance=0.0014, outward_hint=n_s
+            )
 
     def _spine_out_dir(pt):
         v_out = Vector((
@@ -531,70 +571,69 @@ def build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, see
         ))
         return v_out.normalized() if v_out.length > 1e-4 else Vector((0.0, 0.0, 1.0))
 
+    # Guard ONLY stray vertices dipping below 1.20 mm clearance.
+    # For bulbs/sockets, translate the whole bulb/socket pair minimally if needed, NEVER pushing bulbs off wire!
+    # First collect tape-only vertices (mat_idx == 0 in bm_a) and non-tape vertices separately.
     n_pushed = 0
-    for v in wire_bulb_verts:
-        out_dir = _spine_out_dir(v.co)
-        for _ in range(32):
-            loc_n, _, _, d_n = bvh.find_nearest(v.co)
-            if loc_n is None:
-                break
-            proj = (v.co - loc_n).dot(out_dir)
-            if d_n >= 0.0125 and proj >= 0.003:
-                break
-            step = max(0.006, 0.0150 - max(0.0, proj))
-            v.co += out_dir * step
-            n_pushed += 1
+    for bm_cur in (bm_a, bm_b):
+        for v in bm_cur.verts:
+            loc_n, norm_n, _, d_n = bvh.find_nearest(v.co)
+            if loc_n is None or d_n >= 0.00120:
+                continue
+            out_dir = _spine_out_dir(v.co)
+            for _ in range(48):
+                loc_n, norm_n, _, d_n = bvh.find_nearest(v.co)
+                if loc_n is None or d_n >= 0.00125:
+                    break
+                delta = v.co - loc_n
+                proj = delta.dot(out_dir)
+                if delta.length > 1e-5 and delta.dot(out_dir) > 0.15 * delta.length:
+                    step_dir = delta.normalized()
+                    step_len = max(0.0005, 0.00130 - d_n)
+                elif norm_n is not None and norm_n.length > 1e-5 and norm_n.dot(out_dir) > 0.15:
+                    step_dir = norm_n.normalized()
+                    step_len = max(0.0010, 0.00135 - d_n)
+                else:
+                    step_dir = out_dir
+                    step_len = max(0.0020, 0.00145 - proj)
+                v.co += step_dir * step_len
+                n_pushed += 1
 
-    # Also enforce >= 2.5 mm outward clearance on duct-tape vertices (mat_idx == 0) so ZERO vertices dip below 1.0 mm
-    tape_verts = set()
-    for f in bm.faces:
-        if f.material_index == 0:
-            for v in f.verts:
-                if v not in wire_bulb_verts:
-                    tape_verts.add(v)
-    for v in tape_verts:
-        out_dir = _spine_out_dir(v.co)
-        for _ in range(16):
-            loc_n, _, _, d_n = bvh.find_nearest(v.co)
-            if loc_n is None:
-                break
-            proj = (v.co - loc_n).dot(out_dir)
-            if d_n >= 0.0028 and proj >= 0.0015:
-                break
-            step = max(0.0025, 0.0040 - max(0.0, proj))
-            v.co += out_dir * step
-            n_pushed += 1
-
-    # Hard programmatic zero-clip assertion on EVERY wire/bulb/socket vertex (>= 10.0 mm outside FULL assembled exterior!)
+    # Hard programmatic zero-clip assertion on EVERY vertex of both _a and _b (>= 1.0 mm outside FULL assembled exterior!)
     min_clear = 999.0
     n_clipped = 0
-    for v in wire_bulb_verts:
-        loc_n, _, _, d_n = bvh.find_nearest(v.co)
-        if loc_n is not None:
-            min_clear = min(min_clear, d_n)
-            if d_n < 0.0100:
-                n_clipped += 1
-    assert n_clipped == 0, f"{key}: {n_clipped} wire/bulb vertices clipped full exterior (< 10.0mm clearance, min={min_clear*1000:.2f}mm)!"
-    print(f"[ZERO-CLIP FULL-EXTERIOR PASS] {key:8s}: verts={len(wire_bulb_verts)}, push_steps={n_pushed}, min_dist={min_clear*1000:.1f}mm")
+    for bm_cur in (bm_a, bm_b):
+        for v in bm_cur.verts:
+            loc_n, _, _, d_n = bvh.find_nearest(v.co)
+            if loc_n is not None:
+                min_clear = min(min_clear, d_n)
+                if d_n < 0.0010:
+                    n_clipped += 1
+    assert n_clipped == 0, f"{key}: {n_clipped} hero wrap vertices clipped full exterior (< 1.0mm clearance, min={min_clear*1000:.2f}mm)!"
+    print(f"[ZERO-CLIP FULL-EXTERIOR PASS] {key:8s}: a_verts={len(bm_a.verts)}, b_verts={len(bm_b.verts)}, push_steps={n_pushed}, min_dist={min_clear*1000:.2f}mm")
 
-    _ensure_all_mats_present(bm, len(wrap_mats), anchor=final_pts[0] + Vector((-0.025, 0.0, 0.025)))
-    wrap_obj = finalize_mesh_object(f"cb2079_xmas_hero_wrap_{key}", bm, wrap_mats, paint_mat_idx=-1)
+    _ensure_all_mats_present(bm_a, len(wrap_mats_a), anchor=final_pts[0] + Vector((-0.025, 0.0, 0.025)))
+    _ensure_all_mats_present(bm_b, len(wrap_mats_b), anchor=final_pts[0] + Vector((-0.025, 0.0, 0.025)))
+    wrap_a_obj = finalize_mesh_object(f"cb2079_xmas_hero_wrap_{key}_a", bm_a, wrap_mats_a, paint_mat_idx=-1)
+    wrap_b_obj = finalize_mesh_object(f"cb2079_xmas_hero_wrap_{key}_b", bm_b, wrap_mats_b, paint_mat_idx=-1)
+
     # Hard REDengine 16-bit index guard: count exact glTF UV-split verts per material (< 58000, WolvenKit cap=65535)!
-    uv_data = wrap_obj.data.uv_layers.active.data if wrap_obj.data.uv_layers.active else None
-    mat_split = {}
-    for poly in wrap_obj.data.polygons:
-        s = mat_split.setdefault(poly.material_index, set())
-        for li in poly.loop_indices:
-            vi = wrap_obj.data.loops[li].vertex_index
-            if uv_data is not None:
-                uv = uv_data[li].uv
-                s.add((vi, round(uv.x, 4), round(uv.y, 4)))
-            else:
-                s.add(vi)
-    max_sub_v = max((len(s) for s in mat_split.values()), default=0)
-    assert max_sub_v < 58000, f"{key}: glTF UV-split submesh has {max_sub_v} verts (>= 58000 REDengine 16-bit safety cap)!"
-    print(f"[SUBMESH CAP PASS] {key:8s}: max_gltf_submesh_verts={max_sub_v} (< 58000)")
-    return cord_obj, wrap_obj
+    for w_obj in (wrap_a_obj, wrap_b_obj):
+        uv_data = w_obj.data.uv_layers.active.data if w_obj.data.uv_layers.active else None
+        mat_split = {}
+        for poly in w_obj.data.polygons:
+            s = mat_split.setdefault(poly.material_index, set())
+            for li in poly.loop_indices:
+                vi = w_obj.data.loops[li].vertex_index
+                if uv_data is not None:
+                    uv = uv_data[li].uv
+                    s.add((vi, round(uv.x, 4), round(uv.y, 4)))
+                else:
+                    s.add(vi)
+        max_sub_v = max((len(s) for s in mat_split.values()), default=0)
+        assert max_sub_v < 58000, f"{w_obj.name}: glTF UV-split submesh has {max_sub_v} verts (>= 58000 REDengine 16-bit safety cap)!"
+        print(f"[SUBMESH CAP PASS] {w_obj.name:34s}: max_gltf_submesh_verts={max_sub_v} (< 58000)")
+    return cord_obj, wrap_a_obj, wrap_b_obj
 
 
 def build_generic_cord(cord_mats):
@@ -610,14 +649,16 @@ def build_generic_cord(cord_mats):
         Vector((-0.72, 1.12, 0.26)),
     ]
     pts = sample_catmull_rom(ctrl, n_samples=36)
-    add_tube_along_points(bm, pts, radius=0.0060, mat_idx=0, segments=7, closed=False)
+    add_tube_along_points(bm, pts, radius=0.0055, mat_idx=0, segments=7, closed=False)
     add_box(bm, pts[0] + Vector((0.0, -0.015, 0.0)), (0.024, 0.042, 0.020), mat_idx=1, bevel=0.003, bevel_segs=1)
     for ti in (6, 15, 24, 31):
         p = pts[ti]
+        t_c = (pts[min(len(pts) - 1, ti + 1)] - pts[max(0, ti - 1)]).normalized()
         add_wrinkly_duct_tape_strip(
-            bm, p + Vector((-0.005, 0.0, 0.004)),
+            bm, p,
             tangent_vec=(0.0, 0.2, 1.0), normal_vec=(-0.85, 0.0, 0.52),
-            length=0.098, width=0.046, mat_idx=2, rng=rng
+            length=0.092, width=0.044, mat_idx=2, rng=rng, curl=0.0005,
+            wire_pt=p, wire_dir=t_c, wire_radius=0.0056, skin_clearance=0.0012
         )
     _ensure_all_mats_present(bm, len(cord_mats), anchor=pts[0])
     return finalize_mesh_object("cb2079_xmas_cord_generic", bm, cord_mats, paint_mat_idx=-1)
@@ -646,7 +687,8 @@ def main():
     mat_over = make_pbr_mat("xmas_bulb_overdrive", (1.0, 0.98, 0.90), metallic=0.0, roughness=0.06,
                             emission=(1.0, 0.96, 0.86), emission_strength=16.0)
     cord_mats = [mat_orange, mat_plug, mat_tape]
-    wrap_mats = [mat_tape, mat_wire, mat_dead, mat_red, mat_green, mat_blue, mat_yellow, mat_over]
+    wrap_mats_a = [mat_tape, mat_wire, mat_dead, mat_red, mat_green, mat_blue, mat_yellow]
+    wrap_mats_b = [mat_red, mat_green, mat_blue, mat_yellow, mat_over]
 
     hero_key_to_stem = {
         "panam": "panam_vehicle",
@@ -686,9 +728,10 @@ def main():
             hero_entry = hero_manifest["heroes"][key]
             use_glb_dir = hero_manifest["glbDir"]
         body_obj = import_and_join_full_exterior(hero_entry, use_glb_dir, key, mat_body)
-        cord_obj, wrap_obj = build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats, seed=207910 + idx)
+        cord_obj, wrap_a_obj, wrap_b_obj = build_hero_cord(key, ctrl_fracs, sag_cm, body_obj, cord_mats, wrap_mats_a, wrap_mats_b, seed=207910 + idx)
         export_glb_object(cord_obj, glb_dir)
-        export_glb_object(wrap_obj, glb_dir)
+        export_glb_object(wrap_a_obj, glb_dir)
+        export_glb_object(wrap_b_obj, glb_dir)
 
         # Compute framing camera from rear-left 3/4 to clearly show orange cord + duct tape + festive wrap
         vco = [v.co for v in body_obj.data.vertices]
@@ -700,7 +743,7 @@ def main():
         max_z = max(v.z for v in vco)
         tgt = (min_x * 0.55, min_y * 0.35, cz + 0.22)
         cam_loc = (min_x - 2.35, min_y - 1.95, max_z + 0.95)
-        render_panels.append(([body_obj, cord_obj, wrap_obj], cam_loc, tgt, 42.0, None))
+        render_panels.append(([body_obj, cord_obj, wrap_a_obj, wrap_b_obj], cam_loc, tgt, 42.0, None))
 
     generic_cord = build_generic_cord(cord_mats)
     export_glb_object(generic_cord, glb_dir)
@@ -714,7 +757,7 @@ def main():
         os.path.join(samples_dir, "aero_hero_shrinkwrap_cords.png"),
         cols=4, rows=2, res_x=420, res_y=320, samples=16, night=False,
     )
-    print("[DONE] Built 8 hero cord GLBs + 8 hero festive wrap GLBs + 1 generic cord GLB + 4x2 QA render.")
+    print("[DONE] Built 8 hero cord GLBs + 16 hero festive wrap (_a/_b) GLBs + 1 generic cord GLB + 4x2 QA render.")
 
 
 if __name__ == "__main__":

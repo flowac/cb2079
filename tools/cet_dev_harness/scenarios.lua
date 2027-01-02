@@ -69,7 +69,19 @@ Scenarios.catalog = {
     "probe_horn_defaults_and_intercept",
     "probe_ecu_horn_selector_preview",
     "callable_seed_stage_user_edits",
-    "callable_seed_verify_reload_persisted"
+    "callable_seed_verify_reload_persisted",
+    "probe_wheel_sizes_5tier_closeup",
+    "probe_wheel_offset_200mm_closeup",
+    "probe_lifted_driver_seating_tpp_fpp",
+    "probe_wheelie_exp_30_60_mph",
+    "probe_nos_spatial_audio",
+    "probe_wheelie_sparks_capture",
+    "probe_aero_xmas_tape_bulbs_closeup",
+    "probe_aero_second_spoiler_xmas",
+    "probe_hero_body_wrap_flicker",
+    "probe_directional_collision_armor",
+    "probe_ecu_weapon_and_range_ux",
+    "probe_ecu_walk_around_mode"
 }
 
 Scenarios.isDestructive = {
@@ -137,7 +149,19 @@ Scenarios.isDestructive = {
     probe_horn_defaults_and_intercept = true,
     probe_ecu_horn_selector_preview = true,
     callable_seed_stage_user_edits = true,
-    callable_seed_verify_reload_persisted = false
+    callable_seed_verify_reload_persisted = false,
+    probe_wheel_sizes_5tier_closeup = true,
+    probe_wheel_offset_200mm_closeup = true,
+    probe_lifted_driver_seating_tpp_fpp = true,
+    probe_wheelie_exp_30_60_mph = true,
+    probe_nos_spatial_audio = true,
+    probe_wheelie_sparks_capture = true,
+    probe_aero_xmas_tape_bulbs_closeup = true,
+    probe_aero_second_spoiler_xmas = true,
+    probe_hero_body_wrap_flicker = true,
+    probe_directional_collision_armor = true,
+    probe_ecu_weapon_and_range_ux = true,
+    probe_ecu_walk_around_mode = true
 }
 
 Scenarios.metadata = {
@@ -204,7 +228,19 @@ Scenarios.metadata = {
     probe_horn_defaults_and_intercept = { desc = "M3 C1 Custom Horns: per-car defaults (Rowley DIXIE, Ozob Van/Alvarado CLOWN, MaiMai STOCK), explicit STOCK override, real [Z] intercept + stim broadcast, AIR HORN release stop & mid-hold unmount fail-safe" },
     probe_ecu_horn_selector_preview = { desc = "M3 C2 ECU Tab 2 HORN selector & [TEST HORN]: default highlight without AUTO, actionIds 57/58, bounded custom AIR HORN & 0.35s STOCK native previews, Tab 2 screenshots, and close/reopen persistence" },
     callable_seed_stage_user_edits = { desc = "F2+F5 reload-persistence batch 1: verify one-time silent Judy/Ozob seeded defaults, apply distinct ECU & horn user edits, and write callable_edits_expected.txt sidecar for b2_save_staged_slot" },
-    callable_seed_verify_reload_persisted = { desc = "F2+F5 reload-persistence batch 3: after OverrideSave + ReloadSave, verify Judy & Ozob user ECU edits and explicit horn overrides survived OnRestored without overwrite" }
+    callable_seed_verify_reload_persisted = { desc = "F2+F5 reload-persistence batch 3: after OverrideSave + ReloadSave, verify Judy & Ozob user ECU edits and explicit horn overrides survived OnRestored without overwrite" },
+    probe_wheel_sizes_5tier_closeup = { desc = "F2/F7 atomic probe: verify all 5 Path A1 wheel sizes (0.65/0.85/1.00/1.10/1.25), monotonic hub Z, unlinked (3,4) persistence, and >=40% HUD-free close-ups" },
+    probe_wheel_offset_200mm_closeup = { desc = "F2/F7 atomic probe: verify -50..+200mm (-10..+40) wheel offset clamps, unlinked F=+40/R=+20 persistence, coaxial DUB spinner poke, and close-ups" },
+    probe_lifted_driver_seating_tpp_fpp = { desc = "F2/F7 atomic probe: measure lifted & unlinked rake driver seat/camera/rig telemetry across 5 stances with optional *ForTest bridge vector and TPP+FPP screenshots" },
+    probe_wheelie_exp_30_60_mph = { desc = "F3/F8 atomic probe: verify 0..1.0s slow-start exponential 0->20->15 deg wheelie launch, 30..60 HUD mph -> 6.0 deg gradual taper, and 60 mph gravity drop with optional warm-sweep params.curve" },
+    probe_nos_spatial_audio = { desc = "F3/F8 atomic probe: verify Audioware 1.12.3 3D spatial NOS boost loop & standstill purge playback on Edgerunners2079Nos emitter plus release, mid-boost unmount, and despawn cleanup" },
+    probe_wheelie_sparks_capture = { desc = "F3/F8 atomic probe: verify kinematic rear-bumper wheelie sparks (visualPitch + overhang geometry, collision_back_l/r) with pure in-RAM HUD hiding and visual capture" },
+    probe_aero_xmas_tape_bulbs_closeup = { desc = "F4/F9 atomic probe: verify flush duct tape & bulb-on-wire attachment on Wicker Bill (#6) and Guardrail V-Plow (#7) with pure in-RAM HUD-free close-ups" },
+    probe_aero_second_spoiler_xmas = { desc = "F4/F9 atomic probe: verify simultaneous primary + 2nd-stacked-spoiler xmas lighting & 2-12 Hz flicker across (7,4), (8,5), and (3,1) with night visual QA" },
+    probe_hero_body_wrap_flicker = { desc = "F4/F9 atomic probe: verify split hero car-body xmas wrap cb2079_xmas_hero_wrap_a (steady) + _b (organic 2-12 Hz flicker) with Phase B ON/OFF night shots" },
+    probe_directional_collision_armor = { desc = "F5/F9 atomic probe: verify live PhysX front/rear collision armor (sp 5/6/7, sl 6/8/9, dw 5) blocks crumple & HP loss vs unarmored negative controls while preserving non-impact cb2079_hp_clamp" },
+    probe_ecu_weapon_and_range_ux = { desc = "F6/F9 atomic probe: verify weapon-drawn [R] ECU open + HUD pill outside combat, +1m 4.0m proximity (3.85m pass) vs 5.5m reject, and mounted negative control" },
+    probe_ecu_walk_around_mode = { desc = "F6/F9 atomic probe: verify Free-Walk / Cursor Inspect mode ([TAB]/action 59) with live WASD displacement while left-side 680x880 ECU drawer stays open (IsInMenu==false), >15m auto-close, and [ESC]/[R] reopen" }
 }
 
 local function assertTrue(cond, msg)
@@ -237,7 +273,13 @@ local SUBMODULES = {
     "iconic_callable_probes",
     "iconic_panam_probes",
     "story_exempt_probes",
-    "audio_probes"
+    "audio_probes",
+    "stance_m4_probes",
+    "wheelie_exp_m4_probes",
+    "nos_audio_m4_probes",
+    "aero_xmas_m4_probes",
+    "directional_armor_m4_probes",
+    "ecu_ux_m4_probes"
 }
 
 local BUILDERS = {}

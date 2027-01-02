@@ -26,16 +26,21 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
     private let m_popupsManager: wref<PopupsManager>;
     private let m_ecuController: wref<ShardNotificationController>;
     private let m_ecuLaptopOpen: Bool;
+    private let m_lastEcuCloseEngineTime: Float;
     private let m_ecuVehicle: wref<VehicleObject>;
     private let m_ecuSlot: Int32;
     private let m_computerController: wref<ComputerInkGameController>;
     private let m_browserController: wref<BrowserController>;
+    private let m_reloadSeenCount: Int32;
+    private let m_lastReloadTrace: String;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageUI> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageUI") as Edgerunners2079GarageUI;
     }
 
     public func OnDetach() -> Void {
+        this.m_reloadSeenCount = 0;
+        this.m_lastReloadTrace = "";
         this.m_hubOpen = false;
         this.m_activeHubId = 0;
         this.m_selectedIdx = 0;
@@ -43,6 +48,7 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         this.m_popupsManager = null;
         this.m_ecuController = null;
         this.m_ecuLaptopOpen = false;
+        this.m_lastEcuCloseEngineTime = 0.0;
         this.m_ecuVehicle = null;
         this.m_ecuSlot = -1;
         this.m_computerController = null;
@@ -199,6 +205,32 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         return IsDefined(ctrl) ? ctrl.Cb2079GetHighlightedPreset() : -1;
     }
 
+    public func IsEcuWalkModeActive() -> Bool {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) && ctrl.Cb2079IsWalkMode();
+    }
+
+    public func IsEcuModalContextPushed() -> Bool {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        return IsDefined(ctrl) && ctrl.Cb2079IsModalContextPushed();
+    }
+
+    public func SetEcuWalkMode(enable: Bool) -> Bool {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        if !IsDefined(ctrl) {
+            return false;
+        }
+        return ctrl.Cb2079SetWalkMode(enable);
+    }
+
+    public func ToggleEcuWalkMode() -> Bool {
+        let ctrl: ref<ShardNotificationController> = this.m_ecuController;
+        if !IsDefined(ctrl) {
+            return false;
+        }
+        return ctrl.Cb2079SetWalkMode(!ctrl.Cb2079IsWalkMode());
+    }
+
     public func InvokeEcuAction(actionType: Int32, paramA: Int32, paramB: Int32) -> Bool {
         let ctrl: ref<ShardNotificationController> = this.m_ecuController;
         if !IsDefined(ctrl) {
@@ -266,7 +298,25 @@ public class Edgerunners2079GarageUI extends ScriptableSystem {
         this.m_ecuSlot = slot;
     }
 
+    public func MarkEcuEscHandled() -> Void {
+        this.m_lastEcuCloseEngineTime = EngineTime.ToFloat(GameInstance.GetEngineTime(this.GetGameInstance()));
+    }
+
+    public func GetLastEcuCloseEngineTime() -> Float {
+        return this.m_lastEcuCloseEngineTime;
+    }
+
+    public func RecordReloadTrace(msg: String) -> Void {
+        this.m_reloadSeenCount += 1;
+        this.m_lastReloadTrace = msg;
+    }
+
+    public func GetLastReloadTraceForTest() -> String {
+        return "cnt=" + IntToString(this.m_reloadSeenCount) + " last=" + this.m_lastReloadTrace;
+    }
+
     public func NotifyEcuLaptopClosed() -> Void {
+        this.MarkEcuEscHandled();
         this.m_ecuController = null;
         this.m_ecuLaptopOpen = false;
         this.m_ecuVehicle = null;

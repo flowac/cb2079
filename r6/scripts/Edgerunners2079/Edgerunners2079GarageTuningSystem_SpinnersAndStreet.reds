@@ -279,7 +279,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
             return;
         }
         let kWheelOffsetOutboardSign: Float = -1.0;
-        let deltaOut: Float = Cast<Float>(Clamp(offsetStep, -10, 20)) * 0.005 * kWheelOffsetOutboardSign;
+        let deltaOut: Float = Cast<Float>(Clamp(offsetStep, -10, 40)) * 0.005 * kWheelOffsetOutboardSign;
         let fl: ref<IPlacedComponent> = sys.m_spinnerFL;
         if IsDefined(fl) { let pFL: Vector4 = sys.m_spinnerBasePosFL; pFL.X += deltaOut; fl.SetLocalPosition(pFL); }
         let bl: ref<IPlacedComponent> = sys.m_spinnerBL;
@@ -714,7 +714,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
     }
 
     public static func SetTuneOffset(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>, slot: Int32, axle: Int32, step: Int32) -> Bool {
-        let clamped: Int32 = Clamp(step, -10, 20);
+        let clamped: Int32 = Clamp(step, -10, 40);
         let unlinked: Bool = sys.GetTuneAxlesUnlinked(veh, slot);
         if slot >= 0 && slot <= Cb2079Facts.MaxSlot() {
             let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(sys.GetGarageGameInstance());
@@ -1150,7 +1150,7 @@ public abstract class Edgerunners2079GarageTuningSpinnerStreetOps {
             return ok;
         }
         if !IsDefined(veh) { return false; }
-        let clamped: Int32 = Clamp(wheelSize, 0, 2);
+        let clamped: Int32 = Clamp(wheelSize, 0, 4);
         let st: ref<Cb2079StreetTuneEntry> = sys.GetOrCreateStreetTune(veh);
         if !st.axlesUnlinked { st.wheelSize = clamped; st.rearWheelSize = clamped; }
         else if axle == 1 { st.rearWheelSize = clamped; }

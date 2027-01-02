@@ -682,16 +682,18 @@ private func Cb2079RenderShopPage() -> Void {
                 }
             } else if this.m_cb2079ShopPopup == 10 {
                 let wsOrder: array<Int32>;
+                ArrayPush(wsOrder, 3);
                 ArrayPush(wsOrder, 1);
                 ArrayPush(wsOrder, 0);
                 ArrayPush(wsOrder, 2);
+                ArrayPush(wsOrder, 4);
                 let wi: Int32 = 0;
-                while wi < 3 {
+                while wi < 5 {
                     let wv: Int32 = wsOrder[wi];
-                    let wx10: Float = 380.0 + Cast<Float>(wi) * 294.0;
+                    let wx10: Float = 380.0 + Cast<Float>(wi) * 176.0;
                     let isSelW: Bool = curWs == wv;
-                    this.Cb2079AddButton(root, garageSys.GetWheelSizeDisplayName(wv), wx10, 164.0, 282.0, 46.0, isSelW ? activeBg : btnBg, isSelW ? yellow : white, 27, sel, wv);
-                    if isSelW { this.Cb2079AddOutline(root, wx10, 164.0, 282.0, 46.0, 3.0, yellow); }
+                    this.Cb2079AddButton(root, garageSys.GetWheelSizeShortLabel(wv), wx10, 164.0, 166.0, 46.0, isSelW ? activeBg : btnBg, isSelW ? yellow : white, 27, sel, wv);
+                    if isSelW { this.Cb2079AddOutline(root, wx10, 164.0, 166.0, 46.0, 3.0, yellow); }
                     wi += 1;
                 }
                 let rimHdr10: String = axlesUnlinked
@@ -1144,7 +1146,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
             break;
         case 27:
             if data.paramA >= 0 && data.paramA <= Cb2079Facts.MaxSlot() && IsDefined(garageSys) {
-                let wsVal: Int32 = Clamp(data.paramB, 0, 2);
+                let wsVal: Int32 = Clamp(data.paramB, 0, 4);
                 if garageSys.SetSlotAxleWheelSizePreset(data.paramA, editAxleClick, wsVal) {
                     let effWs: Int32 = garageSys.GetEffectiveAxleWheelSize(null, data.paramA, editAxleClick);
                     if effWs == wsVal {
@@ -1158,7 +1160,7 @@ protected cb func OnCb2079ShopButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
         case 29:
             if IsDefined(stateSys) && IsDefined(garageSys) {
                 let curOff: Int32 = (axlesUnlinkedClick && editAxleClick == 1) ? stateSys.GetSlotRearWheelOffset(data.paramA) : stateSys.GetSlotWheelOffset(data.paramA);
-                let nextOff: Int32 = Clamp(curOff + data.paramB, -10, 20);
+                let nextOff: Int32 = Clamp(curOff + data.paramB, -10, 40);
                 garageSys.SetTuneOffset(null, data.paramA, editAxleClick, nextOff);
                 this.m_cb2079ToastMsg = "WHEEL OFFSET: " + garageSys.GetWheelOffsetDisplayName(nextOff);
             }

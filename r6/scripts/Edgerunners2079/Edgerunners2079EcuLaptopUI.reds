@@ -18,7 +18,7 @@ public class Cb2079EcuActionData extends inkUserData {
     // 31=ToggleChaseCam, 32=ToggleRequireHood, 33=ToggleMeleeOnly,
     // 34=SetHandlingSliderDirect (paramA=sliderId, paramB=val),
     // 35=AdjustCamberDeg (paramA=slot, paramB=deltaDeg),
-    // 36=SetWheelOffsetDirect (paramA=slot, paramB=step -10..+20),
+    // 36=SetWheelOffsetDirect (paramA=slot, paramB=step -10..+40),
     // 37=SetDecalAxisDirect (paramA=axis 0..3, paramB=targetVal),
     // 38=UpgradeAllParts (paramA=slot),
     // 39=AdjustRideHeight (paramA=slot, paramB=delta),
@@ -27,7 +27,8 @@ public class Cb2079EcuActionData extends inkUserData {
     // 42=AdjustSpinnerSpeed (paramA=slot, paramB=deltaPct),
     // 43=SetSpinnerSpeedDirect (paramA=slot, paramB=pct 25..300),
     // 44..55=AxleUnlink/AeroStyling/DoubleWing/Festive, 56=ToggleUnlimitedNos,
-    // 57=SetHorn (paramA=slot, paramB=1..4), 58=TestHornPreview (paramA=slot)
+    // 57=SetHorn (paramA=slot, paramB=1..4), 58=TestHornPreview (paramA=slot),
+    // 59=SetWalkMode (paramA: 0=toggle, 1=walk, 2=cursor)
     public let actionType: Int32;
     public let paramA: Int32;
     public let paramB: Int32;
@@ -158,7 +159,7 @@ public func Cb2079ShowEcuLaptop(veh: ref<VehicleObject>, slot: Int32) -> Bool {
     data.notificationName = n"base\\gameplay\\gui\\widgets\\notifications\\shard_notification.inkwidget";
     data.queueName = n"shards";
     data.requiredGameState = n"inkGameState";
-    data.isBlocking = true;
+    data.isBlocking = false;
     data.useCursor = true;
     data.title = "";
     data.text = "";
@@ -247,6 +248,15 @@ private let m_cb2079AbortedNullData: Bool;
 
 @addField(ShardNotificationController)
 private let m_cb2079EcuContextPushed: Bool;
+
+@addField(ShardNotificationController)
+private let m_cb2079WalkMode: Bool;
+
+@addField(ShardNotificationController)
+private let m_cb2079WalkToggleEngTime: Float;
+
+@addField(ShardNotificationController)
+private let m_cb2079InputRegistered: Bool;
 
 @addField(ShardNotificationController)
 private let m_cb2079EcuRoot: wref<inkCanvas>;
@@ -680,12 +690,80 @@ private func Cb2079HideVanillaChildren(rootCompound: ref<inkCompoundWidget>) -> 
 }
 
 @addMethod(ShardNotificationController)
+public func Cb2079IsWalkMode() -> Bool {
+    return this.m_cb2079EcuActive && this.m_cb2079WalkMode;
+}
+
+@addMethod(ShardNotificationController)
+public func Cb2079IsModalContextPushed() -> Bool {
+    return this.m_cb2079EcuActive && this.m_cb2079EcuContextPushed;
+}
+
+@addMethod(ShardNotificationController)
+public func Cb2079SetWalkMode(enable: Bool) -> Bool {
+    if !this.m_cb2079EcuActive || this.m_cb2079AbortedNullData {
+        return false;
+    }
+    let player: ref<PlayerPuppet> = this.m_player;
+    if !IsDefined(player) {
+        player = this.GetPlayerControlledObject() as PlayerPuppet;
+    }
+    if !IsDefined(player) {
+        return false;
+    }
+    if enable == this.m_cb2079WalkMode {
+        return true;
+    }
+    let gi: GameInstance = player.GetGame();
+    let nowEng: Float = EngineTime.ToFloat(GameInstance.GetEngineTime(gi));
+    let sinceToggle: Float = nowEng - this.m_cb2079WalkToggleEngTime;
+    if this.m_cb2079WalkToggleEngTime > 0.0 && sinceToggle >= 0.0 && sinceToggle < 0.20 {
+        return false;
+    }
+    let uiSystem: ref<UISystem> = GameInstance.GetUISystem(gi);
+    if !IsDefined(uiSystem) {
+        return false;
+    }
+    this.m_cb2079WalkToggleEngTime = nowEng;
+    if enable {
+        if this.m_cb2079EcuContextPushed {
+            uiSystem.PopGameContext(UIGameContext.ModalPopup);
+            this.m_cb2079EcuContextPushed = false;
+        }
+        let hideCur: ref<inkGameNotificationLayer_SetCursorVisibility> = new inkGameNotificationLayer_SetCursorVisibility();
+        hideCur.Init(false);
+        this.QueueEvent(hideCur);
+        this.m_cb2079WalkMode = true;
+        this.m_cb2079EcuPopup = 0;
+        this.m_cb2079EcuToast = "WALK MODE: WASD + MOUSE TO INSPECT CAR. [TAB]/[R] CURSOR, [ESC] CLOSE.";
+    } else {
+        if !this.m_cb2079EcuContextPushed {
+            uiSystem.PushGameContext(UIGameContext.ModalPopup);
+            this.m_cb2079EcuContextPushed = true;
+        }
+        let showCur: ref<inkGameNotificationLayer_SetCursorVisibility> = new inkGameNotificationLayer_SetCursorVisibility();
+        showCur.Init(true);
+        this.QueueEvent(showCur);
+        this.m_cb2079WalkMode = false;
+        this.m_cb2079EcuToast = "CURSOR MODE: CLICK ECU CONTROLS OR PRESS [TAB] TO WALK AROUND.";
+    }
+    this.Cb2079RenderEcuConsole();
+    return true;
+}
+
+@addMethod(ShardNotificationController)
 private func Cb2079CleanupEcuSession() -> Void {
     let player: ref<PlayerPuppet> = this.m_player;
     if !IsDefined(player) {
         player = this.GetPlayerControlledObject() as PlayerPuppet;
     }
+    this.m_cb2079WalkMode = false;
+    this.m_cb2079WalkToggleEngTime = 0.0;
     if IsDefined(player) {
+        if this.m_cb2079InputRegistered {
+            player.UnregisterInputListener(this);
+            this.m_cb2079InputRegistered = false;
+        }
         let gi: GameInstance = player.GetGame();
         let uiSystem: ref<UISystem> = GameInstance.GetUISystem(gi);
         if IsDefined(uiSystem) && this.m_cb2079EcuContextPushed {
@@ -710,11 +788,24 @@ private func Cb2079AttachEcuSession(player: ref<PlayerPuppet>) -> Void {
         return;
     }
     this.m_player = player;
+    if !this.m_cb2079InputRegistered {
+        player.RegisterInputListener(this, n"popup_goto");
+        player.RegisterInputListener(this, n"toggle_comparison_tooltip");
+        player.RegisterInputListener(this, n"sort_list");
+        player.RegisterInputListener(this, n"display_filter_drawer");
+        player.RegisterInputListener(this, n"VisionHold");
+        this.m_cb2079InputRegistered = true;
+    }
     let gi: GameInstance = player.GetGame();
     let uiSystem: ref<UISystem> = GameInstance.GetUISystem(gi);
-    if IsDefined(uiSystem) && !this.m_cb2079EcuContextPushed {
+    if IsDefined(uiSystem) && !this.m_cb2079EcuContextPushed && !this.m_cb2079WalkMode {
         uiSystem.PushGameContext(UIGameContext.ModalPopup);
         this.m_cb2079EcuContextPushed = true;
+    }
+    if !this.m_cb2079WalkMode {
+        let initCur: ref<inkGameNotificationLayer_SetCursorVisibility> = new inkGameNotificationLayer_SetCursorVisibility();
+        initCur.Init(true);
+        this.QueueEvent(initCur);
     }
     let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
     if IsDefined(uiSys) {
@@ -732,6 +823,9 @@ private func Cb2079AttachEcuSession(player: ref<PlayerPuppet>) -> Void {
         }
     }
     let firstRender: Bool = !IsDefined(this.m_cb2079EcuRoot);
+    if firstRender {
+        this.m_cb2079WalkToggleEngTime = EngineTime.ToFloat(GameInstance.GetEngineTime(gi));
+    }
     this.Cb2079RenderEcuConsole();
     if firstRender {
         this.PlaySound(n"ShardPanel", n"OnOpen");
@@ -834,6 +928,66 @@ private func BuildTabStanceSpinnerSection(
         curY += 32.0;
     }
     return curY;
+}
+
+@addMethod(ShardNotificationController)
+private func BuildTabStanceWheelSizeSection(
+    canvas: ref<inkCanvas>,
+    garageSys: ref<Edgerunners2079GarageTuningSystem>,
+    slot: Int32,
+    isBeater: Bool,
+    hasWheelSizeHw: Bool,
+    axlesUnlinked: Bool,
+    editAxle: Int32,
+    curStance: Int32,
+    fWs: Int32,
+    rWs: Int32,
+    curWs: Int32,
+    curY: Float,
+    btnBg: HDRColor,
+    activeBg: HDRColor,
+    cyan: HDRColor,
+    yellow: HDRColor,
+    white: HDRColor
+) -> Float {
+    let axleHdrCol: HDRColor = axlesUnlinked ? (editAxle == 1 ? yellow : cyan) : yellow;
+    let y: Float = curY;
+    if isBeater {
+        this.Cb2079AddText(canvas, "QUICK STANCE (BEATER PHYSICS)", 20.0, y, 12, yellow);
+        let stIdx: Int32 = 0;
+        while stIdx <= 2 {
+            let stX: Float = 20.0 + Cast<Float>(stIdx) * 216.0;
+            let stSel: Bool = !axlesUnlinked && curStance == stIdx;
+            this.Cb2079AddButton(canvas, garageSys.GetStanceDisplayName(stIdx), stX, y + 15.0, 208.0, 24.0, stSel ? activeBg : btnBg, stSel ? yellow : white, 16, slot, stIdx);
+            if stSel { this.Cb2079AddOutline(canvas, stX, y + 15.0, 208.0, 24.0, 2.0, yellow); }
+            stIdx += 1;
+        }
+        y += 42.0;
+    }
+    if isBeater || hasWheelSizeHw {
+        let wsHdr: String = axlesUnlinked
+            ? ((editAxle == 1 ? "REAR" : "FRONT") + " RIM SIZE (F:" + garageSys.GetWheelSizeShortLabel(fWs) + " | R:" + garageSys.GetWheelSizeShortLabel(rWs) + ")")
+            : "RIM SIZE (0.65x / 0.85x / 1.0x / 1.1x / 1.25x - ALL CARS)";
+        this.Cb2079AddText(canvas, wsHdr, 20.0, y, 12, axleHdrCol);
+        // Sorted UI button display order: [3 (0.65), 1 (0.85), 0 (1.0), 2 (1.1), 4 (1.25)]
+        let wsOrd: array<Int32>;
+        ArrayPush(wsOrd, 3);
+        ArrayPush(wsOrd, 1);
+        ArrayPush(wsOrd, 0);
+        ArrayPush(wsOrd, 2);
+        ArrayPush(wsOrd, 4);
+        let wi: Int32 = 0;
+        while wi < 5 {
+            let wv: Int32 = wsOrd[wi];
+            let wx: Float = 20.0 + Cast<Float>(wi) * 129.5;
+            let wSel: Bool = curWs == wv;
+            this.Cb2079AddButton(canvas, garageSys.GetWheelSizeShortLabel(wv), wx, y + 15.0, 122.0, 26.0, wSel ? activeBg : btnBg, wSel ? cyan : white, 25, slot, wv);
+            if wSel { this.Cb2079AddOutline(canvas, wx, y + 15.0, 122.0, 26.0, 2.0, cyan); }
+            wi += 1;
+        }
+        y += 45.0;
+    }
+    return y;
 }
 
 @addMethod(ShardNotificationController)
@@ -949,7 +1103,7 @@ private func Cb2079RenderEcuConsole() -> Void {
     bg.SetAnchorPoint(this.Cb2079MakeVec2(0.0, 0.0));
     bg.SetSize(this.Cb2079MakeVec2(panelW, panelH));
     bg.SetTintColor(this.Cb2079MakeColor(0.04, 0.06, 0.10, 0.90));
-    bg.SetInteractive(true);
+    bg.SetInteractive(!this.m_cb2079WalkMode);
     bg.Reparent(canvas);
 
     let topAccent: ref<inkRectangle> = new inkRectangle();
@@ -1001,6 +1155,9 @@ private func Cb2079RenderEcuConsole() -> Void {
     this.Cb2079AddText(canvas, "2079 ECU // " + carTitle, 20.0, 12.0, 19, cyan);
     this.Cb2079AddText(canvas, badge, 20.0, 38.0, 14, yellow);
     this.Cb2079AddText(canvas, IntToString(stateSys.GetPlayerMoney()) + " E$", 430.0, 12.0, 17, yellow);
+    let walkBtnLbl: String = this.m_cb2079WalkMode ? "[TAB] CURSOR" : "[TAB] WALK";
+    this.Cb2079AddButton(canvas, walkBtnLbl, 394.0, 34.0, 140.0, 30.0, this.m_cb2079WalkMode ? activeBg : btnBg, this.m_cb2079WalkMode ? cyan : white, 59, 0, 0);
+    if this.m_cb2079WalkMode { this.Cb2079AddOutline(canvas, 394.0, 34.0, 140.0, 30.0, 2.0, cyan); }
     this.Cb2079AddButton(canvas, "[X] CLOSE", 540.0, 34.0, 120.0, 30.0, dangerBg, white, 2, 0, 0);
 
     // 5 Clean Sub-tabs fitting inside 20..660 (5 * 124 + 4 * 5 = 640px)
@@ -1123,10 +1280,10 @@ private func Cb2079RenderEcuConsole() -> Void {
 
         this.Cb2079AddSteppedSliderRow(
             canvas,
-            axlesUnlinked ? (editAxle == 1 ? "REAR WHEEL OFFSET" : "FRONT WHEEL OFFSET") : "WHEEL OFFSET (-50..+100mm)",
+            axlesUnlinked ? (editAxle == 1 ? "REAR WHEEL OFFSET" : "FRONT WHEEL OFFSET") : "WHEEL OFFSET (-50..+200mm)",
             offValTxt,
             20.0, 204.0, 640.0,
-            curWheelOff, -10, 20, 2, 1,
+            curWheelOff, -10, 40, 5, 1,
             27, slot,
             36, slot,
             true
@@ -1145,46 +1302,10 @@ private func Cb2079RenderEcuConsole() -> Void {
 
         let curY: Float = 318.0;
         let axleHdrCol: HDRColor = axlesUnlinked ? (editAxle == 1 ? yellow : cyan) : yellow;
-        let wsHdr: String = axlesUnlinked
-            ? ((editAxle == 1 ? "REAR" : "FRONT") + " RIM SIZE (F:" + garageSys.GetWheelSizeDisplayName(fWs) + " | R:" + garageSys.GetWheelSizeDisplayName(rWs) + ")")
-            : (isBeater ? "QUICK STANCE & RIM SIZE (BEATER PHYSICS)" : "RIM SIZE (SMALL / STOCK / BIG - ALL CARS)");
-        if isBeater {
-            this.Cb2079AddText(canvas, wsHdr, 20.0, curY, 12, axleHdrCol);
-            let stIdx: Int32 = 0;
-            while stIdx <= 2 {
-                let stX: Float = 20.0 + Cast<Float>(stIdx) * 106.0;
-                let stSel: Bool = !axlesUnlinked && curStance == stIdx;
-                this.Cb2079AddButton(canvas, garageSys.GetStanceDisplayName(stIdx), stX, curY + 15.0, 100.0, 26.0, stSel ? activeBg : btnBg, stSel ? yellow : white, 16, slot, stIdx);
-                if stSel { this.Cb2079AddOutline(canvas, stX, curY + 15.0, 100.0, 26.0, 2.0, yellow); }
-                stIdx += 1;
-            }
-            let wsOrd: array<Int32>;
-            ArrayPush(wsOrd, 1); ArrayPush(wsOrd, 0); ArrayPush(wsOrd, 2);
-            let wi: Int32 = 0;
-            while wi < 3 {
-                let wv: Int32 = wsOrd[wi];
-                let wx: Float = 346.0 + Cast<Float>(wi) * 106.0;
-                let wSel: Bool = curWs == wv;
-                this.Cb2079AddButton(canvas, garageSys.GetWheelSizeDisplayName(wv), wx, curY + 15.0, 100.0, 26.0, wSel ? activeBg : btnBg, wSel ? cyan : white, 25, slot, wv);
-                if wSel { this.Cb2079AddOutline(canvas, wx, curY + 15.0, 100.0, 26.0, 2.0, cyan); }
-                wi += 1;
-            }
-            curY = 368.0;
-        } else if hasWheelSizeHw {
-            this.Cb2079AddText(canvas, wsHdr, 20.0, curY, 12, axleHdrCol);
-            let wsOrd2: array<Int32>;
-            ArrayPush(wsOrd2, 1); ArrayPush(wsOrd2, 0); ArrayPush(wsOrd2, 2);
-            let wi2: Int32 = 0;
-            while wi2 < 3 {
-                let wv2: Int32 = wsOrd2[wi2];
-                let wx2: Float = 20.0 + Cast<Float>(wi2) * 216.0;
-                let wSel2: Bool = curWs == wv2;
-                this.Cb2079AddButton(canvas, garageSys.GetWheelSizeDisplayName(wv2), wx2, curY + 15.0, 208.0, 26.0, wSel2 ? activeBg : btnBg, wSel2 ? cyan : white, 25, slot, wv2);
-                if wSel2 { this.Cb2079AddOutline(canvas, wx2, curY + 15.0, 208.0, 26.0, 2.0, cyan); }
-                wi2 += 1;
-            }
-            curY = 368.0;
-        }
+        curY = this.BuildTabStanceWheelSizeSection(
+            canvas, garageSys, slot, isBeater, hasWheelSizeHw, axlesUnlinked, editAxle, curStance, fWs, rWs, curWs, curY,
+            btnBg, activeBg, cyan, yellow, white
+        );
 
         if hasWheelHw {
             let swNames: array<String>;
@@ -1284,7 +1405,7 @@ private func Cb2079RenderEcuConsole() -> Void {
                 }
                 if (curSpoiler > 0 || curDw0 > 0) && garageSys.GetTuneRearSpoilerWelded(veh, slot) { rSlLabel = rSlLabel + " [WELD]"; }
                 if (curSpoiler > 0 || curDw0 > 0) && garageSys.GetTuneRearSpoilerXmas(veh, slot) { rSlLabel = rSlLabel + " [XMAS]"; }
-                if IsDefined(veh) && IsDefined(veh.FindComponentByName(n"cb2079_xmas_hero_wrap")) && garageSys.GetTuneEvenMoreFestive(veh, slot) {
+                if IsDefined(veh) && IsDefined(veh.FindComponentByName(n"cb2079_xmas_hero_wrap_a")) && garageSys.GetTuneEvenMoreFestive(veh, slot) {
                     rSlLabel = rSlLabel + " [+FESTIVE]";
                 }
             }
@@ -1627,10 +1748,12 @@ private func Cb2079RenderEcuConsole() -> Void {
     }
 
     // Footer Toast
-    let toast: String = NotEquals(this.m_cb2079EcuToast, "")
-        ? this.m_cb2079EcuToast
-        : "CONNECTED TO ECU. CHANGES APPLY LIVE. ESC TO DISCONNECT.";
-    this.Cb2079AddText(canvas, toast, 20.0, 836.0, 14, yellow);
+    let toast: String = this.m_cb2079WalkMode
+        ? "WALK MODE: WASD + MOUSE TO INSPECT CAR. [TAB]/[R] CURSOR, [ESC] CLOSE."
+        : (NotEquals(this.m_cb2079EcuToast, "")
+            ? this.m_cb2079EcuToast
+            : "CONNECTED TO ECU. [TAB] WALK AROUND CAR. [ESC] DISCONNECT.");
+    this.Cb2079AddText(canvas, toast, 20.0, 836.0, 14, this.m_cb2079WalkMode ? cyan : yellow);
 }
 
 @addMethod(ShardNotificationController)
@@ -1694,7 +1817,7 @@ private func Cb2079RenderPopupRearSpoiler(
     this.Cb2079AddText(canvas, "REAR AERO STYLING (INDEPENDENT)", 20.0, 408.0, 13, yellow);
     let rWeldOn: Bool = garageSys.GetTuneRearSpoilerWelded(veh, slot);
     let rXmasOn: Bool = garageSys.GetTuneRearSpoilerXmas(veh, slot);
-    let hasHeroWrap: Bool = IsDefined(veh) && IsDefined(veh.FindComponentByName(n"cb2079_xmas_hero_wrap"));
+    let hasHeroWrap: Bool = IsDefined(veh) && IsDefined(veh.FindComponentByName(n"cb2079_xmas_hero_wrap_a"));
     if hasHeroWrap {
         let festiveOn: Bool = garageSys.GetTuneEvenMoreFestive(veh, slot);
         this.Cb2079AddButton(canvas, rWeldOn ? "[X] WELDED" : "[ ] WELDED", 20.0, 434.0, 198.0, 42.0, rWeldOn ? activeBg : btnBg, rWeldOn ? yellow : white, 50, slot, rWeldOn ? 0 : 1);
@@ -1959,7 +2082,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             break;
         case 25:
             if IsDefined(garageSys) {
-                let wsVal: Int32 = Clamp(paramB, 0, 2);
+                let wsVal: Int32 = Clamp(paramB, 0, 4);
                 if garageSys.SetTuneAxleWheelSize(veh, slot, editAxle, wsVal) {
                     let effWs: Int32 = garageSys.GetEffectiveAxleWheelSize(veh, slot, editAxle);
                     if effWs == wsVal {
@@ -1980,7 +2103,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
         case 27:
             if IsDefined(garageSys) {
                 let curOff: Int32 = editAxle == 1 ? garageSys.GetTuneRearOffset(veh, slot) : garageSys.GetTuneFrontOffset(veh, slot);
-                let nextOff: Int32 = Clamp(curOff + paramB, -10, 20);
+                let nextOff: Int32 = Clamp(curOff + paramB, -10, 40);
                 garageSys.SetTuneOffset(veh, slot, editAxle, nextOff);
                 this.m_cb2079EcuToast = "WHEEL OFFSET: " + garageSys.GetWheelOffsetDisplayName(nextOff);
             }
@@ -2063,7 +2186,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
             break;
         case 36:
             if IsDefined(garageSys) {
-                let dirOff: Int32 = Clamp(paramB, -10, 20);
+                let dirOff: Int32 = Clamp(paramB, -10, 40);
                 garageSys.SetTuneOffset(veh, slot, editAxle, dirOff);
                 this.m_cb2079EcuToast = "WHEEL OFFSET: " + garageSys.GetWheelOffsetDisplayName(dirOff);
             }
@@ -2232,6 +2355,10 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
                 this.m_cb2079EcuToast = "HORN TEST UNAVAILABLE (NO TARGET VEHICLE)";
             }
             break;
+        case 59:
+            let wantWalk59: Bool = paramA == 1 ? true : (paramA == 2 ? false : !this.m_cb2079WalkMode);
+            this.Cb2079SetWalkMode(wantWalk59);
+            return true;
         default:
             return false;
     }
@@ -2242,7 +2369,7 @@ public func Cb2079ExecuteEcuAction(actionType: Int32, paramA: Int32, paramB: Int
 
 @addMethod(ShardNotificationController)
 protected cb func OnCb2079EcuButtonRelease(evt: ref<inkPointerEvent>) -> Bool {
-    if !this.m_cb2079EcuActive || !IsDefined(evt) || evt.IsHandled() {
+    if !this.m_cb2079EcuActive || this.m_cb2079WalkMode || !IsDefined(evt) || evt.IsHandled() {
         return false;
     }
     if !(evt.IsAction(n"click") || evt.IsAction(n"click_devices") || evt.IsAction(n"tap")) {
@@ -2288,6 +2415,9 @@ protected cb func OnInitialize() -> Bool {
         this.m_data = data;
         this.m_cb2079EcuActive = true;
         this.m_cb2079EcuContextPushed = false;
+        this.m_cb2079WalkMode = false;
+        this.m_cb2079WalkToggleEngTime = 0.0;
+        this.m_cb2079InputRegistered = false;
         this.m_cb2079EcuTab = 0;
         this.m_cb2079EcuPopup = 0;
         this.m_cb2079EditAxle = 0;
@@ -2345,6 +2475,24 @@ protected cb func OnUninitialize() -> Bool {
     return wrappedMethod();
 }
 
+@addMethod(ShardNotificationController)
+protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
+    if this.m_cb2079AbortedNullData || !this.m_cb2079EcuActive {
+        return false;
+    }
+    if ListenerAction.IsButtonJustPressed(action) || Equals(ListenerAction.GetType(action), gameinputActionType.BUTTON_RELEASED) {
+        let actName: CName = ListenerAction.GetName(action);
+        if Equals(actName, n"popup_goto") || Equals(actName, n"toggle_comparison_tooltip") || Equals(actName, n"sort_list") || Equals(actName, n"display_filter_drawer") || Equals(actName, n"VisionHold") {
+            if this.Cb2079SetWalkMode(!this.m_cb2079WalkMode) {
+                ListenerActionConsumer.Consume(consumer);
+                ListenerActionConsumer.DontSendReleaseEvent(consumer);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 @wrapMethod(ShardNotificationController)
 protected cb func OnRelease(evt: ref<inkPointerEvent>) -> Bool {
     if this.m_cb2079AbortedNullData {
@@ -2353,7 +2501,14 @@ protected cb func OnRelease(evt: ref<inkPointerEvent>) -> Bool {
     if this.m_cb2079EcuActive {
         if evt.IsAction(n"OpenPauseMenu") || evt.IsAction(n"cancel") {
             evt.Handle();
-            if this.m_cb2079EcuPopup != 0 {
+            let escPlayer: ref<GameObject> = this.GetPlayerControlledObject();
+            if IsDefined(escPlayer) {
+                let escUiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(escPlayer.GetGame());
+                if IsDefined(escUiSys) {
+                    escUiSys.MarkEcuEscHandled();
+                }
+            }
+            if !this.m_cb2079WalkMode && this.m_cb2079EcuPopup != 0 {
                 this.m_cb2079EcuPopup = 0;
                 this.Cb2079RenderEcuConsole();
             } else {
@@ -2361,7 +2516,43 @@ protected cb func OnRelease(evt: ref<inkPointerEvent>) -> Bool {
             }
             return true;
         }
+        if evt.IsAction(n"popup_goto") || evt.IsAction(n"VisionHold") || evt.IsAction(n"toggle_comparison_tooltip") || evt.IsAction(n"sort_list") || evt.IsAction(n"display_filter_drawer") {
+            evt.Handle();
+            this.Cb2079SetWalkMode(!this.m_cb2079WalkMode);
+            return true;
+        }
         return false;
     }
     return wrappedMethod(evt);
+}
+
+// Prevent [ESC] (OpenPauseMenu) from leaking into the game Pause Menu while the non-blocking ECU drawer
+// is open (Cursor Mode or Walk Mode) or on the same release frame that closed the ECU / sub-popup.
+@wrapMethod(gameuiInGameMenuGameController)
+protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
+    if Equals(ListenerAction.GetName(action), n"OpenPauseMenu") {
+        let p: ref<GameObject> = this.GetPlayerControlledObject();
+        if IsDefined(p) {
+            let gi: GameInstance = p.GetGame();
+            let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+            if IsDefined(uiSys) {
+                if uiSys.IsEcuLaptopOpen() {
+                    if Equals(ListenerAction.GetType(action), gameinputActionType.BUTTON_RELEASED) {
+                        uiSys.CloseEcuLaptop();
+                    }
+                    ListenerActionConsumer.Consume(consumer);
+                    return true;
+                }
+                let lastClose: Float = uiSys.GetLastEcuCloseEngineTime();
+                if lastClose > 0.0 {
+                    let sinceClose: Float = EngineTime.ToFloat(GameInstance.GetEngineTime(gi)) - lastClose;
+                    if sinceClose >= 0.0 && sinceClose < 0.35 {
+                        ListenerActionConsumer.Consume(consumer);
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return wrappedMethod(action, consumer);
 }

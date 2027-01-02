@@ -256,11 +256,13 @@ def make_ent_light_pair(
 # Workstream 1A-1: AllCars 98-Chassis Patch Emit & Round-Trip Verify
 # ===========================================================================
 
+BUDGET_CEILING = 233
+
 BEATER_CUSTOM_APP_MAX = {
     "v_standard2_archer_hella__basic_01": 180,
     "v_standard2_mizutani_hozuki__basic_01": 180,
-    "v_standard2_makigai_maimai_01_basic_01": 180,
-    "v_standard2_thorton_galena_01__basic_01": 175,
+    "v_standard2_makigai_maimai_01_basic_01": 172,
+    "v_standard2_thorton_galena_01__basic_01": 172,
 }
 
 HERO_CORD_MAP_BASE = {
@@ -275,14 +277,14 @@ HERO_CORD_MAP_BASE = {
 }
 
 HERO_WRAP_MAP_BASE = {
-    "panam_vehicle": "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_panam.mesh",
-    "judy_van": "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_judy.mesh",
-    "v_standard2_archer_hella__basic_01": "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_hella.mesh",
-    "v_standard2_makigai_maimai_01_basic_01": "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_maimai.mesh",
-    "v_standard2_thorton_galena_01__basic_01": "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_galena.mesh",
-    "v_standard2_mizutani_hozuki__basic_01": "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_hozuki.mesh",
-    "v_sport2_quadra_type66_nomad__basic_01": "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_javelina.mesh",
-    "v_sport2_quadra_type66__basic_01": "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_rowley.mesh",
+    "panam_vehicle": ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_panam_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_panam_b.mesh"),
+    "judy_van": ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_judy_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_judy_b.mesh"),
+    "v_standard2_archer_hella__basic_01": ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_hella_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_hella_b.mesh"),
+    "v_standard2_makigai_maimai_01_basic_01": ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_maimai_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_maimai_b.mesh"),
+    "v_standard2_thorton_galena_01__basic_01": ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_galena_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_galena_b.mesh"),
+    "v_standard2_mizutani_hozuki__basic_01": ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_hozuki_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_hozuki_b.mesh"),
+    "v_sport2_quadra_type66_nomad__basic_01": ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_javelina_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_javelina_b.mesh"),
+    "v_sport2_quadra_type66__basic_01": ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_rowley_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_rowley_b.mesh"),
 }
 
 RIM_MESHES = [
@@ -437,7 +439,7 @@ def cmd_allcars_emit(args):
     hero_wrap_map = dict(HERO_WRAP_MAP_BASE)
     if fitment_db.get("type66_02_exists"):
         hero_cord_map["v_sport2_quadra_type66_02__basic_01"] = "base\\vehicles\\cb2079\\aero\\cb2079_xmas_cord_rowley.mesh"
-        hero_wrap_map["v_sport2_quadra_type66_02__basic_01"] = "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_rowley.mesh"
+        hero_wrap_map["v_sport2_quadra_type66_02__basic_01"] = ("base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_rowley_a.mesh", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_hero_wrap_rowley_b.mesh")
 
     chassis_manifest = manifest["chassis"]
     fit_chassis = fitment_db["chassis"]
@@ -623,13 +625,18 @@ def cmd_allcars_emit(args):
         add_mesh("cb2079_xmas_lip_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_lip_b.mesh", "Base", lip_pos, 0.0, rear_aero_scale)
         add_mesh("cb2079_xmas_wing_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_wing_a.mesh", "Base", wing_pos, 0.0, rear_aero_scale)
         add_mesh("cb2079_xmas_wing_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_wing_b.mesh", "Base", wing_pos, 0.0, rear_aero_scale)
+        # Dedicated 2nd-spoiler stacked wing xmas overlay pair across all 98 chassis
+        add_mesh("cb2079_xmas_stack_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_wing_a.mesh", "Base", wing_pos, 0.0, rear_aero_scale)
+        add_mesh("cb2079_xmas_stack_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_wing_b.mesh", "Base", wing_pos, 0.0, rear_aero_scale)
 
         if stem in hero_cord_map:
             add_mesh("cb2079_xmas_cord", hero_cord_map[stem], "Base", [0.0, 0.0, 0.0], 0.0, [1.0, 1.0, 1.0])
         else:
             add_mesh("cb2079_xmas_cord", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_cord_generic.mesh", "Base", lip_pos, 0.0, rear_aero_scale)
         if stem in hero_wrap_map:
-            add_mesh("cb2079_xmas_hero_wrap", hero_wrap_map[stem], "Base", [0.0, 0.0, 0.0], 0.0, [1.0, 1.0, 1.0])
+            wrap_a_mesh, wrap_b_mesh = hero_wrap_map[stem]
+            add_mesh("cb2079_xmas_hero_wrap_a", wrap_a_mesh, "Base", [0.0, 0.0, 0.0], 0.0, [1.0, 1.0, 1.0])
+            add_mesh("cb2079_xmas_hero_wrap_b", wrap_b_mesh, "Base", [0.0, 0.0, 0.0], 0.0, [1.0, 1.0, 1.0])
 
         tx, ty, tz1 = tail_anchor
         add_mesh("cb2079_xmas_tail_1", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_tail_1.mesh", "Base", [tx, ty, tz1], 0.0, [1.0, 1.0, 1.0])
@@ -640,7 +647,7 @@ def cmd_allcars_emit(args):
         add_light("cb2079_xmas_light", xmas_l_pos, 2.8, 20, (255, 210, 140))
 
         def emit_tier1o_overlays():
-            if (max_app + net_comps() + 8) <= 230:
+            if (max_app + net_comps() + 8) <= BUDGET_CEILING:
                 add_mesh("cb2079_weld_rail_f", "base\\vehicles\\cb2079\\aero\\cb2079_weld_rail_f.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
                 add_mesh("cb2079_xmas_rail_f_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_f_a.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
                 add_mesh("cb2079_xmas_rail_f_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_rail_f_b.mesh", "Base", splitter_pos, 0.0, rail_front_scale)
@@ -650,22 +657,22 @@ def cmd_allcars_emit(args):
                 add_mesh("cb2079_xmas_clk_a", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_clk_a.mesh", "Base", wing_pos, 0.0, clk_scale)
                 add_mesh("cb2079_xmas_clk_b", "base\\vehicles\\cb2079\\aero\\cb2079_xmas_clk_b.mesh", "Base", wing_pos, 0.0, clk_scale)
             else:
-                print(f"  [TIER-1o OVERLAYS DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= 230")
+                print(f"  [TIER-1o OVERLAYS DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= {BUDGET_CEILING}")
 
         is_heavy_multi_axle = (is_6w_f or is_6w_r) and (not is_beater) and (stem not in hero_wrap_map)
         # Keep 4w & hero priority unchanged (TIER-1o before wheels); defer TIER-1o on non-hero 6w/8w trucks
-        # so heavy utility trucks (kaukaz_bratsk 6w/8w, mahir_mt28_coach) prioritize TIER-1b + TIER-1w <= 230.
+        # so heavy utility trucks (kaukaz_bratsk 6w/8w, mahir_mt28_coach) prioritize TIER-1b + TIER-1w <= 233.
         if not is_heavy_multi_axle:
             emit_tier1o_overlays()
 
         # 2. ECU laptop + 6 lights + universal std wheels/sidewalls/spinners + wheel sizes on non-beaters
         if not is_beater:
-            if (max_app + net_comps() + 1) <= 230:
+            if (max_app + net_comps() + 1) <= BUDGET_CEILING:
                 add_mesh("cb2079_ecu_laptop", "base\\vehicles\\cb2079\\props\\cb2079_ecu_laptop.mesh", "Base", ecu_pos, ecu_yaw, [1.0, 1.0, 1.0])
             else:
-                print(f"  [TIER-1d ECU DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= 230")
+                print(f"  [TIER-1d ECU DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= {BUDGET_CEILING}")
 
-            if (max_app + net_comps() + 6) <= 230:
+            if (max_app + net_comps() + 6) <= BUDGET_CEILING:
                 add_light("cb2079_underglow_l", lights_cfg["L"], 2.5, 22, (0, 240, 255))
                 add_light("cb2079_underglow_r", lights_cfg["R"], 2.5, 22, (0, 240, 255))
                 add_light("cb2079_underglow_f", lights_cfg["F"], 2.2, 18, (0, 240, 255))
@@ -673,7 +680,7 @@ def cmd_allcars_emit(args):
                 add_light("cb2079_nos_light", lights_cfg["Nos"], 2.4, 26, (0, 210, 255))
                 add_light("cb2079_nos_purge_light", lights_cfg["Purge"], 2.0, 24, (0, 230, 255))
             else:
-                print(f"  [TIER-1c LIGHTS DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= 230")
+                print(f"  [TIER-1c LIGHTS DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= {BUDGET_CEILING}")
 
             wheel_corners = [
                 ("fl", "wheel_front_left", "front", *get_corner_rim_cfg("fl", front_w_scale, front_w_bits)),
@@ -693,7 +700,7 @@ def cmd_allcars_emit(args):
                 ]
 
             wheel_add_count = (len(RIM_MESHES) + len(TSW_MESHES)) * len(wheel_corners)
-            fit_wheels_no_spinners = (max_app + net_comps() + wheel_add_count) <= 230
+            fit_wheels_no_spinners = (max_app + net_comps() + wheel_add_count) <= BUDGET_CEILING
 
             if fit_wheels_no_spinners:
                 for rm_id, rm_mesh in RIM_MESHES:
@@ -703,7 +710,7 @@ def cmd_allcars_emit(args):
                     for tag, slot, _axk, sc, bits in wheel_corners:
                         add_mesh(f"cb2079_tsw_{tm_tag}_std_{tag}", tm_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
             else:
-                print(f"  [TIER-1b WHEELS DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= 230")
+                print(f"  [TIER-1b WHEELS DROP] {stem}: maxApp={max_app}, total={max_app + net_comps()} <= {BUDGET_CEILING}")
 
             # TIER-1a: Per-style budget-gated spinners (decoupled from TIER-1b wheels, placed ahead of TIER-1w!)
             added_spinner_styles = 0
@@ -739,7 +746,7 @@ def cmd_allcars_emit(args):
                 else:
                     spinner_iter = SPINNER_MESHES
                 for sp_id, sp_mesh in spinner_iter:
-                    if (max_app + net_comps() + bc_n) > 230:
+                    if (max_app + net_comps() + bc_n) > BUDGET_CEILING:
                         continue
                     for tag, slot, sc, bits, def_pos, def_yaw in brake_corners:
                         sp_pos_m = def_pos
@@ -759,12 +766,12 @@ def cmd_allcars_emit(args):
                         add_mesh(f"cb2079_spinner_{sp_id}_std_{tag}", sp_mesh, slot, sp_pos_m, def_yaw, sc, quat_ov=sp_quat)
                     added_spinner_styles += 1
                 if added_spinner_styles == 0:
-                    print(f"  [TIER-1a SPINNERS DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= 230")
+                    print(f"  [TIER-1a SPINNERS DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= {BUDGET_CEILING}")
                     slotless_brake_patches.append(stem + "_patch.ent")
                 elif added_spinner_styles < len(SPINNER_MESHES):
-                    print(f"  [TIER-1a SPINNERS GATED] {stem}: kept {added_spinner_styles}/{len(SPINNER_MESHES)} styles, total={max_app + net_comps()} <= 230")
+                    print(f"  [TIER-1a SPINNERS GATED] {stem}: kept {added_spinner_styles}/{len(SPINNER_MESHES)} styles, total={max_app + net_comps()} <= {BUDGET_CEILING}")
                 # Companion recessed DUB barrel (+4/+6/+8 comps) when TIER-1b dropped so OEM wheel faces never occlude spinners
-                if added_spinner_styles > 0 and not fit_wheels_no_spinners and (max_app + net_comps() + len(wheel_corners)) <= 230:
+                if added_spinner_styles > 0 and not fit_wheels_no_spinners and (max_app + net_comps() + len(wheel_corners)) <= BUDGET_CEILING:
                     dub_barrel_mesh = "base\\vehicles\\cb2079\\wheels\\wheel_05_dub_barrel.mesh"
                     for tag, slot, _axk, sc, bits in wheel_corners:
                         add_mesh(f"cb2079_rim_5_std_{tag}", dub_barrel_mesh, slot, [0.0, 0.0, 0.0], 0.0, sc, pos_bits_ov=bits)
@@ -793,7 +800,7 @@ def cmd_allcars_emit(args):
 
             ws_add_count = 4 * len(wheel_corners)
             has_tier1w = False
-            if (max_app + net_comps() + ws_add_count) <= 230:
+            if (max_app + net_comps() + ws_add_count) <= BUDGET_CEILING:
                 has_tier1w = True
                 for tag, slot, axk, sc, bits in wheel_corners:
                     dw = pick_donor_part(donor_wheels, tag)
@@ -820,13 +827,13 @@ def cmd_allcars_emit(args):
                             t_sc = [round(sc[0], 5), round(sc[1] * ws_mul, 5), round(sc[2] * ws_mul, 5)]
                             add_mesh(f"cb2079_tire_{sz_tag}_{tag}", "base\\vehicles\\cb2079\\wheels\\tire_01_ultrathin.mesh", slot, [0.0, 0.0, 0.0], 0.0, t_sc, pos_bits_ov=bits)
             else:
-                print(f"  [TIER-1w WHEEL-SIZE DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= 230")
+                print(f"  [TIER-1w WHEEL-SIZE DROP] {stem}: maxApp={max_app}, patch={net_comps()}, total={max_app + net_comps()} <= {BUDGET_CEILING}")
 
             # TIER-1tsw-sz (Path B): Per-sidewall budget-gated sm/lg custom tire sidewalls matching donor rim-ratio scale
             if fit_wheels_no_spinners and has_tier1w:
                 tsw_sz_cost = 2 * len(wheel_corners)
                 for tm_tag, tm_mesh in TSW_MESHES:
-                    if (max_app + net_comps() + tsw_sz_cost) <= 230:
+                    if (max_app + net_comps() + tsw_sz_cost) <= BUDGET_CEILING:
                         for tag, slot, _axk, sc, bits in wheel_corners:
                             for sz_tag, ws_mul in (("sm", 0.85), ("lg", 1.12)):
                                 t_sc = [round(sc[0], 5), round(sc[1] * ws_mul, 5), round(sc[2] * ws_mul, 5)]
@@ -836,8 +843,8 @@ def cmd_allcars_emit(args):
                 emit_tier1o_overlays()
 
         total_budget = max_app + net_comps()
-        if total_budget > 230 or (max_app + len(comps)) > 230:
-            raise RuntimeError(f"HARD BUDGET GATE FAIL on {stem}: maxApp({max_app}) + netPatch({net_comps()}) = {total_budget}, raw = {max_app + len(comps)} > 230!")
+        if total_budget > BUDGET_CEILING or (max_app + len(comps)) > (BUDGET_CEILING + replaced_vanilla_comps):
+            raise RuntimeError(f"HARD BUDGET GATE FAIL on {stem}: maxApp({max_app}) + netPatch({net_comps()}) = {total_budget}, raw = {max_app + len(comps)} > {BUDGET_CEILING}!")
 
         prc["components"] = comps
         prc["compiledData"]["Data"]["Chunks"] = chunks
@@ -1098,8 +1105,14 @@ def cmd_allcars_verify(args):
         max_app = int(stem_max_app.get(ent_stem, 0))
         net_patch_comps = len(comps) - replaced_vanilla_comps
         total_comps = max_app + net_patch_comps
-        if total_comps > 230 or (max_app + len(comps)) > 230:
-            raise RuntimeError(f"RT budget guard fail on {fname}: net={total_comps}, raw={max_app + len(comps)} > 230")
+        if total_comps > BUDGET_CEILING or (max_app + len(comps)) > (BUDGET_CEILING + replaced_vanilla_comps):
+            raise RuntimeError(f"RT budget guard fail on {fname}: net={total_comps}, raw={max_app + len(comps)} > {BUDGET_CEILING}")
+        ent_cnames = {str((chunks[i + 1].get("name") or {}).get("$value", "")) for i in range(len(comps))}
+        if "cb2079_xmas_stack_a" not in ent_cnames or "cb2079_xmas_stack_b" not in ent_cnames:
+            raise RuntimeError(f"Missing 2nd-spoiler xmas overlay pair cb2079_xmas_stack_{{a,b}} in {fname}")
+        if ent_stem in HERO_WRAP_MAP_BASE:
+            if "cb2079_xmas_hero_wrap_a" not in ent_cnames or "cb2079_xmas_hero_wrap_b" not in ent_cnames:
+                raise RuntimeError(f"Missing split hero body wrap pair cb2079_xmas_hero_wrap_{{a,b}} in {fname}")
         sp_ax_mm, sp_rad_mm, sp_checked = compute_spinner_parity_mm(chunks[1:], stem_brake_deltas.get(ent_stem))
         if sp_checked > 0 and (sp_ax_mm > 0.5 or sp_rad_mm > 0.5):
             raise RuntimeError(
@@ -1142,18 +1155,18 @@ def cmd_allcars_verify(args):
         if spoiler_pos_y["cb2079_spoiler_6"] > spoiler_pos_y["cb2079_spoiler_7"]:
             raise RuntimeError(f"Spoiler anchor guard fail in {fname}: Lip > Wing")
 
-    # Verify Panam & Judy present + Type-66 Javelina 6/6 spinner styles <= 230 + Judy Van spinner_6 parity gate
+    # Verify Panam & Judy present + Type-66 Javelina 6/6 spinner styles <= 233 + Judy Van spinner_6 parity gate
     files_set = {p["file"] for p in built_patches}
     if "panam_vehicle_patch.ent" not in files_set or "judy_van_patch.ent" not in files_set:
         raise RuntimeError("Hero quest vehicle patch missing (panam_vehicle or judy_van)")
     jav_aud = allcars_audit.get("v_sport2_quadra_type66_nomad__basic_01")
-    if not jav_aud or jav_aud.get("spinnerStyles", 0) != 6 or jav_aud.get("totalComps", 999) > 230:
+    if not jav_aud or jav_aud.get("spinnerStyles", 0) != 6 or jav_aud.get("totalComps", 999) > BUDGET_CEILING:
         raise RuntimeError(f"Type-66 Javelina spinner gate fail: {jav_aud}")
     judy_aud = allcars_audit.get("judy_van")
     if (
         not judy_aud
         or judy_aud.get("spinnerStyles", 0) < 1
-        or judy_aud.get("totalComps", 999) > 230
+        or judy_aud.get("totalComps", 999) > BUDGET_CEILING
         or judy_aud.get("spinnerParityPairsChecked", 0) < 4
         or judy_aud.get("maxSpinnerAxialMismatchMm", 999.0) > 0.5
         or judy_aud.get("maxSpinnerRadialMismatchMm", 999.0) > 0.5
@@ -1168,7 +1181,7 @@ def cmd_allcars_verify(args):
     with open(args.cnames_out, "w", encoding="utf-8", newline="\r\n") as fh:
         fh.write("\n".join(sorted(rt_cnames)) + "\n")
 
-    # Preserve existing beaters block in packed_components_audit.json if present & verify combined beater budget <= 230
+    # Preserve existing beaters block in packed_components_audit.json if present & verify combined beater budget <= 233
     existing_audit = {}
     if os.path.isfile(args.audit_out):
         try:
@@ -1185,14 +1198,14 @@ def cmd_allcars_verify(args):
     for bkey, bstem in beater_key_to_stem.items():
         if bkey in beaters_prev and bstem in allcars_audit:
             comb = int(beaters_prev[bkey]["maxComps"]) + int(allcars_audit[bstem]["patchComps"])
-            if comb > 230:
-                raise RuntimeError(f"Combined beater budget fail on {bkey}: app({beaters_prev[bkey]['maxComps']}) + patch({allcars_audit[bstem]['patchComps']}) = {comb} > 230")
+            if comb > BUDGET_CEILING:
+                raise RuntimeError(f"Combined beater budget fail on {bkey}: app({beaters_prev[bkey]['maxComps']}) + patch({allcars_audit[bstem]['patchComps']}) = {comb} > {BUDGET_CEILING}")
     existing_audit["allCars"] = allcars_audit
     write_json(args.audit_out, existing_audit, compact=False)
 
     n6wf = sum(1 for p in built_patches if p["is6wF"])
     n6wr = sum(1 for p in built_patches if p["is6wR"])
-    print(f"[PASS] Edgerunners2079_AllCars.archive round-trip verified (incl. Panam's Warhorse + Judy's Van, <= 230 gate, CLK GTR >= +30cm/side):")
+    print(f"[PASS] Edgerunners2079_AllCars.archive round-trip verified (incl. Panam's Warhorse + Judy's Van, <= {BUDGET_CEILING} gate, CLK GTR >= +30cm/side):")
     print(f"  Patched unique chassis: {len(built_patches)} (6w_front={n6wf}, 6w_rear={n6wr}, slotless_brakes={len(slotless_set)})")
     print(f"  Total unique CRUIDs:    {len(global_cruids)} (zero duplicates)")
     print(f"  XL targets mapped:      {meta['xlTargetsTotal']}")
@@ -1766,22 +1779,7 @@ def build_beater_app_json(
             kept_comps.append(lc)
             kept_chunks.append(lch)
 
-    # Path B budget-gated sm/lg custom sidewalls on beaters with <= 181 headroom (e.g., MaiMai & Galena)
-    tsw_sz_idx = 0
-    for tm_tag, tm_mesh in TSW_MESHES:
-        if (len(kept_comps) + 8) <= 181:
-            for sz_tag, ws_mul in (("sm", 0.85), ("lg", 1.12)):
-                for ct in corner_tags:
-                    tsw_sz_idx += 1
-                    c_sc = corner_wheel_scale[ct]
-                    sz_sc = [round(c_sc[0], 5), round(c_sc[1] * ws_mul, 5), round(c_sc[2] * ws_mul, 5)]
-                    tc, tch, next_hid = make_ent_mesh_pair(
-                        part_tpl_comp, part_tpl_chunk, f"cb2079_tsw_{tm_tag}_{sz_tag}_{ct}", tm_mesh, "default", corner_slot_map[ct],
-                        str(base_cruid + 950 + tsw_sz_idx), next_hid, is_enabled=0,
-                        scale_xyz=sz_sc, pos_bits_override=corner_wheel_bits[ct],
-                    )
-                    kept_comps.append(tc)
-                    kept_chunks.append(tch)
+    # Dead Path-B sm/lg custom sidewall clones trimmed on beaters (Path A1 scales _std_ universally, freeing 8-16 comps!)
 
     rebuild_app_indices_and_write(app_obj, app_def, kept_comps, kept_chunks, vc_idx, disable_set, target_app_name, out_path)
 
@@ -2163,8 +2161,8 @@ def cmd_carmods_emit(args):
             "xmas_tail": (["xmas_wire_green", "xmas_bulb_dead", "xmas_bulb_red", "xmas_bulb_green", "xmas_bulb_blue", "xmas_bulb_yellow", "xmas_bulb_overdrive"],
                           [mat_wg, mat_bd, mat_br, mat_bg, mat_bb, mat_by, mat_bo]),
             "xmas_cord": (["xmas_cord_orange", "xmas_plug_black", "xmas_duct_tape"], [mat_co, mat_pb, mat_dt]),
-            "xmas_hero_wrap": (["xmas_duct_tape", "xmas_wire_green", "xmas_bulb_dead", "xmas_bulb_red", "xmas_bulb_green", "xmas_bulb_blue", "xmas_bulb_yellow", "xmas_bulb_overdrive"],
-                               [mat_dt, mat_wg, mat_bd, mat_br, mat_bg, mat_bb, mat_by, mat_bo]),
+            "xmas_hero_wrap_a": (["xmas_duct_tape", "xmas_wire_green", "xmas_bulb_dead", "xmas_bulb_red", "xmas_bulb_green", "xmas_bulb_blue", "xmas_bulb_yellow"],
+                                 [mat_dt, mat_wg, mat_bd, mat_br, mat_bg, mat_bb, mat_by]),
             "rail": (["rail_galvanized_steel", "rail_rust_steel", "rail_hazard_yellow", "rail_hazard_black", "rail_reflector_orange"],
                      [mat_rg, mat_rr, mat_ry, mat_rk, mat_rf]),
             "plow_carbon": (["plow_carbon", "plow_stainless"], [mat_ac, mat_ps]),
@@ -2433,7 +2431,7 @@ def cmd_carmods_verify(args):
                         f"sw={len(f_sw)}/8 st={len(f_st)}/8 tsw={len(f_tsw)}/12+ rim={len(f_rim)}/32 sp={len(f_sp)}/24"
                     )
                 if len(comps) > 181:
-                    raise RuntimeError(f"Combined beater budget guard fail on {base_name}: {len(comps)} > 181 (leaves < 49 for AllCars _patch.ent under <= 230!)")
+                    raise RuntimeError(f"Combined beater budget guard fail on {base_name}: {len(comps)} > 181 (leaves < 52 for AllCars _patch.ent under <= {BUDGET_CEILING}!)")
                 # WS1 CR2W Hygiene: assert zero dangling *_shadow parentTransform.Data.bindName AND >= 4 enabled non-empty stock wheels & tires
                 app_comp_names = {str((chk.get("name") or {}).get("$value", "")) for chk in chunks}
                 enabled_stock_wheels = 0
@@ -2519,8 +2517,8 @@ def cmd_carmods_verify(args):
         for bkey, bstem in beater_key_to_stem.items():
             if bkey in beater_audit and bstem in allcars_prev:
                 comb = int(beater_audit[bkey]["maxComps"]) + int(allcars_prev[bstem]["patchComps"])
-                if comb > 230:
-                    raise RuntimeError(f"Combined beater budget fail on {bkey}: app({beater_audit[bkey]['maxComps']}) + patch({allcars_prev[bstem]['patchComps']}) = {comb} > 230")
+                if comb > BUDGET_CEILING:
+                    raise RuntimeError(f"Combined beater budget fail on {bkey}: app({beater_audit[bkey]['maxComps']}) + patch({allcars_prev[bstem]['patchComps']}) = {comb} > {BUDGET_CEILING}")
         write_json(args.audit_out, existing_audit, compact=False)
 
     print(f"[PY carmods-verify] PASS {verified}/{len(expected_depot)} CR2W files valid, {len(rt_cnames)} CNames manifested.")

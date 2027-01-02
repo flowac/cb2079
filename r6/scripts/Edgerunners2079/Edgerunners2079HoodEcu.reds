@@ -383,22 +383,66 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
     return ret;
 }
 
-// Tight-proximity [R] (Reload) shortcut on foot within 3.0m of a player car (never intercepts when weapon is drawn or in combat)
+// Register vanilla Hold-[R] (Choice2_Hold, 0.3s) on PlayerPuppet so holding [R] opens ECU
+// even while a weapon is drawn (zero conflict with [F] trunk/stash or tap-[R] reload).
+@wrapMethod(PlayerPuppet)
+protected cb func OnGameAttached() -> Bool {
+    let ret: Bool = wrappedMethod();
+    this.RegisterInputListener(this, n"Choice2_Hold");
+    return ret;
+}
+
+// Tight-proximity [R] (tap Reload / hold Choice2_Hold 0.3s) shortcut on foot within 4.0m of a player/street car
+// (tap [R] unarmed or hold [R] with weapon drawn outside combat; blocked while mounted, in combat, or in exempt scenes).
+// Also handles [TAB]/[R]/[ESC] while ECU is open in Free-Walk Inspect mode.
 @wrapMethod(PlayerPuppet)
 protected cb func OnAction(action: ListenerAction, consumer: ListenerActionConsumer) -> Bool {
-    if Equals(ListenerAction.GetName(action), n"Reload") && ListenerAction.IsButtonJustPressed(action) {
-        if !IsDefined(this.GetMountedVehicle()) && !this.IsInCombat() && !IsDefined(GameObject.GetActiveWeapon(this)) {
-            let gi: GameInstance = this.GetGame();
+    let actName: CName = ListenerAction.GetName(action);
+    let actType: gameinputActionType = ListenerAction.GetType(action);
+    let isPressed: Bool = ListenerAction.IsButtonJustPressed(action) || Equals(actType, gameinputActionType.BUTTON_PRESSED);
+    let isHoldDone: Bool = Equals(actType, gameinputActionType.BUTTON_HOLD_COMPLETE);
+    let isEcuTrigger: Bool = (Equals(actName, n"Reload") && isPressed)
+        || (Equals(actName, n"Choice2_Hold") && isHoldDone);
+    let isTabWalk: Bool = Equals(actName, n"VisionHold") && isPressed;
+    let isEscClose: Bool = (Equals(actName, n"OpenPauseMenu") || Equals(actName, n"cancel")) && isPressed;
+    let isTraceInterest: Bool = Equals(actName, n"Reload") || Equals(actName, n"reload")
+        || Equals(actName, n"Choice2") || Equals(actName, n"Choice2_Hold");
+    if isEcuTrigger || isTabWalk || isEscClose || isTraceInterest {
+        let gi: GameInstance = this.GetGame();
+        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+        if IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() && uiSys.IsEcuWalkModeActive() {
+            if isTabWalk || isEcuTrigger {
+                uiSys.SetEcuWalkMode(false);
+                ListenerActionConsumer.Consume(consumer);
+                ListenerActionConsumer.DontSendReleaseEvent(consumer);
+                return true;
+            }
+            if isEscClose {
+                uiSys.CloseEcuLaptop();
+                ListenerActionConsumer.Consume(consumer);
+                ListenerActionConsumer.DontSendReleaseEvent(consumer);
+                return true;
+            }
+        }
+        if isTraceInterest && !isEcuTrigger && IsDefined(uiSys) && !uiSys.IsEcuLaptopOpen() && !IsDefined(this.GetMountedVehicle()) && !this.IsInCombat() {
+            uiSys.RecordReloadTrace(NameToString(actName) + ":" + ToString(actType));
+        }
+        if isEcuTrigger && !IsDefined(this.GetMountedVehicle()) && !this.IsInCombat() {
             if !Cb2079QuestExemptions.IsExemptSceneForOnFootEcu(gi, this) {
-                let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
                 if IsDefined(uiSys) && !uiSys.IsEcuLaptopOpen() && !uiSys.IsHubOpen() {
                     let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
                     if IsDefined(garageSys) {
                         let nearVeh: ref<VehicleObject> = garageSys.FindNearestOpenHoodPlayerVehicle(this, Edgerunners2079DriftPhysicsSystem.GetEcuProximityRadius());
                         if IsDefined(nearVeh) {
-                            uiSys.OpenEcuLaptopForVehicle(nearVeh);
-                            ListenerActionConsumer.Consume(consumer);
-                            return true;
+                            let opened: Bool = uiSys.OpenEcuLaptopForVehicle(nearVeh);
+                            uiSys.RecordReloadTrace(NameToString(actName) + ":" + ToString(actType) + ":opened=" + ToString(opened));
+                            if opened {
+                                ListenerActionConsumer.Consume(consumer);
+                                ListenerActionConsumer.DontSendReleaseEvent(consumer);
+                                return true;
+                            }
+                        } else {
+                            uiSys.RecordReloadTrace(NameToString(actName) + ":" + ToString(actType) + ":near=false");
                         }
                     }
                 }

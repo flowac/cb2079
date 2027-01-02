@@ -1,5 +1,10 @@
 module Edgerunners2079
 
+import Audioware.AudioSettingsExt
+import Audioware.DynamicEmitterEvent
+import Audioware.LinearTween
+import Audioware.Tween
+
 public class Cb2079DrivingTickCallback extends DelayCallback {
     public let system: wref<Edgerunners2079DriftPhysicsSystem>;
     public let generation: Int32;
@@ -191,9 +196,52 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private let m_whYawKp: Float;
     private let m_whYawKd: Float;
     private let m_whYawLatGain: Float;
+    // Tunable exponential wheelie launch curve (0..1.0s slow-start -> 20 deg, ~0.25s drop -> 15 deg, 30..60 mph -> 6 deg)
+    private let m_whLaunchRiseSec: Float;
+    private let m_whLaunchExpK: Float;
+    private let m_whLaunchPeakDeg: Float;
+    private let m_whLaunchDropSec: Float;
+    private let m_whHoldBaseDeg: Float;
+    private let m_whTaperEndDeg: Float;
+
+    // Audioware 1.12.3 3D spatial NOS boost & purge audio state (emitter tag: Edgerunners2079Nos)
+    private let m_nosAudioBoostVeh: wref<VehicleObject>;
+    private let m_nosAudioBoostEid: EntityID;
+    private let m_nosAudioBoostHandle: ref<DynamicEmitterEvent>;
+    private let m_nosAudioBoostActive: Bool;
+    private let m_nosAudioPurgeVeh: wref<VehicleObject>;
+    private let m_nosAudioPurgeEid: EntityID;
+    private let m_nosAudioPurgeHandle: ref<DynamicEmitterEvent>;
+    private let m_nosAudioBoostStartCount: Int32;
+    private let m_nosAudioBoostStopCount: Int32;
+    private let m_nosAudioPurgeStartCount: Int32;
+    private let m_nosAudioPurgeStopCount: Int32;
+    private let m_nosAudioFailsafeStopCount: Int32;
+
+    // Kinematic wheelie rear-bumper sparks state (derived strictly from m_nosWheelieVisualPitchDeg + overhang geometry)
+    private let m_nosSparkVeh: wref<VehicleObject>;
+    private let m_nosSparkActive: Bool;
+    private let m_nosSparkPulseAccum: Float;
+    private let m_nosSparkPulseCount: Int32;
+    private let m_nosSparkSideToggle: Bool;
+    private let m_nosSparkLastClearM: Float;
+    private let m_nosSparkLastOverhangM: Float;
+    private let m_nosExhaustSparkLit: Bool;
 
     public static func GetEcuProximityRadius() -> Float {
-        return 3.0;
+        return 4.0;
+    }
+
+    public static func GetEcuAutoCloseRadius() -> Float {
+        return 15.0;
+    }
+
+    public func GetEcuProximityRadiusForTest() -> Float {
+        return Edgerunners2079DriftPhysicsSystem.GetEcuProximityRadius();
+    }
+
+    public func GetEcuAutoCloseRadiusForTest() -> Float {
+        return Edgerunners2079DriftPhysicsSystem.GetEcuAutoCloseRadius();
     }
 
     // Cyberware-gated driving slow-mo & anime Edgerunners S1 barrier/car hop state (un-dilated GetEngineTime)
@@ -235,6 +283,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079DriftPhysicsSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079DriftPhysicsSystem") as Edgerunners2079DriftPhysicsSystem;
+    }
+
+    public static func NosEmitterTag() -> CName {
+        return n"Edgerunners2079Nos";
     }
 
     public func OnAttach() -> Void {
@@ -283,9 +335,9 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     private func ResetWheelieTuneDefaults() -> Void {
         // Kinematic deformation_rig + wheel_data NOS wheelstand defaults:
         // Zero vertical PhysX impulse fighting -> full 4-wheel traction, zero roll/bounce/curb-vault.
-        // Launch kick 0 -> 20 deg (~0.50s) -> settle to 15 deg (~1.00s), then vanilla HUD MPH speed curve:
-        // 15.0 deg hold (0..50 HUD mph) -> smoothstep decay 15.0 -> 6.5 deg (50..60 HUD mph)
-        // -> abrupt gravity drop at >= 60 HUD mph cutoff or NOS off
+        // Slow-start exponential launch 0 -> 20.0 deg over first 1.0s, quick drop (~0.25s) to 15.0 deg hold,
+        // gradual vanilla HUD MPH speed taper 15.0 -> 6.0 deg across 30..60 HUD mph,
+        // then abrupt gravity drop at >= 60 HUD mph cutoff or NOS off
         // (~0.22..0.45s fall + crisp front-shock compression squat -> clean damped settle).
         this.m_whKp = 0.85;
         this.m_whKd = 0.22;
@@ -307,7 +359,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_whDisableAirControl = false;
         this.m_whPlantIdTheta = -999.0;
         this.m_whPlantIdHeave = 0.0;
-        this.m_whTaperStartMph = 50.0;
+        this.m_whTaperStartMph = 30.0;
         this.m_whCutoffMph = 60.0;
         this.m_whHoldFloorMul = 0.96;
         this.m_whFwdBoostMul = 0.95;
@@ -317,6 +369,32 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_whYawKp = 52.0;
         this.m_whYawKd = 9.5;
         this.m_whYawLatGain = 10.0;
+        this.m_whLaunchRiseSec = 1.0;
+        this.m_whLaunchExpK = 2.8;
+        this.m_whLaunchPeakDeg = 20.0;
+        this.m_whLaunchDropSec = 0.25;
+        this.m_whHoldBaseDeg = 15.0;
+        this.m_whTaperEndDeg = 6.0;
+    }
+
+    public func SetWheelieLaunchCurveForTest(
+        riseSec: Float,
+        expK: Float,
+        peakDeg: Float,
+        dropSec: Float,
+        holdDeg: Float,
+        taperEndDeg: Float
+    ) -> Void {
+        this.m_whLaunchRiseSec = ClampF(riseSec, 0.20, 2.50);
+        this.m_whLaunchExpK = ClampF(expK, 0.25, 8.0);
+        this.m_whLaunchPeakDeg = ClampF(peakDeg, 10.0, 22.0);
+        this.m_whLaunchDropSec = ClampF(dropSec, 0.08, 1.20);
+        this.m_whHoldBaseDeg = ClampF(holdDeg, 6.0, 20.0);
+        this.m_whTaperEndDeg = ClampF(taperEndDeg, 2.0, this.m_whHoldBaseDeg);
+    }
+
+    public func GetWheelieTargetDegForTest(hudMph: Float) -> Float {
+        return this.ComputeWheelieTargetDeg(hudMph);
     }
 
     public func SetWheelieYawLockForTest(kp: Float, kd: Float, latGain: Float) -> Void {
@@ -344,7 +422,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_whKi = ClampF(ki, 0.0, 2.50);
         this.m_whKFF = ClampF(kFF, 1.0, 24.0);
         this.m_whRiseRate = ClampF(riseRate, 6.0, 60.0);
-        this.m_whSettleRate = ClampF(settleRate, 1.5, 30.0);
+        this.m_whSettleRate = ClampF(settleRate, 1.5, 240.0);
         this.m_whMaxUpDv = ClampF(maxUpDv, 3.0, 48.0);
     }
 
@@ -359,7 +437,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_whSettleKp = ClampF(settleKp, 0.5, 9.0);
         this.m_whSettleKd = ClampF(settleKd, 0.3, 4.0);
         this.m_whSettleBaseMul = ClampF(settleBaseMul, 0.50, 2.50);
-        this.m_whSettleRate = ClampF(settleRate, 1.5, 20.0);
+        this.m_whSettleRate = ClampF(settleRate, 1.5, 240.0);
         this.m_whSettleFloorMul = ClampF(settleFloorMul, 0.0, 0.95);
         this.m_whSettleTrackRate = ClampF(settleTrackRate, 0.0, 16.0);
     }
@@ -464,6 +542,8 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.StopDriveSlowMo(gi, GetPlayer(gi), false);
         this.UnregisterDrivingInput();
         this.StopNosPurge();
+        this.StopWheelieSparks();
+        this.ClearNosAudioTeardownSafe();
         this.SetNosExhaustLightState(null, false);
         this.InvalidateVehicleCache();
         this.CacheSiblingSystems();
@@ -547,6 +627,11 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         let gi: GameInstance = this.GetGameInstance();
         this.StopTickLoop();
         this.StopDriveSlowMo(gi, GetPlayer(gi), false);
+        this.ClearNosAudioTeardownSafe();
+        this.m_nosSparkVeh = null;
+        this.m_nosSparkActive = false;
+        this.m_nosSparkPulseAccum = 0.0;
+        this.m_nosExhaustSparkLit = false;
         this.m_tickCallback = null;
         this.m_inputListeningPlayer = null;
         this.m_nosExhaustVehicle = null;
@@ -696,6 +781,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nosButtonHeld = true;
         this.m_nosWheelieTestMode = false;
         this.SetNosExhaustLightState(veh, true);
+        this.StartNosBoostAudio(veh);
         let launchHudMph: Float = this.GetVehicleHudSpeedMph(veh, speed);
         if !this.m_nosWheelieConsumedForPress && !this.m_nosWheelieLatchedThisBurn && speed >= 1.5 && launchHudMph < 40.0 && !veh.IsFlippedOver() && this.IsNosWheelieEligible(veh) {
             this.StartKinematicWheelie(veh, speed, false, true);
@@ -714,6 +800,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nitrousActiveTimer = 0.0;
         this.m_nosWheelieLatchedThisBurn = false;
         this.m_nosWheelieTestMode = false;
+        this.StopNosBoostAudio(false);
         this.BeginNosWheelieSettle();
         this.SetNosExhaustLightState(null, false);
     }
@@ -958,6 +1045,16 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     public func GetNosWheelieRearAxleY() -> Float { return this.m_nosWheelieRearAxleY; }
     public func GetNosWheelieRearAxleZ() -> Float { return this.m_nosWheelieRearAxleZ; }
     public func GetNosWheelieYawErrDeg() -> Float { return this.m_nosWheelieYawErrDeg; }
+    public func GetNosWheelieHoldElapsed() -> Float { return this.m_nosWheelieHoldElapsed; }
+    public func IsWheelieSparksActive() -> Bool { return this.m_nosSparkActive; }
+    public func GetWheelieSparkPulseCount() -> Int32 { return this.m_nosSparkPulseCount; }
+    public func GetWheelieBumperClearanceM() -> Float { return this.m_nosSparkLastClearM; }
+    public func GetWheelieRearOverhangM() -> Float { return this.m_nosSparkLastOverhangM; }
+    public func ResetWheelieSparkTelemetryForTest() -> Void {
+        this.m_nosSparkPulseCount = 0;
+        this.m_nosSparkLastClearM = 9.99;
+        this.m_nosSparkLastOverhangM = 0.0;
+    }
     public func SetNitrousChargeForTest(val: Float) -> Void { this.m_nitrousCharge = ClampF(val, 0.0, 200.0); }
     public func AddRaceSessionDriftScoreForTest(delta: Int32) -> Void { this.m_raceSessionDriftScore += Cast<Float>(delta); }
 
@@ -1138,6 +1235,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
     public func StopNosWheelie() -> Void {
         let wVeh: ref<VehicleObject> = this.m_nosWheelieVehicle;
+        this.StopWheelieSparks();
         this.RestoreWheelieAirControl(wVeh);
         this.m_nosWheelieActive = false;
         this.m_nosWheelieSettling = false;
@@ -1222,20 +1320,22 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         return absSpd * mul;
     }
 
-    // Speed-dependent wheelie base hold curve in vanilla HUD MPH (launch overshoot 0 -> 20 -> 15 deg layers on top in ApplyWheeliePitchStep):
-    // 15.0 deg hold (0..50 HUD mph) -> smoothstep decay 15.0 -> 6.5 deg (50..60 HUD mph)
+    // Speed-dependent wheelie base hold curve in vanilla HUD MPH (exponential launch 0 -> 20 -> 15 deg layers on top in ApplyWheeliePitchStep):
+    // 15.0 deg hold (0..30 HUD mph) -> gradual smoothstep decay 15.0 -> 6.0 deg across 30..60 HUD mph
     // -> abrupt gravity drop at >= 60 HUD mph cutoff.
     private func ComputeWheelieTargetDeg(hudMph: Float) -> Float {
         let t1: Float = this.m_whTaperStartMph;
         let cutoff: Float = this.m_whCutoffMph;
+        let holdBase: Float = this.m_whHoldBaseDeg;
+        let taperEnd: Float = this.m_whTaperEndDeg;
         if hudMph <= t1 {
-            return 15.0;
+            return holdBase;
         }
         if hudMph < cutoff {
             let span: Float = MaxF(0.5, cutoff - t1);
             let u: Float = ClampF((hudMph - t1) / span, 0.0, 1.0);
             let s: Float = u * u * (3.0 - 2.0 * u);
-            return 15.0 - (8.5 * s);
+            return holdBase - ((holdBase - taperEnd) * s);
         }
         return 0.0;
     }
@@ -1317,31 +1417,38 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 this.m_nosWheelieSettleTouchedDown = true;
             }
         } else {
-            // Punchy launch overshoot (0 -> ~20 deg @ ~0.50s, settle 20 -> 15 deg @ ~1.00s) + lively torque shimmer
-            let omegaR: Float = 13.0;
-            let zetaR: Float = 0.76;
+            // Natural slow-start exponential launch over first 1.0s (0 -> 20.0 deg),
+            // followed by a quick drop (~0.25s) to the 15.0 deg hold plateau + lively torque shimmer.
+            let omegaR: Float = 22.0;
+            let zetaR: Float = 0.85;
             let kR: Float = omegaR * omegaR;
             let cR: Float = 2.0 * zetaR * omegaR;
-            let peakCmd: Float = targetDeg + 5.0 * ClampF(targetDeg / 15.0, 0.0, 1.0) + 0.5;
+            let riseSec: Float = MaxF(0.20, this.m_whLaunchRiseSec);
+            let dropSec: Float = MaxF(0.08, this.m_whLaunchDropSec);
+            let expK: Float = ClampF(this.m_whLaunchExpK, 0.25, 8.0);
+            let expDen: Float = MaxF(0.001, PowF(2.7182818, expK) - 1.0);
+            let holdBase: Float = MaxF(1.0, this.m_whHoldBaseDeg);
+            let overshootSpan: Float = MaxF(0.0, this.m_whLaunchPeakDeg - holdBase);
+            let peakCmd: Float = targetDeg + overshootSpan * ClampF(targetDeg / holdBase, 0.0, 1.0) + 0.90;
             while si < subSteps {
                 this.m_nosWheelieHoldElapsed += h;
                 let tH: Float = this.m_nosWheelieHoldElapsed;
                 let envDeg: Float = targetDeg;
-                if tH < 0.36 {
-                    let uUp: Float = ClampF(tH / 0.36, 0.0, 1.0);
-                    let omUp: Float = 1.0 - uUp;
-                    envDeg = peakCmd * (1.0 - omUp * omUp);
-                } else if tH < 0.90 {
-                    let uDn: Float = ClampF((tH - 0.36) / 0.54, 0.0, 1.0);
+                if tH < riseSec {
+                    let uUp: Float = ClampF(tH / riseSec, 0.0, 1.0);
+                    let expU: Float = (PowF(2.7182818, expK * uUp) - 1.0) / expDen;
+                    envDeg = peakCmd * expU;
+                } else if tH < (riseSec + dropSec) {
+                    let uDn: Float = ClampF((tH - riseSec) / dropSec, 0.0, 1.0);
                     let sDn: Float = uDn * uDn * (3.0 - 2.0 * uDn);
                     envDeg = peakCmd + (targetDeg - peakCmd) * sDn;
                 }
                 let shimmerFade: Float = ClampF((this.m_nosWheelieVisualPitchDeg - 6.0) / 4.0, 0.0, 1.0);
-                let shimmer: Float = (0.55 * SinF(tH * 12.5) + 0.22 * SinF(tH * 21.0)) * shimmerFade;
-                let cmdTgt: Float = ClampF(envDeg + shimmer, 0.0, 21.2);
+                let shimmer: Float = (0.45 * SinF(tH * 12.5) + 0.18 * SinF(tH * 21.0)) * shimmerFade;
+                let cmdTgt: Float = ClampF(envDeg + shimmer, 0.0, 21.5);
                 this.m_nosWheelieCmdPitchDeg = cmdTgt;
                 let accR: Float = kR * (cmdTgt - this.m_nosWheelieVisualPitchDeg) - cR * this.m_nosWheelieVisualPitchVel;
-                this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel + accR * h, -42.0, 76.0);
+                this.m_nosWheelieVisualPitchVel = ClampF(this.m_nosWheelieVisualPitchVel + accR * h, -56.0, 88.0);
                 this.m_nosWheelieVisualPitchDeg = ClampF(this.m_nosWheelieVisualPitchDeg + this.m_nosWheelieVisualPitchVel * h, -2.4, 21.5);
                 si += 1;
             }
@@ -1381,6 +1488,318 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 );
             }
         }
+        // Kinematic rear-bumper asphalt scrape sparks (strictly from m_nosWheelieVisualPitchDeg + rear overhang geometry)
+        this.StepWheelieSparks(veh, curSpd, dt);
+    }
+
+    // Compute remaining rear-bumper ground clearance purely from kinematic wheelie pitch + chassis overhang geometry
+    // (NEVER PhysX world pitch, which remains ~0 during kinematic deformation_rig wheelstands).
+    public func ComputeWheelieBumperClearanceM(veh: ref<VehicleObject>, visualPitchDeg: Float) -> Float {
+        if !IsDefined(veh) {
+            return 9.99;
+        }
+        let metric: Cb2079ChassisMetric = Edgerunners2079ChassisMetrics.GetForVehicle(veh);
+        let rearAxleAbsY: Float = AbsF(this.m_nosWheelieRearAxleY) > 0.20 ? AbsF(this.m_nosWheelieRearAxleY) : (MaxF(1.30, metric.wheelbaseM) * 0.50);
+        let rearOverhangM: Float = ClampF(AbsF(metric.lipY) - rearAxleAbsY, 0.55, 2.20);
+        this.m_nosSparkLastOverhangM = rearOverhangM;
+
+        let baseClearM: Float = ClampF(MaxF(0.20, metric.rRear) * 0.78, 0.20, 0.42);
+        let gi: GameInstance = this.GetGameInstance();
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+        let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(gi);
+        if IsDefined(garageSys) && IsDefined(stateSys) {
+            let slot: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
+            let rRideM: Float = Cast<Float>(garageSys.GetTuneRearRideHeight(veh, slot)) * 0.010;
+            baseClearM = MaxF(0.10, baseClearM + rRideM);
+        }
+        let clampedPitch: Float = MaxF(0.0, visualPitchDeg);
+        let dropM: Float = rearOverhangM * SinF(Deg2Rad(clampedPitch));
+        return baseClearM - dropM;
+    }
+
+    private func StepWheelieSparks(veh: ref<VehicleObject>, speedMs: Float, dt: Float) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            this.StopWheelieSparks();
+            return;
+        }
+        let remClearM: Float = this.ComputeWheelieBumperClearanceM(veh, this.m_nosWheelieVisualPitchDeg);
+        this.m_nosSparkLastClearM = remClearM;
+        let shouldSpark: Bool = this.m_nosWheelieVisualPitchDeg >= 10.5 && speedMs >= 2.0 && remClearM <= 0.055;
+        if !shouldSpark {
+            if this.m_nosSparkActive {
+                this.StopWheelieSparks();
+            }
+            return;
+        }
+        let switchedVeh: Bool = IsDefined(this.m_nosSparkVeh) && !Equals(this.m_nosSparkVeh, veh);
+        if switchedVeh {
+            this.StopWheelieSparks();
+        }
+        this.m_nosSparkVeh = veh;
+        let justStarted: Bool = !this.m_nosSparkActive;
+        this.m_nosSparkActive = true;
+        this.m_nosSparkPulseAccum += dt;
+        // Pulse vanilla collision_back_l / collision_back_r (v_damage_hit_body_car_sparks.particle, present on 100% of vanilla .ents)
+        // at ~5.5 Hz while rear bumper scrapes asphalt, paired with hot amber-orange flicker on existing cb2079_nos_light (0 extra comps).
+        let pulsePeriod: Float = remClearM <= 0.0 ? 0.14 : 0.20;
+        if justStarted || this.m_nosSparkPulseAccum >= pulsePeriod {
+            this.m_nosSparkPulseAccum = 0.0;
+            this.m_nosSparkSideToggle = !this.m_nosSparkSideToggle;
+            GameObjectEffectHelper.BreakEffectLoopEvent(veh, n"collision_back_l");
+            GameObjectEffectHelper.BreakEffectLoopEvent(veh, n"collision_back_r");
+            if remClearM <= 0.015 {
+                GameObjectEffectHelper.StartEffectEvent(veh, n"collision_back_l", false);
+                GameObjectEffectHelper.StartEffectEvent(veh, n"collision_back_r", false);
+            } else if this.m_nosSparkSideToggle {
+                GameObjectEffectHelper.StartEffectEvent(veh, n"collision_back_l", false);
+            } else {
+                GameObjectEffectHelper.StartEffectEvent(veh, n"collision_back_r", false);
+            }
+            this.m_nosSparkPulseCount += 1;
+            if !this.m_nosExhaustSparkLit {
+                let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
+                if IsDefined(vc) {
+                    vc.Cb2079SetNosExhaustLightEx(true, true);
+                    this.m_nosExhaustSparkLit = true;
+                }
+            }
+        }
+    }
+
+    public func StopWheelieSparks() -> Void {
+        let prev: ref<VehicleObject> = this.m_nosSparkVeh;
+        if IsDefined(prev) && prev.IsAttached() {
+            GameObjectEffectHelper.BreakEffectLoopEvent(prev, n"collision_back_l");
+            GameObjectEffectHelper.BreakEffectLoopEvent(prev, n"collision_back_r");
+            if this.m_nosExhaustSparkLit {
+                let vc: ref<VehicleComponent> = prev.GetVehicleComponent();
+                if IsDefined(vc) {
+                    let keepNosLight: Bool = IsDefined(this.m_nosExhaustVehicle) && Equals(this.m_nosExhaustVehicle, prev);
+                    vc.Cb2079SetNosExhaustLightEx(keepNosLight, false);
+                }
+            }
+        }
+        this.m_nosSparkVeh = null;
+        this.m_nosSparkActive = false;
+        this.m_nosSparkPulseAccum = 0.0;
+        this.m_nosExhaustSparkLit = false;
+    }
+
+    // =========================================================================
+    // Audioware 1.12.3 3D Spatial NOS Boost & Purge Audio (tag: Edgerunners2079Nos)
+    // =========================================================================
+
+    public func PrepareVehicleNosEmitter(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return false;
+        }
+        let ext: ref<AudioSystemExt> = GameInstance.GetAudioSystemExt(this.GetGameInstance());
+        if !IsDefined(ext) {
+            return false;
+        }
+        let eid: EntityID = veh.GetEntityID();
+        let tag: CName = Edgerunners2079DriftPhysicsSystem.NosEmitterTag();
+        if !ext.IsRegisteredEmitter(eid, tag) {
+            ext.RegisterEmitter(eid, tag);
+        }
+        return true;
+    }
+
+    public func IsNosEmitterRegistered(veh: ref<VehicleObject>) -> Bool {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return false;
+        }
+        let ext: ref<AudioSystemExt> = GameInstance.GetAudioSystemExt(this.GetGameInstance());
+        if !IsDefined(ext) {
+            return false;
+        }
+        return ext.IsRegisteredEmitter(veh.GetEntityID(), Edgerunners2079DriftPhysicsSystem.NosEmitterTag());
+    }
+
+    public func GetNosClipDurationForTest(clipId: String) -> Float {
+        if Equals(clipId, "") {
+            return -1.0;
+        }
+        let ext: ref<AudioSystemExt> = GameInstance.GetAudioSystemExt(this.GetGameInstance());
+        if !IsDefined(ext) {
+            return -1.0;
+        }
+        return ext.Duration(StringToName(clipId));
+    }
+
+    private func StartNosBoostAudio(veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return;
+        }
+        let eid: EntityID = veh.GetEntityID();
+        if this.m_nosAudioBoostActive && this.m_nosAudioBoostEid == eid && IsDefined(this.m_nosAudioBoostHandle) {
+            return;
+        }
+        this.StopNosBoostAudio(false);
+        if !this.PrepareVehicleNosEmitter(veh) {
+            return;
+        }
+        let tag: CName = Edgerunners2079DriftPhysicsSystem.NosEmitterTag();
+        let settings: ref<AudioSettingsExt> = new AudioSettingsExt();
+        settings.loop = true;
+        settings.fadeIn = LinearTween.Immediate(0.06);
+        let ev: ref<DynamicEmitterEvent> = DynamicEmitterEvent.Create(n"cb2079_nos_boost_loop", tag, settings);
+        veh.QueueEvent(ev);
+        this.m_nosAudioBoostVeh = veh;
+        this.m_nosAudioBoostEid = eid;
+        this.m_nosAudioBoostHandle = ev;
+        this.m_nosAudioBoostActive = true;
+        this.m_nosAudioBoostStartCount += 1;
+    }
+
+    private func StopNosBoostAudio(countAsFailsafe: Bool) -> Void {
+        let hadAny: Bool = this.m_nosAudioBoostActive || IsDefined(this.m_nosAudioBoostHandle);
+        if IsDefined(this.m_nosAudioBoostHandle) {
+            let twH: ref<Tween> = null;
+            this.m_nosAudioBoostHandle.Stop(twH);
+            this.m_nosAudioBoostHandle = null;
+        }
+        let prev: ref<VehicleObject> = this.m_nosAudioBoostVeh;
+        if IsDefined(prev) && prev.IsAttached() {
+            let ext: ref<AudioSystemExt> = GameInstance.GetAudioSystemExt(this.GetGameInstance());
+            let tag: CName = Edgerunners2079DriftPhysicsSystem.NosEmitterTag();
+            if IsDefined(ext) && ext.IsRegisteredEmitter(this.m_nosAudioBoostEid, tag) {
+                let twE: ref<Tween> = null;
+                ext.StopOnEmitter(n"cb2079_nos_boost_loop", this.m_nosAudioBoostEid, tag, twE);
+            }
+        }
+        this.m_nosAudioBoostVeh = null;
+        this.m_nosAudioBoostActive = false;
+        if hadAny {
+            this.m_nosAudioBoostStopCount += 1;
+            if countAsFailsafe {
+                this.m_nosAudioFailsafeStopCount += 1;
+            }
+        }
+    }
+
+    private func StartNosPurgeAudio(veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) || !veh.IsAttached() {
+            return;
+        }
+        this.StopNosPurgeAudio(false);
+        if !this.PrepareVehicleNosEmitter(veh) {
+            return;
+        }
+        let tag: CName = Edgerunners2079DriftPhysicsSystem.NosEmitterTag();
+        let settings: ref<AudioSettingsExt> = new AudioSettingsExt();
+        settings.loop = false;
+        let ev: ref<DynamicEmitterEvent> = DynamicEmitterEvent.Create(n"cb2079_nos_purge", tag, settings);
+        veh.QueueEvent(ev);
+        this.m_nosAudioPurgeVeh = veh;
+        this.m_nosAudioPurgeEid = veh.GetEntityID();
+        this.m_nosAudioPurgeHandle = ev;
+        this.m_nosAudioPurgeStartCount += 1;
+    }
+
+    private func StopNosPurgeAudio(countAsFailsafe: Bool) -> Void {
+        let hadAny: Bool = IsDefined(this.m_nosAudioPurgeHandle);
+        if IsDefined(this.m_nosAudioPurgeHandle) {
+            let twH: ref<Tween> = null;
+            this.m_nosAudioPurgeHandle.Stop(twH);
+            this.m_nosAudioPurgeHandle = null;
+        }
+        let prev: ref<VehicleObject> = this.m_nosAudioPurgeVeh;
+        if IsDefined(prev) && prev.IsAttached() {
+            let ext: ref<AudioSystemExt> = GameInstance.GetAudioSystemExt(this.GetGameInstance());
+            let tag: CName = Edgerunners2079DriftPhysicsSystem.NosEmitterTag();
+            if IsDefined(ext) && ext.IsRegisteredEmitter(this.m_nosAudioPurgeEid, tag) {
+                let twE: ref<Tween> = null;
+                ext.StopOnEmitter(n"cb2079_nos_purge", this.m_nosAudioPurgeEid, tag, twE);
+            }
+        }
+        this.m_nosAudioPurgeVeh = null;
+        if hadAny {
+            this.m_nosAudioPurgeStopCount += 1;
+            if countAsFailsafe {
+                this.m_nosAudioFailsafeStopCount += 1;
+            }
+        }
+    }
+
+    public func StopAllNosAudioForVehicle(veh: ref<VehicleObject>, countAsFailsafe: Bool) -> Void {
+        if !IsDefined(veh) {
+            return;
+        }
+        let eid: EntityID = veh.GetEntityID();
+        let stoppedAny: Bool = false;
+        if this.m_nosAudioBoostEid == eid && (this.m_nosAudioBoostActive || IsDefined(this.m_nosAudioBoostHandle)) {
+            this.StopNosBoostAudio(false);
+            stoppedAny = true;
+        }
+        if this.m_nosAudioPurgeEid == eid && IsDefined(this.m_nosAudioPurgeHandle) {
+            this.StopNosPurgeAudio(false);
+            stoppedAny = true;
+        }
+        let ext: ref<AudioSystemExt> = GameInstance.GetAudioSystemExt(this.GetGameInstance());
+        let tag: CName = Edgerunners2079DriftPhysicsSystem.NosEmitterTag();
+        if IsDefined(ext) && ext.IsRegisteredEmitter(eid, tag) {
+            let twFail: ref<Tween> = null;
+            ext.StopOnEmitter(n"cb2079_nos_boost_loop", eid, tag, twFail);
+            ext.StopOnEmitter(n"cb2079_nos_purge", eid, tag, twFail);
+        }
+        if countAsFailsafe && stoppedAny {
+            this.m_nosAudioFailsafeStopCount += 1;
+        }
+    }
+
+    public func OnVehicleGameDetach(veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) {
+            return;
+        }
+        this.StopAllNosAudioForVehicle(veh, true);
+        if IsDefined(this.m_nosSparkVeh) && Equals(this.m_nosSparkVeh, veh) {
+            this.StopWheelieSparks();
+        }
+        if IsDefined(this.m_nosWheelieVehicle) && Equals(this.m_nosWheelieVehicle, veh) {
+            this.StopNosWheelie();
+        }
+        if IsDefined(this.m_nosPurgeVehicle) && Equals(this.m_nosPurgeVehicle, veh) {
+            this.StopNosPurge();
+        }
+    }
+
+    private func ClearNosAudioTeardownSafe() -> Void {
+        if IsDefined(this.m_nosAudioBoostHandle) {
+            let twB: ref<Tween> = null;
+            this.m_nosAudioBoostHandle.Stop(twB);
+            this.m_nosAudioBoostHandle = null;
+        }
+        if IsDefined(this.m_nosAudioPurgeHandle) {
+            let twP: ref<Tween> = null;
+            this.m_nosAudioPurgeHandle.Stop(twP);
+            this.m_nosAudioPurgeHandle = null;
+        }
+        this.m_nosAudioBoostVeh = null;
+        this.m_nosAudioBoostActive = false;
+        this.m_nosAudioPurgeVeh = null;
+    }
+
+    public func IsNosBoostAudioActive() -> Bool { return this.m_nosAudioBoostActive; }
+    public func GetNosBoostAudioPosition() -> Float {
+        if !IsDefined(this.m_nosAudioBoostHandle) { return -1.0; }
+        return this.m_nosAudioBoostHandle.Position();
+    }
+    public func GetNosPurgeAudioPosition() -> Float {
+        if !IsDefined(this.m_nosAudioPurgeHandle) { return -1.0; }
+        return this.m_nosAudioPurgeHandle.Position();
+    }
+    public func GetNosAudioBoostStartCount() -> Int32 { return this.m_nosAudioBoostStartCount; }
+    public func GetNosAudioBoostStopCount() -> Int32 { return this.m_nosAudioBoostStopCount; }
+    public func GetNosAudioPurgeStartCount() -> Int32 { return this.m_nosAudioPurgeStartCount; }
+    public func GetNosAudioPurgeStopCount() -> Int32 { return this.m_nosAudioPurgeStopCount; }
+    public func GetNosAudioFailsafeStopCount() -> Int32 { return this.m_nosAudioFailsafeStopCount; }
+    public func ResetNosAudioTelemetryForTest() -> Void {
+        this.m_nosAudioBoostStartCount = 0;
+        this.m_nosAudioBoostStopCount = 0;
+        this.m_nosAudioPurgeStartCount = 0;
+        this.m_nosAudioPurgeStopCount = 0;
+        this.m_nosAudioFailsafeStopCount = 0;
     }
 
     // Counter-yaw couple + lateral velocity cancellation while front wheels are lifted in a wheelie:
@@ -1480,6 +1899,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 }
             }
             this.m_nosExhaustVehicle = null;
+            this.m_nosExhaustSparkLit = false;
             return;
         }
         if IsDefined(veh) && veh.IsAttached() {
@@ -1496,6 +1916,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
     }
 
     public func StopNosPurge() -> Void {
+        this.StopNosPurgeAudio(false);
         let prev: ref<VehicleObject> = this.m_nosPurgeVehicle;
         if IsDefined(prev) && prev.IsAttached() {
             GameObjectEffectHelper.BreakEffectLoopEvent(prev, n"cooler_destro_fx");
@@ -1533,6 +1954,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
 
         GameObjectEffectHelper.StartEffectEvent(veh, n"cooler_destro_fx", false);
         GameObjectEffectHelper.StartEffectEvent(veh, n"damage_engine_stage1", false);
+        this.StartNosPurgeAudio(veh);
         let vc: ref<VehicleComponent> = veh.GetVehicleComponent();
         if IsDefined(vc) {
             vc.Cb2079SetNosPurgeLight(true);
@@ -1643,6 +2065,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
         this.m_nitrousActiveTimer = 10.0;
         if IsDefined(veh) && veh.IsPlayerDriver() {
             this.SetNosExhaustLightState(veh, true);
+            this.StartNosBoostAudio(veh);
             let launchSpeed: Float = Vector4.Length2D(veh.GetLinearVelocity());
             let launchHudMph: Float = this.GetVehicleHudSpeedMph(veh, launchSpeed);
             // Latch drag wheelstand once per press on non-FWD cars below 40 HUD mph
@@ -1798,32 +2221,22 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 this.m_xmasFlickerToggleCount += 1;
             }
 
-            let fXmasStdOn: Bool = fXmasOn && sp >= 1 && sp <= 4;
-            let fXmasRailOn: Bool = fXmasOn && sp == 5;
-            let fXmasPlowOn: Bool = fXmasOn && (sp == 6 || sp == 7);
-            let isRearLipStd: Bool = (sl == 1 || sl == 6);
-            let isRearWingStd: Bool = (sl >= 2 && sl <= 5);
-            let isRearClk: Bool = (sl == 7);
-            let isRearRail: Bool = (sl == 8 || sl == 9);
-            let stackWingStd: Bool = (dw >= 1 && dw <= 3);
-            let stackClk: Bool = (dw == 4);
-            let stackRail: Bool = (dw == 5);
-            let rXmasLipOn: Bool = rXmasOn && isRearLipStd;
-            let rXmasWingOn: Bool = rXmasOn && (isRearWingStd || stackWingStd);
-            let rXmasClkOn: Bool = rXmasOn && (isRearClk || stackClk);
-            let rXmasRailOn: Bool = rXmasOn && (isRearRail || stackRail);
-
-            let hasFrontRailComp: Bool = IsDefined(vc.FindComponentByName(n"cb2079_xmas_rail_f_b"));
-            let hasRearRailComp: Bool = IsDefined(vc.FindComponentByName(n"cb2079_xmas_rail_r_b"));
-            let hasRearClkComp: Bool = IsDefined(vc.FindComponentByName(n"cb2079_xmas_clk_b"));
-
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_front_b", (fXmasStdOn || (fXmasRailOn && !hasFrontRailComp)) && this.m_xmasPhaseBOn);
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_rail_f_b", fXmasRailOn && hasFrontRailComp && this.m_xmasPhaseBOn);
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_plow_b", fXmasPlowOn && this.m_xmasPhaseBOn);
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_lip_b", rXmasLipOn && this.m_xmasPhaseBOn);
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", (rXmasWingOn || (rXmasClkOn && !hasRearClkComp) || (rXmasRailOn && !hasRearRailComp)) && this.m_xmasPhaseBOn);
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_clk_b", rXmasClkOn && hasRearClkComp && this.m_xmasPhaseBOn);
-            vc.Cb2079ToggleCompByName(n"cb2079_xmas_rail_r_b", rXmasRailOn && hasRearRailComp && this.m_xmasPhaseBOn);
+            if !vc.m_cb2079XmasStateCached {
+                vc.Cb2079ApplyAeroPartsEx(
+                    sp, sl,
+                    garageSys.GetTuneFrontSplitterWelded(targetVeh, slot),
+                    fXmasOn,
+                    garageSys.GetTuneRearSpoilerWelded(targetVeh, slot),
+                    rXmasOn,
+                    dw,
+                    garageSys.GetTuneDoubleWingHeightCm(targetVeh, slot),
+                    this.m_xmasPhaseBOn,
+                    heroFestiveOn
+                );
+            } else {
+                // Single-source-of-truth Phase B flicker across front, primary rear, 2nd stacked wing (cb2079_xmas_stack_b), AND hero body wrap (cb2079_xmas_hero_wrap_b)!
+                vc.Cb2079SetXmasPhaseBState(this.m_xmasPhaseBOn);
+            }
 
             let glowCol: Color;
             glowCol.Alpha = Cast<Uint8>(255);
@@ -2017,6 +2430,10 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             if IsDefined(hudSys) && hudSys.GetEcuHintVisible() {
                 hudSys.UpdateEcuHint(false, "");
             }
+            let uiSysMnt: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+            if IsDefined(uiSysMnt) && uiSysMnt.IsEcuLaptopOpen() && uiSysMnt.HasActiveEcuController() {
+                uiSysMnt.CloseEcuLaptop();
+            }
             if !Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
                 let vehId: EntityID = veh.GetEntityID();
                 let curRev: Int32 = (IsDefined(stateSys) ? stateSys.GetStateRevision() : 0) + (IsDefined(garageSys) ? garageSys.GetStreetTuneRev() * 100000 : 0);
@@ -2155,14 +2572,29 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
             if IsDefined(hudSys) && hudSys.IsOverlayVisible() {
                 hudSys.UpdateTelemetry(false, false, 0, 1.0, 0.0, this.m_nitrousCharge, 0.0, "");
             }
-            // Throttled (~0.2s) on-foot check for nearby open-hood player car to display [R] OPEN ECU TERMINAL hint
+            // Throttled (~0.2s) on-foot ECU auto-close (> 15.0m / mounted / detached / combat-walk) & [R] HUD pill check
             this.m_ecuHintAccum += dt;
             if this.m_ecuHintAccum >= 0.20 {
                 this.m_ecuHintAccum = 0.0;
+                let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+                if IsDefined(player) && IsDefined(uiSys) && uiSys.IsEcuLaptopOpen() && uiSys.HasActiveEcuController() {
+                    let ecuVeh: ref<VehicleObject> = uiSys.GetEcuLaptopVehicle();
+                    let mountedAny: Bool = IsDefined(veh);
+                    let inExemptNow: Bool = Cb2079QuestExemptions.IsExemptSceneForOnFootEcu(gi, player);
+                    let autoCloseR: Float = Edgerunners2079DriftPhysicsSystem.GetEcuAutoCloseRadius();
+                    let tooFar: Bool = !IsDefined(ecuVeh) || !ecuVeh.IsAttached()
+                        || Vector4.DistanceSquared(player.GetWorldPosition(), ecuVeh.GetWorldPosition()) > (autoCloseR * autoCloseR);
+                    let walkHazard: Bool = uiSys.IsEcuWalkModeActive() && (player.IsInCombat() || inExemptNow);
+                    if mountedAny || tooFar || walkHazard {
+                        uiSys.CloseEcuLaptop();
+                        if tooFar && IsDefined(hudSys) {
+                            hudSys.ShowBanner("ECU DISCONNECTED (> 15m FROM VEHICLE)");
+                        }
+                    }
+                }
                 if IsDefined(hudSys) {
                     let showHint: Bool = false;
-                    if IsDefined(player) && IsDefined(garageSys) && !player.IsInCombat() && !IsDefined(GameObject.GetActiveWeapon(player)) && !Cb2079QuestExemptions.IsExemptSceneForOnFootEcu(gi, player) {
-                        let uiSys: ref<Edgerunners2079GarageUI> = Edgerunners2079GarageUI.Get(gi);
+                    if IsDefined(player) && !IsDefined(veh) && IsDefined(garageSys) && !player.IsInCombat() && !Cb2079QuestExemptions.IsExemptSceneForOnFootEcu(gi, player) {
                         let uiBusy: Bool = IsDefined(uiSys) && (uiSys.IsEcuLaptopOpen() || uiSys.IsHubOpen());
                         if !uiBusy {
                             let nearVeh: ref<VehicleObject> = garageSys.FindNearestOpenHoodPlayerVehicle(player, Edgerunners2079DriftPhysicsSystem.GetEcuProximityRadius());
@@ -2171,7 +2603,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                             }
                         }
                     }
-                    hudSys.UpdateEcuHint(showHint, showHint ? "[R] OPEN ECU TERMINAL" : "");
+                    hudSys.UpdateEcuHint(showHint, showHint ? "[R] / HOLD [R] OPEN ECU" : "");
                 }
             }
         }
@@ -2412,6 +2844,7 @@ public class Edgerunners2079DriftPhysicsSystem extends ScriptableSystem {
                 this.m_nitrousCharge = MaxF(0.0, this.m_nitrousCharge - (dt * (maxNos / 10.0)));
             }
             this.SetNosExhaustLightState(veh, true);
+            this.StartNosBoostAudio(veh);
             if speed < topSpeedCap {
                 let nosAccel: Float = 7.2 + Cast<Float>(nosLvl) * 1.25 + Cast<Float>(engLvl) * 0.40;
                 let whBoostScale: Float = this.m_nosWheelieActive ? this.m_whFwdBoostMul : 1.0;
@@ -3300,6 +3733,7 @@ protected cb func OnVehicleFinishedMountingEvent(evt: ref<VehicleFinishedMountin
             if IsDefined(driftSys) {
                 driftSys.EnsureTickLoopStarted();
                 driftSys.RegisterDrivingInput(GetPlayer(gi));
+                driftSys.PrepareVehicleNosEmitter(veh);
             }
             let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
             if IsDefined(garageSys) {
@@ -3325,11 +3759,16 @@ protected cb func OnUnmountingEvent(evt: ref<UnmountingEvent>) -> Bool {
             if IsDefined(driftSys) {
                 driftSys.StopDriveSlowMo(gi, GetPlayer(gi), true);
                 driftSys.UnregisterDrivingInput();
+                driftSys.StopAllNosAudioForVehicle(veh, true);
                 driftSys.StopNosPurge();
                 driftSys.ReleaseNitrousHold();
                 driftSys.StopNosWheelie();
                 driftSys.ResetWheelieTuneForTest();
                 driftSys.TriggerNosExhaustVisualForTest(veh, false);
+            }
+            let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(gi);
+            if IsDefined(garageSys) {
+                garageSys.ClearMountedDriverStanceBridge();
             }
         }
     }
@@ -3341,4 +3780,16 @@ protected cb func OnUnmountingEvent(evt: ref<UnmountingEvent>) -> Bool {
         }
     }
     return ret;
+}
+
+@wrapMethod(VehicleComponent)
+private final func OnGameDetach() -> Void {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) {
+        let driftSys: ref<Edgerunners2079DriftPhysicsSystem> = Edgerunners2079DriftPhysicsSystem.Get(veh.GetGame());
+        if IsDefined(driftSys) {
+            driftSys.OnVehicleGameDetach(veh);
+        }
+    }
+    wrappedMethod();
 }

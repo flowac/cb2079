@@ -64,6 +64,17 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
     private let m_waterEventSubmerged: Bool;
     private let m_lastPrecinctIndex: Int32;
     private let m_precinctDelayId: DelayID;
+    // Directional Collision Armor telemetry & same-frame grid->passenger correlation (scalar-only)
+    private let m_armorBlockedGridCount: Int32;
+    private let m_armorBlockedImpactHpCount: Int32;
+    private let m_armorBlockedPassengerCount: Int32;
+    private let m_armorPassThroughGridCount: Int32;
+    private let m_armorPassThroughImpactHpCount: Int32;
+    private let m_armorLastGridVehId: EntityID;
+    private let m_armorLastGridSimTime: Float;
+    private let m_armorLastGridFace: Int32;
+    private let m_armorLastGridSuppressed: Bool;
+    private let m_armorLastPassengerDot: Float;
 
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079LossAndPursuitSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079LossAndPursuitSystem") as Edgerunners2079LossAndPursuitSystem;
@@ -77,6 +88,7 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         this.m_submergedVehicle = null;
         this.m_waterEventSubmerged = false;
         this.m_lastPrecinctIndex = -1;
+        this.ResetDirectionalArmorTelemetryForTest();
     }
 
     public func OnDetach() -> Void {
@@ -89,6 +101,359 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         this.m_submersionTimer = 0.0;
         this.m_submergedVehicle = null;
         this.m_waterEventSubmerged = false;
+        this.ResetDirectionalArmorTelemetryForTest();
+    }
+
+    // =========================================================================
+    // Directional Front & Rear Collision Armor (Guardrail Splitters/Plows & Spoilers/Wickerbills)
+    // =========================================================================
+    public func ResetDirectionalArmorTelemetryForTest() -> Void {
+        this.m_armorBlockedGridCount = 0;
+        this.m_armorBlockedImpactHpCount = 0;
+        this.m_armorBlockedPassengerCount = 0;
+        this.m_armorPassThroughGridCount = 0;
+        this.m_armorPassThroughImpactHpCount = 0;
+        let emptyId: EntityID;
+        this.m_armorLastGridVehId = emptyId;
+        this.m_armorLastGridSimTime = -999.0;
+        this.m_armorLastGridFace = 0;
+        this.m_armorLastGridSuppressed = false;
+        this.m_armorLastPassengerDot = 0.0;
+    }
+
+    public func GetArmorBlockedGridCount() -> Int32 { return this.m_armorBlockedGridCount; }
+    public func GetArmorBlockedImpactHpCount() -> Int32 { return this.m_armorBlockedImpactHpCount; }
+    public func GetArmorBlockedPassengerCount() -> Int32 { return this.m_armorBlockedPassengerCount; }
+    public func GetArmorPassThroughGridCount() -> Int32 { return this.m_armorPassThroughGridCount; }
+    public func GetArmorPassThroughImpactHpCount() -> Int32 { return this.m_armorPassThroughImpactHpCount; }
+    public func GetArmorLastGridFace() -> Int32 { return this.m_armorLastGridFace; }
+    public func GetArmorLastGridSuppressed() -> Bool { return this.m_armorLastGridSuppressed; }
+    public func GetArmorLastPassengerDot() -> Float { return this.m_armorLastPassengerDot; }
+
+    public static func IsFrontSplitterArmored(splitterIdx: Int32) -> Bool {
+        // 5 = GUARDRAIL SPLITTER, 6 = PRO CARBON PLOW, 7 = GUARDRAIL FRONT PLOW
+        return splitterIdx == 5 || splitterIdx == 6 || splitterIdx == 7;
+    }
+
+    public static func IsRearAeroArmored(spoilerIdx: Int32, doubleWingStyle: Int32) -> Bool {
+        // sl: 6 = NASCAR WICKER BILL, 8 = GUARDRAIL SPOILER, 9 = GUARDRAIL WICKER; dw: 5 = RAIL stacked wing
+        return spoilerIdx == 6 || spoilerIdx == 8 || spoilerIdx == 9 || doubleWingStyle == 5;
+    }
+
+    private func ResolveSlotForDirectionalArmor(veh: ref<VehicleObject>) -> Int32 {
+        if !IsDefined(veh) || IsDefined(veh as BikeObject) || IsDefined(veh as TankObject) {
+            return -2;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        let isPlayerOwned: Bool = veh.IsPlayerVehicle() || (IsDefined(ps) && ps.GetIsPlayerVehicle());
+        if isPlayerOwned {
+            let stateSys: ref<Edgerunners2079StateSystem> = Edgerunners2079StateSystem.Get(this.GetGameInstance());
+            if IsDefined(stateSys) {
+                let s: Int32 = stateSys.GetSlotForRecord(veh.GetRecordID());
+                if s >= 0 && s <= Cb2079Facts.MaxSlot() {
+                    return s;
+                }
+            }
+        }
+        // Street / stolen vehicle: resolves strictly by EntityID via GarageTuningSystem.FindStreetTune
+        return -1;
+    }
+
+    public func HasFrontCollisionArmor(veh: ref<VehicleObject>) -> Bool {
+        let slot: Int32 = this.ResolveSlotForDirectionalArmor(veh);
+        if slot < -1 {
+            return false;
+        }
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGameInstance());
+        if !IsDefined(garageSys) {
+            return false;
+        }
+        return Edgerunners2079LossAndPursuitSystem.IsFrontSplitterArmored(garageSys.GetTuneFrontSplitter(veh, slot));
+    }
+
+    public func HasRearCollisionArmor(veh: ref<VehicleObject>) -> Bool {
+        let slot: Int32 = this.ResolveSlotForDirectionalArmor(veh);
+        if slot < -1 {
+            return false;
+        }
+        let garageSys: ref<Edgerunners2079GarageTuningSystem> = Edgerunners2079GarageTuningSystem.Get(this.GetGameInstance());
+        if !IsDefined(garageSys) {
+            return false;
+        }
+        let sl: Int32 = garageSys.GetTuneRearSpoiler(veh, slot);
+        let dw: Int32 = garageSys.GetTuneDoubleWingStyle(veh, slot);
+        return Edgerunners2079LossAndPursuitSystem.IsRearAeroArmored(sl, dw);
+    }
+
+    // Classifies a world-space hit point relative to vehicle frame:
+    //  0 = side / ambiguous / invalid, 1 = front face, 2 = rear face
+    public static func ClassifyWorldPointFace(vehPos: Vector4, vehFwd: Vector4, vehRight: Vector4, hitPos: Vector4) -> Int32 {
+        if Vector4.IsXYZZero(hitPos) {
+            return 0;
+        }
+        let dx: Float = hitPos.X - vehPos.X;
+        let dy: Float = hitPos.Y - vehPos.Y;
+        let dz: Float = hitPos.Z - vehPos.Z;
+        let distSq: Float = dx * dx + dy * dy + dz * dz;
+        if distSq < 0.0225 || distSq > 144.0 {
+            return 0;
+        }
+        let fwdDot: Float = dx * vehFwd.X + dy * vehFwd.Y + dz * vehFwd.Z;
+        let rightDot: Float = dx * vehRight.X + dy * vehRight.Y + dz * vehRight.Z;
+        let absFwd: Float = AbsF(fwdDot);
+        let absRight: Float = AbsF(rightDot);
+        if absFwd <= (absRight * 0.85) || absFwd < 0.35 {
+            return 0;
+        }
+        return fwdDot > 0.0 ? 1 : 2;
+    }
+
+    // Classifies a collision force/hitDirection vector relative to vehicle frame:
+    //  0 = side / ambiguous, 1 = front impact (-vehFwd force), 2 = rear impact (+vehFwd force)
+    public static func ClassifyHitDirectionFace(vehFwd: Vector4, vehRight: Vector4, hitDir: Vector4) -> Int32 {
+        if Vector4.IsXYZZero(hitDir) {
+            return 0;
+        }
+        let fwdDot: Float = hitDir.X * vehFwd.X + hitDir.Y * vehFwd.Y + hitDir.Z * vehFwd.Z;
+        let rightDot: Float = hitDir.X * vehRight.X + hitDir.Y * vehRight.Y + hitDir.Z * vehRight.Z;
+        let absFwd: Float = AbsF(fwdDot);
+        let absRight: Float = AbsF(rightDot);
+        if absFwd <= (absRight * 0.85) || absFwd < 0.05 {
+            return 0;
+        }
+        return fwdDot < 0.0 ? 1 : 2;
+    }
+
+    private func GetArmorSimTime() -> Float {
+        let ts: ref<TimeSystem> = GameInstance.GetTimeSystem(this.GetGameInstance());
+        return IsDefined(ts) ? EngineTime.ToFloat(ts.GetSimTime()) : 0.0;
+    }
+
+    public func ApplyDirectionalArmorToGridDestruction(veh: ref<VehicleObject>, vc: ref<VehicleComponent>, evt: ref<VehicleGridDestructionEvent>) -> Bool {
+        if !IsDefined(veh) || !IsDefined(evt) {
+            return false;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        if !this.IsPlayerProtectedVehicle(veh) && IsDefined(ps) && ps.GetIsSubmerged() {
+            return false;
+        }
+        let frontArmored: Bool = this.HasFrontCollisionArmor(veh);
+        let rearArmored: Bool = this.HasRearCollisionArmor(veh);
+        if !frontArmored && !rearArmored {
+            return false;
+        }
+
+        // Front cells: 6 (FL), 7 (FR); Rear cells: 0 (BL), 1 (BR); Side cells: 4 (door L), 5 (door R), plus mid 2, 3
+        let frontDelta: Float = MaxF(
+            MaxF(AbsF(evt.desiredChange[6]), AbsF(evt.desiredChange[7])),
+            MaxF(AbsF(evt.rawChange[6]), AbsF(evt.rawChange[7]))
+        );
+        let rearDelta: Float = MaxF(
+            MaxF(AbsF(evt.desiredChange[0]), AbsF(evt.desiredChange[1])),
+            MaxF(AbsF(evt.rawChange[0]), AbsF(evt.rawChange[1]))
+        );
+        let sideDelta: Float = MaxF(
+            MaxF(MaxF(AbsF(evt.desiredChange[4]), AbsF(evt.desiredChange[5])), MaxF(AbsF(evt.rawChange[4]), AbsF(evt.rawChange[5]))),
+            MaxF(MaxF(AbsF(evt.desiredChange[2]), AbsF(evt.desiredChange[3])), MaxF(AbsF(evt.rawChange[2]), AbsF(evt.rawChange[3])))
+        );
+
+        let maxAnyDelta: Float = MaxF(MaxF(frontDelta, rearDelta), sideDelta);
+        if maxAnyDelta <= 0.01 && evt.damageMultiplier <= 0.01 {
+            return false;
+        }
+
+        let imp3: Vector3 = evt.impactPoint;
+        let impPos: Vector4;
+        impPos.X = imp3.X;
+        impPos.Y = imp3.Y;
+        impPos.Z = imp3.Z;
+        impPos.W = 1.0;
+        let vehPos: Vector4 = veh.GetWorldPosition();
+        let vehFwd: Vector4 = veh.GetWorldForward();
+        let vehRight: Vector4 = veh.GetWorldRight();
+        let vecFace: Int32 = Edgerunners2079LossAndPursuitSystem.ClassifyWorldPointFace(vehPos, vehFwd, vehRight, impPos);
+
+        let gridFace: Int32 = 0;
+        if sideDelta > 0.01 && sideDelta >= frontDelta && sideDelta >= rearDelta {
+            gridFace = 0;
+        } else if frontDelta > 0.01 && frontDelta > rearDelta && frontDelta > sideDelta {
+            gridFace = 1;
+        } else if rearDelta > 0.01 && rearDelta > frontDelta && rearDelta > sideDelta {
+            gridFace = 2;
+        }
+
+        let effectiveFace: Int32 = 0;
+        if sideDelta >= 0.05 && sideDelta >= MaxF(frontDelta, rearDelta) {
+            effectiveFace = 0;
+        } else if gridFace != 0 {
+            effectiveFace = gridFace;
+        } else if vecFace != 0 && sideDelta < 0.02 {
+            effectiveFace = vecFace;
+        }
+
+        let suppressFront: Bool = frontArmored && (effectiveFace == 1);
+        let suppressRear: Bool = rearArmored && (effectiveFace == 2);
+        let suppressHit: Bool = suppressFront || suppressRear;
+
+        this.m_armorLastGridVehId = veh.GetEntityID();
+        this.m_armorLastGridSimTime = this.GetArmorSimTime();
+        this.m_armorLastGridFace = effectiveFace;
+        this.m_armorLastGridSuppressed = suppressHit;
+
+        if !suppressHit {
+            if MaxF(MaxF(frontDelta, rearDelta), sideDelta) > 0.01 || evt.damageMultiplier > 0.01 {
+                this.m_armorPassThroughGridCount += 1;
+            }
+            return false;
+        }
+
+        this.m_armorBlockedGridCount += 1;
+        evt.damageMultiplier = 0.0;
+
+        if suppressFront {
+            evt.state[6] = 0.0;
+            evt.state[7] = 0.0;
+            evt.rawChange[6] = 0.0;
+            evt.rawChange[7] = 0.0;
+            evt.desiredChange[6] = 0.0;
+            evt.desiredChange[7] = 0.0;
+            evt.state[14] = 0.0;
+            evt.state[15] = 0.0;
+            evt.rawChange[14] = 0.0;
+            evt.rawChange[15] = 0.0;
+            evt.desiredChange[14] = 0.0;
+            evt.desiredChange[15] = 0.0;
+            AnimationControllerComponent.SetInputFloat(veh, n"bumper_f_destruction", 0.0);
+            AnimationControllerComponent.SetInputFloat(veh, n"bumper_f_destruction_side_2", 0.0);
+            AnimationControllerComponent.SetInputFloat(veh, n"hood_destruction", 0.0);
+            AnimationControllerComponent.SetInputFloat(veh, n"wheel_f_l_destruction", 0.0);
+            AnimationControllerComponent.SetInputFloat(veh, n"wheel_f_r_destruction", 0.0);
+        }
+        if suppressRear {
+            evt.state[0] = 0.0;
+            evt.state[1] = 0.0;
+            evt.rawChange[0] = 0.0;
+            evt.rawChange[1] = 0.0;
+            evt.desiredChange[0] = 0.0;
+            evt.desiredChange[1] = 0.0;
+            evt.state[8] = 0.0;
+            evt.state[9] = 0.0;
+            evt.rawChange[8] = 0.0;
+            evt.rawChange[9] = 0.0;
+            evt.desiredChange[8] = 0.0;
+            evt.desiredChange[9] = 0.0;
+            AnimationControllerComponent.SetInputFloat(veh, n"bumper_b_destruction", 0.0);
+            AnimationControllerComponent.SetInputFloat(veh, n"bumper_b_destruction_side_2", 0.0);
+            AnimationControllerComponent.SetInputFloat(veh, n"trunk_destruction", 0.0);
+        }
+
+        // Undo native 3D mesh crumple strictly on the armored face while preserving unarmored side/opposite-end dents
+        let pv: [Float; 15];
+        let rL: Float = suppressRear ? 0.0 : ClampF(evt.state[0], 0.0, 1.0);
+        let rR: Float = suppressRear ? 0.0 : ClampF(evt.state[1], 0.0, 1.0);
+        let sL: Float = ClampF(MaxF(evt.state[2], evt.state[4]), 0.0, 1.0);
+        let sR: Float = ClampF(MaxF(evt.state[3], evt.state[5]), 0.0, 1.0);
+        let fL: Float = suppressFront ? 0.0 : ClampF(evt.state[6], 0.0, 1.0);
+        let fR: Float = suppressFront ? 0.0 : ClampF(evt.state[7], 0.0, 1.0);
+        pv[0] = rL;
+        pv[1] = MaxF(rL, rR);
+        pv[2] = rR;
+        pv[3] = ClampF(evt.state[2] > 0.01 ? evt.state[2] : evt.state[4], 0.0, 1.0);
+        pv[4] = 0.0;
+        pv[5] = ClampF(evt.state[3] > 0.01 ? evt.state[3] : evt.state[5], 0.0, 1.0);
+        pv[6] = sL;
+        pv[7] = 0.0;
+        pv[8] = sR;
+        pv[9] = sL;
+        pv[10] = 0.0;
+        pv[11] = sR;
+        pv[12] = fL;
+        pv[13] = MaxF(fL, fR);
+        pv[14] = fR;
+        veh.SetDestructionGridPointValues(0u, pv, false);
+        return true;
+    }
+
+    public func ShouldSuppressVehicleImpactHit(veh: ref<VehicleObject>, hitEvent: ref<gameHitEvent>) -> Bool {
+        if !IsDefined(veh) || !IsDefined(hitEvent) || !IsDefined(hitEvent.attackData) {
+            return false;
+        }
+        // Strictly vehicle collision impacts only — NEVER suppress gunfire, melee, or explosions
+        if !hitEvent.attackData.HasFlag(hitFlag.VehicleImpact) {
+            return false;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        if !this.IsPlayerProtectedVehicle(veh) && IsDefined(ps) && ps.GetIsSubmerged() {
+            return false;
+        }
+        let frontArmored: Bool = this.HasFrontCollisionArmor(veh);
+        let rearArmored: Bool = this.HasRearCollisionArmor(veh);
+        if !frontArmored && !rearArmored {
+            return false;
+        }
+
+        let hitPos: Vector4 = hitEvent.hitPosition;
+        if Vector4.IsXYZZero(hitPos) {
+            hitPos = hitEvent.attackData.GetAttackPosition();
+        }
+        let vehPos: Vector4 = veh.GetWorldPosition();
+        let vehFwd: Vector4 = veh.GetWorldForward();
+        let vehRight: Vector4 = veh.GetWorldRight();
+        let hitFace: Int32 = Edgerunners2079LossAndPursuitSystem.ClassifyWorldPointFace(vehPos, vehFwd, vehRight, hitPos);
+
+        // If hitPos itself was zero/degenerate, correlate with same-tick OnGridDestruction face on this vehicle
+        if hitFace == 0 && Vector4.IsXYZZero(hitPos) {
+            let nowSim: Float = this.GetArmorSimTime();
+            if this.m_armorLastGridVehId == veh.GetEntityID() && AbsF(nowSim - this.m_armorLastGridSimTime) <= 0.15 {
+                if this.m_armorLastGridSuppressed {
+                    hitFace = this.m_armorLastGridFace;
+                }
+            }
+        }
+
+        if (hitFace == 1 && frontArmored) || (hitFace == 2 && rearArmored) {
+            this.m_armorBlockedImpactHpCount += 1;
+            return true;
+        }
+        this.m_armorPassThroughImpactHpCount += 1;
+        return false;
+    }
+
+    public func ShouldSuppressPassengerCollision(veh: ref<VehicleObject>, evt: ref<VehicleNotifyPassengersOfCollision>) -> Bool {
+        if !IsDefined(veh) || !IsDefined(evt) {
+            return false;
+        }
+        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+        if !this.IsPlayerProtectedVehicle(veh) && IsDefined(ps) && ps.GetIsSubmerged() {
+            return false;
+        }
+        let frontArmored: Bool = this.HasFrontCollisionArmor(veh);
+        let rearArmored: Bool = this.HasRearCollisionArmor(veh);
+        if !frontArmored && !rearArmored {
+            return false;
+        }
+
+        let hitDir: Vector4 = evt.hitDirection;
+        let vehFwd: Vector4 = veh.GetWorldForward();
+        let vehRight: Vector4 = veh.GetWorldRight();
+        this.m_armorLastPassengerDot = hitDir.X * vehFwd.X + hitDir.Y * vehFwd.Y + hitDir.Z * vehFwd.Z;
+
+        // First consult same-tick OnGridDestruction classification if present for this exact vehicle
+        let nowSim: Float = this.GetArmorSimTime();
+        if this.m_armorLastGridVehId == veh.GetEntityID() && AbsF(nowSim - this.m_armorLastGridSimTime) <= 0.25 {
+            if this.m_armorLastGridSuppressed && ((this.m_armorLastGridFace == 1 && frontArmored) || (this.m_armorLastGridFace == 2 && rearArmored)) {
+                this.m_armorBlockedPassengerCount += 1;
+                return true;
+            }
+            return false;
+        }
+
+        let dirFace: Int32 = Edgerunners2079LossAndPursuitSystem.ClassifyHitDirectionFace(vehFwd, vehRight, hitDir);
+        if (dirFace == 1 && frontArmored) || (dirFace == 2 && rearArmored) {
+            this.m_armorBlockedPassengerCount += 1;
+            return true;
+        }
+        return false;
     }
 
     public func GetBustedThresholdForSlot(slot: Int32) -> Float {
@@ -133,6 +498,12 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
 
     public func NotifyWaterEvent(veh: ref<VehicleObject>, isInWater: Bool) -> Void {
         if !IsDefined(veh) || Cb2079QuestExemptions.IsExemptVehicleObject(veh) {
+            return;
+        }
+        if this.IsPlayerProtectedVehicle(veh) {
+            this.m_submersionTimer = 0.0;
+            this.m_submergedVehicle = null;
+            this.m_waterEventSubmerged = false;
             return;
         }
         if isInWater {
@@ -265,7 +636,8 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
     }
 
     public func TriggerPermanentLoss(veh: ref<VehicleObject>, isImpound: Bool) -> Void {
-        if this.m_bustInProgress {
+        // Player/protected vehicle destroy & disable path permanently removed (zero disable HUD banner).
+        if !isImpound || this.m_bustInProgress {
             return;
         }
         let gi: GameInstance = this.GetGameInstance();
@@ -276,14 +648,9 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
         if IsDefined(player) && Cb2079QuestExemptions.IsExemptSceneForDrivingPenalty(gi, player) {
             return;
         }
-        // Permanent car loss canceled: abort active Blacklist race if running, keep car & upgrades intact
         let blSys: ref<Edgerunners2079BlacklistSystem> = Edgerunners2079BlacklistSystem.Get(gi);
         if IsDefined(blSys) && blSys.IsRaceActive() {
-            blSys.AbortRaceForVehicleLoss(isImpound);
-        }
-        let hudSys: ref<Edgerunners2079HudSystem> = Edgerunners2079HudSystem.Get(gi);
-        if IsDefined(hudSys) {
-            hudSys.ShowBanner("VEHICLE DISABLED - RE-SUMMON OR REPAIR");
+            blSys.AbortRaceForVehicleLoss(true);
         }
     }
 
@@ -296,22 +663,10 @@ public class Edgerunners2079LossAndPursuitSystem extends ScriptableSystem {
             return;
         }
 
-        // 1. 3.0s continuous submersion debounce (unified with NotifyWaterEvent)
-        let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
-        let subVeh: ref<VehicleObject> = this.m_submergedVehicle;
-        let waterEvtMatches: Bool = this.m_waterEventSubmerged && IsDefined(subVeh) && subVeh.GetEntityID() == veh.GetEntityID();
-        if (IsDefined(ps) && ps.GetIsSubmerged()) || waterEvtMatches {
-            this.m_submersionTimer += dt;
-            if this.m_submersionTimer >= 3.0 {
-                this.m_submersionTimer = 0.0;
-                this.m_waterEventSubmerged = false;
-                this.m_submergedVehicle = null;
-                this.TriggerPermanentLoss(veh, false);
-                return;
-            }
-        } else {
-            this.m_submersionTimer = 0.0;
-        }
+        // 1. Submersion disable removed: protected player vehicles never disable or destroy in water.
+        this.m_submersionTimer = 0.0;
+        this.m_waterEventSubmerged = false;
+        this.m_submergedVehicle = null;
 
         // 2. 5.0s NCPD BUSTED check
         if this.m_bustInProgress {
@@ -579,9 +934,13 @@ public static func DrainStatPool(hitEvent: ref<gameHitEvent>, statPoolType: game
         if IsDefined(veh) {
             let gi: GameInstance = veh.GetGame();
             let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
+            let isProtected: Bool = IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh);
             let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
-            let isSubmerged: Bool = IsDefined(ps) && ps.GetIsSubmerged();
-            if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) && !isSubmerged {
+            let isSubmerged: Bool = !isProtected && IsDefined(ps) && ps.GetIsSubmerged();
+            if IsDefined(lossSys) && !isSubmerged && lossSys.ShouldSuppressVehicleImpactHit(veh, hitEvent) {
+                return;
+            }
+            if isProtected {
                 let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
                 if IsDefined(sps) {
                     let vehId: StatsObjectID = Cast<StatsObjectID>(veh.GetEntityID());
@@ -611,8 +970,7 @@ public func ReactToHPChange(destruction: Float) -> Void {
         let gi: GameInstance = veh.GetGame();
         let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
         let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
-        let isSubmerged: Bool = IsDefined(ps) && ps.GetIsSubmerged();
-        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) && !isSubmerged {
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) {
             let clampPct: Float = lossSys.GetSafeHpClampPercent(veh);
             if destruction < (clampPct - 0.1) {
                 lossSys.ApplyVehicleHpClamp(veh);
@@ -633,14 +991,56 @@ public func ReactToHPChange(destruction: Float) -> Void {
 }
 
 @wrapMethod(VehicleComponent)
+private func DisableVehicle() -> Void {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) {
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) {
+            lossSys.ApplyVehicleHpClamp(veh);
+            return;
+        }
+    }
+    wrappedMethod();
+}
+
+@wrapMethod(VehicleComponent)
+public func ForceAboutToExplodeState() -> Void {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) {
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) {
+            lossSys.ApplyVehicleHpClamp(veh);
+            return;
+        }
+    }
+    wrappedMethod();
+}
+
+@wrapMethod(VehicleComponentPS)
+public func SetIsDestroyed(value: Bool) -> Void {
+    if value {
+        if this.GetIsPlayerVehicle() {
+            return;
+        }
+        let veh: ref<VehicleObject> = this.GetOwnerEntity();
+        if IsDefined(veh) {
+            let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+            if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) {
+                return;
+            }
+        }
+    }
+    wrappedMethod(value);
+}
+
+@wrapMethod(VehicleComponent)
 protected cb func OnDeath(evt: ref<gameDeathEvent>) -> Bool {
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) {
         let gi: GameInstance = veh.GetGame();
         let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
         let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
-        let isSubmerged: Bool = IsDefined(ps) && ps.GetIsSubmerged();
-        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) && !isSubmerged {
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) {
             let clampPct: Float = lossSys.GetSafeHpClampPercent(veh);
             lossSys.ApplyVehicleHpClamp(veh);
             let sps: ref<StatPoolsSystem> = GameInstance.GetStatPoolsSystem(gi);
@@ -656,17 +1056,10 @@ protected cb func OnDeath(evt: ref<gameDeathEvent>) -> Bool {
         }
     }
     let ret: Bool = wrappedMethod(evt);
-    if IsDefined(veh) {
-        let gi2: GameInstance = veh.GetGame();
-        if veh.IsPrevention() {
-            let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(gi2);
-            if IsDefined(pursuitSys) {
-                pursuitSys.QueueForwardNcpdVehicleEvent(veh, 1);
-            }
-        }
-        let lossSys2: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi2);
-        if IsDefined(lossSys2) {
-            lossSys2.TriggerPermanentLoss(veh, false);
+    if IsDefined(veh) && veh.IsPrevention() {
+        let pursuitSys: ref<Edgerunners2079PursuitSystem> = Edgerunners2079PursuitSystem.Get(veh.GetGame());
+        if IsDefined(pursuitSys) {
+            pursuitSys.QueueForwardNcpdVehicleEvent(veh, 1);
         }
     }
     return ret;
@@ -725,15 +1118,51 @@ protected cb func OnVehicleDamageStageTurnOffEvent(evt: ref<VehicleDamageStageTu
 
 @wrapMethod(VehicleComponent)
 protected cb func OnVehicleWaterEvent(evt: ref<VehicleWaterEvent>) -> Bool {
-    let ret: Bool = wrappedMethod(evt);
     let veh: ref<VehicleObject> = this.GetVehicle();
     if IsDefined(veh) && IsDefined(evt) {
-        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
-        if IsDefined(lossSys) {
-            lossSys.NotifyWaterEvent(veh, evt.isInWater);
+        let gi: GameInstance = veh.GetGame();
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(gi);
+        if IsDefined(lossSys) && lossSys.IsPlayerProtectedVehicle(veh) {
+            let ps: ref<VehicleComponentPS> = veh.GetVehiclePS();
+            if IsDefined(ps) {
+                if ps.GetIsSubmerged() {
+                    ps.SetIsSubmerged(false);
+                }
+                if ps.GetIsDestroyed() {
+                    ps.SetIsDestroyed(false);
+                }
+            }
+            lossSys.ApplyVehicleHpClamp(veh);
+            lossSys.NotifyWaterEvent(veh, false);
+            if veh.IsPlayerMounted() {
+                let player: ref<PlayerPuppet> = GetPlayer(gi);
+                if IsDefined(player) {
+                    ScriptedPuppet.ReevaluateOxygenConsumption(player);
+                }
+            }
+            return false;
+        }
+    }
+    let ret: Bool = wrappedMethod(evt);
+    if IsDefined(veh) && IsDefined(evt) {
+        let lossSys2: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        if IsDefined(lossSys2) {
+            lossSys2.NotifyWaterEvent(veh, evt.isInWater);
         }
     }
     return ret;
+}
+
+@wrapMethod(VehicleComponent)
+protected cb func OnVehicleNotifyPassengersOfCollision(evt: ref<VehicleNotifyPassengersOfCollision>) -> Bool {
+    let veh: ref<VehicleObject> = this.GetVehicle();
+    if IsDefined(veh) && IsDefined(evt) {
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(veh.GetGame());
+        if IsDefined(lossSys) && lossSys.ShouldSuppressPassengerCollision(veh, evt) {
+            return false;
+        }
+    }
+    return wrappedMethod(evt);
 }
 
 @wrapMethod(VehicleComponent)

@@ -255,11 +255,11 @@ return function(register, shared)
                     garageSys:SetTuneRearSpoilerXmas(v, 3, true)
                     local cs9 = v:FindComponentByName(CName.new("cb2079_spoiler_9"))
                     local csw5 = v:FindComponentByName(CName.new("cb2079_stack_wing_5"))
-                    local cxw = v:FindComponentByName(CName.new("cb2079_xmas_wing_a"))
-                    if not cs9 or not cs9:IsEnabled() or not csw5 or not csw5:IsEnabled() or not cxw or not cxw:IsEnabled() then
-                        return "abort", "GP-4 Festive Guardrail Combo comps missing/disabled"
+                    local cxrr, cxst = v:FindComponentByName(CName.new("cb2079_xmas_rail_r_a")), v:FindComponentByName(CName.new("cb2079_xmas_stack_a"))
+                    if not cs9 or not cs9:IsEnabled() or not csw5 or not csw5:IsEnabled() or not cxrr or not cxrr:IsEnabled() or not cxst or not cxst:IsEnabled() then
+                        return "abort", "GP-4 Festive Guardrail comps missing/disabled"
                     end
-                    return "done", "GP-4 Panel 04 Festive Guardrail Combo (#9 + Stack #5 @ +55cm + Welded + Xmas) enabled"
+                    return "done", "GP-4 Panel 04 Festive Guardrail Combo enabled"
                 end
             },
             { name = "settle_gp4", timeoutSec = 5.0, fn = function(ctx, _) return ctx.stepElapsed >= 0.7 and "done" or "wait" end },
@@ -401,12 +401,12 @@ return function(register, shared)
                     garageSys:SetTuneRearSpoilerXmas(ent, -1, true)
                     garageSys:SetTuneEvenMoreFestive(ent, -1, true)
                     local cord = ent:FindComponentByName(CName.new("cb2079_xmas_cord"))
-                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap"))
+                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap_a"))
                     if not cord or not cord:IsEnabled() or not wrap or not wrap:IsEnabled() then
-                        return "abort", "Panam Warhorse cb2079_xmas_cord or cb2079_xmas_hero_wrap missing/disabled"
+                        return "abort", "Panam cord/wrap_a missing"
                     end
                     frameCar(pl, ent, 4.4, -3.1, 0.85)
-                    return "done", "QA-3a Panam Warhorse (" .. tostring(ctx.data.panamRec) .. ", mode=" .. tostring(ctx.data.panamMode) .. ") Shrinkwrap cord + Even More Festive PASS"
+                    return "done", "QA-3a Panam (" .. tostring(ctx.data.panamRec) .. ", mode=" .. tostring(ctx.data.panamMode) .. ") PASS"
                 end
             },
             { name = "settle_qa3a", timeoutSec = 5.0, fn = function(ctx, _) return ctx.stepElapsed >= 0.6 and "done" or "wait" end },
@@ -517,12 +517,12 @@ return function(register, shared)
                     garageSys:SetTuneRearSpoilerXmas(ent, -1, true)
                     garageSys:SetTuneEvenMoreFestive(ent, -1, true)
                     local cord = ent:FindComponentByName(CName.new("cb2079_xmas_cord"))
-                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap"))
+                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap_a"))
                     if not cord or not cord:IsEnabled() or not wrap or not wrap:IsEnabled() then
-                        return "abort", "Judy Van cb2079_xmas_cord or cb2079_xmas_hero_wrap missing/disabled"
+                        return "abort", "Judy cord/wrap_a missing"
                     end
                     frameCar(pl, ent, 4.6, -3.2, 0.95)
-                    return "done", "QA-3b Judy Van (" .. tostring(ctx.data.judyRec) .. ", mode=" .. tostring(ctx.data.judyMode) .. ") Shrinkwrap cord + Even More Festive PASS"
+                    return "done", "QA-3b Judy (" .. tostring(ctx.data.judyRec) .. ", mode=" .. tostring(ctx.data.judyMode) .. ") PASS"
                 end
             },
             { name = "settle_qa3b", timeoutSec = 5.0, fn = function(ctx, _) return ctx.stepElapsed >= 0.6 and "done" or "wait" end },
@@ -618,9 +618,9 @@ return function(register, shared)
                     garageSys:SetTuneRearSpoilerXmas(ent, -1, true)
                     garageSys:SetTuneEvenMoreFestive(ent, -1, true)
                     local cord = ent:FindComponentByName(CName.new("cb2079_xmas_cord"))
-                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap"))
+                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap_a"))
                     if not cord or not cord:IsEnabled() or not wrap or not wrap:IsEnabled() then
-                        return "abort", "Panam cord/wrap missing/disabled"
+                        return "abort", "Panam cord/wrap_a missing/disabled"
                     end
                     frameHero(pl, ent, 4.4, -3.1, 0.85)
                     return "done", "QA-3a Panam PASS (" .. tostring(ctx.data.pRec) .. ", mode=" .. tostring(ctx.data.pMode) .. ")"
@@ -711,9 +711,9 @@ return function(register, shared)
                     garageSys:SetTuneRearSpoilerXmas(ent, -1, true)
                     garageSys:SetTuneEvenMoreFestive(ent, -1, true)
                     local cord = ent:FindComponentByName(CName.new("cb2079_xmas_cord"))
-                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap"))
+                    local wrap = ent:FindComponentByName(CName.new("cb2079_xmas_hero_wrap_a"))
                     if not cord or not cord:IsEnabled() or not wrap or not wrap:IsEnabled() then
-                        return "abort", string.format("Judy cord/wrap missing/disabled (rec=%s cord=%s/%s wrap=%s/%s)",
+                        return "abort", string.format("Judy cord/wrap_a missing/disabled (rec=%s cord=%s/%s wrap=%s/%s)",
                             tostring(ctx.data.jRec), tostring(cord ~= nil), tostring(cord and cord:IsEnabled()),
                             tostring(wrap ~= nil), tostring(wrap and wrap:IsEnabled()))
                     end

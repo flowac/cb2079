@@ -49,14 +49,22 @@ resource:
       - base\vehicles\cb2079\aero\cb2079_xmas_cord_javelina.mesh
       - base\vehicles\cb2079\aero\cb2079_xmas_cord_rowley.mesh
       - base\vehicles\cb2079\aero\cb2079_xmas_cord_generic.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley_b.mesh
       - base\vehicles\cb2079\aero\cb2079_splitter_5.mesh
       - base\vehicles\cb2079\aero\cb2079_splitter_6.mesh
       - base\vehicles\cb2079\aero\cb2079_splitter_7.mesh

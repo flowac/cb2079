@@ -98,7 +98,7 @@ WAVE_B = [
 
 WAVE_C = [
     ("build_guardrail_plow_pack.py", ["_car_mod_common.py", "build_aero_pack.py", "build_aero_styling_pack.py", "weld_pbr_helper.py"], ["cb2079_splitter_5.glb", "cb2079_splitter_6.glb", "cb2079_splitter_7.glb", "cb2079_spoiler_8.glb", "cb2079_spoiler_9.glb", "cb2079_stack_wing_5.glb", "cb2079_weld_plow.glb", "cb2079_weld_rail_f.glb", "cb2079_weld_rail_r.glb"], []),
-    ("build_hero_shrinkwrap_cords.py", ["_car_mod_common.py", "build_aero_styling_pack.py"], ["cb2079_xmas_cord_generic.glb", "cb2079_xmas_hero_wrap_panam.glb", "cb2079_xmas_hero_wrap_judy.glb", "cb2079_xmas_hero_wrap_hella.glb", "cb2079_xmas_hero_wrap_maimai.glb"], []),
+    ("build_hero_shrinkwrap_cords.py", ["_car_mod_common.py", "build_aero_styling_pack.py"], ["cb2079_xmas_cord_generic.glb", "cb2079_xmas_hero_wrap_panam_a.glb", "cb2079_xmas_hero_wrap_panam_b.glb", "cb2079_xmas_hero_wrap_judy_a.glb", "cb2079_xmas_hero_wrap_judy_b.glb", "cb2079_xmas_hero_wrap_hella_a.glb", "cb2079_xmas_hero_wrap_hella_b.glb", "cb2079_xmas_hero_wrap_maimai_a.glb", "cb2079_xmas_hero_wrap_maimai_b.glb"], []),
 ]
 
 

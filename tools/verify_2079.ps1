@@ -1333,10 +1333,11 @@ if ([System.IO.File]::Exists($stateFile) -and [System.IO.File]::Exists($ArchDoc)
         'cb2079_wheel_kn_fl',   'cb2079_wheel_kn_fr',   'cb2079_wheel_kn_bl',   'cb2079_wheel_kn_br',
         'cb2079_spike_strip_f', 'cb2079_spike_strip_b', 'cb2079_spike_light_f', 'cb2079_spike_light_b',
         'cb2079_drv_slowmo',
-        'cb2079_horn_dixie', 'cb2079_horn_clown', 'cb2079_horn_airhorn'
+        'cb2079_horn_dixie', 'cb2079_horn_clown', 'cb2079_horn_airhorn',
+        'cb2079_nos_boost_loop', 'cb2079_nos_purge'
     )
     foreach ($fName in $usedFacts) {
-        if ($fName -match '^cb2079_(spinner_(5|6|9|10|11|12)_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-7]|spoiler_[1-9]|stack_sleeve|stack_wing_[1-5]|weld_(front|plow|rail_f|rail_r|rear_lip|rear_wing|rear_clk)|xmas_(front|plow|rail_f|rail_r|lip|wing|clk)_[ab]|xmas_tail_[1-3]|xmas_(cord|light|hero_wrap))$') {
+        if ($fName -match '^cb2079_(spinner_(5|6|9|10|11|12)_(sm|std|lg)_(fl|fr|bl|br)b?|rim_[1-8]_(sm|std|lg)_(fl|fr|bl|br)b?|splitter_[1-7]|spoiler_[1-9]|stack_sleeve|stack_wing_[1-5]|weld_(front|plow|rail_f|rail_r|rear_lip|rear_wing|rear_clk)|xmas_(front|plow|rail_f|rail_r|lip|wing|stack|clk|hero_wrap)_[ab]|xmas_tail_[1-3]|xmas_(cord|light))$') {
             continue
         }
         if ($nonFactCNames -contains $fName) {
@@ -2094,7 +2095,7 @@ Assert-Eq $spNearRev -4.5 '3j.11 Parked spinner within 20m preserves negative sp
 $spFarDecay = Step-SpinnerFlywheel 0.07 0.016 0.0 $false
 Assert-Eq $spFarDecay 0.0 '3j.12 Parked spinner beyond 20m decays cleanly to 0.0'
 
-# Test 3j.13: Combined CarMods beater .app + AllCars _patch.ent <= 230 budget check
+# Test 3j.13: Combined CarMods beater .app + AllCars _patch.ent <= 233 budget check (within <= 235 / < 256 stack cap)
 $packedAuditFile = Join-Path $RepoRoot 'assets\car_mods\packed_components_audit.json'
 if ([System.IO.File]::Exists($packedAuditFile)) {
     $pa = Get-Content -LiteralPath $packedAuditFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -2108,12 +2109,12 @@ if ([System.IO.File]::Exists($packedAuditFile)) {
         $bst = $beaterMap[$bk]
         $bAppMax = [int]$pa.beaters.$bk.maxComps
         $bPatch  = [int]$pa.allCars.$bst.patchComps
-        Assert-Eq (($bAppMax + $bPatch) -le 230) $true "3j.13 Combined $bk budget ($bAppMax + $bPatch) <= 230"
+        Assert-Eq (($bAppMax + $bPatch) -le 233) $true "3j.13 Combined $bk budget ($bAppMax + $bPatch) <= 233"
     }
     foreach ($prop in $pa.allCars.PSObject.Properties) {
         $tc = [int]$prop.Value.totalComps
-        if ($tc -gt 230) {
-            Assert-Eq $false $true "3j.14 AllCars chassis $($prop.Name) totalComps=$tc <= 230"
+        if ($tc -gt 233) {
+            Assert-Eq $false $true "3j.14 AllCars chassis $($prop.Name) totalComps=$tc <= 233"
         }
     }
 }
@@ -2180,7 +2181,7 @@ Assert-Eq $nUnlPurgeDup.Mode 'REJECTED' '3k.13 Unlimited NOS ON still preserves 
 Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $true) 100.0 '3k.14 Unlimited NOS ON keeps charge topped up during boost'
 Assert-Eq (Step-NosBoostCharge 100.0 100.0 1.0 $false) 90.0 '3k.15 Unlimited NOS OFF drains 10% per second (10s full tank)'
 
-# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind & Kinematic Drag Wheelie (<40 mph latch, 0->20->15 deg launch kick, 50..60 mph decay, 60 mph abrupt gravity drop, once per press, rear-hub pivot)
+# Test 3l: Left Ctrl / Left Shift KBM NOS Keybind, Exponential Wheelie (0..1.0s->20->15 deg, 30..60 HUD mph->6 deg), NOS Spatial Audio & Kinematic Sparks
 function Eval-KbmLeanFbNos {
     param([double]$AxisVal, [bool]$PhysicalKeyDown)
     if ([Math]::Abs($AxisVal) -gt 0.5 -and (-not $PhysicalKeyDown)) { return $true }
@@ -2191,49 +2192,63 @@ function Eval-WheelieLatch {
     return ($IsNonFwd -and (-not $ConsumedForPress) -and $SpeedMps -ge 1.5 -and $HudMph -lt 40.0)
 }
 function Eval-WheelieTargetDeg {
-    param([double]$HudMph, [double]$TaperStartMph = 50.0, [double]$CutoffMph = 60.0)
-    if ($HudMph -le $TaperStartMph) { return 15.0 }
+    param([double]$HudMph, [double]$TaperStartMph = 30.0, [double]$CutoffMph = 60.0, [double]$HoldDeg = 15.0, [double]$TaperEndDeg = 6.0)
+    if ($HudMph -le $TaperStartMph) { return $HoldDeg }
     if ($HudMph -lt $CutoffMph) {
         $u = ($HudMph - $TaperStartMph) / [Math]::Max(0.5, ($CutoffMph - $TaperStartMph))
         $s = $u * $u * (3.0 - 2.0 * $u)
-        return (15.0 - (8.5 * $s))
+        return ($HoldDeg - (($HoldDeg - $TaperEndDeg) * $s))
     }
     return 0.0
 }
 function Sim-KinematicWheelie {
-    param([double]$HoldSec, [double]$SpeedMps, [double]$SettleSec, [double]$GravAcc = 145.0)
+    param(
+        [double]$HoldSec,
+        [double]$HudMph,
+        [double]$SettleSec,
+        [double]$GravAcc = 145.0,
+        [double]$RiseSec = 1.0,
+        [double]$ExpK = 2.8,
+        [double]$PeakDeg = 20.0,
+        [double]$DropSec = 0.25,
+        [double]$HoldDeg = 15.0
+    )
     $dt = 0.008
     $pitch = 0.0
     $vel = 0.0
     $maxHold = 0.0
     $tPeak = 0.0
-    $pitchAt1s = 0.0
+    $pitchAt030 = 0.0
+    $pitchAt140 = 0.0
     $sustain9 = 0.0
     $t = 0.0
-    $omegaR = 13.0; $zetaR = 0.76
+    $omegaR = 22.0; $zetaR = 0.85
     $kR = $omegaR * $omegaR; $cR = 2.0 * $zetaR * $omegaR
+    $expDen = [Math]::Max(0.001, [Math]::Exp($ExpK) - 1.0)
     while ($t -lt $HoldSec) {
-        $tgt = Eval-WheelieTargetDeg $SpeedMps
-        $peakCmd = $tgt + 5.0 * [Math]::Max(0.0, [Math]::Min(1.0, $tgt / 15.0)) + 0.5
+        $tgt = Eval-WheelieTargetDeg $HudMph
+        $overshootSpan = [Math]::Max(0.0, $PeakDeg - $HoldDeg)
+        $peakCmd = $tgt + $overshootSpan * [Math]::Max(0.0, [Math]::Min(1.0, $tgt / [Math]::Max(1.0, $HoldDeg))) + 0.90
         $tNext = $t + $dt
         $envDeg = $tgt
-        if ($tNext -lt 0.36) {
-            $uUp = [Math]::Max(0.0, [Math]::Min(1.0, $tNext / 0.36))
-            $omUp = 1.0 - $uUp
-            $envDeg = $peakCmd * (1.0 - $omUp * $omUp)
-        } elseif ($tNext -lt 0.90) {
-            $uDn = [Math]::Max(0.0, [Math]::Min(1.0, ($tNext - 0.36) / 0.54))
+        if ($tNext -lt $RiseSec) {
+            $uUp = [Math]::Max(0.0, [Math]::Min(1.0, $tNext / $RiseSec))
+            $expU = ([Math]::Exp($ExpK * $uUp) - 1.0) / $expDen
+            $envDeg = $peakCmd * $expU
+        } elseif ($tNext -lt ($RiseSec + $DropSec)) {
+            $uDn = [Math]::Max(0.0, [Math]::Min(1.0, ($tNext - $RiseSec) / $DropSec))
             $sDn = $uDn * $uDn * (3.0 - 2.0 * $uDn)
             $envDeg = $peakCmd + ($tgt - $peakCmd) * $sDn
         }
         $shFade = [Math]::Max(0.0, [Math]::Min(1.0, ($pitch - 6.0) / 4.0))
-        $shimmer = (0.55 * [Math]::Sin($tNext * 12.5) + 0.22 * [Math]::Sin($tNext * 21.0)) * $shFade
-        $cmd = [Math]::Max(0.0, [Math]::Min(21.2, $envDeg + $shimmer))
+        $shimmer = (0.45 * [Math]::Sin($tNext * 12.5) + 0.18 * [Math]::Sin($tNext * 21.0)) * $shFade
+        $cmd = [Math]::Max(0.0, [Math]::Min(21.5, $envDeg + $shimmer))
         $acc = $kR * ($cmd - $pitch) - $cR * $vel
-        $vel = [Math]::Max(-42.0, [Math]::Min(76.0, $vel + $acc * $dt))
+        $vel = [Math]::Max(-56.0, [Math]::Min(88.0, $vel + $acc * $dt))
         $pitch = [Math]::Max(-2.4, [Math]::Min(21.5, $pitch + $vel * $dt))
         if ($pitch -gt $maxHold) { $maxHold = $pitch; $tPeak = $tNext }
-        if ($t -lt 1.0 -and $tNext -ge 1.0) { $pitchAt1s = $pitch }
+        if ($t -lt 0.30 -and $tNext -ge 0.30) { $pitchAt030 = $pitch }
+        if ($t -lt 1.40 -and $tNext -ge 1.40) { $pitchAt140 = $pitch }
         if ($pitch -ge 9.0) { $sustain9 += $dt }
         $t = $tNext
     }
@@ -2266,7 +2281,7 @@ function Sim-KinematicWheelie {
         }
         $st += $dt
     }
-    return @{ MaxHold = $maxHold; TPeak = $tPeak; PitchAt1s = $pitchAt1s; Sustain9 = $sustain9; SettleTo2Sec = $tHit2; SettleTo0Sec = $tHit0; MinSettle = $minSettle; MaxPosReb = $maxPosReb; EndPitch = $pitch }
+    return @{ MaxHold = $maxHold; TPeak = $tPeak; PitchAt030 = $pitchAt030; PitchAt140 = $pitchAt140; Sustain9 = $sustain9; SettleTo2Sec = $tHit2; SettleTo0Sec = $tHit0; MinSettle = $minSettle; MaxPosReb = $maxPosReb; EndPitch = $pitch }
 }
 function Eval-WheelieRigPivot {
     param([double]$YRear, [double]$ZRear, [double]$WbM, [double]$P0Rad, [double]$ThetaDeg, [double]$AvgLift = 0.0, [double]$BumperClearZ = 0.0, [double]$RearPlantGain = 1.0)
@@ -2288,6 +2303,13 @@ function Eval-WheelieRigPivot {
         ExpectedFrontLiftZ = ($WbM * ([Math]::Sin($p) - [Math]::Sin($P0Rad)) + $BumperClearZ)
     }
 }
+function Eval-WheelieBumperClearM {
+    param([double]$LipAbsY, [double]$RearAxleAbsY, [double]$RRear, [double]$RearRideM, [double]$VisualPitchDeg)
+    $overhang = [Math]::Max(0.55, [Math]::Min(2.20, $LipAbsY - $RearAxleAbsY))
+    $baseClear = [Math]::Max(0.10, [Math]::Max(0.20, [Math]::Min(0.42, $RRear * 0.78)) + $RearRideM)
+    $drop = $overhang * [Math]::Sin(([Math]::Max(0.0, $VisualPitchDeg)) * [Math]::PI / 180.0)
+    return ($baseClear - $drop)
+}
 
 Assert-Eq (Eval-KbmLeanFbNos -1.0 $false) $true '3l.1 Left Ctrl (-1.0) triggers NOS on KBM'
 Assert-Eq (Eval-KbmLeanFbNos  1.0 $false) $true '3l.2 Left Shift (+1.0) triggers NOS on KBM'
@@ -2297,15 +2319,15 @@ Assert-Eq (Eval-WheelieLatch $true  16.0 43.0 $false) $false '3l.5 Eligible car 
 Assert-Eq (Eval-WheelieLatch $false 10.0 27.0 $false) $false '3l.6 Pure FWD car rejected for wheelie'
 Assert-Eq (Eval-WheelieLatch $true  10.0 27.0 $true)  $false '3l.7 Once-per-press latch blocks second wheelie while physical NOS remains held'
 
-Assert-Eq (Eval-WheelieTargetDeg 35.0) 15.0 '3l.8 Wheelie holds 15.0 deg base plateau at 35 HUD mph (<= 50 HUD mph)'
-Assert-Eq (Eval-WheelieTargetDeg 50.0) 15.0 '3l.9 Wheelie still holds 15.0 deg right at 50 HUD mph'
-Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 55.0) - 10.75) -lt 0.05) $true '3l.10 Wheelie smoothstep decays 15.0 -> 6.5 deg across 50..60 HUD mph (mid 55 HUD mph = 10.75 deg)'
-Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 59.99) - 6.5) -lt 0.05) $true '3l.11 Wheelie reaches ~6.5 deg just below 60 HUD mph (retaining crisp gravity drop height)'
+Assert-Eq (Eval-WheelieTargetDeg 20.0) 15.0 '3l.8 Wheelie holds 15.0 deg base plateau at 20 HUD mph (<= 30 HUD mph)'
+Assert-Eq (Eval-WheelieTargetDeg 30.0) 15.0 '3l.9 Wheelie still holds 15.0 deg right at 30 HUD mph'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 45.0) - 10.5) -lt 0.05) $true '3l.10 Wheelie smoothstep decays 15.0 -> 6.0 deg across 30..60 HUD mph (mid 45 HUD mph = 10.5 deg)'
+Assert-Eq ([Math]::Abs((Eval-WheelieTargetDeg 59.99) - 6.0) -lt 0.05) $true '3l.11 Wheelie reaches ~6.0 deg just below 60 HUD mph (retaining crisp gravity drop height)'
 Assert-Eq (Eval-WheelieTargetDeg 60.0) 0.0 '3l.12 Wheelie target cuts abruptly to 0.0 deg at 60 HUD mph'
 
-$wSim = Sim-KinematicWheelie 2.50 30.0 1.50 145.0
-Assert-Eq ($wSim.MaxHold -ge 19.2 -and $wSim.MaxHold -le 20.8 -and $wSim.TPeak -ge 0.42 -and $wSim.TPeak -le 0.58) $true '3l.13 Launch kick overshoots to ~20 deg right around 0.50s'
-Assert-Eq ($wSim.PitchAt1s -ge 14.0 -and $wSim.PitchAt1s -le 16.0 -and $wSim.Sustain9 -ge 2.1) $true '3l.14 Wheelie settles onto ~15 deg hold by 1.00s and sustains >= 9 deg cleanly'
+$wSim = Sim-KinematicWheelie 3.00 20.0 1.50 145.0
+Assert-Eq ($wSim.PitchAt030 -gt 0.4 -and $wSim.PitchAt030 -lt 2.5 -and $wSim.MaxHold -ge 19.2 -and $wSim.MaxHold -le 20.8 -and $wSim.TPeak -ge 0.95 -and $wSim.TPeak -le 1.18) $true '3l.13 Slow-start exponential launch builds gradually then ramps to ~20 deg right around 1.0s'
+Assert-Eq ($wSim.PitchAt140 -ge 14.0 -and $wSim.PitchAt140 -le 16.0 -and $wSim.Sustain9 -ge 2.1) $true '3l.14 Wheelie drops quickly (~0.25s) onto ~15 deg hold by 1.40s and sustains >= 9 deg cleanly'
 Assert-Eq ($wSim.SettleTo0Sec -ge 0.25 -and $wSim.SettleTo0Sec -le 0.50) $true '3l.15 Abrupt gravity drop hits 0 deg in 0.25..0.50s (not slow float, not 1-frame snap)'
 Assert-Eq ($wSim.MinSettle -le -1.0 -and $wSim.MinSettle -ge -2.4 -and $wSim.MaxPosReb -le 0.6) $true '3l.16 Front-shock landing compresses crisply (-1.0..-2.4 deg) with <= 0.6 deg damped rebound'
 
@@ -2337,6 +2359,20 @@ Assert-Eq ($ylGnd.AirW -eq 0.0) $true '3l.22 Wheelie yaw-lock stays inactive bel
 # Knocked > 30 deg off heading (45 deg): safety re-latch prevents fighting external collision
 $ylHit = Eval-WheelieYawLock 0.0 1.0 -0.7071 0.7071 0.7071 0.7071 15.0
 Assert-Eq ($ylHit.Relatched) $true '3l.23 Wheelie yaw-lock re-latches cleanly if external impact deflects car > 30 deg'
+
+# 3l.24..3l.29 Kinematic wheelie bumper-scrape overhang geometry, widened settleRate clamp, Audioware NOS audio & OnGameDetach invariants
+$clrHellaLow  = Eval-WheelieBumperClearM 2.7419 1.685 0.3759 0.0 8.0
+$clrHellaHold = Eval-WheelieBumperClearM 2.7419 1.685 0.3759 0.0 15.0
+$clrHellaPeak = Eval-WheelieBumperClearM 2.7419 1.685 0.3759 0.0 20.0
+$clrHellaLift = Eval-WheelieBumperClearM 2.7419 1.685 0.3759 0.25 15.0
+Assert-Eq ($clrHellaLow -gt 0.10 -and $clrHellaHold -le 0.055 -and $clrHellaPeak -lt 0.0 -and $clrHellaLift -gt 0.20) $true '3l.24 Kinematic wheelie overhang geometry sparks Hella at 15..20 deg, stays clear at 8 deg and +250mm lift'
+$driftSrcL = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079DriftPhysicsSystem.reds'))
+Assert-Eq ($driftSrcL -match 'this\.m_whSettleRate\s*=\s*ClampF\(settleRate,\s*1\.5,\s*240\.0\)' -and $driftSrcL -match 'public func SetWheelieLaunchCurveForTest\(') $true '3l.25 SetWheelieTuneForTest widens settleRate clamp to 240.0 and exposes SetWheelieLaunchCurveForTest'
+Assert-Eq ($driftSrcL -match 'return n"Edgerunners2079Nos";' -and $driftSrcL -match 'cb2079_nos_boost_loop' -and $driftSrcL -match 'cb2079_nos_purge' -and $driftSrcL -match 'RegisterEmitter\(eid,\s*tag\)') $true '3l.26 DriftPhysicsSystem wires Audioware 3D spatial NOS boost & purge audio on Edgerunners2079Nos emitter tag'
+Assert-Eq ($driftSrcL -match '@wrapMethod\(VehicleComponent\)\s*\r?\n\s*private\s+(final\s+)?func\s+OnGameDetach\s*\(' -and $driftSrcL -match 'driftSys\.OnVehicleGameDetach\(veh\)') $true '3l.27 DriftPhysicsSystem wraps VehicleComponent.OnGameDetach() for NOS audio & wheelie spark cleanup'
+Assert-Eq ($driftSrcL -match 'collision_back_l' -and $driftSrcL -match 'collision_back_r' -and $driftSrcL -match 'ComputeWheelieBumperClearanceM' -and $driftSrcL -match 'Cb2079SetNosExhaustLightEx') $true '3l.28 Wheelie sparks use vanilla collision_back_l/r + kinematic visualPitch overhang + zero-extra-component rear light'
+$awYmlTxt = [System.IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path (Join-Path $RepoRoot 'r6') 'audioware') 'Edgerunners2079') 'audios.yml'))
+Assert-Eq ($awYmlTxt -match 'cb2079_nos_boost_loop:\s*sfx/nos_boost_loop\.ogg' -and $awYmlTxt -match 'cb2079_nos_purge:\s*sfx/nos_purge\.ogg') $true '3l.29 audios.yml registers cb2079_nos_boost_loop and cb2079_nos_purge'
 
 # Test 3m: Hot-Path Performance & Quest/Shop Regression Invariants
 function Eval-BustedRaceAbort {
@@ -2443,24 +2479,41 @@ Assert-Eq (Eval-NcpdWantedIncrement 1 $true $true) 2 '3n.8 Beating NCPD at 1 sta
 Assert-Eq (Eval-NcpdWantedIncrement 5 $true $true) 5 '3n.9 Beating NCPD at 5 stars caps at 5 stars'
 Assert-Eq (Eval-NcpdWantedIncrement 0 $false $true) 0 '3n.10 Beating civilian traffic keeps wanted level at 0 stars'
 
-# 3o. Wheel Offset clamping, Tire Sidewall <-> Wheel Size mutual exclusivity, record mapping, and zPreview math
+# 3o. Wheel Offset clamping (-10..+40 -> -50..+200mm, +11 bias -> 1..51), 5-size record mapping, and zPreview math
 function Eval-WheelOffsetClamp {
     param([int]$Step)
-    return [Math]::Max(-5, [Math]::Min(5, $Step))
+    return [Math]::Max(-10, [Math]::Min(40, $Step))
+}
+function Eval-WheelOffsetBiasEncode {
+    param([int]$Step)
+    return ((Eval-WheelOffsetClamp $Step) + 11)
+}
+function Eval-WheelOffsetBiasDecode {
+    param([int]$Raw)
+    if ($Raw -ge 1 -and $Raw -le 51) { return [Math]::Max(-10, [Math]::Min(40, $Raw - 11)) }
+    return 0
+}
+function Eval-WheelSizeRec5 {
+    param([string]$Base, [int]$Stance, [int]$WheelSize)
+    $s = $Base
+    if ($Stance -eq 1) { $s += '_slammed' } elseif ($Stance -eq 2) { $s += '_lifted' }
+    $ws = [Math]::Max(0, [Math]::Min(4, $WheelSize))
+    if ($ws -eq 1 -or $ws -eq 3) { $s += '_wsm' } elseif ($ws -eq 2 -or $ws -eq 4) { $s += '_wlg' }
+    return $s
 }
 function Eval-SidewallMutualExclusivity {
     param([int]$WheelSize, [int]$TireSidewall)
     $sw = [Math]::Max(0, [Math]::Min(3, $TireSidewall))
-    $ws = if ($sw -gt 0) { 0 } else { [Math]::Max(0, [Math]::Min(2, $WheelSize)) }
+    $ws = if ($sw -gt 0) { 0 } else { [Math]::Max(0, [Math]::Min(4, $WheelSize)) }
     return "$ws,$sw"
 }
 function Eval-SlotConfigRec {
     param([string]$Base, [int]$Stance, [int]$WheelSize, [int]$TireSidewall)
     $sw = [Math]::Max(0, [Math]::Min(3, $TireSidewall))
     if ($sw -eq 3) { return "${Base}_wkn" }
-    if ($sw -eq 1) { return (Eval-WheelSizeRec $Base $Stance 1) }
-    if ($sw -eq 2) { return (Eval-WheelSizeRec $Base $Stance 2) }
-    return (Eval-WheelSizeRec $Base $Stance $WheelSize)
+    if ($sw -eq 1) { return (Eval-WheelSizeRec5 $Base $Stance 1) }
+    if ($sw -eq 2) { return (Eval-WheelSizeRec5 $Base $Stance 2) }
+    return (Eval-WheelSizeRec5 $Base $Stance $WheelSize)
 }
 function Eval-SidewallZPreviewMm {
     param([int]$TargetClass, [int]$SpawnedClass, [double]$RPhys)
@@ -2472,15 +2525,20 @@ function Eval-ActiveRimComp {
     param([int]$WheelSize, [int]$TireSidewall, [int]$RimStyle)
     $sw = [Math]::Max(0, [Math]::Min(3, $TireSidewall))
     $rs = [Math]::Max(0, [Math]::Min(1, $RimStyle))
-    $ws = if ($sw -gt 0) { 0 } else { [Math]::Max(0, [Math]::Min(2, $WheelSize)) }
+    $ws = if ($sw -gt 0) { 0 } else { [Math]::Max(0, [Math]::Min(4, $WheelSize)) }
     if ($sw -eq 3) { return $(if ($rs -eq 1) { 'steelie_kn' } else { 'wheel_kn' }) }
     if ($ws -eq 1) { return $(if ($rs -eq 1) { 'steelie_sm' } else { 'wheel_sm' }) }
     if ($ws -eq 2) { return 'wheel_lg' }
     return 'stock'
 }
 
-Assert-Eq (Eval-WheelOffsetClamp 9) 5 '3o.1 Wheel offset clamps high to +5 (+60mm)'
-Assert-Eq (Eval-WheelOffsetClamp -8) -5 '3o.2 Wheel offset clamps low to -5 (-60mm)'
+Assert-Eq (Eval-WheelOffsetClamp 55) 40 '3o.1 Wheel offset clamps high to +40 (+200mm)'
+Assert-Eq (Eval-WheelOffsetClamp -18) -10 '3o.2 Wheel offset clamps low to -10 (-50mm)'
+Assert-Eq (Eval-WheelOffsetBiasEncode 40) 51 '3o.2b Offset +40 (+200mm) encodes with +11 bias as raw=51'
+Assert-Eq (Eval-WheelOffsetBiasDecode 31) 20 '3o.2c Legacy raw=31 (+100mm) decodes backward-compatibly as +20'
+Assert-Eq (Eval-WheelOffsetBiasDecode 51) 40 '3o.2d Expanded raw=51 (+200mm) decodes as +40'
+Assert-Eq (Eval-WheelSizeRec5 'Vehicle.cb2079_hella_t1' 0 3) 'Vehicle.cb2079_hella_t1_wsm' '3o.2e TINY (ws=3, 0.65x) maps to _wsm physics record'
+Assert-Eq (Eval-WheelSizeRec5 'Vehicle.cb2079_hella_t1' 0 4) 'Vehicle.cb2079_hella_t1_wlg' '3o.2f XL (ws=4, 1.25x) maps to _wlg physics record'
 Assert-Eq (Eval-SidewallMutualExclusivity 2 3) '0,3' '3o.3 Selecting Knobby sidewall forces stock ws=0 with 0.73x small crawler rim'
 Assert-Eq (Eval-SidewallMutualExclusivity 2 0) '2,0' '3o.4 Normal sidewall preserves Large wheel size (ws=2)'
 Assert-Eq (Eval-SlotConfigRec 'Vehicle.cb2079_hella_t1' 1 0 3) 'Vehicle.cb2079_hella_t1_wkn' '3o.5 Knobby sidewall maps directly to lifted _wkn physics record'
@@ -2728,7 +2786,7 @@ Assert-Eq ($driftTxt -match 'UnsetTimeDilation\(n"cb2079_drv_slowmo"') $true  '3
 Assert-Eq ($driftTxt -match 'UnsetTimeDilation\([^)]*(sandevistan|kereznikov|GetSandevistanKey|GetKerenzikovKey)') $false '3r.20 Never unsets vanilla sandevistan/kereznikov time dilation keys'
 Assert-Eq ($driftTxt -match 'GetEngineTime\(') $true '3r.21 Real-time un-dilated GetEngineTime drives slow-mo and hop timers'
 
-# 3s. Path A1 Universal Wheel Size Resolver, OEM Rim Spinner Reset & Linked/Unlinked zPreview Zero-Double-Lift
+# 3s. Path A1 Universal 5-Tier Wheel Size Resolver (0.65/0.85/1.00/1.10/1.25), +200mm Offset, OEM Rim Spinner Reset & Lifted-Driver Bridge
 function Eval-PathA1ResolveCombo {
     param(
         [int]$Ws, [int]$Sw, [int]$Rs, [int]$Sp,
@@ -2742,8 +2800,8 @@ function Eval-PathA1ResolveCombo {
     if ($effRs -ge 1 -and (-not $HasCustomRim)) { $effRs = 0 }
     $effSw = if ($Sw -ge 1 -and $HasCustomSw) { $Sw } else { 0 }
     $hasWheel = ($effRs -ge 1 -or $effSw -ge 1 -or $HasStockWheel)
-    $effWs = if ($hasWheel) { $Ws } else { 0 }
-    $wsMul = if ($effWs -eq 1) { 0.85 } elseif ($effWs -eq 2) { 1.12 } else { 1.0 }
+    $effWs = if ($hasWheel) { [Math]::Max(0, [Math]::Min(4, $Ws)) } else { 0 }
+    $wsMul = switch ($effWs) { 3 { 0.65 } 1 { 0.85 } 2 { 1.10 } 4 { 1.25 } default { 1.0 } }
     return @{ EffWs = $effWs; EffSw = $effSw; EffRs = $effRs; EffSp = $effSp; WsMul = $wsMul }
 }
 function Eval-RimRevertSpinner {
@@ -2764,25 +2822,33 @@ function Eval-DeltaRLift {
 }
 
 $c1 = Eval-PathA1ResolveCombo 2 2 2 0 $true $true $true $true
-Assert-Eq ($c1.EffWs -eq 2 -and $c1.EffSw -eq 2 -and $c1.EffRs -eq 2 -and [Math]::Abs($c1.WsMul - 1.12) -lt 0.001) $true '3s.1 Path A1 allows BIG (1.12x) + THICK + custom rim (rs=2) without clamping effWs=0'
+Assert-Eq ($c1.EffWs -eq 2 -and $c1.EffSw -eq 2 -and $c1.EffRs -eq 2 -and [Math]::Abs($c1.WsMul - 1.10) -lt 0.001) $true '3s.1 Path A1 allows BIG (1.10x) + THICK + custom rim (rs=2) without clamping effWs=0'
 $c2 = Eval-PathA1ResolveCombo 1 2 5 1 $true $true $true $true
 Assert-Eq ($c2.EffWs -eq 1 -and $c2.EffRs -eq 5 -and $c2.EffSp -eq 1 -and [Math]::Abs($c2.WsMul - 0.85) -lt 0.001) $true '3s.2 Path A1 scales DUB spinner + barrel + thick tire together to SMALL (0.85x)'
 $c3 = Eval-PathA1ResolveCombo 2 0 0 0 $false $false $false $true
-Assert-Eq ($c3.EffWs -eq 2 -and $c3.EffRs -eq 0 -and [Math]::Abs($c3.WsMul - 1.12) -lt 0.001) $true '3s.3 Path A1 scales stock wheels/tires on bare/hasTier1w=false chassis (Javelina/street)'
+Assert-Eq ($c3.EffWs -eq 2 -and $c3.EffRs -eq 0 -and [Math]::Abs($c3.WsMul - 1.10) -lt 0.001) $true '3s.3 Path A1 scales stock wheels/tires on bare/hasTier1w=false chassis (Javelina/street)'
 $c4 = Eval-PathA1ResolveCombo 2 0 0 0 $false $false $false $false
 Assert-Eq ($c4.EffWs -eq 0 -and [Math]::Abs($c4.WsMul - 1.0) -lt 0.001) $true '3s.4 Non-wheel entity cleanly clamps effWs=0 (no fake success)'
+$c5 = Eval-PathA1ResolveCombo 3 1 1 0 $true $true $true $true
+Assert-Eq ($c5.EffWs -eq 3 -and [Math]::Abs($c5.WsMul - 0.65) -lt 0.001) $true '3s.4b Path A1 resolves persisted ws=3 to TINY (0.65x)'
+$c6 = Eval-PathA1ResolveCombo 4 3 2 0 $true $true $true $true
+Assert-Eq ($c6.EffWs -eq 4 -and [Math]::Abs($c6.WsMul - 1.25) -lt 0.001) $true '3s.4c Path A1 resolves persisted ws=4 to XL (1.25x)'
 Assert-Eq (Eval-RimRevertSpinner 1 0) 0 '3s.5 Reverting rimStyle=5 -> 0 (OEM STOCK) clears stuck spinnerStyle to 0'
 Assert-Eq (Eval-RimRevertSpinner 0 5) 1 '3s.6 Selecting rimStyle=5 with spinnerStyle=0 auto-pairs DUB spinner (1)'
-Assert-Eq ([Math]::Abs((Eval-DeltaRLift 1.12 0 0.236 0.6654 1.12)) -lt 0.0001) $true '3s.7 Linked beater spawned on _wlg (1.12x) gets deltaR=0.000m (zero double-lift)'
-Assert-Eq ([Math]::Abs((Eval-DeltaRLift 1.12 0 0.236 0.6654 1.00) - (0.12 * 0.236)) -lt 0.0005) $true '3s.8 Unlinked/pre-resummon/street BIG (1.12x) gets exact +0.12*rStock zPreview lift'
+Assert-Eq ([Math]::Abs((Eval-DeltaRLift 1.10 0 0.236 0.6654 1.10)) -lt 0.0001) $true '3s.7 Linked beater spawned on _wlg (1.10x) gets deltaR=0.000m (zero double-lift)'
+Assert-Eq ([Math]::Abs((Eval-DeltaRLift 1.10 0 0.236 0.6654 1.00) - (0.10 * 0.236)) -lt 0.0005) $true '3s.8 Unlinked/pre-resummon/street BIG (1.10x) gets exact +0.10*rStock zPreview lift'
 Assert-Eq ([Math]::Abs((Eval-DeltaRLift 0.85 2 0.236 0.6654 1.00) - (0.85 * 0.3926 * 0.6654 - 0.236)) -lt 0.0005) $true '3s.9 Unlinked MaiMai SMALL + THICK tire computes exact zPreview radius delta'
+Assert-Eq ([Math]::Abs((Eval-DeltaRLift 0.65 1 0.8047 1.320 1.00)) -lt 0.547) $true '3s.9b Widened minFrontBodyLift (-0.68*rFront) covers 0.65x ultra-thin on largest truck without clamping'
+Assert-Eq ((0.50 + (Eval-DeltaRLift 1.25 3 0.4077 1.250 1.00)) -lt 0.90) $true '3s.9c Widened +0.90m body lift ceiling covers +500mm lift + 1.25x knobby without clamping'
 
-# Static invariants for Path A1, spinner revert, street callback reapply, and 50-60 mph wheelie curve
+# Static invariants for Path A1, spinner revert, street callback reapply, +200mm offset, 5-size UI order, and driver bridge
 $vcTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem_VehicleComp.reds'))
 $ssTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem_StanceAndShop.reds'))
 $spTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem_SpinnersAndStreet.reds'))
 $gtTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem.reds'))
 $bsTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079BrowserShopUI.reds'))
+$stTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079StateSystem.reds'))
+$euTxt = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079EcuLaptopUI.reds'))
 Assert-Eq ($vcTxt -match '@addField\(MeshComponent\)\s+public native let visualScale') $false '3s.10 VehicleComp does not duplicate Codeware MeshComponent.visualScale native field'
 Assert-Eq ($vcTxt -match 'Cb2079ResolveEffectiveAxleWheelCombo') $true '3s.11 Shared ResolveEffectiveAxleWheelCombo exists on VehicleComponent'
 Assert-Eq ($ssTxt -match 'Cb2079ResolveEffectiveAxleWheelCombo') $true '3s.12 ComputeAxleVisualRadiusM uses shared ResolveEffectiveAxleWheelCombo'
@@ -2790,7 +2856,10 @@ Assert-Eq ($vcTxt -match 'if effRs >= 1 \{\s*effWs = 0;') $false '3s.13 Old effR
 Assert-Eq ($gtTxt -match 'ReapplyStreetTuneToVehicle') $true '3s.14 Cb2079ReapplyCamberCallback reapplies full street tune on slot < 0'
 Assert-Eq ($spTxt -match 'RevokeAllRecordsForSlot') $true '3s.15 SetTuneAxlesUnlinked re-syncs beater TweakXL record on re-link'
 Assert-Eq ($bsTxt -match 'TIRE SIDEWALL & OFF-ROAD KNOBBIES \(ALL CARS\)') $true '3s.16 Browser Shop Popup 11 header updated to (ALL CARS)'
-Assert-Eq ($driftTxt -match 'public func GetVehicleHudSpeedMph' -and $driftTxt -match 'speed_to_multiplier' -and $driftTxt -match 'm_whTaperStartMph\s*=\s*50\.0;' -and $driftTxt -match 'm_whCutoffMph\s*=\s*60\.0;') $true '3s.17 DriftPhysicsSystem uses vanilla car_hud speed_to_multiplier HUD MPH curve for 50..60 HUD mph wheelie taper & cutoff'
+Assert-Eq ($driftTxt -match 'public func GetVehicleHudSpeedMph' -and $driftTxt -match 'speed_to_multiplier' -and $driftTxt -match 'm_whTaperStartMph\s*=\s*30\.0;' -and $driftTxt -match 'm_whCutoffMph\s*=\s*60\.0;' -and $driftTxt -match 'm_whTaperEndDeg\s*=\s*6\.0;') $true '3s.17 DriftPhysicsSystem uses vanilla car_hud speed_to_multiplier HUD MPH curve for 30..60 HUD mph -> 6.0 deg wheelie taper & cutoff'
+Assert-Eq ($stTxt -match 'raw <= 51' -and $stTxt -match 'Clamp\(offsetStep, -10, 40\) \+ 11' -and $euTxt -match 'WHEEL OFFSET \(-50\.\.\+200mm\)') $true '3s.18 Wheel offset widened to -50..+200mm (-10..+40, +11 bias raw 1..51) across StateSystem and ECU UI'
+Assert-Eq ($euTxt -match 'ArrayPush\(wsOrd, 3\);\s*ArrayPush\(wsOrd, 1\);\s*ArrayPush\(wsOrd, 0\);\s*ArrayPush\(wsOrd, 2\);\s*ArrayPush\(wsOrd, 4\);' -and $bsTxt -match 'ArrayPush\(wsOrder, 3\);\s*ArrayPush\(wsOrder, 1\);\s*ArrayPush\(wsOrder, 0\);\s*ArrayPush\(wsOrder, 2\);\s*ArrayPush\(wsOrder, 4\);') $true '3s.19 ECU Tab 1 and Browser Shop render 5 wheel sizes in sorted order [3,1,0,2,4]'
+Assert-Eq ($gtTxt -match 'SetStanceDriverBridgeForTest' -and $gtTxt -match 'ResetStanceDriverBridgeForTest' -and $gtTxt -match 'GetStanceDriverSeatTelemetryJson' -and $driftTxt -match 'ClearMountedDriverStanceBridge') $true '3s.20 Lifted/unlinked driver seating alignment bridge, *ForTest calibration vector, telemetry JSON, and unmount clear wired'
 
 # 3t. One-Time Silent Judy/Ozob Callable Seeding & Reload User-Edit Preservation
 function Invoke-SimCallableSeeding {
@@ -2914,8 +2983,265 @@ if ([System.IO.File]::Exists($hornFile)) {
 $ecuSrc = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079EcuLaptopUI.reds'))
 Assert-Eq ($ecuSrc -match 'private func BuildTabBodyHornSection\(' -and $ecuSrc -match 'case 57:' -and $ecuSrc -match 'case 58:' -and $ecuSrc -match 'StopEcuHornPreview\(') $true '3u.19 ECU Tab 2 builds Horn section via helper function with actionIds 57/58 and StopEcuHornPreview cleanup'
 
+# Test 3v: F5 Directional Front & Rear Collision Armor Truth Table & Static Source Invariants
+function Eval-FrontSplitterArmored {
+    param([int]$Sp)
+    return ($Sp -eq 5 -or $Sp -eq 6 -or $Sp -eq 7)
+}
+function Eval-RearAeroArmored {
+    param([int]$Sl, [int]$Dw)
+    return ($Sl -eq 6 -or $Sl -eq 8 -or $Sl -eq 9 -or $Dw -eq 5)
+}
+function Eval-ClassifyWorldPointFace {
+    param([double]$Dx, [double]$Dy, [double]$Dz, [double]$Fx, [double]$Fy, [double]$Fz, [double]$Rx, [double]$Ry, [double]$Rz)
+    $distSq = ($Dx * $Dx) + ($Dy * $Dy) + ($Dz * $Dz)
+    if ($distSq -lt 0.0225 -or $distSq -gt 144.0) { return 0 }
+    $fwdDot = ($Dx * $Fx) + ($Dy * $Fy) + ($Dz * $Fz)
+    $rightDot = ($Dx * $Rx) + ($Dy * $Ry) + ($Dz * $Rz)
+    $absFwd = [Math]::Abs($fwdDot)
+    $absRight = [Math]::Abs($rightDot)
+    if ($absFwd -le ($absRight * 0.85) -or $absFwd -lt 0.35) { return 0 }
+    if ($fwdDot -gt 0.0) { return 1 } else { return 2 }
+}
+function Eval-DirectionalArmorDecision {
+    param(
+        [int]$Sp, [int]$Sl, [int]$Dw,
+        [int]$ImpactFace, # 0 = side/other, 1 = front, 2 = rear
+        [bool]$IsVehicleImpact,
+        [bool]$IsSubmerged
+    )
+    if ($IsSubmerged -or (-not $IsVehicleImpact)) { return $false }
+    $frontArm = Eval-FrontSplitterArmored $Sp
+    $rearArm = Eval-RearAeroArmored $Sl $Dw
+    if ($ImpactFace -eq 1 -and $frontArm) { return $true }
+    if ($ImpactFace -eq 2 -and $rearArm) { return $true }
+    return $false
+}
+
+# 3v.1 Front splitter exhaustive truth table (0..7)
+foreach ($spIdx in 0..7) {
+    $wantFront = ($spIdx -in @(5, 6, 7))
+    Assert-Eq (Eval-FrontSplitterArmored $spIdx) $wantFront "3v.1 Front splitter sp=$spIdx armor=$wantFront"
+}
+# 3v.2 Rear spoiler x double-wing exhaustive truth table (10 x 6 = 60 combos)
+$rearFailCount = 0
+foreach ($slIdx in 0..9) {
+    foreach ($dwIdx in 0..5) {
+        $wantRear = (($slIdx -in @(6, 8, 9)) -or ($dwIdx -eq 5))
+        if ((Eval-RearAeroArmored $slIdx $dwIdx) -ne $wantRear) { $rearFailCount++ }
+    }
+}
+Assert-Eq $rearFailCount 0 '3v.2 All 60 (sl=0..9 x dw=0..5) rear armor combinations match sl in {6,8,9} || dw == 5'
+
+# 3v.3 3D impact point classifier (vehFwd = +Y (0,1,0), vehRight = +X (1,0,0))
+Assert-Eq (Eval-ClassifyWorldPointFace 0.0 2.2 0.0  0.0 1.0 0.0  1.0 0.0 0.0) 1 '3v.3a Straight front bumper -> FRONT (1)'
+Assert-Eq (Eval-ClassifyWorldPointFace 0.9 1.8 0.0  0.0 1.0 0.0  1.0 0.0 0.0) 1 '3v.3b Front corner fender -> FRONT (1)'
+Assert-Eq (Eval-ClassifyWorldPointFace 0.0 -2.2 0.0 0.0 1.0 0.0  1.0 0.0 0.0) 2 '3v.3c Straight rear bumper -> REAR (2)'
+Assert-Eq (Eval-ClassifyWorldPointFace -0.9 -1.8 0.0 0.0 1.0 0.0 1.0 0.0 0.0) 2 '3v.3d Rear corner bumper -> REAR (2)'
+Assert-Eq (Eval-ClassifyWorldPointFace 1.0 0.0 0.0  0.0 1.0 0.0  1.0 0.0 0.0) 0 '3v.3e Right door T-bone -> SIDE (0)'
+Assert-Eq (Eval-ClassifyWorldPointFace -0.95 0.4 0.0 0.0 1.0 0.0 1.0 0.0 0.0) 0 '3v.3f Left door oblique -> SIDE (0)'
+Assert-Eq (Eval-ClassifyWorldPointFace 0.0 0.0 0.0  0.0 1.0 0.0  1.0 0.0 0.0) 0 '3v.3g Zero/degenerate point -> AMBIGUOUS (0)'
+Assert-Eq (Eval-ClassifyWorldPointFace 0.0 25.0 0.0 0.0 1.0 0.0  1.0 0.0 0.0) 0 '3v.3h Out-of-range point (>12m) -> AMBIGUOUS (0)'
+
+# 3v.4 Directional suppression truth table (protected faces vs unarmored faces, sides, gunfire, submersion)
+Assert-Eq (Eval-DirectionalArmorDecision 0 0 0 1 $true  $false) $false '3v.4a Unarmored front impact passes through'
+Assert-Eq (Eval-DirectionalArmorDecision 0 0 0 2 $true  $false) $false '3v.4b Unarmored rear impact passes through'
+Assert-Eq (Eval-DirectionalArmorDecision 5 0 0 1 $true  $false) $true  '3v.4c Guardrail splitter (sp=5) suppresses front impact'
+Assert-Eq (Eval-DirectionalArmorDecision 6 0 0 1 $true  $false) $true  '3v.4d Carbon plow (sp=6) suppresses front impact'
+Assert-Eq (Eval-DirectionalArmorDecision 7 0 0 1 $true  $false) $true  '3v.4e Guardrail plow (sp=7) suppresses front impact'
+Assert-Eq (Eval-DirectionalArmorDecision 7 0 0 2 $true  $false) $false '3v.4f Front-only plow does NOT suppress rear impact'
+Assert-Eq (Eval-DirectionalArmorDecision 7 0 0 0 $true  $false) $false '3v.4g Front-only plow does NOT suppress side impact (gridID 4/5)'
+Assert-Eq (Eval-DirectionalArmorDecision 0 6 0 2 $true  $false) $true  '3v.4h Wicker Bill (sl=6) suppresses rear impact'
+Assert-Eq (Eval-DirectionalArmorDecision 0 8 0 2 $true  $false) $true  '3v.4i Guardrail spoiler (sl=8) suppresses rear impact'
+Assert-Eq (Eval-DirectionalArmorDecision 0 9 0 2 $true  $false) $true  '3v.4j Guardrail wicker (sl=9) suppresses rear impact'
+Assert-Eq (Eval-DirectionalArmorDecision 0 0 5 2 $true  $false) $true  '3v.4k Stacked Guardrail wing (dw=5) suppresses rear impact'
+Assert-Eq (Eval-DirectionalArmorDecision 0 8 5 1 $true  $false) $false '3v.4l Rear-only armor does NOT suppress front impact'
+Assert-Eq (Eval-DirectionalArmorDecision 7 8 5 0 $true  $false) $false '3v.4m Dual front+rear armor does NOT suppress side impact'
+Assert-Eq (Eval-DirectionalArmorDecision 7 8 5 1 $false $false) $false '3v.4n Dual armor does NOT suppress gunfire/explosions (non-VehicleImpact)'
+Assert-Eq (Eval-DirectionalArmorDecision 7 8 5 1 $true  $true)  $false '3v.4o Submerged vehicle bypasses directional armor suppression'
+
+# 3v.5..3v.12 Static source invariants on LossAndPursuitSystem & PursuitSystem
+$lossSrc = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079LossAndPursuitSystem.reds'))
+$pursSrc = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079PursuitSystem.reds'))
+Assert-Eq ($lossSrc -match 'splitterIdx == 5 \|\| splitterIdx == 6 \|\| splitterIdx == 7') $true '3v.5 IsFrontSplitterArmored checks sp in {5,6,7}'
+Assert-Eq ($lossSrc -match 'spoilerIdx == 6 \|\| spoilerIdx == 8 \|\| spoilerIdx == 9 \|\| doubleWingStyle == 5') $true '3v.6 IsRearAeroArmored checks sl in {6,8,9} || dw == 5'
+Assert-Eq ($lossSrc -match 'SetDestructionGridPointValues\(0u,\s*pv,\s*false\)' -and $lossSrc -match 'evt\.damageMultiplier = 0\.0;') $true '3v.7 ApplyDirectionalArmorToGridDestruction zeros damageMultiplier and restores layer-0 destruction grid cleanly'
+Assert-Eq ($lossSrc -match 'hitEvent\.attackData\.HasFlag\(hitFlag\.VehicleImpact\)' -and $lossSrc -match 'ShouldSuppressVehicleImpactHit\(veh,\s*hitEvent\)' -and $lossSrc -match 'GetSafeHpClampPercent\(veh\)') $true '3v.8 DrainStatPool gates suppression strictly on hitFlag.VehicleImpact and preserves cb2079_hp_clamp'
+Assert-Eq ($lossSrc -match '@wrapMethod\(VehicleComponent\)\s*\r?\n\s*protected cb func OnVehicleNotifyPassengersOfCollision\(' -and $lossSrc -match 'ShouldSuppressPassengerCollision\(veh,\s*evt\)') $true '3v.9 OnVehicleNotifyPassengersOfCollision wraps cleanly via ShouldSuppressPassengerCollision'
+Assert-Eq ($lossSrc -match 'IsDefined\(veh as BikeObject\) \|\| IsDefined\(veh as TankObject\)' -and $lossSrc -match 'return -1;') $true '3v.10 ResolveSlotForDirectionalArmor excludes bikes/tanks and isolates non-player street cars by EntityID (-1)'
+$mOnGrid = [regex]::Match($pursSrc, '(?s)@wrapMethod\(VehicleComponent\)\s*\r?\n\s*protected cb func OnGridDestruction\(evt: ref<VehicleGridDestructionEvent>\) -> Bool \{.*?\n\}')
+Assert-Eq $mOnGrid.Success $true '3v.11 PursuitSystem.OnGridDestruction wrap located'
+if ($mOnGrid.Success) {
+    $gridBody = $mOnGrid.Value
+    $idxSnap = $gridBody.IndexOf('origMaxDelta')
+    $idxArmor = $gridBody.IndexOf('ApplyDirectionalArmorToGridDestruction')
+    $idxWrap = $gridBody.IndexOf('wrappedMethod(evt)')
+    $idxQueue = $gridBody.IndexOf('pSys.QueueRequest(req)')
+    Assert-Eq ($idxSnap -ge 0 -and $idxArmor -gt $idxSnap -and $idxWrap -gt $idxArmor -and $idxQueue -gt $idxWrap) $true '3v.12 OnGridDestruction snapshots origMaxDelta before directional armor filter and preserves outgoing PursuitSystem ramming request'
+}
+
+# Test 3w: F4 2nd-Spoiler Xmas Simultaneous Routing & Hero Body Wrap Flicker Parity
+function Eval-RearDualXmasOverlays {
+    param([int]$Sl, [int]$Dw, [bool]$HasClkHw, [bool]$HasRailHw, [bool]$HasStackHw)
+    $isLip = ($Sl -eq 1 -or $Sl -eq 6)
+    $isWing = ($Sl -ge 2 -and $Sl -le 5)
+    $isClk = ($Sl -eq 7)
+    $isRail = ($Sl -eq 8 -or $Sl -eq 9)
+    $useLip = $isLip -or ($Sl -eq 9 -and (-not $HasRailHw))
+    $clkOnStack = ($Dw -eq 4) -and (-not $isClk)
+    $clkXmas = ($isClk -or $clkOnStack) -and $HasClkHw
+    $railOnStack = ($Dw -eq 5) -and (-not $isRail)
+    $railXmas = ($isRail -or $railOnStack) -and $HasRailHw
+    $wingPrimary = $isWing -or ($Sl -eq 8 -and (-not $HasRailHw)) -or ($Sl -eq 7 -and (-not $HasClkHw))
+    $stackNeeds = ($Dw -gt 0) -and (-not ($Dw -eq 4 -and $clkOnStack -and $HasClkHw)) -and (-not ($Dw -eq 5 -and $railOnStack -and $HasRailHw))
+    $stackXmas = $HasStackHw -and $stackNeeds
+    $wingXmas = $wingPrimary -or ((-not $HasStackHw) -and (-not $wingPrimary) -and $stackNeeds)
+    $cnt = 0
+    if ($useLip) { $cnt++ }
+    if ($wingXmas) { $cnt++ }
+    if ($stackXmas) { $cnt++ }
+    if ($clkXmas) { $cnt++ }
+    if ($railXmas) { $cnt++ }
+    return $cnt
+}
+foreach ($slTest in 1..9) {
+    foreach ($dwTest in 1..5) {
+        $ovCnt = Eval-RearDualXmasOverlays $slTest $dwTest $true $true $true
+        if ($ovCnt -ne 2) {
+            Assert-Eq $ovCnt 2 "3w.1 Dual spoiler xmas (sl=$slTest, dw=$dwTest) must light BOTH primary & 2nd wing simultaneously"
+        }
+    }
+}
+$vcSrc = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem_VehicleComp.reds'))
+$dpSrc = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079DriftPhysicsSystem.reds'))
+Assert-Eq ($vcSrc -match 'cb2079_xmas_stack_a' -and $vcSrc -match 'cb2079_xmas_stack_b') $true '3w.2 VehicleComp wires dedicated cb2079_xmas_stack_{a,b}'
+Assert-Eq ($vcSrc -match 'cb2079_xmas_hero_wrap_a' -and $vcSrc -match 'cb2079_xmas_hero_wrap_b') $true '3w.3 VehicleComp wires split cb2079_xmas_hero_wrap_{a,b}'
+Assert-Eq ($vcSrc -match 'public func Cb2079SetXmasPhaseBState\(' -and $dpSrc -match 'vc\.Cb2079SetXmasPhaseBState\(') $true '3w.4 StepAeroXmasAndWhippingTail toggles all Phase-B overlays & hero wrap via Cb2079SetXmasPhaseBState'
+
+# Test 3x: F6 ECU UX (Weapon-Drawn Access, +1m 4.0m Range, Walk-Around Mode & 0xAA6312 Crash Guards)
+function Eval-EcuRShortcutAllowed {
+    param(
+        [bool]$IsMounted,
+        [bool]$IsInCombat,
+        [bool]$WeaponDrawn,
+        [bool]$IsExemptScene,
+        [double]$DistM
+    )
+    # WeaponDrawn is intentionally ignored outside combat (F6)
+    $null = $WeaponDrawn
+    if ($IsMounted -or $IsInCombat -or $IsExemptScene) { return $false }
+    return ($DistM -le 4.0)
+}
+function Eval-EcuWalkModeAction {
+    param(
+        [bool]$EcuOpen,
+        [bool]$HasCtrl,
+        [bool]$WalkMode,
+        [bool]$IsMounted,
+        [double]$DistM,
+        [bool]$IsInCombat,
+        [bool]$IsExemptScene
+    )
+    if (-not $EcuOpen -or -not $HasCtrl) { return 'NONE' }
+    $tooFar = ($DistM -gt 15.0)
+    $walkHazard = $WalkMode -and ($IsInCombat -or $IsExemptScene)
+    if ($IsMounted -or $tooFar -or $walkHazard) { return 'AUTO_CLOSE' }
+    if ($WalkMode) { return 'WALK_OPEN' }
+    return 'CURSOR_OPEN'
+}
+
+# 3x.1..3x.2 Proximity (4.0m) & weapon-drawn / combat / mounted / exempt truth table
+Assert-Eq (Eval-EcuRShortcutAllowed $false $false $true  $false 2.1) $true  '3x.1a Weapon drawn at 2.1m outside combat allows [R] ECU'
+Assert-Eq (Eval-EcuRShortcutAllowed $false $false $true  $false 3.85) $true '3x.1b Weapon drawn at 3.85m (<= 4.0m) allows [R] ECU'
+Assert-Eq (Eval-EcuRShortcutAllowed $false $false $false $false 4.0) $true  '3x.1c Holstered at 4.0m boundary allows [R] ECU'
+Assert-Eq (Eval-EcuRShortcutAllowed $false $false $false $false 4.1) $false '3x.1d Beyond 4.0m (4.1m) rejects [R] ECU'
+Assert-Eq (Eval-EcuRShortcutAllowed $false $false $false $false 5.5) $false '3x.1e Out of range (5.5m) rejects [R] ECU'
+Assert-Eq (Eval-EcuRShortcutAllowed $true  $false $false $false 1.0) $false '3x.1f Mounted inside vehicle blocks [R] ECU'
+Assert-Eq (Eval-EcuRShortcutAllowed $false $true  $true  $false 2.0) $false '3x.1g Active combat blocks [R] ECU even within 4.0m'
+Assert-Eq (Eval-EcuRShortcutAllowed $false $false $false $true  2.0) $false '3x.1h Exempt scene (SceneTier>=3/BD/Cyberspace) blocks [R] ECU'
+
+# 3x.3 Walk-around mode & >15.0m / mount / hazard auto-close truth table
+Assert-Eq (Eval-EcuWalkModeAction $true  $true  $false $false 3.5  $false $false) 'CURSOR_OPEN' '3x.2a Cursor mode stays open at 3.5m'
+Assert-Eq (Eval-EcuWalkModeAction $true  $true  $true  $false 8.0  $false $false) 'WALK_OPEN'   '3x.2b Walk mode stays open while inspecting at 8.0m (<= 15.0m)'
+Assert-Eq (Eval-EcuWalkModeAction $true  $true  $true  $false 15.0 $false $false) 'WALK_OPEN'   '3x.2c Walk mode stays open at 15.0m boundary'
+Assert-Eq (Eval-EcuWalkModeAction $true  $true  $true  $false 15.1 $false $false) 'AUTO_CLOSE'  '3x.2d Walking > 15.0m auto-closes ECU'
+Assert-Eq (Eval-EcuWalkModeAction $true  $true  $true  $true  2.0  $false $false) 'AUTO_CLOSE'  '3x.2e Mounting vehicle auto-closes ECU'
+Assert-Eq (Eval-EcuWalkModeAction $true  $true  $true  $false 3.0  $true  $false) 'AUTO_CLOSE'  '3x.2f Entering combat in Walk Mode auto-closes ECU'
+Assert-Eq (Eval-EcuWalkModeAction $true  $true  $true  $false 3.0  $false $true)  'AUTO_CLOSE'  '3x.2g Entering exempt scene in Walk Mode auto-closes ECU'
+Assert-Eq (Eval-EcuWalkModeAction $true  $false $true  $false 20.0 $false $false) 'NONE'        '3x.2h Never auto-closes before controller mounts (0xAA6312 mid-spawn guard)'
+
+# 3x.4 Static source invariants on HoodEcu, DriftPhysicsSystem, EcuLaptopUI, GarageUI, ARCHITECTURE.md, run_live_tests.ps1 & probes
+$hoodSrc3x = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079HoodEcu.reds'))
+$hoodCode3x = (($hoodSrc3x -split "`r?`n") | ForEach-Object { ($_ -split '//', 2)[0] }) -join "`n"
+Assert-Eq ($hoodCode3x -match 'GetActiveWeapon') $false '3x.3a Edgerunners2079HoodEcu.reds removed GetActiveWeapon restriction on [R]'
+Assert-Eq ($hoodSrc3x -match '!IsDefined\(this\.GetMountedVehicle\(\)\) && !this\.IsInCombat\(\)' -and $hoodSrc3x -match 'IsExemptSceneForOnFootEcu') $true '3x.3b Edgerunners2079HoodEcu.reds keeps mounted, combat, and exempt-scene guards'
+Assert-Eq ($hoodSrc3x -match 'IsEcuWalkModeActive\(\)' -and $hoodSrc3x -match 'n"VisionHold"' -and $hoodSrc3x -match 'SetEcuWalkMode\(false\)') $true '3x.3c Edgerunners2079HoodEcu.reds handles [TAB]/[R] return from Walk Mode to Cursor Mode'
+
+Assert-Eq ($dpSrc -match 'public static func GetEcuProximityRadius\(\) -> Float\s*\{\s*return 4\.0;\s*\}') $true '3x.4a DriftPhysicsSystem.GetEcuProximityRadius() increased +1.0m to 4.0'
+Assert-Eq ($dpSrc -match 'public static func GetEcuAutoCloseRadius\(\) -> Float\s*\{\s*return 15\.0;\s*\}') $true '3x.4b DriftPhysicsSystem.GetEcuAutoCloseRadius() set to 15.0'
+$dpCode3x = (($dpSrc -split "`r?`n") | ForEach-Object { ($_ -split '//', 2)[0] }) -join "`n"
+Assert-Eq ($dpCode3x -match 'GetActiveWeapon') $false '3x.4c DriftPhysicsSystem HUD ECU hint poll removed GetActiveWeapon restriction'
+Assert-Eq ($dpSrc -match 'HasActiveEcuController\(\)' -and $dpSrc -match 'GetEcuAutoCloseRadius\(\)') $true '3x.4d DriftPhysicsSystem guards >15.0m/mount auto-close behind HasActiveEcuController()'
+
+# 3x.5 0xAA6312 crash guards + zero-token-churn Walk Mode invariants on Edgerunners2079EcuLaptopUI.reds
+$ecuSrc3x = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079EcuLaptopUI.reds'))
+Assert-Eq ($ecuSrc3x -match 'm_cb2079AbortedNullData = true;' -and $ecuSrc3x -match 'elapsed >= 0\.0 && elapsed < 2\.0' -and $ecuSrc3x -match 'data\.isCrypted = false;') $true '3x.5a All 0xAA6312 crash guards intact (m_cb2079AbortedNullData + >=2.0s grace + data init)'
+Assert-Eq ($ecuSrc3x -match 'data\.isBlocking = false;' -and $ecuSrc3x -match 'data\.useCursor = true;') $true '3x.5b ECU ShardReadPopupData sets isBlocking=false and useCursor=true for Walk Mode'
+Assert-Eq ($ecuSrc3x -match 'inkGameNotificationLayer_SetCursorVisibility' -and $ecuSrc3x -match 'case 59:' -and $ecuSrc3x -match 'm_cb2079WalkToggleEngTime') $true '3x.5c Walk Mode uses native inkGameNotificationLayer_SetCursorVisibility, action 59, and debounce'
+$mWalkFn = [regex]::Match($ecuSrc3x, '(?s)public func Cb2079SetWalkMode\(enable: Bool\) -> Bool \{.*?\n\}')
+Assert-Eq $mWalkFn.Success $true '3x.5d Cb2079SetWalkMode method found in Edgerunners2079EcuLaptopUI.reds'
+if ($mWalkFn.Success) {
+    $walkBody = $mWalkFn.Value
+    Assert-Eq ($walkBody -match 'TriggerCallback|m_cb2079EcuToken|ShowGameNotification') $false '3x.5e Cb2079SetWalkMode NEVER cancels or respawns inkGameNotificationToken'
+    Assert-Eq ($walkBody -match 'PopGameContext\(UIGameContext\.ModalPopup\)' -and $walkBody -match 'PushGameContext\(UIGameContext\.ModalPopup\)') $true '3x.5f Cb2079SetWalkMode pops/re-pushes UIGameContext.ModalPopup cleanly in-place'
+}
+
+# 3x.6 Doc sync, TAB key spec, and F6/F9 atomic CET probes
+$archTxt3x = [System.IO.File]::ReadAllText($ArchDoc)
+Assert-Eq ($archTxt3x -match 'FindNearestOpenHoodPlayerVehicle\(player, 4\.0\)') $true '3x.6a docs/ARCHITECTURE.md synced to 4.0m ECU proximity radius'
+$rltTxt3x = [System.IO.File]::ReadAllText((Join-Path $ToolsDir 'run_live_tests.ps1'))
+Assert-Eq ($rltTxt3x -match "'TAB'\s*\{\s*return @\{\s*vk = 0x09;\s*scan = 0x0F;") $true '3x.6b tools/run_live_tests.ps1 supports TAB scancode 0x0F in resolveKeySpec'
+$ecuUxProbeFile = Join-Path (Join-Path (Join-Path $ToolsDir 'cet_dev_harness') 'scenarios') 'ecu_ux_m4_probes.lua'
+Assert-Eq ([System.IO.File]::Exists($ecuUxProbeFile)) $true '3x.6c tools/cet_dev_harness/scenarios/ecu_ux_m4_probes.lua exists'
+$scenLuaTxt3x = [System.IO.File]::ReadAllText($cetScenariosLua)
+Assert-Eq ($scenLuaTxt3x -match '"probe_ecu_weapon_and_range_ux"' -and $scenLuaTxt3x -match '"probe_ecu_walk_around_mode"' -and $scenLuaTxt3x -match '"ecu_ux_m4_probes"') $true '3x.6d Both F6 atomic probes registered 1:1 in scenarios.lua'
+
+# Test 3y: F10 Player/Protected Vehicle Destroy & Disable Removal + Rear Crash Framing Invariants
+function Eval-F10NoDestroy {
+    param([bool]$IsOwned, [bool]$IsMounted, [bool]$IsWaterEvent)
+    $protected = ($IsOwned -or $IsMounted)
+    return @{
+        BlockDestroy = $protected
+        BlockDisable = $protected
+        ShowDisableBanner = $false
+        FinalMinHp = if ($protected) { 20.0 } else { 0.0 }
+        AllowSubmerge = (-not $protected) -and $IsWaterEvent
+    }
+}
+$f10OwnedParked = Eval-F10NoDestroy $true  $false $true
+$f10MountedStolen = Eval-F10NoDestroy $false $true  $true
+$f10UnownedNpc = Eval-F10NoDestroy $false $false $true
+Assert-Eq ($f10OwnedParked.BlockDestroy -and $f10OwnedParked.BlockDisable -and (-not $f10OwnedParked.ShowDisableBanner) -and (-not $f10OwnedParked.AllowSubmerge) -and $f10OwnedParked.FinalMinHp -eq 20.0) $true '3y.1a Owned parked player vehicle blocks destroy/disable/submersion with 20% floor & 0 disable banner'
+Assert-Eq ($f10MountedStolen.BlockDestroy -and $f10MountedStolen.BlockDisable -and (-not $f10MountedStolen.ShowDisableBanner) -and (-not $f10MountedStolen.AllowSubmerge)) $true '3y.1b Player-mounted street vehicle blocks destroy/disable/submersion with 0 disable banner'
+Assert-Eq ((-not $f10UnownedNpc.BlockDestroy) -and (-not $f10UnownedNpc.BlockDisable) -and (-not $f10UnownedNpc.ShowDisableBanner) -and $f10UnownedNpc.FinalMinHp -eq 0.0) $true '3y.1c Unowned unoccupied NPC vehicle explodes normally (0% HP) with ZERO disable banner bleed'
+
+$lossSrc3y = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079LossAndPursuitSystem.reds'))
+$garSrc3y = [System.IO.File]::ReadAllText((Join-Path $ScriptsDir 'Edgerunners2079GarageTuningSystem.reds'))
+$dirProbe3y = [System.IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path $ToolsDir 'cet_dev_harness') 'scenarios') 'directional_armor_m4_probes.lua'))
+Assert-Eq ($lossSrc3y -match 'VEHICLE DISABLED') $false '3y.2a Edgerunners2079LossAndPursuitSystem.reds has zero VEHICLE DISABLED banner literals'
+Assert-Eq ($lossSrc3y -match '@wrapMethod\(VehicleComponent\)\s*\r?\n\s*private func DisableVehicle\(\) -> Void' -and $lossSrc3y -match '@wrapMethod\(VehicleComponent\)\s*\r?\n\s*public func ForceAboutToExplodeState\(\) -> Void' -and $lossSrc3y -match '@wrapMethod\(VehicleComponentPS\)\s*\r?\n\s*public func SetIsDestroyed\(value: Bool\) -> Void') $true '3y.2b DisableVehicle, ForceAboutToExplodeState, and VehicleComponentPS.SetIsDestroyed wraps present'
+$mWater3y = [regex]::Match($lossSrc3y, '(?s)@wrapMethod\(VehicleComponent\)\s*\r?\n\s*protected cb func OnVehicleWaterEvent\(evt: ref<VehicleWaterEvent>\) -> Bool \{.*?\n\}')
+Assert-Eq ($mWater3y.Success -and $mWater3y.Value.IndexOf('IsPlayerProtectedVehicle') -ge 0 -and $mWater3y.Value.IndexOf('IsPlayerProtectedVehicle') -lt $mWater3y.Value.IndexOf('wrappedMethod(evt)')) $true '3y.2c OnVehicleWaterEvent intercepts IsPlayerProtectedVehicle BEFORE wrappedMethod(evt)'
+$mDeath3y = [regex]::Match($lossSrc3y, '(?s)@wrapMethod\(VehicleComponent\)\s*\r?\n\s*protected cb func OnDeath\(evt: ref<gameDeathEvent>\) -> Bool \{.*?\n\}')
+Assert-Eq ($mDeath3y.Success -and ($mDeath3y.Value -notmatch 'TriggerPermanentLoss') -and ($mDeath3y.Value -notmatch 'isSubmerged') -and ($mDeath3y.Value -match 'QueueForwardNcpdVehicleEvent')) $true '3y.2d OnDeath never calls TriggerPermanentLoss, removes !isSubmerged carve-out, and keeps NCPD forwarding'
+$mSubTick3y = [regex]::Match($lossSrc3y, '(?s)public func OnDrivingSubTick\(.*?\n    \}')
+Assert-Eq ($mSubTick3y.Success -and ($mSubTick3y.Value -notmatch 'TriggerPermanentLoss') -and ($mSubTick3y.Value -match 'BeginBustedSequence')) $true '3y.2e OnDrivingSubTick removes submersion TriggerPermanentLoss while preserving BUSTED sequence'
+$mQPending3y = [regex]::Match($garSrc3y, '(?s)private func QueuePendingRestoreAttach\(veh: ref<VehicleObject>\) -> Void \{.*?\n    \}')
+Assert-Eq ($mQPending3y.Success -and ($mQPending3y.Value -match 'ApplyVehicleHpClamp\(veh\)')) $true '3y.3 QueuePendingRestoreAttach applies cb2079_hp_clamp immediately before m_stateRestored'
+Assert-Eq ($dirProbe3y -match 'frameImpactObserver' -and $dirProbe3y -match 'frameRearCloseup' -and $dirProbe3y -match 'f5_rear_guardrail_post_crash_closeup' -and $dirProbe3y -match 'VehicleWaterEvent\.new\(\)' -and $dirProbe3y -match 'VEHICLE DISABLED') $true '3y.4 directional_armor_m4_probes.lua frames rear impacts + close-up and asserts water non-destroy & zero disable banner'
+
 if ($failures.Count -eq 0) {
-    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3u) passed.'
+    Write-CheckOk 'Check3' 'All domain state-machine unit tests (3a-3y) passed.'
 }
 
 # ===========================================================================

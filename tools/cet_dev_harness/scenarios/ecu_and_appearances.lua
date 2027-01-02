@@ -170,7 +170,7 @@ return function(register, shared)
                     if not vc then
                         return "abort", "Missing VehicleComponent"
                     end
-                    local nearClosed = garageSys:FindNearestOpenHoodPlayerVehicle(player, 8.0)
+                    local nearClosed = garageSys:FindNearestOpenHoodPlayerVehicle(player, 4.0)
                     if not nearClosed then
                         return "abort", "Default requireHood=OFF: FindNearestOpenHoodPlayerVehicle returned nil on closed-hood car!"
                     end
@@ -294,9 +294,9 @@ return function(register, shared)
                     if not garageSys or not hudSys or not player or not v then
                         return "abort", "Missing systems, player, or ecuVeh"
                     end
-                    local nearV = garageSys:FindNearestOpenHoodPlayerVehicle(player, 8.0)
+                    local nearV = garageSys:FindNearestOpenHoodPlayerVehicle(player, 4.0)
                     if not nearV then
-                        return "abort", "FindNearestOpenHoodPlayerVehicle(player, 8.0) returned nil while standing near open-hood MaiMai!"
+                        return "abort", "FindNearestOpenHoodPlayerVehicle(player, 4.0) returned nil while standing near open-hood MaiMai!"
                     end
                     if not hudSys:GetEcuHintVisible() then
                         return "abort", "Expected on-foot HUD hint '[R] OPEN ECU TERMINAL' visible near open-hood car!"
@@ -473,7 +473,7 @@ return function(register, shared)
                             tostring(uiSys:IsEcuLaptopOpen()), tostring(uiSys:HasActiveEcuController()), tostring(vc:Cb2079IsEcuLaptopEnabled()))
                     end
                     -- With requireHood=1 and hood closed, both FindNearestOpenHoodPlayerVehicle and GetHoodActions must block
-                    if garageSys:FindNearestOpenHoodPlayerVehicle(player, 8.0) ~= nil then
+                    if garageSys:FindNearestOpenHoodPlayerVehicle(player, 4.0) ~= nil then
                         stateSys:SetHoodRequiredForEcu(false)
                         return "abort", "Strict requireHood=1 must return nil from FindNearestOpenHoodPlayerVehicle on closed hood!"
                     end

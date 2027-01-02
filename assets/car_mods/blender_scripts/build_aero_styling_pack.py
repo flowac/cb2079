@@ -41,6 +41,7 @@ from _car_mod_common import (
     make_pbr_mat,
     add_box,
     add_cyl,
+    build_bvh_from_objects,
     finalize_mesh_object,
     export_glb_object,
 )
@@ -120,17 +121,21 @@ def add_tube_along_points(bm, pts, radius, mat_idx=0, segments=7, closed=False):
 
 
 def add_twisted_green_wire(bm, pts, rng, strand_r=0.0023, twist_r=0.0028, pitch=0.028,
-                           mat_idx=0, closed=False, snarl_chance=0.18, messiness=1.0, sample_step=0.011):
+                           mat_idx=0, closed=False, snarl_chance=0.18, messiness=1.0,
+                           sample_step=0.011, normals=None, target_bvh=None,
+                           min_clear=0.0, max_clear=None, body_center=None, z_spine=None):
     """
-    Sweep TWO braided/helically-twisted dark-green conductors along pts WITH strong multi-frequency
-    3D organic snaking, sloppy gravity sags (18-35 mm droop), erratic lateral S-curves (+-22..40 mm),
-    tangled kinks, and occasional messy bunched loops/knots — ZERO straight wires!
+    Sweep TWO braided/helically-twisted dark-green conductors along pts WITH multi-frequency
+    3D organic snaking, gravity sags, lateral S-curves, and occasional snarls — returning the
+    EXACT displaced p_wavy centerline samples so bulbs and duct-tape anchors attach with 0 mm drift!
     """
     raw = [Vector(p) for p in pts]
     if len(raw) < 2:
-        return
+        return ([], []) if normals is not None else []
+    raw_norms = [Vector(nv).normalized() for nv in normals] if normals is not None else None
     # Resample densely (~1.1 cm default, configurable for large hero wraps) so organic S-curves and helical braid resolve crisply
     dense = []
+    dense_norms = []
     n_seg = len(raw) if closed else (len(raw) - 1)
     arc_s = 0.0
     for i in range(n_seg):
@@ -138,19 +143,28 @@ def add_twisted_green_wire(bm, pts, rng, strand_r=0.0023, twist_r=0.0028, pitch=
         p1 = raw[(i + 1) % len(raw)]
         dlen = (p1 - p0).length
         steps = max(2, int(dlen / sample_step))
+        n0 = raw_norms[i] if raw_norms is not None else None
+        n1 = raw_norms[(i + 1) % len(raw)] if raw_norms is not None else None
         for k in range(steps):
             u = k / steps
             p = p0.lerp(p1, u)
             dense.append((p, arc_s + u * dlen))
+            if raw_norms is not None:
+                nv = n0.lerp(n1, u)
+                dense_norms.append(nv.normalized() if nv.length > 1e-5 else n0.copy())
         arc_s += dlen
     if not closed:
         dense.append((raw[-1], arc_s))
+        if raw_norms is not None:
+            dense_norms.append(raw_norms[-1].copy())
 
     n = len(dense)
     phase1 = rng.uniform(0.0, 6.28)
     phase2 = rng.uniform(0.0, 6.28)
     strand_a = []
     strand_b = []
+    wavy_pts = []
+    wavy_norms = []
     prev_n = None
     for i in range(n):
         p, s_dist = dense[i]
@@ -181,24 +195,63 @@ def add_twisted_green_wire(bm, pts, rng, strand_r=0.0023, twist_r=0.0028, pitch=
 
         # Taper organic wobble at open ends so plugs/joints connect cleanly
         end_w = 1.0 if closed else min(1.0, i / 4.0, (n - 1 - i) / 4.0)
-        # Multi-frequency erratic lateral S-curves (+-18..32 mm) + gravity sag scallops (15..28 mm)
-        s_curve1 = (0.018 * math.sin(s_dist * 11.5 + phase1) + 0.010 * math.cos(s_dist * 23.0 + phase2)) * messiness * end_w
-        s_curve2 = (0.014 * math.cos(s_dist * 9.0 + phase2) - 0.014 * abs(math.sin(s_dist * 7.5 + phase1))) * messiness * end_w
+        # Multi-frequency erratic lateral S-curves + gravity sag scallops
+        s_curve1 = (0.015 * math.sin(s_dist * 11.5 + phase1) + 0.008 * math.cos(s_dist * 23.0 + phase2)) * messiness * end_w
+        s_curve2 = (0.012 * math.cos(s_dist * 9.0 + phase2) - 0.011 * abs(math.sin(s_dist * 7.5 + phase1))) * messiness * end_w
         # Occasional tangled snarl / bunched loop kink
         snarl = 0.0
         if (i % 23) in (8, 9, 10) and rng.random() < snarl_chance * 2.5:
-            snarl = 0.016 * messiness * end_w
+            snarl = 0.013 * messiness * end_w
         p_wavy = p + n1 * (s_curve1 + snarl) + n2 * (s_curve2 - snarl * 0.6)
 
+        out_n = dense_norms[i].copy() if raw_norms is not None else n2.copy()
+        if target_bvh is not None and min_clear > 0.0:
+            loc_n, norm_n, d_n = None, None, 999.0
+            if body_center is None and raw_norms is not None:
+                # Raycast inward along -out_n first so thin blades (e.g. 12mm Wicker Bill) never jump to the opposite face!
+                lr, nr, _, dr = target_bvh.ray_cast(p_wavy + out_n * 0.055, -out_n, 0.110)
+                if lr is not None and nr is not None:
+                    loc_n, norm_n = lr, nr
+                    d_n = (p_wavy - lr).length
+            if loc_n is None:
+                loc_n, norm_n, _, d_n = target_bvh.find_nearest(p_wavy)
+            if loc_n is not None and norm_n is not None:
+                nn = norm_n.normalized()
+                if body_center is not None and z_spine is not None:
+                    out_ref = Vector((
+                        loc_n.x - body_center.x,
+                        0.28 * (loc_n.y - body_center.y),
+                        max(0.0, loc_n.z - z_spine),
+                    ))
+                    if out_ref.length < 1e-4:
+                        out_ref = Vector((0.0, 0.0, 1.0))
+                    if nn.dot(out_ref) < 0.0:
+                        nn = -nn
+                    out_n = nn.copy()
+                elif raw_norms is not None:
+                    if nn.dot(out_n) < 0.0:
+                        nn = -nn
+                signed_d = (p_wavy - loc_n).dot(nn)
+                if signed_d < min_clear or d_n < min_clear:
+                    p_wavy = loc_n + nn * min_clear
+                elif max_clear is not None and signed_d > max_clear:
+                    p_wavy = loc_n + nn * max_clear
+
+        wavy_pts.append(p_wavy.copy())
+        wavy_norms.append(out_n.copy())
+
         ang = (2.0 * math.pi * s_dist) / max(pitch, 0.008)
-        kink = twist_r * (1.85 if snarl > 0.0 else 1.0)
+        kink = twist_r * (1.70 if snarl > 0.0 else 1.0)
         off = (n1 * math.cos(ang) + n2 * math.sin(ang)) * kink
-        jitter = (n1 * rng.uniform(-0.0014, 0.0014) + n2 * rng.uniform(-0.0014, 0.0014))
+        jitter = (n1 * rng.uniform(-0.0010, 0.0010) + n2 * rng.uniform(-0.0010, 0.0010))
         strand_a.append(p_wavy + off + jitter)
         strand_b.append(p_wavy - off - jitter * 0.5)
 
     add_tube_along_points(bm, strand_a, radius=strand_r, mat_idx=mat_idx, segments=5, closed=closed)
     add_tube_along_points(bm, strand_b, radius=strand_r, mat_idx=mat_idx, segments=5, closed=closed)
+    if normals is not None:
+        return wavy_pts, wavy_norms
+    return wavy_pts
 
 
 def add_icosphere_blob(bm, center, scale_xyz, rot_euler, mat_idx, subdivs=1):
@@ -380,38 +433,102 @@ def add_terrible_weld_seam(bm, pts, rng, base_r=0.0050, spatter_count=20, halo_w
 
 
 def add_wrinkly_duct_tape_strip(bm, center, tangent_vec, normal_vec, length=0.095, width=0.044,
-                                mat_idx=1, rng=None, curl=0.004):
-    """Create a creased, wrinkly silver-gray duct-tape strip with displaced micro-folds and curled corners."""
+                                mat_idx=1, rng=None, curl=0.0005,
+                                target_bvh=None, wire_pt=None, wire_dir=None,
+                                wire_radius=0.0052, wire_clearance=0.0012,
+                                skin_clearance=0.0013, outward_hint=None):
+    """
+    Create a conformal, creased silver-gray duct-tape strip seated flush onto target_bvh (~1.0..2.2 mm
+    skin clearance, zero < 0.5 mm Z-fighting, zero 16-25 mm hover) while arching smoothly over the wire crest.
+    """
     if rng is None:
         rng = random.Random(42)
-    t = Vector(tangent_vec).normalized()
-    n = Vector(normal_vec).normalized()
+    t = Vector(tangent_vec)
+    t = Vector((1.0, 0.0, 0.0)) if t.length < 1e-5 else t.normalized()
+    n = Vector(normal_vec)
+    n = Vector((0.0, 0.0, 1.0)) if n.length < 1e-5 else n.normalized()
     b = n.cross(t)
     if b.length < 1e-4:
-        b = Vector((0.0, 1.0, 0.0))
+        b = Vector((0.0, 1.0, 0.0)) if abs(n.y) < 0.90 else Vector((1.0, 0.0, 0.0))
+        b = n.cross(b)
     b.normalize()
     t = b.cross(n).normalized()
     c = Vector(center)
+    w_pt = Vector(wire_pt) if wire_pt is not None else None
+    w_axis = Vector(wire_dir).normalized() if (wire_dir is not None and Vector(wire_dir).length > 1e-4) else b
+    ref_out = Vector(outward_hint).normalized() if (outward_hint is not None and Vector(outward_hint).length > 1e-4) else n
+    eff_curl = min(float(curl), 0.0006)
+    phase_w = rng.uniform(-1.5, 1.5)
 
-    nx, ny = 7, 4
+    nx, ny = 13, 5
     grid_top = []
     grid_bot = []
-    thick = 0.0016
+    thick = 0.0009
+    arch_hw = max(0.0085, float(wire_radius) * 1.75)
+
     for ix in range(nx):
-        u = -0.5 + ix / (nx - 1)  # along length
+        u = -0.5 + ix / (nx - 1)  # along length (crosses wire)
         row_t = []
         row_b = []
+        torn_u = u * length + (rng.uniform(-0.0022, 0.0022) if ix in (0, nx - 1) else 0.0)
         for iy in range(ny):
-            v = -0.5 + iy / (ny - 1)  # along width
-            # Diagonal wrinkle ridge + random micro-crease + curled corners
-            wrinkle = 0.0028 * math.sin(u * 14.0 + v * 7.5 + rng.uniform(-0.6, 0.6))
+            v = -0.5 + iy / (ny - 1)  # along width (runs along wire)
+            # Subtle realistic cloth micro-wrinkle (+-0.32 mm) + tiny edge lift (<= 0.6 mm)
+            wrinkle = 0.00032 * math.sin(u * 14.0 + v * 7.5 + phase_w)
             edge_dist = max(abs(u) * 2.0, abs(v) * 2.0)
-            corner_lift = curl * max(0.0, edge_dist - 0.68) ** 1.6
-            # Slightly uneven torn ends
-            torn_u = u * length + (rng.uniform(-0.004, 0.004) if ix in (0, nx - 1) else 0.0)
-            p = c + t * torn_u + b * (v * width) + n * (0.002 + wrinkle + corner_lift)
-            row_t.append(bm.verts.new(p + n * thick))
-            row_b.append(bm.verts.new(p))
+            corner_lift = eff_curl * max(0.0, edge_dist - 0.78) ** 1.5
+            p_nom = c + t * torn_u + b * (v * width)
+
+            if target_bvh is not None:
+                p_skin = None
+                n_s = n.copy()
+                # Primary raycast inward along -n so concave W-beam valleys & thin blades hit exact front skin
+                loc_r, norm_r, _, _ = target_bvh.ray_cast(p_nom + n * 0.065, -n, 0.140)
+                if loc_r is not None:
+                    nr = norm_r.normalized() if (norm_r is not None and norm_r.length > 1e-4) else n.copy()
+                    if nr.dot(n) < 0.0:
+                        nr = -nr
+                    p_skin = loc_r
+                    n_s = (nr * 0.78 + n * 0.22).normalized()
+                else:
+                    loc_f, norm_f, _, _ = target_bvh.find_nearest(p_nom)
+                    if loc_f is not None:
+                        nf = norm_f.normalized() if (norm_f is not None and norm_f.length > 1e-4) else ref_out.copy()
+                        if nf.dot(ref_out) < 0.0:
+                            nf = -nf
+                        p_skin = loc_f
+                        n_s = (nf * 0.75 + n * 0.25).normalized()
+                if p_skin is None:
+                    p_skin = p_nom
+                h_val = max(0.0010, float(skin_clearance) + wrinkle + corner_lift)
+                if w_pt is not None:
+                    rel_w = p_nom - w_pt
+                    rel_perp = rel_w - w_axis * rel_w.dot(w_axis)
+                    d_lat = (rel_perp - n_s * rel_perp.dot(n_s)).length
+                    if d_lat < arch_hw:
+                        tent = 0.5 * (1.0 + math.cos(math.pi * d_lat / arch_hw))
+                        raw_crest = max(0.0, (w_pt - p_skin).dot(n_s)) + float(wire_radius) + float(wire_clearance)
+                        w_crest = min(0.0105, max(float(skin_clearance) + 0.0025, raw_crest))
+                        h_val = max(h_val, float(skin_clearance) + tent * max(0.0, w_crest - float(skin_clearance)))
+                p_bot = p_skin + n_s * h_val
+                # Guarantee >= 1.0 mm minimum clearance to ENTIRE target_bvh (zero < 0.5 mm Z-fighting on corners/valleys)
+                for _ in range(8):
+                    loc_c, norm_c, _, d_c = target_bvh.find_nearest(p_bot)
+                    if loc_c is None or d_c >= 0.00105:
+                        break
+                    push_v = p_bot - loc_c
+                    if push_v.length > 1e-5:
+                        p_bot += push_v.normalized() * max(0.0004, 0.00120 - d_c)
+                    else:
+                        p_bot += n_s * max(0.0005, 0.00120 - d_c)
+                row_t.append(bm.verts.new(p_bot + n_s * thick))
+                row_b.append(bm.verts.new(p_bot))
+            else:
+                tent = 0.5 * (1.0 + math.cos(math.pi * min(1.0, abs(torn_u) / arch_hw)))
+                h_val = max(0.00085, float(skin_clearance) + wrinkle + corner_lift + tent * (float(wire_radius) + float(wire_clearance)))
+                p_bot = p_nom + n * h_val
+                row_t.append(bm.verts.new(p_bot + n * thick))
+                row_b.append(bm.verts.new(p_bot))
         grid_top.append(row_t)
         grid_bot.append(row_b)
 
@@ -424,15 +541,15 @@ def add_wrinkly_duct_tape_strip(bm, center, tangent_vec, normal_vec, length=0.09
 
 
 def add_xmas_socket(bm, pos, out_dir, socket_mat_idx):
-    """Build a proper lathed ribbed dark-green cylindrical plastic mini-bulb socket (~11 mm tall, r=4.2 mm)."""
+    """Build a proper lathed ribbed dark-green cylindrical plastic mini-bulb socket (~11 mm tall, r=4.2 mm) clasped directly onto wire."""
     d = Vector(out_dir)
     d = Vector((0.0, 0.0, 1.0)) if d.length < 1e-5 else d.normalized()
     q = Vector((0.0, 0.0, 1.0)).rotation_difference(d)
     xf = Matrix.Translation(Vector(pos)) @ q.to_matrix().to_4x4()
-    # Lathe profile (z_local, radius): base wire entry -> ribbed cylinder -> flared bulb collar
+    # Lathe profile (z_local, radius): -2mm wire-core clasp -> ribbed cylinder -> flared bulb collar
     prof = [
-        (0.000, 0.0036),
-        (0.0025, 0.0042),
+        (-0.0020, 0.0036),
+        (0.0020, 0.0042),
         (0.0050, 0.0039),
         (0.0075, 0.0044),
         (0.0095, 0.0042),
@@ -776,19 +893,36 @@ def build_weld_rear_clk(weld_mat):
 # ---------------------------------------------------------------------------
 
 def _place_string_bulbs(bm_a, bm_b, wire_pts, normals, rng, bulb_stride=2,
-                        bulb_positions_out=None):
+                        bulb_positions_out=None, bulb_spacing=None):
     """
-    Distribute authentic pointed teardrop mini Christmas bulbs along wire_pts:
+    Distribute authentic pointed teardrop mini Christmas bulbs directly onto displaced wire_pts:
       - ~25% permanently burnt-out dead smoked glass bulbs on _a (EmissiveEV=0.0)
       - ~55% normal multicolor bulbs (EV=4.2..5.0) split across _a steady & _b flicker
       - ~20% extra-bright overdriven bulbs (EV=16.0 blown-out warm white) on _b
     """
+    if not wire_pts:
+        return
+    if bulb_spacing is not None and bulb_spacing > 0.0:
+        indices = []
+        acc = 0.0
+        next_s = 0.5 * bulb_spacing
+        for i in range(len(wire_pts)):
+            if i > 0:
+                acc += (Vector(wire_pts[i]) - Vector(wire_pts[i - 1])).length
+            if acc >= next_s:
+                indices.append(i)
+                next_s = acc + bulb_spacing
+    else:
+        indices = list(range(0, len(wire_pts), max(1, bulb_stride)))
+
     color_idx = 0
-    for i in range(0, len(wire_pts), bulb_stride):
+    for i in indices:
         p = Vector(wire_pts[i])
-        n = Vector(normals[i]).normalized()
-        # Crooked messy bulb mounting angle
-        n = (n + Vector((rng.uniform(-0.45, 0.45), rng.uniform(-0.45, 0.45), rng.uniform(-0.32, 0.32)))).normalized()
+        n_base = Vector(normals[min(i, len(normals) - 1)]).normalized()
+        # Crooked messy bulb mounting angle while keeping outward bias away from backing surface
+        n = (n_base + Vector((rng.uniform(-0.35, 0.35), rng.uniform(-0.35, 0.35), rng.uniform(-0.26, 0.26)))).normalized()
+        if n.dot(n_base) < 0.45:
+            n = n_base
         if bulb_positions_out is not None:
             bulb_positions_out.append(p)
         roll = rng.random()
@@ -809,6 +943,29 @@ def _place_string_bulbs(bm_a, bm_b, wire_pts, normals, rng, bulb_stride=2,
         color_idx += 1
 
 
+def _make_temp_bvh(builder_fn, mats, shift=(0.0, 0.0, 0.0)):
+    """Build a temporary reference aero mesh, extract its BVH (with optional local shift), and delete it."""
+    tmp_obj = builder_fn(mats)
+    if any(abs(s) > 1e-6 for s in shift):
+        tmp_obj.location = Vector(shift)
+        bpy.context.view_layer.update()
+    bvh = build_bvh_from_objects([tmp_obj])
+    me = tmp_obj.data
+    bpy.data.objects.remove(tmp_obj, do_unlink=True)
+    if me is not None and me.users == 0:
+        bpy.data.meshes.remove(me)
+    return bvh
+
+
+def _nearest_wavy_pt_and_dir(wavy_pts, key_fn):
+    best_i = min(range(len(wavy_pts)), key=lambda i: key_fn(wavy_pts[i]))
+    p0 = wavy_pts[max(0, best_i - 1)]
+    p1 = wavy_pts[min(len(wavy_pts) - 1, best_i + 1)]
+    w_dir = (p1 - p0)
+    w_dir = Vector((1.0, 0.0, 0.0)) if w_dir.length < 1e-5 else w_dir.normalized()
+    return wavy_pts[best_i], w_dir
+
+
 def _ensure_all_mats_present(bm, n_mats, anchor=(0.0, 0.0, 0.0)):
     """Guarantee every material slot has >= 1 micro-face so WolvenKit never hits an empty submesh."""
     used = {f.material_index for f in bm.faces}
@@ -817,7 +974,7 @@ def _ensure_all_mats_present(bm, n_mats, anchor=(0.0, 0.0, 0.0)):
             add_box(bm, anchor, (0.002, 0.002, 0.002), mat_idx=m_i)
 
 
-def build_xmas_front(mats_a, mats_b):
+def build_xmas_front(mats_a, mats_b, aero_mats=None):
     """
     Front Splitter Xmas Lights (_a base + _b flickering) strictly on the harmonized splitter_1..4 chin datum
     (reference splitter_2 curve y_lead = 0.31 - 0.14*u^2; runtime SetLocalPosition shifts dY for splitter 1/3/4 -> ZERO float!).
@@ -825,31 +982,36 @@ def build_xmas_front(mats_a, mats_b):
     bm_a = bmesh.new()
     bm_b = bmesh.new()
     rng = random.Random(20795)
+    ref_bvh = _make_temp_bvh(build_splitter_2, aero_mats or mats_a[:2])
 
-    # Sloppy wavy draping strand hugging the harmonized leading edge (Z ~ +0.008..+0.018, Y = y_lead + 0.006)
+    # Sloppy wavy draping strand hugging the harmonized leading edge (Z ~ +0.008..+0.016, Y = y_lead - 0.025 on flat deck)
     pts = []
     norms = []
     n_pts = 72
     for i in range(n_pts):
         u = -1.0 + 2.0 * (i / (n_pts - 1))
-        x = u * 0.88
-        y_edge = 0.312 - 0.140 * (u * u)
-        y = y_edge + 0.006 + 0.010 * math.sin(u * math.pi * 6.0)
-        z = 0.012 + 0.008 * math.cos(u * math.pi * 5.0)
+        x = u * 0.86
+        y_edge = 0.285 - 0.138 * (u * u)
+        y = y_edge + 0.008 * math.sin(u * math.pi * 6.0)
+        z = 0.008 + 0.004 * math.cos(u * math.pi * 5.0)
         pts.append((x, y, z))
-        norms.append((0.0, 0.65, 0.76))
-    add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0023, twist_r=0.0026, pitch=0.028, mat_idx=0, messiness=0.80)
-    _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
+        norms.append((0.0, 0.38, 0.92))
+    wavy_pts, wavy_norms = add_twisted_green_wire(
+        bm_a, pts, rng, strand_r=0.0023, twist_r=0.0026, pitch=0.028, mat_idx=0,
+        messiness=0.55, normals=norms, target_bvh=ref_bvh, min_clear=0.0055, max_clear=0.016
+    )
+    _place_string_bulbs(bm_a, bm_b, wavy_pts, wavy_norms, rng, bulb_spacing=0.056)
 
-    # 6 wrinkly silver-gray duct-tape strips slapped directly on top of the splitter deck (Z = +0.002)
-    for tx in (-0.74, -0.48, -0.18, 0.16, 0.46, 0.72):
-        u = tx / 0.88
-        ty = 0.258 - 0.135 * (u * u)
+    # 6 wrinkly silver-gray duct-tape strips conformed directly onto splitter upper deck over actual wavy wire
+    for tx in (-0.72, -0.46, -0.18, 0.16, 0.46, 0.72):
+        wp, wdir = _nearest_wavy_pt_and_dir(wavy_pts, lambda p: abs(p.x - tx))
         add_wrinkly_duct_tape_strip(
-            bm_a, (tx, ty, 0.002),
-            tangent_vec=(rng.uniform(-0.3, 0.3), 1.0, 0.0),
-            normal_vec=(0.0, 0.1, 1.0),
-            length=0.082, width=0.040, mat_idx=1, rng=rng, curl=0.0025
+            bm_a, (wp.x, wp.y, 0.001),
+            tangent_vec=(rng.uniform(-0.22, 0.22), 1.0, 0.0),
+            normal_vec=(0.0, 0.0, 1.0),
+            length=0.074, width=0.038, mat_idx=1, rng=rng, curl=0.0005,
+            target_bvh=ref_bvh, wire_pt=wp, wire_dir=wdir, wire_radius=0.0050,
+            skin_clearance=0.0013
         )
 
     _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.25, 0.012))
@@ -860,26 +1022,28 @@ def build_xmas_front(mats_a, mats_b):
     )
 
 
-def build_xmas_lip(mats_a, mats_b):
+def build_xmas_lip(mats_a, mats_b, aero_mats=None):
     """
     Rear Wicker Bill (#6) Xmas Lights:
     FULL 360-DEGREE HORIZONTAL WRAP (3 wavy loops crossing front face +Y, right edge X>+0.89,
-    back face -Y, and left edge X<-0.89) + 8 crumpled wrinkly duct-tape strips + hard 4-side assertion!
+    back face -Y, and left edge X<-0.89) + 8 conformal flush duct-tape strips + hard 4-side assertion!
     """
     bm_a = bmesh.new()
     bm_b = bmesh.new()
     rng = random.Random(20796)
+    ref_bvh = _make_temp_bvh(build_spoiler_6, aero_mats or mats_a[:3])
 
     rake_tan = math.tan(math.radians(32.0))
-    span_half = 0.906  # wraps outside Wicker Bill blade edge (0.890)
+    span_half = 0.904  # wraps outside Wicker Bill blade edge (0.890)
 
     def blade_y_mid(x, z):
         u = max(-1.0, min(1.0, x / 0.89))
         return -0.026 + 0.045 * (u * u) - z * rake_tan
 
     all_bulb_pts = []
+    loop_wavy_list = []
     # 3 wavy horizontal 360-degree loops around the entire Wicker Bill blade
-    for loop_idx, z_base in enumerate((0.056, 0.118, 0.174)):
+    for loop_idx, z_base in enumerate((0.056, 0.114, 0.166)):
         loop_pts = []
         loop_norms = []
         # 1) Front face (+Y): X from -span_half to +span_half
@@ -887,42 +1051,62 @@ def build_xmas_lip(mats_a, mats_b):
         for i in range(n_face):
             t = i / (n_face - 1)
             x = -span_half + 2.0 * span_half * t
-            z = z_base + 0.011 * math.sin(t * math.pi * 5.0 + loop_idx * 1.7)
-            y = blade_y_mid(x, z) + 0.025 + rng.uniform(-0.002, 0.003)
+            z = z_base + 0.008 * math.sin(t * math.pi * 5.0 + loop_idx * 1.7)
+            y = blade_y_mid(x, z) + 0.026 + rng.uniform(-0.001, 0.002)
             loop_pts.append((x, y, z))
-            loop_norms.append((0.0, 0.92, 0.38))
+            loop_norms.append((0.0, 0.85, 0.53))
         # 2) Right side edge wrap (X > +0.895, wrapping from +Y around to -Y)
         for k in range(1, 5):
             ang = k * (math.pi / 5.0)
-            x = span_half + 0.010 * math.sin(ang)
-            z = z_base + 0.005 * math.cos(ang)
-            y = blade_y_mid(0.89, z) + 0.025 * math.cos(ang)
+            x = span_half + 0.008 * math.sin(ang)
+            z = z_base + 0.004 * math.cos(ang)
+            y = blade_y_mid(0.89, z) + 0.026 * math.cos(ang)
             loop_pts.append((x, y, z))
             loop_norms.append((math.sin(ang), math.cos(ang), 0.15))
-        # 3) Back face (-Y): X from +span_half to -span_half
+        # 3) Back face (-Y): X from +span_half to -span_half (clears stepped -0.042 smoked acrylic wicker tab!)
         for i in range(n_face):
             t = i / (n_face - 1)
             x = span_half - 2.0 * span_half * t
-            z = z_base - 0.011 * math.sin(t * math.pi * 4.5 + loop_idx * 2.1)
-            y = blade_y_mid(x, z) - 0.026 + rng.uniform(-0.003, 0.002)
+            z = z_base - 0.008 * math.sin(t * math.pi * 4.5 + loop_idx * 2.1)
+            y = blade_y_mid(x, z) - 0.028 + rng.uniform(-0.002, 0.001)
             loop_pts.append((x, y, z))
-            loop_norms.append((0.0, -0.94, 0.34))
+            loop_norms.append((0.0, -0.85, -0.53))
         # 4) Left side edge wrap (X < -0.895, wrapping from -Y around to +Y)
         for k in range(1, 5):
             ang = k * (math.pi / 5.0)
-            x = -span_half - 0.010 * math.sin(ang)
-            z = z_base - 0.005 * math.cos(ang)
-            y = blade_y_mid(-0.89, z) - 0.025 * math.cos(ang)
+            x = -span_half - 0.008 * math.sin(ang)
+            z = z_base - 0.004 * math.cos(ang)
+            y = blade_y_mid(-0.89, z) - 0.026 * math.cos(ang)
             loop_pts.append((x, y, z))
             loop_norms.append((-math.sin(ang), -math.cos(ang), 0.15))
 
-        add_twisted_green_wire(bm_a, loop_pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0, closed=True)
-        _place_string_bulbs(bm_a, bm_b, loop_pts, loop_norms, rng, bulb_stride=2,
+        wavy_pts, wavy_norms = add_twisted_green_wire(
+            bm_a, loop_pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0,
+            closed=True, messiness=0.34, normals=loop_norms, target_bvh=ref_bvh,
+            min_clear=0.0062, max_clear=0.013
+        )
+        _place_string_bulbs(bm_a, bm_b, wavy_pts, wavy_norms, rng, bulb_spacing=0.145,
                             bulb_positions_out=all_bulb_pts)
+        # Ensure each loop also seats a bulb directly on the left & right wrap apexes of wavy_pts
+        for side_sign in (-1, 1):
+            best_i = max(range(len(wavy_pts)), key=lambda idx: side_sign * wavy_pts[idx].x)
+            bp = wavy_pts[best_i]
+            if not any((side_sign * ep.x > 0.892) and (bp - ep).length < 0.025 for ep in all_bulb_pts):
+                bn = Vector(wavy_norms[best_i]).normalized()
+                roll = rng.random()
+                if roll < 0.20:
+                    add_xmas_bulb(bm_a, bp, bn, socket_mat_idx=0, bulb_mat_idx=2, radius=0.0062, length=0.024)
+                elif roll < 0.56:
+                    add_xmas_bulb(bm_a, bp, bn, socket_mat_idx=0, bulb_mat_idx=rng.choice([3, 4, 5, 6]), radius=0.0064, length=0.025)
+                else:
+                    add_xmas_socket(bm_a, bp, bn, socket_mat_idx=0)
+                    add_xmas_bulb(bm_b, bp, bn, socket_mat_idx=None, bulb_mat_idx=rng.choice([0, 1, 2, 3, 4]), radius=0.0066, length=0.026)
+                all_bulb_pts.append(bp)
+        loop_wavy_list.append(wavy_pts)
 
     # Hard Python assertion: bulbs MUST exist on all 4 perimeter sides of the Wicker Bill!
-    n_front = sum(1 for p in all_bulb_pts if abs(p.x) < 0.85 and p.y > blade_y_mid(p.x, p.z) + 0.012)
-    n_back = sum(1 for p in all_bulb_pts if abs(p.x) < 0.85 and p.y < blade_y_mid(p.x, p.z) - 0.012)
+    n_front = sum(1 for p in all_bulb_pts if abs(p.x) < 0.85 and p.y > blade_y_mid(p.x, p.z) + 0.010)
+    n_back = sum(1 for p in all_bulb_pts if abs(p.x) < 0.85 and p.y < blade_y_mid(p.x, p.z) - 0.010)
     n_left = sum(1 for p in all_bulb_pts if p.x < -0.892)
     n_right = sum(1 for p in all_bulb_pts if p.x > 0.892)
     assert n_front >= 12 and n_back >= 12 and n_left >= 3 and n_right >= 3, (
@@ -930,24 +1114,31 @@ def build_xmas_lip(mats_a, mats_b):
     )
     print(f"[ASSERT PASS] cb2079_xmas_lip 360-deg wrap: front={n_front}, back={n_back}, left={n_left}, right={n_right}")
 
-    # 8 crumpled wrinkly silver-gray duct-tape strips folded over front & back of blade
-    for idx_t, tx in enumerate((-0.78, -0.56, -0.34, -0.10, 0.12, 0.36, 0.58, 0.78)):
-        tz = 0.085 + (idx_t % 3) * 0.042
-        ym = blade_y_mid(tx, tz)
-        # Back face strip
+    # 8 conformal flush silver-gray duct-tape strips projected directly onto front & back blade faces over actual wavy wire!
+    for idx_t, tx in enumerate((-0.76, -0.54, -0.32, -0.10, 0.12, 0.34, 0.56, 0.76)):
+        l_pts = loop_wavy_list[idx_t % 3]
+        # Back face strip: pick wavy wire point on back (-Y) face closest to tx
+        back_cands = [p for p in l_pts if p.y < blade_y_mid(p.x, p.z)]
+        wp_b, wdir_b = _nearest_wavy_pt_and_dir(back_cands if back_cands else l_pts, lambda p: abs(p.x - tx))
         add_wrinkly_duct_tape_strip(
-            bm_a, (tx, ym - 0.022, tz),
-            tangent_vec=(rng.uniform(-0.25, 0.25), -0.53, 0.85),
+            bm_a, (wp_b.x, blade_y_mid(wp_b.x, wp_b.z) - 0.011, max(0.055, min(0.160, wp_b.z))),
+            tangent_vec=(rng.uniform(-0.18, 0.18), -0.53, 0.85),
             normal_vec=(0.0, -0.85, -0.53),
-            length=0.092, width=0.044, mat_idx=1, rng=rng
+            length=0.074, width=0.040, mat_idx=1, rng=rng, curl=0.0005,
+            target_bvh=ref_bvh, wire_pt=wp_b, wire_dir=wdir_b, wire_radius=0.0048,
+            skin_clearance=0.0013
         )
         # Front face strip on alternating positions
         if idx_t % 2 == 0:
+            front_cands = [p for p in l_pts if p.y > blade_y_mid(p.x, p.z)]
+            wp_f, wdir_f = _nearest_wavy_pt_and_dir(front_cands if front_cands else l_pts, lambda p: abs(p.x - tx))
             add_wrinkly_duct_tape_strip(
-                bm_a, (tx, ym + 0.022, tz),
-                tangent_vec=(rng.uniform(-0.25, 0.25), -0.53, 0.85),
+                bm_a, (wp_f.x, blade_y_mid(wp_f.x, wp_f.z) + 0.011, max(0.055, min(0.155, wp_f.z))),
+                tangent_vec=(rng.uniform(-0.18, 0.18), -0.53, 0.85),
                 normal_vec=(0.0, 0.85, 0.53),
-                length=0.085, width=0.042, mat_idx=1, rng=rng
+                length=0.070, width=0.038, mat_idx=1, rng=rng, curl=0.0005,
+                target_bvh=ref_bvh, wire_pt=wp_f, wire_dir=wdir_f, wire_radius=0.0048,
+                skin_clearance=0.0013
             )
 
     _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, -0.05, 0.10))
@@ -958,7 +1149,7 @@ def build_xmas_lip(mats_a, mats_b):
     )
 
 
-def build_xmas_wing(mats_a, mats_b):
+def build_xmas_wing(mats_a, mats_b, aero_mats=None):
     """
     Airfoil-local (Y=0, Z=0) Rear Wing Xmas Lights for spoiler_2..5 AND stack_wing_1..3!
     Runtime SetLocalPosition places it at the active wing's exact (wingY, wingZ [+ hMeters]) datum.
@@ -966,6 +1157,18 @@ def build_xmas_wing(mats_a, mats_b):
     bm_a = bmesh.new()
     bm_b = bmesh.new()
     rng = random.Random(20797)
+    # Build union BVH of spoiler_3 AND stack_wing_1 in airfoil-local space so tape sits flush on BOTH with zero < 0.5 mm clip!
+    tmp_s3 = build_spoiler_3(aero_mats or mats_a[:2])
+    tmp_s3.location = Vector((0.0, 0.10, -0.34))
+    tmp_sw1 = build_stack_wing_1(aero_mats or mats_a[:2])
+    tmp_sw1.location = Vector((0.0, 0.10, -0.26))
+    bpy.context.view_layer.update()
+    ref_bvh = build_bvh_from_objects([tmp_s3, tmp_sw1])
+    for tmp_o in (tmp_s3, tmp_sw1):
+        me_t = tmp_o.data
+        bpy.data.objects.remove(tmp_o, do_unlink=True)
+        if me_t is not None and me_t.users == 0:
+            bpy.data.meshes.remove(me_t)
 
     # Helical candy-cane wrap along mainplane X in [-0.88, +0.88] centered at airfoil-local (Y=0, Z=0)
     pts = []
@@ -973,14 +1176,17 @@ def build_xmas_wing(mats_a, mats_b):
     n_pts = 84
     for i in range(n_pts):
         u = -1.0 + 2.0 * (i / (n_pts - 1))
-        x = u * 0.88
+        x = u * 0.87
         ang = i * 0.72
-        y = 0.142 * math.cos(ang)
-        z = 0.032 * math.sin(ang) - 0.022 * math.cos(ang)
+        y = 0.145 * math.cos(ang)
+        z = 0.032 * math.sin(ang) - 0.025 * math.cos(ang) + 0.008 * (1.0 - u * u)
         pts.append((x, y, z))
         norms.append((0.0, math.cos(ang), math.sin(ang)))
-    add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0, messiness=0.72)
-    _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
+    wavy_pts, wavy_norms = add_twisted_green_wire(
+        bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0,
+        messiness=0.52, normals=norms, target_bvh=ref_bvh, min_clear=0.0055, max_clear=0.016
+    )
+    _place_string_bulbs(bm_a, bm_b, wavy_pts, wavy_norms, rng, bulb_spacing=0.140)
 
     # Compact upper-junction wrap collar strictly at harmonized X=+-0.48, Z in [-0.065, -0.015]
     for sx in (-1.0, 1.0):
@@ -994,16 +1200,24 @@ def build_xmas_wing(mats_a, mats_b):
             x = sx * 0.48 + 0.022 * math.sin(a)
             u_pts.append((x, y, z))
             u_norms.append((math.sin(a), math.cos(a), 0.0))
-        add_twisted_green_wire(bm_a, u_pts, rng, strand_r=0.0020, twist_r=0.0022, pitch=0.026, mat_idx=0, messiness=0.55)
-        _place_string_bulbs(bm_a, bm_b, u_pts, u_norms, rng, bulb_stride=3)
+        u_wavy, u_wnorms = add_twisted_green_wire(
+            bm_a, u_pts, rng, strand_r=0.0020, twist_r=0.0022, pitch=0.026, mat_idx=0,
+            messiness=0.45, normals=u_norms, target_bvh=ref_bvh, min_clear=0.0050, max_clear=0.015
+        )
+        _place_string_bulbs(bm_a, bm_b, u_wavy, u_wnorms, rng, bulb_spacing=0.085)
 
-    # 6 wrinkly duct-tape strips slapped directly onto airfoil upper skin (Z = +0.024)
-    for tx in (-0.75, -0.45, -0.15, 0.15, 0.45, 0.75):
+    # 6 conformal flush duct-tape strips projected directly onto airfoil upper skin over actual wavy wire
+    # (skin_clearance=0.0022 keeps tape flush on spoiler_3 AND >= 1.1 mm above taller stack_wing_1 crown!)
+    upper_wavy = [p for p in wavy_pts if p.z > 0.008]
+    for tx in (-0.74, -0.44, -0.15, 0.15, 0.44, 0.74):
+        wp, wdir = _nearest_wavy_pt_and_dir(upper_wavy if upper_wavy else wavy_pts, lambda p: abs(p.x - tx))
         add_wrinkly_duct_tape_strip(
-            bm_a, (tx, 0.0, 0.024),
-            tangent_vec=(rng.uniform(-0.2, 0.2), 1.0, -0.18),
+            bm_a, (wp.x, max(-0.07, min(0.07, wp.y)), 0.020),
+            tangent_vec=(rng.uniform(-0.18, 0.18), 1.0, -0.18),
             normal_vec=(0.0, 0.18, 1.0),
-            length=0.100, width=0.044, mat_idx=1, rng=rng, curl=0.0025
+            length=0.084, width=0.040, mat_idx=1, rng=rng, curl=0.0005,
+            target_bvh=ref_bvh, wire_pt=wp, wire_dir=wdir, wire_radius=0.0048,
+            skin_clearance=0.0022
         )
 
     _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.0, 0.0))
@@ -1014,7 +1228,7 @@ def build_xmas_wing(mats_a, mats_b):
     )
 
 
-def build_xmas_clk(mats_a, mats_b):
+def build_xmas_clk(mats_a, mats_b, aero_mats=None):
     """
     TIER-1o Dedicated CLK GTR Xmas Lights (_a base + _b flickering) at clkScale, centered at
     airfoil-local (Y=-0.160, Z=0.000) so it hugs BOTH spoiler_7 (Z=0.245) & stack_wing_4 (Z=hMeters+0.260)!
@@ -1022,27 +1236,35 @@ def build_xmas_clk(mats_a, mats_b):
     bm_a = bmesh.new()
     bm_b = bmesh.new()
     rng = random.Random(20799)
+    ref_bvh = _make_temp_bvh(build_spoiler_7, aero_mats or mats_a[:2], shift=(0.0, 0.0, -0.245))
 
     pts = []
     norms = []
     n_pts = 92
     for i in range(n_pts):
         u = -1.0 + 2.0 * (i / (n_pts - 1))
-        x = u * 0.935
+        x = u * 0.925
         ang = i * 0.68
         y = -0.160 + 0.195 * math.cos(ang)
-        z = 0.036 * math.sin(ang) - 0.032 * math.cos(ang)
+        z = 0.036 * math.sin(ang) - 0.032 * math.cos(ang) + 0.008 * (1.0 - u * u)
         pts.append((x, y, z))
         norms.append((0.0, math.cos(ang), math.sin(ang)))
-    add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0, messiness=0.72)
-    _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
+    wavy_pts, wavy_norms = add_twisted_green_wire(
+        bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0,
+        messiness=0.52, normals=norms, target_bvh=ref_bvh, min_clear=0.0055, max_clear=0.016
+    )
+    _place_string_bulbs(bm_a, bm_b, wavy_pts, wavy_norms, rng, bulb_spacing=0.145)
 
-    for tx in (-0.84, -0.58, -0.32, -0.08, 0.16, 0.42, 0.66, 0.86):
+    upper_wavy = [p for p in wavy_pts if p.z > 0.012]
+    for tx in (-0.82, -0.56, -0.30, -0.08, 0.16, 0.40, 0.64, 0.84):
+        wp, wdir = _nearest_wavy_pt_and_dir(upper_wavy if upper_wavy else wavy_pts, lambda p: abs(p.x - tx))
         add_wrinkly_duct_tape_strip(
-            bm_a, (tx, -0.160, 0.030),
-            tangent_vec=(rng.uniform(-0.2, 0.2), 1.0, -0.18),
+            bm_a, (wp.x, max(-0.24, min(-0.08, wp.y)), 0.025),
+            tangent_vec=(rng.uniform(-0.18, 0.18), 1.0, -0.18),
             normal_vec=(0.0, 0.18, 1.0),
-            length=0.112, width=0.044, mat_idx=1, rng=rng, curl=0.0025
+            length=0.095, width=0.040, mat_idx=1, rng=rng, curl=0.0005,
+            target_bvh=ref_bvh, wire_pt=wp, wire_dir=wdir, wire_radius=0.0048,
+            skin_clearance=0.0013
         )
 
     _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, -0.160, 0.0))
@@ -1071,26 +1293,28 @@ def build_xmas_tail_segment(seg_idx, mats_tail):
         z = -t * seg_len
         env = math.sin(t * math.pi)
         ang = t * math.pi * 3.0 + seg_idx * 1.4
-        strand1.append((0.016 * env * math.cos(ang), 0.016 * env * math.sin(ang), z))
-        strand2.append((-0.014 * env * math.sin(ang * 1.3), 0.014 * env * math.cos(ang * 1.3), z))
-    add_twisted_green_wire(bm, strand1, rng, strand_r=0.0022, twist_r=0.0026, pitch=0.026, mat_idx=0)
+        strand1.append((0.014 * env * math.cos(ang), 0.014 * env * math.sin(ang), z))
+        strand2.append((-0.012 * env * math.sin(ang * 1.3), 0.012 * env * math.cos(ang * 1.3), z))
+    wavy_pts = add_twisted_green_wire(bm, strand1, rng, strand_r=0.0022, twist_r=0.0026, pitch=0.026, mat_idx=0, messiness=0.55)
     add_tube_along_points(bm, strand2, radius=0.0024, mat_idx=0, segments=5)
 
-    # 7 pointed mini teardrop bulbs along the dangling strand (dead + multicolor + EV=16.0 overdriven)
+    # 7 pointed mini teardrop bulbs attached DIRECTLY onto displaced wavy_pts (0 mm wire detach!)
     bulb_palette = [2, 1, 3, 4, 6, 5, 1]
+    n_w = len(wavy_pts)
     for k in range(7):
-        t = 0.10 + 0.80 * (k / 6.0)
-        z = -t * seg_len
+        idx_w = min(n_w - 1, max(1, int(round((0.12 + 0.76 * (k / 6.0)) * (n_w - 1)))))
+        p = wavy_pts[idx_w]
         a = k * 1.35 + seg_idx * 0.9
-        p = Vector((0.012 * math.cos(a), 0.012 * math.sin(a), z))
         out = Vector((math.cos(a), math.sin(a), -0.35)).normalized()
         m_i = bulb_palette[(k + seg_idx * 2) % len(bulb_palette)]
         add_xmas_bulb(bm, p, out, socket_mat_idx=0, bulb_mat_idx=m_i,
                       radius=(0.0072 if m_i == 6 else 0.0062), length=(0.028 if m_i == 6 else 0.024))
 
-    # Tail segment 3 gets a dangling female end-connector plug at the very tip
+    # Tail segment 3 gets a dangling female end-connector plug + strain-relief collar seated directly onto wavy_pts[-1]
     if seg_idx == 3:
-        add_box(bm, (0.0, 0.0, -seg_len - 0.014), (0.020, 0.016, 0.032), mat_idx=0, bevel=0.003, bevel_segs=1)
+        tip_p = Vector(wavy_pts[-1])
+        add_cyl(bm, (tip_p.x, tip_p.y, tip_p.z + 0.002), 0.0045, 0.0032, 0.012, segments=6, mat_idx=0)
+        add_box(bm, (tip_p.x, tip_p.y, tip_p.z - 0.012), (0.020, 0.016, 0.032), mat_idx=0, bevel=0.003, bevel_segs=1)
 
     _ensure_all_mats_present(bm, len(mats_tail), anchor=(0.0, 0.0, -0.16))
     return finalize_mesh_object(f"cb2079_xmas_tail_{seg_idx}", bm, mats_tail, paint_mat_idx=-1)
@@ -1268,10 +1492,10 @@ def main():
     weld_clk = build_weld_rear_clk(mat_weld_pbr)
 
     # 3. Build 11 [XMAS LIGHTS] GLBs (incl. TIER-1o CLK GTR Xmas)
-    xmas_front_a, xmas_front_b = build_xmas_front(xmas_mats_a, xmas_mats_b)
-    xmas_lip_a, xmas_lip_b = build_xmas_lip(xmas_mats_a, xmas_mats_b)
-    xmas_wing_a, xmas_wing_b = build_xmas_wing(xmas_mats_a, xmas_mats_b)
-    xmas_clk_a, xmas_clk_b = build_xmas_clk(xmas_mats_a, xmas_mats_b)
+    xmas_front_a, xmas_front_b = build_xmas_front(xmas_mats_a, xmas_mats_b, aero_mats=aero_mats)
+    xmas_lip_a, xmas_lip_b = build_xmas_lip(xmas_mats_a, xmas_mats_b, aero_mats=aero_mats)
+    xmas_wing_a, xmas_wing_b = build_xmas_wing(xmas_mats_a, xmas_mats_b, aero_mats=aero_mats)
+    xmas_clk_a, xmas_clk_b = build_xmas_clk(xmas_mats_a, xmas_mats_b, aero_mats=aero_mats)
     xmas_tails = [build_xmas_tail_segment(k, xmas_mats_tail) for k in (1, 2, 3)]
 
     all_exports = (

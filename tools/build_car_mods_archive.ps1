@@ -288,14 +288,22 @@ try {
         @{ Name = "cb2079_xmas_cord_javelina";      Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
         @{ Name = "cb2079_xmas_cord_rowley";        Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
         @{ Name = "cb2079_xmas_cord_generic";       Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_cord" },
-        @{ Name = "cb2079_xmas_hero_wrap_panam";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
-        @{ Name = "cb2079_xmas_hero_wrap_judy";     Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
-        @{ Name = "cb2079_xmas_hero_wrap_hella";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
-        @{ Name = "cb2079_xmas_hero_wrap_maimai";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
-        @{ Name = "cb2079_xmas_hero_wrap_galena";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
-        @{ Name = "cb2079_xmas_hero_wrap_hozuki";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
-        @{ Name = "cb2079_xmas_hero_wrap_javelina"; Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
-        @{ Name = "cb2079_xmas_hero_wrap_rowley";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap" },
+        @{ Name = "cb2079_xmas_hero_wrap_panam_a";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap_a" },
+        @{ Name = "cb2079_xmas_hero_wrap_panam_b";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_hero_wrap_judy_a";     Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap_a" },
+        @{ Name = "cb2079_xmas_hero_wrap_judy_b";     Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_hero_wrap_hella_a";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap_a" },
+        @{ Name = "cb2079_xmas_hero_wrap_hella_b";    Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_hero_wrap_maimai_a";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap_a" },
+        @{ Name = "cb2079_xmas_hero_wrap_maimai_b";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_hero_wrap_galena_a";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap_a" },
+        @{ Name = "cb2079_xmas_hero_wrap_galena_b";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_hero_wrap_hozuki_a";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap_a" },
+        @{ Name = "cb2079_xmas_hero_wrap_hozuki_b";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_hero_wrap_javelina_a"; Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap_a" },
+        @{ Name = "cb2079_xmas_hero_wrap_javelina_b"; Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
+        @{ Name = "cb2079_xmas_hero_wrap_rowley_a";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_hero_wrap_a" },
+        @{ Name = "cb2079_xmas_hero_wrap_rowley_b";   Tpl = $TplStaticPart; OutDir = $StageAero; Style = "xmas_b" },
         @{ Name = "cb2079_splitter_5";              Tpl = $TplStaticPart; OutDir = $StageAero; Style = "rail" },
         @{ Name = "cb2079_splitter_6";              Tpl = $TplStaticPart; OutDir = $StageAero; Style = "plow_carbon" },
         @{ Name = "cb2079_splitter_7";              Tpl = $TplStaticPart; OutDir = $StageAero; Style = "rail" },
@@ -847,14 +855,22 @@ resource:
       - base\vehicles\cb2079\aero\cb2079_xmas_cord_javelina.mesh
       - base\vehicles\cb2079\aero\cb2079_xmas_cord_rowley.mesh
       - base\vehicles\cb2079\aero\cb2079_xmas_cord_generic.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina.mesh
-      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_panam_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_judy_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hella_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_maimai_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_galena_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_hozuki_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_javelina_b.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley_a.mesh
+      - base\vehicles\cb2079\aero\cb2079_xmas_hero_wrap_rowley_b.mesh
       - base\vehicles\cb2079\aero\cb2079_splitter_5.mesh
       - base\vehicles\cb2079\aero\cb2079_splitter_6.mesh
       - base\vehicles\cb2079\aero\cb2079_splitter_7.mesh

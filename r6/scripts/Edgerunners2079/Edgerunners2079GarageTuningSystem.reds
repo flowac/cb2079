@@ -246,8 +246,26 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public let m_rSpinnerLastAppliedAngle: Float;
     public let m_spinnerTestCoastMode: Bool;
 
+    // Lifted / unlinked rake driver seating alignment bridge & *ForTest calibration vector
+    public let m_stancePivotY: Float;
+    public let m_stancePivotZ: Float;
+    public let m_stancePitchCapRad: Float;
+    public let m_driverCamLiftGainZ: Float;
+    public let m_driverCamPitchGainY: Float;
+    public let m_driverCamPitchGainZ: Float;
+    public let m_driverCamPitchAngleGain: Float;
+    public let m_driverBridgeAppliedCam: Bool;
+    public let m_lastAppliedAvgLiftM: Float;
+    public let m_lastAppliedPitchRad: Float;
+    public let m_lastAppliedRigPosY: Float;
+    public let m_lastAppliedRigPosZ: Float;
+
     public static func Get(gi: GameInstance) -> ref<Edgerunners2079GarageTuningSystem> {
         return GameInstance.GetScriptableSystemsContainer(gi).Get(n"Edgerunners2079.Edgerunners2079GarageTuningSystem") as Edgerunners2079GarageTuningSystem;
+    }
+
+    public func OnAttach() -> Void {
+        this.ResetStanceDriverBridgeForTest();
     }
 
     public func OnRestored(saveVersion: Int32, gameVersion: Int32) -> Void {
@@ -276,6 +294,8 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_lastMountedVehicle = null;
         this.m_appSwapVehicle = null;
         this.m_appSwapGuardUntilSim = 0.0;
+        this.ClearMountedDriverStanceBridge();
+        this.ResetStanceDriverBridgeForTest();
         this.StopSpinnerTickLoop();
     }
 
@@ -288,6 +308,8 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
         this.m_lastAttachedVehicle = null;
         this.m_appSwapVehicle = null;
         this.m_appSwapGuardUntilSim = 0.0;
+        this.m_driverBridgeAppliedCam = false;
+        this.ResetStanceDriverBridgeForTest();
         this.StopSpinnerTickLoop();
     }
 
@@ -430,6 +452,16 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
     public func SwapSlotVehicleRecord(slot: Int32, nextRec: String, bannerOnUnmounted: String) -> Void { Edgerunners2079GarageTuningStanceOps.SwapSlotVehicleRecord(this, slot, nextRec, bannerOnUnmounted); }
     public func SetSlotStancePreset(slot: Int32, stance: Int32) -> Bool { return Edgerunners2079GarageTuningStanceOps.SetSlotStancePreset(this, slot, stance); }
     public func GetWheelSizeDisplayName(ws: Int32) -> String { return Edgerunners2079GarageTuningStanceOps.GetWheelSizeDisplayName(this, ws); }
+    public func GetWheelSizeShortLabel(ws: Int32) -> String { return Edgerunners2079GarageTuningStanceOps.GetWheelSizeShortLabel(ws); }
+    public func SetStanceDriverBridgeForTest(pivotY: Float, pivotZ: Float, pitchCapRad: Float, camLiftGainZ: Float, camPitchGainY: Float, camPitchGainZ: Float, camPitchAngleGain: Float) -> Void { Edgerunners2079GarageTuningStanceOps.SetStanceDriverBridgeForTest(this, pivotY, pivotZ, pitchCapRad, camLiftGainZ, camPitchGainY, camPitchGainZ, camPitchAngleGain); }
+    public func ResetStanceDriverBridgeForTest() -> Void { Edgerunners2079GarageTuningStanceOps.ResetStanceDriverBridgeForTest(this); }
+    public func GetLastAppliedStanceAvgLiftM() -> Float { return this.m_lastAppliedAvgLiftM; }
+    public func GetLastAppliedStancePitchRad() -> Float { return this.m_lastAppliedPitchRad; }
+    public func GetLastAppliedStanceRigY() -> Float { return this.m_lastAppliedRigPosY; }
+    public func GetLastAppliedStanceRigZ() -> Float { return this.m_lastAppliedRigPosZ; }
+    public func ApplyMountedDriverStanceBridge(veh: ref<VehicleObject>) -> Void { Edgerunners2079GarageTuningStanceOps.ApplyMountedDriverStanceBridge(this, veh); }
+    public func ClearMountedDriverStanceBridge() -> Void { Edgerunners2079GarageTuningStanceOps.ClearMountedDriverStanceBridge(this); }
+    public func GetStanceDriverSeatTelemetryJson(veh: ref<VehicleObject>) -> String { return Edgerunners2079GarageTuningStanceOps.GetStanceDriverSeatTelemetryJson(this, veh); }
     public func GetTireSidewallDisplayName(sw: Int32) -> String { return Edgerunners2079GarageTuningStanceOps.GetTireSidewallDisplayName(this, sw); }
     public func GetRimStyleDisplayName(rs: Int32) -> String { return Edgerunners2079GarageTuningStanceOps.GetRimStyleDisplayName(this, rs); }
     public func GetDecalStyleName(style: Int32) -> String { return Edgerunners2079GarageTuningStanceOps.GetDecalStyleName(this, style); }
@@ -710,6 +742,10 @@ public class Edgerunners2079GarageTuningSystem extends ScriptableSystem {
             return;
         }
         this.m_lastAttachedVehicle = veh;
+        let lossSys: ref<Edgerunners2079LossAndPursuitSystem> = Edgerunners2079LossAndPursuitSystem.Get(this.GetGameInstance());
+        if IsDefined(lossSys) {
+            lossSys.ApplyVehicleHpClamp(veh);
+        }
         let i: Int32 = ArraySize(this.m_pendingRestoreAttaches) - 1;
         let already: Bool = false;
         while i >= 0 {

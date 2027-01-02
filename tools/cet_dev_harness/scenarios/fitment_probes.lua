@@ -234,10 +234,10 @@ return function(register, shared)
                         return "wait"
                     end
                     if (ctx.stepElapsed - ctx.data.t66AppT) < 3.0 then return "wait" end
-                    for _, cn in ipairs({ "cb2079_spoiler_7", "cb2079_stack_wing_5", "cb2079_weld_rear_clk", "cb2079_xmas_clk_a", "cb2079_weld_rear_wing", "cb2079_xmas_wing_a", "cb2079_xmas_hero_wrap" }) do
+                    for _, cn in ipairs({ "cb2079_spoiler_7", "cb2079_stack_wing_5", "cb2079_weld_rear_clk", "cb2079_xmas_clk_a", "cb2079_weld_rail_r", "cb2079_xmas_rail_r_a", "cb2079_xmas_hero_wrap_a" }) do
                         local c = v:FindComponentByName(CName.new(cn))
                         if not c or not c:IsEnabled() then
-                            return "abort", "Type-66 missing/disabled component: " .. cn
+                            return "abort", "Type-66 missing/disabled comp: " .. cn
                         end
                     end
                     return "done", "Type-66 CLK + Stacked Guardrail Wing (+65cm) + CLK/general-wing overlays + Hero Wrap PASS"

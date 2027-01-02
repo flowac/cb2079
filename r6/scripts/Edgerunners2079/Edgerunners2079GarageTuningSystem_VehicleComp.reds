@@ -29,6 +29,42 @@ public let m_cb2079TempHiddenComps: array<CName>;
 @addField(VehicleComponent)
 public let m_cb2079ScaleRefreshGen: Int32;
 
+@addField(VehicleComponent)
+public let m_cb2079XmasStateCached: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasFrontBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasRailFBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasPlowBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasLipBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasWingBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasStackBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasClkBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasRailRBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079XmasHeroWrapBActive: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079StackXmasScaleCached: Bool;
+
+@addField(VehicleComponent)
+public let m_cb2079StackXmasBaseScale: Vector3;
+
 @addMethod(VehicleComponent)
 public func Cb2079GetSpinnerComponent(compName: CName) -> wref<IPlacedComponent> {
     return this.FindComponentByName(compName) as IPlacedComponent;
@@ -115,21 +151,39 @@ public func Cb2079ApplyUnderglow(color: Color, enabled: Bool) -> Int32 {
 
 @addMethod(VehicleComponent)
 public func Cb2079SetNosExhaustLight(active: Bool) -> Int32 {
+    return this.Cb2079SetNosExhaustLightEx(active, false);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetNosExhaustLightEx(active: Bool, sparkScrape: Bool) -> Int32 {
     let l: wref<gameLightComponent> = this.FindComponentByName(n"cb2079_nos_light") as gameLightComponent;
     if !IsDefined(l) {
         return 0;
     }
     if active {
         let c: Color;
-        c.Red = Cast<Uint8>(30);
-        c.Green = Cast<Uint8>(180);
-        c.Blue = Cast<Uint8>(255);
-        c.Alpha = Cast<Uint8>(255);
-        l.Toggle(true);
-        l.SetColor(c, 0.05);
-        l.SetIntensity(850.0, 0.05);
-        l.SetFlickerParams(0.45, 0.08, 0.0);
-        l.ToggleLight(true);
+        if sparkScrape {
+            // Hot amber-orange rear bumper scrape spark illumination on existing rear light (0 extra components)
+            c.Red = Cast<Uint8>(255);
+            c.Green = Cast<Uint8>(160);
+            c.Blue = Cast<Uint8>(45);
+            c.Alpha = Cast<Uint8>(255);
+            l.Toggle(true);
+            l.SetColor(c, 0.03);
+            l.SetIntensity(1100.0, 0.03);
+            l.SetFlickerParams(0.70, 0.04, 0.0);
+            l.ToggleLight(true);
+        } else {
+            c.Red = Cast<Uint8>(30);
+            c.Green = Cast<Uint8>(180);
+            c.Blue = Cast<Uint8>(255);
+            c.Alpha = Cast<Uint8>(255);
+            l.Toggle(true);
+            l.SetColor(c, 0.05);
+            l.SetIntensity(850.0, 0.05);
+            l.SetFlickerParams(0.45, 0.08, 0.0);
+            l.ToggleLight(true);
+        }
     } else {
         l.SetIntensity(0.0, 0.05);
         l.ToggleLight(false);
@@ -644,7 +698,7 @@ public func Cb2079ResolveEffectiveAxleWheelCombo(
     isRear: Bool, wheelSize: Int32, tireSidewall: Int32, rimStyle: Int32, spinnerStyle: Int32
 ) -> Cb2079ResolvedAxleWheelCombo {
     let out: Cb2079ResolvedAxleWheelCombo;
-    let ws: Int32 = Clamp(wheelSize, 0, 2);
+    let ws: Int32 = Clamp(wheelSize, 0, 4);
     let sw: Int32 = Clamp(tireSidewall, 0, 3);
     let rs: Int32 = Clamp(rimStyle, 0, 8);
     let sp: Int32 = Clamp(spinnerStyle, 0, 6);
@@ -683,7 +737,7 @@ public func Cb2079ResolveEffectiveAxleWheelCombo(
     out.effSw = effSw;
     out.effRs = effRs;
     out.effSp = effSp;
-    out.wsMul = effWs == 1 ? 0.85 : (effWs == 2 ? 1.12 : 1.0);
+    out.wsMul = Edgerunners2079GarageTuningStanceOps.WheelSizeToMultiplier(effWs);
     out.hasWheelOnAxle = hasWheel;
     return out;
 }
@@ -812,7 +866,45 @@ private func Cb2079SetCompLocalPosPitchX(compName: CName, pos: Vector4, pitchDeg
 
 @addMethod(VehicleComponent)
 public func Cb2079HasHeroFestiveWrap() -> Bool {
-    return IsDefined(this.FindComponentByName(n"cb2079_xmas_hero_wrap") as IPlacedComponent);
+    return IsDefined(this.FindComponentByName(n"cb2079_xmas_hero_wrap_a") as IPlacedComponent);
+}
+
+@addMethod(VehicleComponent)
+private func Cb2079SetCompScaleIfChanged(compName: CName, targetScale: Vector3, wantOn: Bool) -> Int32 {
+    let comp: wref<IPlacedComponent> = this.FindComponentByName(compName) as IPlacedComponent;
+    if !IsDefined(comp) {
+        return 0;
+    }
+    let meshComp: wref<MeshComponent> = comp as MeshComponent;
+    if IsDefined(meshComp) {
+        let cur: Vector3 = meshComp.visualScale;
+        let diff: Float = AbsF(cur.X - targetScale.X) + AbsF(cur.Y - targetScale.Y) + AbsF(cur.Z - targetScale.Z);
+        if diff > 0.002 {
+            let wasOn: Bool = comp.IsEnabled();
+            if wasOn {
+                comp.Toggle(false);
+            }
+            meshComp.visualScale = targetScale;
+            if wantOn {
+                comp.Toggle(true);
+            }
+            return 1;
+        }
+    }
+    return this.Cb2079ToggleCompByName(compName, wantOn);
+}
+
+@addMethod(VehicleComponent)
+public func Cb2079SetXmasPhaseBState(phaseBOn: Bool) -> Void {
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_front_b", this.m_cb2079XmasFrontBActive && phaseBOn);
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_rail_f_b", this.m_cb2079XmasRailFBActive && phaseBOn);
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_plow_b", this.m_cb2079XmasPlowBActive && phaseBOn);
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_lip_b", this.m_cb2079XmasLipBActive && phaseBOn);
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", this.m_cb2079XmasWingBActive && phaseBOn);
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_stack_b", this.m_cb2079XmasStackBActive && phaseBOn);
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_clk_b", this.m_cb2079XmasClkBActive && phaseBOn);
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_rail_r_b", this.m_cb2079XmasRailRBActive && phaseBOn);
+    this.Cb2079ToggleCompByName(n"cb2079_xmas_hero_wrap_b", this.m_cb2079XmasHeroWrapBActive && phaseBOn);
 }
 
 @addMethod(VehicleComponent)
@@ -834,6 +926,17 @@ public func Cb2079ApplyAeroPartsEx(
     evenMoreFestive: Bool
 ) -> Int32 {
     this.Cb2079CacheAeroBaseTransforms();
+    if !this.m_cb2079StackXmasScaleCached {
+        let stkRef: wref<MeshComponent> = this.FindComponentByName(n"cb2079_xmas_stack_a") as MeshComponent;
+        if IsDefined(stkRef) {
+            let s0: Vector3 = stkRef.visualScale;
+            if s0.X < 0.05 && s0.Y < 0.05 && s0.Z < 0.05 {
+                s0.X = 1.0; s0.Y = 1.0; s0.Z = 1.0;
+            }
+            this.m_cb2079StackXmasBaseScale = s0;
+            this.m_cb2079StackXmasScaleCached = true;
+        }
+    }
     let sp: Int32 = Clamp(splitterIdx, 0, 7);
     let sl: Int32 = Clamp(spoilerIdx, 0, 9);
     let dw: Int32 = Clamp(doubleWingStyle, 0, 5);
@@ -890,10 +993,11 @@ public func Cb2079ApplyAeroPartsEx(
     }
     this.m_cb2079ActiveDoubleWingZ = dw > 0 ? (basePos.Z + hMeters) : 0.0;
 
-    // Detect budget-gated TIER-1o dedicated guardrail & CLK overlay hardware
+    // Detect budget-gated TIER-1o dedicated guardrail & CLK overlay hardware + dedicated 2nd-wing stack overlay
     let hasRailFrontHw: Bool = IsDefined(this.FindComponentByName(n"cb2079_weld_rail_f") as IPlacedComponent);
     let hasRailRearHw: Bool = IsDefined(this.FindComponentByName(n"cb2079_weld_rail_r") as IPlacedComponent);
     let hasClkXmasHw: Bool = IsDefined(this.FindComponentByName(n"cb2079_xmas_clk_a") as IPlacedComponent);
+    let hasStackXmasHw: Bool = IsDefined(this.FindComponentByName(n"cb2079_xmas_stack_a") as IPlacedComponent);
 
     // Front overlays: sp 1..4 (std), sp 5 (guardrail), sp 6..7 (V-plow)
     let hasFrontStd: Bool = (sp >= 1 && sp <= 4) || (sp == 5 && !hasRailFrontHw);
@@ -914,14 +1018,14 @@ public func Cb2079ApplyAeroPartsEx(
         this.Cb2079SetCompLocalPos(n"cb2079_xmas_front_b", fxPos);
     }
 
-    // Rear overlays: exact airfoil/W-beam local-transform coupling across spoilers 1..9 & stacked wings 1..5
+    // Rear overlays: simultaneous exact airfoil/W-beam local-transform coupling on BOTH primary (sl 1..9) AND 2nd stacked wing (dw 1..5)
     let isRearLipStd: Bool = (sl == 1 || sl == 6);
     let isRearWingStd: Bool = (sl >= 2 && sl <= 5);
     let isRearClkPrimary: Bool = (sl == 7);
     let isRearRailPrimary: Bool = (sl == 8 || sl == 9);
     let hasRearAny: Bool = (sl > 0 || dw > 0);
 
-    // Lip overlays (sl 1, 6; fallback sl 9 only if TIER-1o rail hw absent)
+    // 1) Lip overlays: primary sl 1, 6 (or sl 9 fallback if TIER-1o rail hw absent)
     let useLipOverlay: Bool = isRearLipStd || (sl == 9 && !hasRailRearHw);
     if this.m_cb2079LipBaseCached && useLipOverlay {
         let lxDy: Float = (sl == 1) ? -0.015 : 0.0;
@@ -935,13 +1039,60 @@ public func Cb2079ApplyAeroPartsEx(
         this.Cb2079SetCompLocalPos(n"cb2079_xmas_lip_b", lxPos);
     }
 
-    // Standard wing overlays (sl 2..5, stacked dw 1..3/5, or sl 8/7 fallback if TIER-1o absent)
-    let wingTargetPrimary: Bool = isRearWingStd || (sl == 8 && !hasRailRearHw) || (sl == 7 && !hasClkXmasHw);
-    let keepPrimaryFallback: Bool = (sl == 8 && !hasRailRearHw) || (sl == 7 && !hasClkXmasHw);
-    let useWingOverlayOnStack5: Bool = dw == 5 && !keepPrimaryFallback;
-    let wingTargetStack: Bool = !isRearWingStd && ((dw >= 1 && dw <= 3) || useWingOverlayOnStack5);
-    let wingWeldOn: Bool = rearWelded && (isRearWingStd || wingTargetStack || (sl == 8 && !hasRailRearHw));
-    let wingXmasOn: Bool = rearXmas && (wingTargetPrimary || wingTargetStack || (dw == 4 && !hasClkXmasHw));
+    // 2) CLK GTR overlays: primary sl 7 OR stacked dw 4 when primary != 7
+    let clkOnStack: Bool = (dw == 4) && !isRearClkPrimary;
+    let clkActive: Bool = isRearClkPrimary || clkOnStack;
+    let clkWeldOn: Bool = rearWelded && clkActive;
+    let clkXmasOn: Bool = rearXmas && clkActive && hasClkXmasHw;
+    if this.m_cb2079StackBaseCached && (clkWeldOn || clkXmasOn) {
+        let clkPos: Vector4;
+        clkPos.X = basePos.X;
+        clkPos.Y = basePos.Y;
+        clkPos.Z = basePos.Z + (clkOnStack ? (0.260 * rSZ + hMeters) : (0.245 * rSZ));
+        clkPos.W = 1.0;
+        this.Cb2079SetCompLocalPos(n"cb2079_weld_rear_clk", clkPos);
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_clk_a", clkPos);
+        this.Cb2079SetCompLocalPos(n"cb2079_xmas_clk_b", clkPos);
+    }
+
+    // 3) Dedicated Rear Guardrail overlays (TIER-1o): primary sl 8/9 OR stacked dw 5 when primary is not 8/9
+    let railOnStack: Bool = (dw == 5) && !isRearRailPrimary;
+    let railRearActive: Bool = hasRailRearHw && (isRearRailPrimary || railOnStack);
+    let railRearWeldOn: Bool = rearWelded && railRearActive;
+    let railRearXmasOn: Bool = rearXmas && railRearActive;
+    if railRearActive && this.m_cb2079StackBaseCached && this.m_cb2079LipBaseCached {
+        let rrPos: Vector4;
+        let rrPitch: Float = -74.0;
+        if isRearRailPrimary && sl == 9 {
+            rrPos.X = lipBase.X;
+            rrPos.Y = lipBase.Y - 0.068 * rSY;
+            rrPos.Z = lipBase.Z + 0.115 * rSZ;
+            rrPitch = -30.0;
+        } else if isRearRailPrimary {
+            rrPos.X = basePos.X;
+            rrPos.Y = basePos.Y - 0.10 * rSY;
+            rrPos.Z = basePos.Z + 0.290 * rSZ;
+            rrPitch = -74.0;
+        } else {
+            // Dedicated W-beam overlay directly on stacked Guardrail Wing #5
+            rrPos.X = basePos.X;
+            rrPos.Y = basePos.Y - 0.10 * rSY;
+            rrPos.Z = basePos.Z + 0.260 * rSZ + hMeters;
+            rrPitch = -74.0;
+        }
+        rrPos.W = 1.0;
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_weld_rail_r", rrPos, rrPitch);
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_rail_r_a", rrPos, rrPitch);
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_rail_r_b", rrPos, rrPitch);
+    }
+
+    // 4) Primary Standard Wing overlays (sl 2..5, or primary sl 7/8 fallback if TIER-1o absent; also weld on stack when sl != 2..5)
+    let wingPrimaryXmas: Bool = isRearWingStd || (sl == 8 && !hasRailRearHw) || (sl == 7 && !hasClkXmasHw);
+    let stackNeedsDedicatedXmas: Bool = dw > 0 && !(dw == 4 && clkOnStack && hasClkXmasHw) && !(dw == 5 && railOnStack && hasRailRearHw);
+    let wingWeldOnStack: Bool = !isRearWingStd && !(sl == 8 && !hasRailRearHw) && ((dw >= 1 && dw <= 3) || (dw == 5 && !railRearActive));
+    let wingWeldOn: Bool = rearWelded && (isRearWingStd || (sl == 8 && !hasRailRearHw) || wingWeldOnStack);
+    let wingXmasFallbackStack: Bool = !hasStackXmasHw && !wingPrimaryXmas && stackNeedsDedicatedXmas;
+    let wingXmasOn: Bool = rearXmas && (wingPrimaryXmas || wingXmasFallbackStack);
 
     if this.m_cb2079StackBaseCached && (wingWeldOn || wingXmasOn) {
         let wOffY: Float = -0.10;
@@ -952,78 +1103,73 @@ public func Cb2079ApplyAeroPartsEx(
             else if sl == 3 { wOffY = -0.10; wOffZ = 0.340; }
             else if sl == 4 { wOffY = -0.08; wOffZ = 0.400; }
             else { wOffY = -0.10; wOffZ = 0.280; }
-        } else if useWingOverlayOnStack5 {
-            wOffY = -0.10;
-            wOffZ = 0.260;
-            wAddH = hMeters;
+        } else if sl == 8 && !hasRailRearHw {
+            wOffY = -0.10; wOffZ = 0.290;
+        } else if sl == 7 && !hasClkXmasHw {
+            wOffY = -0.16; wOffZ = 0.245;
         } else if dw >= 1 && dw <= 3 {
             wOffY = (dw == 2) ? -0.08 : -0.10;
             wOffZ = 0.260;
             wAddH = hMeters;
-        } else if sl == 8 {
-            wOffY = -0.10; wOffZ = 0.290;
-        } else if sl == 7 {
-            wOffY = -0.16; wOffZ = 0.245;
         } else if dw == 4 {
-            wOffY = -0.16;
-            wOffZ = 0.260;
-            wAddH = hMeters;
+            wOffY = -0.16; wOffZ = 0.260; wAddH = hMeters;
+        } else if dw == 5 {
+            wOffY = -0.10; wOffZ = 0.260; wAddH = hMeters;
         }
         let wwPos: Vector4;
         wwPos.X = basePos.X;
         wwPos.Y = basePos.Y + wOffY * rSY;
         wwPos.Z = basePos.Z + wOffZ * rSZ + wAddH;
         wwPos.W = 1.0;
-        this.Cb2079SetCompLocalPos(n"cb2079_weld_rear_wing", wwPos);
-        this.Cb2079SetCompLocalPos(n"cb2079_xmas_wing_a", wwPos);
-        this.Cb2079SetCompLocalPos(n"cb2079_xmas_wing_b", wwPos);
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_weld_rear_wing", wwPos, 0.0);
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_wing_a", wwPos, 0.0);
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_wing_b", wwPos, 0.0);
     }
 
-    // CLK GTR overlays (sl 7 or stacked dw 4): authored at airfoil-local (Y=-0.16, Z=0)
-    let clkActive: Bool = isRearClkPrimary || dw == 4;
-    let clkWeldOn: Bool = rearWelded && clkActive;
-    let clkXmasOn: Bool = rearXmas && clkActive && hasClkXmasHw;
-    if this.m_cb2079StackBaseCached && (clkWeldOn || clkXmasOn) {
-        let clkPos: Vector4;
-        clkPos.X = basePos.X;
-        clkPos.Y = basePos.Y;
-        clkPos.Z = basePos.Z + (dw == 4 && !isRearClkPrimary ? (0.260 * rSZ + hMeters) : (0.245 * rSZ));
-        clkPos.W = 1.0;
-        this.Cb2079SetCompLocalPos(n"cb2079_weld_rear_clk", clkPos);
-        this.Cb2079SetCompLocalPos(n"cb2079_xmas_clk_a", clkPos);
-        this.Cb2079SetCompLocalPos(n"cb2079_xmas_clk_b", clkPos);
+    // 5) Dedicated 2nd-Spoiler Stacked Wing Xmas Overlay (cb2079_xmas_stack_{a,b}) so BOTH primary & 2nd wing light & flicker simultaneously!
+    let stackXmasOn: Bool = rearXmas && hasStackXmasHw && stackNeedsDedicatedXmas;
+    let stackTargetScale: Vector3 = this.m_cb2079StackXmasBaseScale;
+    if stackTargetScale.X < 0.05 {
+        stackTargetScale.X = 1.0; stackTargetScale.Y = 1.0; stackTargetScale.Z = 1.0;
     }
-
-    // TIER-1o Dedicated Rear Guardrail primary overlays (sl 8/9); stack #5 uses the general wing overlays
-    let railRearActive: Bool = hasRailRearHw && isRearRailPrimary;
-    let railRearWeldOn: Bool = rearWelded && railRearActive;
-    let railRearXmasOn: Bool = rearXmas && railRearActive;
-    if railRearActive && this.m_cb2079StackBaseCached && this.m_cb2079LipBaseCached {
-        let rrPos: Vector4;
-        let rrPitch: Float = -74.0;
-        if sl == 9 {
-            rrPos.X = lipBase.X;
-            rrPos.Y = lipBase.Y - 0.068 * rSY;
-            rrPos.Z = lipBase.Z + 0.115 * rSZ;
-            rrPitch = -30.0;
-        } else {
-            rrPos.X = basePos.X;
-            rrPos.Y = basePos.Y - 0.10 * rSY;
-            rrPos.Z = basePos.Z + 0.29 * rSZ;
-            rrPitch = -74.0;
+    if this.m_cb2079StackBaseCached && stackXmasOn {
+        let stOffY: Float = -0.10;
+        let stOffZ: Float = 0.260;
+        let stPitch: Float = 0.0;
+        if dw == 2 {
+            stOffY = -0.08;
+        } else if dw == 4 {
+            stOffY = -0.16;
+            let clkWingMesh: wref<MeshComponent> = this.FindComponentByName(n"cb2079_stack_wing_4") as MeshComponent;
+            if IsDefined(clkWingMesh) && clkWingMesh.visualScale.X > 0.1 {
+                stackTargetScale.X = clkWingMesh.visualScale.X * 1.05;
+            }
+            stackTargetScale.Y = stackTargetScale.Y * 1.35;
+            stackTargetScale.Z = stackTargetScale.Z * 1.25;
+        } else if dw == 5 {
+            stOffY = -0.10;
+            stPitch = 25.5;
+            let railWingMesh: wref<MeshComponent> = this.FindComponentByName(n"cb2079_stack_wing_5") as MeshComponent;
+            if IsDefined(railWingMesh) && railWingMesh.visualScale.X > 0.1 {
+                stackTargetScale.X = railWingMesh.visualScale.X * 1.03;
+            }
         }
-        rrPos.W = 1.0;
-        this.Cb2079SetCompLocalPosPitchX(n"cb2079_weld_rail_r", rrPos, rrPitch);
-        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_rail_r_a", rrPos, rrPitch);
-        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_rail_r_b", rrPos, rrPitch);
+        let stPos: Vector4;
+        stPos.X = basePos.X;
+        stPos.Y = basePos.Y + stOffY * rSY;
+        stPos.Z = basePos.Z + stOffZ * rSZ + hMeters;
+        stPos.W = 1.0;
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_stack_a", stPos, stPitch);
+        this.Cb2079SetCompLocalPosPitchX(n"cb2079_xmas_stack_b", stPos, stPitch);
     }
 
     // Shift non-hero generic cord & update active tail anchor to track active rear spoiler / stacked wing
     if this.m_cb2079TailBaseCached && this.m_cb2079StackBaseCached && this.m_cb2079LipBaseCached {
         let actTail: Vector4 = this.m_cb2079TailBasePos;
         if dw > 0 {
-            actTail.Y = basePos.Y - 0.14 * rSY;
-            actTail.Z = basePos.Z + 0.24 * rSZ + hMeters;
+            let tOffY: Float = (dw == 4) ? -0.18 : ((dw == 2) ? -0.12 : -0.14);
+            actTail.Y = basePos.Y + tOffY * rSY;
+            actTail.Z = basePos.Z + 0.250 * rSZ + hMeters;
         } else if sl == 2 {
             actTail.Y = basePos.Y - 0.12 * rSY;
             actTail.Z = basePos.Z + 0.145 * rSZ;
@@ -1047,8 +1193,14 @@ public func Cb2079ApplyAeroPartsEx(
         this.m_cb2079ActiveTailBasePos = actTail;
 
         if !metric.hasHeroCord && this.m_cb2079CordBaseCached {
-            let useWingCord: Bool = (dw > 0) || (sl >= 2 && sl <= 5) || sl == 7 || sl == 8;
+            let useWingCord: Bool = (sl >= 2 && sl <= 5) || sl == 7 || sl == 8 || (sl == 0 && dw > 0);
             let cordPos: Vector4 = useWingCord ? basePos : this.m_cb2079CordBasePos;
+            if useWingCord {
+                let cDy: Float = (sl == 7 || (sl == 0 && dw == 4)) ? -0.05 : -0.02;
+                let cDz: Float = (dw > 0) ? ClampF(hMeters * 0.06, 0.015, 0.05) : 0.0;
+                cordPos.Y = basePos.Y + cDy * rSY;
+                cordPos.Z = basePos.Z + cDz;
+            }
             cordPos.W = 1.0;
             this.Cb2079SetCompLocalPos(n"cb2079_xmas_cord", cordPos);
         }
@@ -1063,12 +1215,26 @@ public func Cb2079ApplyAeroPartsEx(
     count += this.Cb2079ToggleCompByName(n"cb2079_weld_rear_clk", clkWeldOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_weld_rail_r", railRearWeldOn);
 
-    // Toggle all [XMAS LIGHTS] overlays (Phase A + live Phase B)
+    // Cache exact Phase-B active mask for StepAeroXmasAndWhippingTail (100% zero parity drift!)
     let fXmasStdOn: Bool = frontXmas && hasFrontStd;
     let fXmasRailOn: Bool = frontXmas && hasFrontRail;
     let fXmasPlowOn: Bool = frontXmas && hasFrontPlow;
     let rXmasLipOn: Bool = rearXmas && useLipOverlay;
     let rXmasAnyOn: Bool = rearXmas && hasRearAny;
+    let heroWrapOn: Bool = evenMoreFestive && this.Cb2079HasHeroFestiveWrap();
+
+    this.m_cb2079XmasFrontBActive = fXmasStdOn;
+    this.m_cb2079XmasRailFBActive = fXmasRailOn;
+    this.m_cb2079XmasPlowBActive = fXmasPlowOn;
+    this.m_cb2079XmasLipBActive = rXmasLipOn;
+    this.m_cb2079XmasWingBActive = wingXmasOn;
+    this.m_cb2079XmasStackBActive = stackXmasOn;
+    this.m_cb2079XmasClkBActive = clkXmasOn;
+    this.m_cb2079XmasRailRBActive = railRearXmasOn;
+    this.m_cb2079XmasHeroWrapBActive = heroWrapOn;
+    this.m_cb2079XmasStateCached = true;
+
+    // Toggle all [XMAS LIGHTS] overlays (Phase A + live Phase B)
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_front_a", fXmasStdOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_front_b", fXmasStdOn && xmasPhaseBOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_rail_f_a", fXmasRailOn);
@@ -1079,6 +1245,8 @@ public func Cb2079ApplyAeroPartsEx(
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_lip_b", rXmasLipOn && xmasPhaseBOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_a", wingXmasOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_wing_b", wingXmasOn && xmasPhaseBOn);
+    count += this.Cb2079SetCompScaleIfChanged(n"cb2079_xmas_stack_a", stackTargetScale, stackXmasOn);
+    count += this.Cb2079SetCompScaleIfChanged(n"cb2079_xmas_stack_b", stackTargetScale, stackXmasOn && xmasPhaseBOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_clk_a", clkXmasOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_clk_b", clkXmasOn && xmasPhaseBOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_rail_r_a", railRearXmasOn);
@@ -1087,9 +1255,10 @@ public func Cb2079ApplyAeroPartsEx(
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_1", rXmasAnyOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_2", rXmasAnyOn);
     count += this.Cb2079ToggleCompByName(n"cb2079_xmas_tail_3", rXmasAnyOn);
-    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_hero_wrap", evenMoreFestive);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_hero_wrap_a", heroWrapOn);
+    count += this.Cb2079ToggleCompByName(n"cb2079_xmas_hero_wrap_b", heroWrapOn && xmasPhaseBOn);
 
-    if !fXmasStdOn && !fXmasRailOn && !fXmasPlowOn && !rXmasAnyOn && !evenMoreFestive {
+    if !fXmasStdOn && !fXmasRailOn && !fXmasPlowOn && !rXmasAnyOn && !heroWrapOn {
         let blackCol: Color;
         this.Cb2079SetXmasGlowLight(false, blackCol, 0.0);
     }
@@ -1198,7 +1367,7 @@ public func Cb2079ApplyWheelAndSidewallDual(
 
 @addMethod(VehicleComponent)
 private func Cb2079ApplyWheelAndSidewallForAxleResolved(isRear: Bool, combo: Cb2079ResolvedAxleWheelCombo) -> Int32 {
-    // Path A1 100% Orthogonal per-axle: wheelSize (0..2) x tireSidewall (0..3) x rimStyle (0..8) x spinnerStyle (0..6)
+    // Path A1 100% Orthogonal per-axle: wheelSize (0..4: 0.65/0.85/1.00/1.10/1.25) x tireSidewall (0..3) x rimStyle (0..8) x spinnerStyle (0..6)
     let effRs: Int32 = combo.effRs;
     let effSw: Int32 = combo.effSw;
     let effSp: Int32 = combo.effSp;

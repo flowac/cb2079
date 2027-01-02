@@ -155,8 +155,8 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         }
         let cFCam: Int32 = Clamp(fCamDeg, -30, 30);
         let cRCam: Int32 = Clamp(rCamDeg, -30, 30);
-        let cFOff: Int32 = Clamp(fOffStep, -10, 20);
-        let cROff: Int32 = Clamp(rOffStep, -10, 20);
+        let cFOff: Int32 = Clamp(fOffStep, -10, 40);
+        let cROff: Int32 = Clamp(rOffStep, -10, 40);
         let cFRide: Int32 = Clamp(fRideStep10mm, -25, 50);
         let cRRide: Int32 = Clamp(rRideStep10mm, -25, 50);
         let feat: ref<AnimFeature_CamberData> = new AnimFeature_CamberData();
@@ -213,7 +213,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
             lbOff.X += rTuck;
         }
 
-        // Lateral wheel spacer polarity (-1.0 -> left -X outboard, right +X outboard; 5mm/step -> -50..+100mm)
+        // Lateral wheel spacer polarity (-1.0 -> left -X outboard, right +X outboard; 5mm/step -> -50..+200mm)
         let kWheelOffsetOutboardSign: Float = -1.0;
         let fLatDelta: Float = Cast<Float>(cFOff) * 0.005 * kWheelOffsetOutboardSign;
         let rLatDelta: Float = Cast<Float>(cROff) * 0.005 * kWheelOffsetOutboardSign;
@@ -240,7 +240,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
             rRearM, rimScR
         );
         let spawnedClass: Int32 = (slot >= 1 && slot <= 4 && IsDefined(stateSys)) ? stateSys.GetPhysicsRadiusClassFromRecord(veh.GetRecordID()) : 0;
-        let spawnedMulF: Float = spawnedClass == 1 ? 0.85 : (spawnedClass == 2 ? 1.12 : (spawnedClass == 3 ? 1.32 : 1.0));
+        let spawnedMulF: Float = spawnedClass == 1 ? 0.85 : (spawnedClass == 2 ? 1.10 : (spawnedClass == 3 ? 1.32 : 1.0));
         let spawnedMulR: Float = spawnedMulF;
         if IsDefined(vRec) {
             let wds: wref<VehicleWheelDimensionsSetup_Record> = vRec.VehWheelDimensionsSetup();
@@ -260,12 +260,15 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
         // True Asymmetric Front vs Rear Ride Height + Axle-Stand Tire Growth Lift via deformation_rig:
         // Positive tire growth lifts body + wheel_slots together (keeping wheels concentric in arches & tire bottom == 0.000m).
+        // Widened appliedBody bounds (-max(0.12, r*0.68)..+0.90m) keep 0.65x ultra-thin and 1.25x knobby +500mm unclamped across all 98 chassis.
         let minFrontLift: Float = -MaxF(0.06, rFrontM * 0.48);
         let minRearLift: Float = -MaxF(0.06, rRearM * 0.48);
+        let minFrontBodyLift: Float = -MaxF(0.12, rFrontM * 0.68);
+        let minRearBodyLift: Float = -MaxF(0.12, rRearM * 0.68);
         let fLift: Float = ClampF(Cast<Float>(cFRide) * 0.010, minFrontLift, 0.50);
         let rLift: Float = ClampF(Cast<Float>(cRRide) * 0.010, minRearLift, 0.50);
-        let appliedBodyF: Float = ClampF(fLift + deltaRFront, minFrontLift, 0.65);
-        let appliedBodyR: Float = ClampF(rLift + deltaRRear, minRearLift, 0.65);
+        let appliedBodyF: Float = ClampF(fLift + deltaRFront, minFrontBodyLift, 0.90);
+        let appliedBodyR: Float = ClampF(rLift + deltaRRear, minRearBodyLift, 0.90);
         let hasWheeliePitch: Bool = AbsF(wheeliePitchDeg) >= 0.001;
         let thetaRad: Float = hasWheeliePitch ? Deg2Rad(ClampF(wheeliePitchDeg, -3.0, 24.0)) : 0.0;
         let bumperClearZ: Float = 0.0;
@@ -274,6 +277,9 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
             let hiAngleGuard: Float = bumperClearM * ClampF((wheeliePitchDeg - 14.0) / 6.0, 0.0, 1.0);
             bumperClearZ = slamComp + hiAngleGuard;
         }
+        let staticAvgLift: Float = 0.0;
+        let staticPitchRad: Float = 0.0;
+        let staticPivotDz: Float = 0.0;
         let rig: wref<IPlacedComponent> = veh.FindComponentByName(n"deformation_rig") as IPlacedComponent;
         if IsDefined(rig) {
             let rigPos: Vector4;
@@ -283,14 +289,25 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
                     rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = 0.0; rigPos.W = 1.0;
                     rigRot.i = 0.0; rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = 1.0;
                 } else {
-                    let avgLift: Float = (appliedBodyF + appliedBodyR) * 0.5;
-                    let pitchRad: Float = ClampF(AtanF(appliedBodyF - appliedBodyR, wbM), -0.28, 0.28);
-                    let halfP: Float = pitchRad * 0.5;
-                    rigPos.X = 0.0; rigPos.Y = 0.0; rigPos.Z = avgLift; rigPos.W = 1.0;
+                    let pitchCap: Float = sys.m_stancePitchCapRad > 0.01 ? ClampF(sys.m_stancePitchCapRad, 0.05, 0.35) : 0.28;
+                    staticAvgLift = (appliedBodyF + appliedBodyR) * 0.5;
+                    staticPitchRad = ClampF(AtanF(appliedBodyF - appliedBodyR, wbM), -pitchCap, pitchCap);
+                    let pivY: Float = ClampF(sys.m_stancePivotY, -2.50, 2.50);
+                    let pivZ: Float = ClampF(sys.m_stancePivotZ, -1.50, 1.50);
+                    let cosP: Float = CosF(staticPitchRad);
+                    let sinP: Float = SinF(staticPitchRad);
+                    let pivDy: Float = pivY * (1.0 - cosP) + pivZ * sinP;
+                    staticPivotDz = pivZ * (1.0 - cosP) - pivY * sinP;
+                    let halfP: Float = staticPitchRad * 0.5;
+                    rigPos.X = 0.0; rigPos.Y = pivDy; rigPos.Z = staticAvgLift + staticPivotDz; rigPos.W = 1.0;
                     rigRot.i = SinF(halfP); rigRot.j = 0.0; rigRot.k = 0.0; rigRot.r = CosF(halfP);
                 }
+                sys.m_lastAppliedAvgLiftM = staticAvgLift;
+                sys.m_lastAppliedPitchRad = staticPitchRad;
+                sys.m_lastAppliedRigPosY = rigPos.Y;
+                sys.m_lastAppliedRigPosZ = rigPos.Z;
             } else {
-                // Kinematic rear-hub pivot SE(3) invariant across chassis Z-origins:
+                // Kinematic rear-hub pivot SE(3) invariant across chassis Z-origins (< 0.1mm parity):
                 // Keeps rear hub (0, yRear, zRear) pinned on asphalt while lifting nose & front wheels cleanly!
                 let avgLiftW: Float = (AbsF(appliedBodyF) < 0.0005 && AbsF(appliedBodyR) < 0.0005) ? 0.0 : ((appliedBodyF + appliedBodyR) * 0.5);
                 let p0: Float = (AbsF(appliedBodyF) < 0.0005 && AbsF(appliedBodyR) < 0.0005) ? 0.0 : ClampF(AtanF(appliedBodyF - appliedBodyR, wbM), -0.28, 0.28);
@@ -312,10 +329,10 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         // while rear wheels stay planted (- rearPlantGain * bumperClearZ).
         let wheelOffZF: Float = hasWheeliePitch
             ? ((deltaRFront - appliedBodyF) + wheelieFrontZ + (frontLiftGain * wbM * SinF(MaxF(0.0, thetaRad))))
-            : (deltaRFront - appliedBodyF + wheelieFrontZ);
+            : (deltaRFront - appliedBodyF - staticPivotDz + wheelieFrontZ);
         let wheelOffZR: Float = hasWheeliePitch
             ? ((deltaRRear - appliedBodyR) - (rearPlantGain * bumperClearZ))
-            : (deltaRRear - appliedBodyR + wheelieRearZ);
+            : (deltaRRear - appliedBodyR - staticPivotDz + wheelieRearZ);
         rfOff.Z += wheelOffZF;
         lfOff.Z += wheelOffZF;
         rbOff.Z += wheelOffZR;
@@ -326,6 +343,187 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         feat.leftBackCamberOffset = lbOff;
         AnimationControllerComponent.ApplyFeatureToReplicate(veh, n"wheel_data", feat);
         sys.SyncSpinnerWheelOffset(veh, cFOff);
+        if !hasWheeliePitch {
+            Edgerunners2079GarageTuningStanceOps.ApplyMountedDriverStanceBridgeCore(sys, veh, staticAvgLift, staticPitchRad);
+        }
+    }
+
+    public static func WheelSizeToMultiplier(ws: Int32) -> Float {
+        switch ws {
+            case 3: return 0.65;
+            case 1: return 0.85;
+            case 2: return 1.10;
+            case 4: return 1.25;
+            default: return 1.00;
+        }
+    }
+
+    public static func SetStanceDriverBridgeForTest(
+        sys: ref<Edgerunners2079GarageTuningSystem>,
+        pivotY: Float, pivotZ: Float, pitchCapRad: Float,
+        camLiftGainZ: Float, camPitchGainY: Float, camPitchGainZ: Float, camPitchAngleGain: Float
+    ) -> Void {
+        sys.m_stancePivotY = ClampF(pivotY, -2.50, 2.50);
+        sys.m_stancePivotZ = ClampF(pivotZ, -1.50, 1.50);
+        sys.m_stancePitchCapRad = ClampF(pitchCapRad, 0.05, 0.35);
+        sys.m_driverCamLiftGainZ = ClampF(camLiftGainZ, -1.50, 1.50);
+        sys.m_driverCamPitchGainY = ClampF(camPitchGainY, -1.50, 1.50);
+        sys.m_driverCamPitchGainZ = ClampF(camPitchGainZ, -1.50, 1.50);
+        sys.m_driverCamPitchAngleGain = ClampF(camPitchAngleGain, -1.50, 1.50);
+    }
+
+    public static func ResetStanceDriverBridgeForTest(sys: ref<Edgerunners2079GarageTuningSystem>) -> Void {
+        // Live GITL calibrated (F7): uniform lift tracks deformation_rig 1:1 (< 2mm);
+        // -0.55 FPP pitch gain counters extreme unlinked rake skyward gaze while staying 0-op at 0 pitch.
+        sys.m_stancePivotY = 0.0;
+        sys.m_stancePivotZ = 0.0;
+        sys.m_stancePitchCapRad = 0.28;
+        sys.m_driverCamLiftGainZ = 0.0;
+        sys.m_driverCamPitchGainY = 0.0;
+        sys.m_driverCamPitchGainZ = 0.0;
+        sys.m_driverCamPitchAngleGain = -0.55;
+    }
+
+    private static func ApplyMountedDriverStanceBridgeCore(
+        sys: ref<Edgerunners2079GarageTuningSystem>,
+        veh: ref<VehicleObject>,
+        avgLift: Float,
+        pitchRad: Float
+    ) -> Void {
+        if !IsDefined(veh) || !veh.IsPlayerDriver() {
+            return;
+        }
+        let gi: GameInstance = sys.GetGarageGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        if !IsDefined(player) {
+            return;
+        }
+        let cam: ref<FPPCameraComponent> = player.GetFPPCameraComponent();
+        if !IsDefined(cam) {
+            return;
+        }
+        let camOffY: Float = sys.m_driverCamPitchGainY * SinF(pitchRad);
+        let camOffZ: Float = sys.m_driverCamLiftGainZ * avgLift + sys.m_driverCamPitchGainZ * (1.0 - CosF(pitchRad));
+        let camPitch: Float = sys.m_driverCamPitchAngleGain * pitchRad;
+        let hasDelta: Bool = AbsF(camOffY) > 0.0005 || AbsF(camOffZ) > 0.0005 || AbsF(camPitch) > 0.0005;
+        if hasDelta {
+            let pVec: Vector4;
+            pVec.X = 0.0;
+            pVec.Y = ClampF(camOffY, -0.80, 0.80);
+            pVec.Z = ClampF(camOffZ, -0.80, 0.80);
+            pVec.W = 0.0;
+            let halfC: Float = ClampF(camPitch, -0.40, 0.40) * 0.5;
+            let qCam: Quaternion;
+            qCam.i = SinF(halfC);
+            qCam.j = 0.0;
+            qCam.k = 0.0;
+            qCam.r = CosF(halfC);
+            cam.SetLocalPosition(pVec);
+            cam.SetLocalOrientation(qCam);
+            sys.m_driverBridgeAppliedCam = true;
+        } else if sys.m_driverBridgeAppliedCam {
+            Edgerunners2079GarageTuningStanceOps.ClearMountedDriverStanceBridge(sys);
+        }
+    }
+
+    public static func ApplyMountedDriverStanceBridge(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>) -> Void {
+        if !IsDefined(veh) {
+            return;
+        }
+        Edgerunners2079GarageTuningStanceOps.ApplyMountedDriverStanceBridgeCore(sys, veh, sys.m_lastAppliedAvgLiftM, sys.m_lastAppliedPitchRad);
+    }
+
+    public static func ClearMountedDriverStanceBridge(sys: ref<Edgerunners2079GarageTuningSystem>) -> Void {
+        if !sys.m_driverBridgeAppliedCam {
+            return;
+        }
+        sys.m_driverBridgeAppliedCam = false;
+        let player: ref<PlayerPuppet> = GetPlayer(sys.GetGarageGameInstance());
+        if !IsDefined(player) {
+            return;
+        }
+        let cam: ref<FPPCameraComponent> = player.GetFPPCameraComponent();
+        if IsDefined(cam) {
+            let zeroPos: Vector4;
+            zeroPos.X = 0.0; zeroPos.Y = 0.0; zeroPos.Z = 0.0; zeroPos.W = 0.0;
+            let idRot: Quaternion;
+            idRot.i = 0.0; idRot.j = 0.0; idRot.k = 0.0; idRot.r = 1.0;
+            cam.SetLocalPosition(zeroPos);
+            cam.SetLocalOrientation(idRot);
+        }
+    }
+
+    private static func FormatVec4Json(v: Vector4) -> String {
+        return "[" + FloatToStringPrec(v.X, 4) + "," + FloatToStringPrec(v.Y, 4) + "," + FloatToStringPrec(v.Z, 4) + "]";
+    }
+
+    public static func GetStanceDriverSeatTelemetryJson(sys: ref<Edgerunners2079GarageTuningSystem>, veh: ref<VehicleObject>) -> String {
+        if !IsDefined(veh) {
+            return "{}";
+        }
+        let gi: GameInstance = sys.GetGarageGameInstance();
+        let player: ref<PlayerPuppet> = GetPlayer(gi);
+        let vehW: Vector4 = veh.GetWorldPosition();
+        let rigLoc: Vector4;
+        let rigW: Vector4;
+        let rigPitchDeg: Float = 0.0;
+        let rig: wref<IPlacedComponent> = veh.FindComponentByName(n"deformation_rig") as IPlacedComponent;
+        if IsDefined(rig) {
+            rigLoc = rig.GetLocalPosition();
+            let rigMat: Matrix = rig.GetLocalToWorld();
+            rigW = Matrix.GetTranslation(rigMat);
+            let rigQ: Quaternion = rig.GetLocalOrientation();
+            rigPitchDeg = Rad2Deg(2.0 * AtanF(rigQ.i, rigQ.r));
+        }
+        let slotsW: Vector4;
+        let seatW: Vector4;
+        let hasSeat: Bool = false;
+        let slotsComp: wref<SlotComponent> = veh.FindComponentByName(n"vehicle_slots") as SlotComponent;
+        if IsDefined(slotsComp) {
+            let smat: Matrix = slotsComp.GetLocalToWorld();
+            slotsW = Matrix.GetTranslation(smat);
+            let seatXf: WorldTransform;
+            if slotsComp.GetSlotTransform(n"seat_front_left", seatXf) {
+                hasSeat = true;
+                seatW = WorldPosition.ToVector4(WorldTransform.GetWorldPosition(seatXf));
+            }
+        }
+        let plW: Vector4;
+        let camLoc: Vector4;
+        let camW: Vector4;
+        let isMounted: Bool = false;
+        if IsDefined(player) {
+            plW = player.GetWorldPosition();
+            isMounted = veh.IsPlayerDriver() || veh.IsPlayerMounted();
+            let cam: ref<FPPCameraComponent> = player.GetFPPCameraComponent();
+            if IsDefined(cam) {
+                camLoc = cam.GetLocalPosition();
+                let cmat: Matrix = cam.GetLocalToWorld();
+                camW = Matrix.GetTranslation(cmat);
+            }
+        }
+        let isTpp: Bool = false;
+        let camMgr: ref<VehicleCameraManager> = veh.GetCameraManager();
+        if IsDefined(camMgr) {
+            isTpp = camMgr.IsTPPActive();
+        }
+        let out: String = "{";
+        out += "\"vehW\":" + Edgerunners2079GarageTuningStanceOps.FormatVec4Json(vehW);
+        out += ",\"rigLoc\":" + Edgerunners2079GarageTuningStanceOps.FormatVec4Json(rigLoc);
+        out += ",\"rigW\":" + Edgerunners2079GarageTuningStanceOps.FormatVec4Json(rigW);
+        out += ",\"rigPitchDeg\":" + FloatToStringPrec(rigPitchDeg, 3);
+        out += ",\"slotsW\":" + Edgerunners2079GarageTuningStanceOps.FormatVec4Json(slotsW);
+        out += ",\"hasSeat\":" + (hasSeat ? "true" : "false");
+        out += ",\"seatW\":" + Edgerunners2079GarageTuningStanceOps.FormatVec4Json(seatW);
+        out += ",\"plW\":" + Edgerunners2079GarageTuningStanceOps.FormatVec4Json(plW);
+        out += ",\"camLoc\":" + Edgerunners2079GarageTuningStanceOps.FormatVec4Json(camLoc);
+        out += ",\"camW\":" + Edgerunners2079GarageTuningStanceOps.FormatVec4Json(camW);
+        out += ",\"isMounted\":" + (isMounted ? "true" : "false");
+        out += ",\"isTpp\":" + (isTpp ? "true" : "false");
+        out += ",\"avgLiftM\":" + FloatToStringPrec(sys.m_lastAppliedAvgLiftM, 4);
+        out += ",\"pitchRad\":" + FloatToStringPrec(sys.m_lastAppliedPitchRad, 4);
+        out += "}";
+        return out;
     }
 
     private static func ComputeAxleVisualRadiusM(
@@ -362,11 +560,11 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
             }
         }
         let fallback: Cb2079ResolvedAxleWheelCombo;
-        fallback.effWs = Clamp(reqWs, 0, 2);
+        fallback.effWs = Clamp(reqWs, 0, 4);
         fallback.effSw = Clamp(reqSw, 0, 3);
         fallback.effRs = Clamp(reqRs, 0, 8);
         fallback.effSp = Clamp(reqSp, 0, 6);
-        fallback.wsMul = fallback.effWs == 1 ? 0.85 : (fallback.effWs == 2 ? 1.12 : 1.0);
+        fallback.wsMul = Edgerunners2079GarageTuningStanceOps.WheelSizeToMultiplier(fallback.effWs);
         fallback.hasWheelOnAxle = true;
         return fallback;
     }
@@ -479,7 +677,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
     }
 
     public static func GetWheelOffsetDisplayName(sys: ref<Edgerunners2079GarageTuningSystem>, offsetStep: Int32) -> String {
-        let clamped: Int32 = Clamp(offsetStep, -10, 20);
+        let clamped: Int32 = Clamp(offsetStep, -10, 40);
         let mm: Int32 = clamped * 5;
         if clamped > 0 {
             return "+" + IntToString(mm) + "mm (POKE)";
@@ -495,7 +693,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return false;
         }
-        let clamped: Int32 = Clamp(offsetStep, -10, 20);
+        let clamped: Int32 = Clamp(offsetStep, -10, 40);
         stateSys.SetSlotWheelOffset(slot, clamped);
         if !stateSys.GetSlotAxlesUnlinked(slot) {
             stateSys.SetSlotRearWheelOffset(slot, clamped);
@@ -512,7 +710,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() {
             return 0;
         }
-        let nextVal: Int32 = Clamp(stateSys.GetSlotWheelOffset(slot) + delta, -10, 20);
+        let nextVal: Int32 = Clamp(stateSys.GetSlotWheelOffset(slot) + delta, -10, 40);
         sys.SetSlotWheelOffset(slot, nextVal);
         return nextVal;
     }
@@ -779,9 +977,21 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
 
     public static func GetWheelSizeDisplayName(sys: ref<Edgerunners2079GarageTuningSystem>, ws: Int32) -> String {
         switch ws {
+            case 3: return "TINY (0.65x)";
             case 1: return "SMALL (0.85x)";
-            case 2: return "BIG (1.12x)";
+            case 2: return "BIG (1.10x)";
+            case 4: return "XL (1.25x)";
             default: return "STOCK (1.00x)";
+        }
+    }
+
+    public static func GetWheelSizeShortLabel(ws: Int32) -> String {
+        switch ws {
+            case 3: return "0.65x";
+            case 1: return "0.85x";
+            case 2: return "1.1x";
+            case 4: return "1.25x";
+            default: return "1.0x";
         }
     }
 
@@ -1047,7 +1257,7 @@ public abstract class Edgerunners2079GarageTuningStanceOps {
         if !IsDefined(stateSys) || slot < 0 || slot > Cb2079Facts.MaxSlot() || stateSys.IsSlotLostOrImpounded(slot) {
             return false;
         }
-        let clamped: Int32 = Clamp(wheelSize, 0, 2);
+        let clamped: Int32 = Clamp(wheelSize, 0, 4);
         let unlinked: Bool = stateSys.GetSlotAxlesUnlinked(slot);
         if !unlinked {
             stateSys.SetSlotWheelSize(slot, clamped);

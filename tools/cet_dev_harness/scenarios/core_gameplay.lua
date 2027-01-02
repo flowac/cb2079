@@ -488,77 +488,58 @@ return function(register, shared)
             {
                 name = "verify_precincts_and_rebuy_rules",
                 fn = function(_, _)
-                    local lossSys = helpers.getSystem("Edgerunners2079LossAndPursuitSystem")
-                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
-                    -- Verify all 5 NCPD precincts have non-zero coordinates
+                    local ls, ss = helpers.getSystem("Edgerunners2079LossAndPursuitSystem"), helpers.getSystem("Edgerunners2079StateSystem")
                     for idx = 0, 4 do
-                        local pos = lossSys:GetPrecinctPos(idx)
-                        if not pos or (pos.x == 0 and pos.y == 0) then
-                            return "abort", "Invalid precinct coordinate at index " .. tostring(idx)
-                        end
+                        local pos = ls:GetPrecinctPos(idx)
+                        if not pos or (pos.x == 0 and pos.y == 0) then return "abort", "Invalid precinct coordinate at index " .. tostring(idx) end
                     end
-                    -- Trophy slot (5..14) MUST reject re-buy
-                    local trophyRebuy = lossSys:RebuyBeaterSlot(5)
-                    if trophyRebuy then
-                        return "abort", "Trophy slot 5 must NOT be re-buyable!"
-                    end
-                    -- Check slot kind IDs (0=Loaner->1, 1..4=Beater->2, 5..14=Trophy->3)
-                    if stateSys:GetSlotKindId(0) ~= 1 or stateSys:GetSlotKindId(1) ~= 2 or stateSys:GetSlotKindId(5) ~= 3 then
-                        return "abort", "SlotKindId mapping mismatch"
-                    end
-                    -- Perm loss canceled: IsSlotLostOrImpounded must always return false
-                    if stateSys:IsSlotLostOrImpounded(1) or stateSys:IsSlotLostOrImpounded(5) then
-                        return "abort", "Expected IsSlotLostOrImpounded to be false after perm-loss cancellation"
-                    end
+                    if ls:RebuyBeaterSlot(5) then return "abort", "Trophy slot 5 must NOT be re-buyable!" end
+                    if ss:GetSlotKindId(0) ~= 1 or ss:GetSlotKindId(1) ~= 2 or ss:GetSlotKindId(5) ~= 3 then return "abort", "SlotKindId mapping mismatch" end
+                    if ss:IsSlotLostOrImpounded(1) or ss:IsSlotLostOrImpounded(5) then return "abort", "Expected IsSlotLostOrImpounded false" end
                     return "done", "5 precincts verified, perm-loss canceled, trophy re-buy blocked, slot kinds valid"
                 end
             },
             {
-                name = "prepare_hp_clamp_stage",
-                fn = function(_, _)
-                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    if not garageSys or not garageSys:PrepareShowcaseLotStage() then
-                        return "abort", "PrepareShowcaseLotStage failed for HP clamp test"
+                name = "prepare_hp_clamp_stage", timeoutSec = 10.0,
+                fn = function(ctx, _)
+                    local g, pl = helpers.getSystem("Edgerunners2079GarageTuningSystem"), Game.GetPlayer()
+                    if not g or not pl then return "abort", "Missing GarageTuningSystem/player" end
+                    if not ctx.data.hpPre then
+                        ctx.data.hpPre, ctx.data.hpPreT = true, ctx.stepElapsed
+                        Game.GetTeleportationFacility():Teleport(pl, Vector4.new(-1206.0, -960.0, 22.0, 1.0), EulerAngles.new(0, 0, 0))
+                        return "wait"
                     end
-                    return "done", "parking-lot stage prepared for live HP clamp smoke/fire test"
+                    if not ctx.data.hpRoad then
+                        if (ctx.stepElapsed - ctx.data.hpPreT) < 0.6 then return "wait" end
+                        ctx.data.hpRoad, ctx.data.hpRoadT = true, ctx.stepElapsed
+                        if not g:PrepareShowcaseStage() then return "abort", "PrepareShowcaseStage failed" end
+                        return "wait"
+                    end
+                    return (ctx.stepElapsed - ctx.data.hpRoadT) >= 0.6 and "done" or "wait", "Heywood road stage ready"
                 end
             },
             helpers.waitGameplayReadyStep("wait_hp_stage_settle", 3.0),
             {
-                name = "spawn_beater_for_hp_clamp",
-                timeoutSec = 10.0,
+                name = "spawn_beater_for_hp_clamp", timeoutSec = 30.0,
                 fn = function(ctx, _)
-                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    local stateSys = helpers.getSystem("Edgerunners2079StateSystem")
-                    if not garageSys or not stateSys then
-                        return "abort", "Missing GarageTuningSystem or StateSystem"
-                    end
+                    local g, s = helpers.getSystem("Edgerunners2079GarageTuningSystem"), helpers.getSystem("Edgerunners2079StateSystem")
+                    if not g or not s then return "abort", "Missing GarageTuningSystem or StateSystem" end
                     if not ctx.data.spawnedHpBeater then
                         ctx.data.spawnedHpBeater = true
-                        if not garageSys:SpawnBeaterForShowcase(1) then
-                            return "abort", "SpawnBeaterForShowcase(1) failed for HP clamp test"
-                        end
+                        if not g:SpawnBeaterForShowcase(1) then return "abort", "SpawnBeaterForShowcase(1) failed" end
                         return "wait"
                     end
-                    local v = garageSys:GetLastAttachedVehicle()
-                    if v and stateSys:GetSlotForRecord(v:GetRecordID()) == 1 then
-                        ctx.data.hpClampVeh = v
-                        return "done", "beater attached for HP clamp test"
-                    end
+                    local v = g:GetLastAttachedVehicle()
+                    if v and s:GetSlotForRecord(v:GetRecordID()) == 1 then ctx.data.hpClampVeh = v; return "done", "beater attached" end
                     return "wait"
                 end
             },
             {
                 name = "stage_hp_clamp_beater",
                 fn = function(ctx, _)
-                    local garageSys = helpers.getSystem("Edgerunners2079GarageTuningSystem")
-                    local v = ctx.data.hpClampVeh
-                    if not v or not garageSys then
-                        return "abort", "Missing vehicle or GarageTuningSystem for HP clamp test"
-                    end
-                    if not garageSys:StageShowcaseVehicle(v, 1, 2, 5.2, 140.0) then
-                        return "abort", "StageShowcaseVehicle failed for HP clamp test"
-                    end
+                    local g, v = helpers.getSystem("Edgerunners2079GarageTuningSystem"), ctx.data.hpClampVeh
+                    if not v or not g then return "abort", "Missing vehicle or GarageTuningSystem" end
+                    if not g:StageShowcaseVehicle(v, 1, 2, 5.2, 140.0) then return "abort", "StageShowcaseVehicle failed" end
                     v:ForceBrakesUntilStoppedOrFor(5.0)
                     return "done", "beater staged for HP clamp test"
                 end

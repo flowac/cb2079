@@ -7,7 +7,7 @@
     ("Press Space to Continue", scancode 0x39) dismissal, fail-closed active_save_journal.json
     (schemaVersion: 1) save staging/recovery, managed_game.json (pid, start_time_utc_ticks)
     process ownership checks, DPI-aware 64-pixel black-frame screenshot checks, hang detection,
-    log/crash diffing, and a 12-check offline -SelfTest suite.
+    log/crash diffing, lock-safe pre-launch -DeployMod, and a 15-check offline -SelfTest suite.
 #>
 
 [CmdletBinding()]
@@ -18,6 +18,7 @@ param(
     [string]$SaveFixture = '',
     [string[]]$Scenarios = @('smoke_systems'),
     [switch]$LaunchGame,
+    [switch]$DeployMod,
     [switch]$WarmServe,
     [switch]$WarmSend,
     [switch]$ReloadSave,
@@ -637,6 +638,7 @@ function Invoke-CetRpc {
                         'LSHIFT' { return @{ vk = 0xA0; scan = 0x2A; ext = $false } }
                         'LCTRL'  { return @{ vk = 0xA2; scan = 0x1D; ext = $false } }
                         'CAPS'   { return @{ vk = 0x14; scan = 0x3A; ext = $false } }
+                        'TAB'    { return @{ vk = 0x09; scan = 0x0F; ext = $false } }
                         'ESC'    { return @{ vk = 0x1B; scan = 0x01; ext = $false } }
                         'ESCAPE' { return @{ vk = 0x1B; scan = 0x01; ext = $false } }
                         'SPACE'  { return @{ vk = 0x20; scan = 0x39; ext = $false } }
@@ -759,6 +761,9 @@ public static class Cb2079SendInputV2 {
                 if ($null -ne $GameProc -and -not $GameProc.HasExited) {
                     $GameProc.Refresh()
                     $inHwnd = $GameProc.MainWindowHandle
+                    if ($inHwnd -ne [IntPtr]::Zero -and ('CpGitlNativeV1' -as [type])) {
+                        [void][CpGitlNativeV1]::ForceForegroundWindow($inHwnd)
+                    }
                     if (($mouseDx -ne 0) -or ($mouseDy -ne 0) -or (-not [string]::IsNullOrWhiteSpace($mouseBtn))) {
                         $inOk = [Cb2079SendInputV2]::MouseAction($inHwnd, $mouseDx, $mouseDy, $mouseSteps, $mouseBtn, $holdMs)
                     } elseif ($null -ne $keysArr -and @($keysArr).Count -gt 0) {
@@ -840,6 +845,198 @@ function Assert-Cb2079AudioPluginPreFlight {
         throw "PRE_FLIGHT_DEP_FAIL audioware.dll SHA-256 mismatch (expected $ExpectedAudiowareSha256, got $awHash)"
     }
     return $true
+}
+
+function Assert-Cb2079DeployModMode {
+    param(
+        [bool]$DeployModFlag,
+        [bool]$LaunchGameFlag,
+        [bool]$WarmServeFlag,
+        [bool]$WarmSendFlag,
+        [bool]$WarmStatusFlag,
+        [bool]$StopWarmFlag
+    )
+    if (-not $DeployModFlag) { return $true }
+    if ($WarmSendFlag -or $WarmStatusFlag -or $StopWarmFlag) {
+        throw 'Refusing -DeployMod with warm client mode (-WarmSend/-WarmStatus/-StopWarm): warm client commands must not touch <GameDir>. Run -StopWarm and restart -WarmServe -DeployMod or -LaunchGame -DeployMod inside cp_lock.ps1 gitl_live_test.'
+    }
+    if (-not $LaunchGameFlag -and -not $WarmServeFlag) {
+        throw 'Refusing -DeployMod without -LaunchGame or -WarmServe: mod deployment is only permitted prior to game launch inside a gitl_live_test lease.'
+    }
+    return $true
+}
+
+function Test-Cb2079NoRunningGamePreLaunch {
+    param(
+        [string]$GameProcessName = 'Cyberpunk2077',
+        [string]$ManagedJsonPath = $ManagedGamePath,
+        [string]$ActivityJsonPath = $HumanActivityPath
+    )
+    $existingGameProcs = @(Get-Process -Name $GameProcessName -ErrorAction SilentlyContinue)
+    if ($existingGameProcs.Count -eq 0) {
+        return [pscustomobject]@{ Ok = $true; Pid = 0 }
+    }
+    $unmProc = $existingGameProcs[0]
+    $unmTicks = Get-CpProcessCreationTicks -TargetPid $unmProc.Id
+    if ($unmTicks -le 0) {
+        try { $unmTicks = $unmProc.StartTime.ToUniversalTime().ToFileTimeUtc() } catch {}
+    }
+    if (-not (Test-ManagedGameOwnership -TargetPid $unmProc.Id -TargetStartUtcTicks $unmTicks -ManagedJsonPath $ManagedJsonPath)) {
+        $nowUtc = [DateTime]::UtcNow
+        try {
+            Write-JsonAtomicHost -DstPath $ActivityJsonPath -Obj ([ordered]@{
+                schemaVersion                   = 1
+                last_seen_unmanaged_pid         = [int]$unmProc.Id
+                last_seen_unmanaged_start_ticks = $unmTicks
+                last_seen_unmanaged_utc_ticks   = $nowUtc.Ticks
+                last_seen_unmanaged_utc         = $nowUtc.ToString('o')
+                cooldown_until_utc_ticks        = ($nowUtc.Ticks + 300000000L)
+                last_source                     = 'process'
+            })
+        } catch {}
+    }
+    return [pscustomobject]@{ Ok = $false; Pid = [int]$unmProc.Id }
+}
+
+function Invoke-Cb2079PreLaunchDeployMod {
+    param(
+        [Parameter(Mandatory = $true)][string]$TargetGameDir,
+        [string]$SourceDir = $RepoRoot,
+        [string]$ActiveCetModName = 'Edgerunners2079Dev',
+        [string]$TargetBrokerRoot = $BrokerRoot,
+        [string]$TargetSavedGamesDir = '',
+        [string]$DeployScriptPath = '',
+        [string]$GameProcessName = 'Cyberpunk2077',
+        [int]$CooldownSeconds = 30
+    )
+    if ([string]::IsNullOrWhiteSpace($DeployScriptPath)) {
+        $DeployScriptPath = Join-Path $PSScriptRoot 'deploy_to_gamedir.ps1'
+    }
+    if (-not [System.IO.File]::Exists($DeployScriptPath)) {
+        throw "Missing deploy script for -DeployMod: $DeployScriptPath"
+    }
+    $argList = New-Object System.Collections.ArrayList
+    [void]$argList.Add('-NoProfile')
+    [void]$argList.Add('-ExecutionPolicy')
+    [void]$argList.Add('Bypass')
+    [void]$argList.Add('-File')
+    [void]$argList.Add($DeployScriptPath)
+    [void]$argList.Add('-SourceDir')
+    [void]$argList.Add($SourceDir)
+    [void]$argList.Add('-GameDir')
+    [void]$argList.Add($TargetGameDir)
+    [void]$argList.Add('-CetModName')
+    [void]$argList.Add($ActiveCetModName)
+    [void]$argList.Add('-GameProcessName')
+    [void]$argList.Add($GameProcessName)
+    [void]$argList.Add('-CooldownSeconds')
+    [void]$argList.Add([string]$CooldownSeconds)
+    if (-not [string]::IsNullOrWhiteSpace($TargetBrokerRoot)) {
+        [void]$argList.Add('-BrokerRoot')
+        [void]$argList.Add($TargetBrokerRoot)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($TargetSavedGamesDir)) {
+        [void]$argList.Add('-SavedGamesDir')
+        [void]$argList.Add($TargetSavedGamesDir)
+    }
+
+    $prevEap = $ErrorActionPreference
+    $outLines = @()
+    $depExit = 1
+    try {
+        $ErrorActionPreference = 'Continue'
+        $outLines = @(& powershell.exe @argList 2>&1)
+        $depExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    return [pscustomobject]@{
+        ExitCode = [int]$depExit
+        Output   = (@($outLines | ForEach-Object { $_.ToString() }) -join "`n").Trim()
+    }
+}
+
+function Invoke-Cb2079PreLaunchPrep {
+    param(
+        [Parameter(Mandatory = $true)][string]$TargetGameDir,
+        [bool]$DeployModFlag = $false,
+        [string]$SourceDir = $RepoRoot,
+        [string]$SourceHarnessDir = '',
+        [string]$ActiveCetModName = 'Edgerunners2079Dev',
+        [string]$TargetBrokerRoot = $BrokerRoot,
+        [string]$TargetSavedGamesDir = '',
+        [string]$ManagedJsonPath = $ManagedGamePath,
+        [string]$ActivityJsonPath = $HumanActivityPath,
+        [string]$DeployScriptPath = '',
+        [string]$GameProcessName = 'Cyberpunk2077',
+        [int]$CooldownSeconds = 30,
+        [string]$ExpectedCodewareSha256 = '',
+        [string]$ExpectedAudiowareSha256 = ''
+    )
+    if ([string]::IsNullOrWhiteSpace($SourceHarnessDir)) {
+        $SourceHarnessDir = Join-Path $PSScriptRoot 'cet_dev_harness'
+    }
+
+    $preGameChk = Test-Cb2079NoRunningGamePreLaunch `
+        -GameProcessName $GameProcessName `
+        -ManagedJsonPath $ManagedJsonPath `
+        -ActivityJsonPath $ActivityJsonPath
+    if (-not $preGameChk.Ok) {
+        return [pscustomobject]@{
+            ExitCode         = 21
+            Error            = "Refusing -LaunchGame: ${GameProcessName}.exe is already running (PID $($preGameChk.Pid))."
+            Deployed         = $false
+            DeployOutput     = ''
+            AudioPreFlightOk = $false
+            CetHarnessStaged = $false
+        }
+    }
+
+    $deployOutput = ''
+    $deployed = $false
+    if ($DeployModFlag) {
+        $depRes = Invoke-Cb2079PreLaunchDeployMod `
+            -TargetGameDir $TargetGameDir `
+            -SourceDir $SourceDir `
+            -ActiveCetModName $ActiveCetModName `
+            -TargetBrokerRoot $TargetBrokerRoot `
+            -TargetSavedGamesDir $TargetSavedGamesDir `
+            -DeployScriptPath $DeployScriptPath `
+            -GameProcessName $GameProcessName `
+            -CooldownSeconds $CooldownSeconds
+        $deployOutput = $depRes.Output
+        if ($depRes.ExitCode -ne 0) {
+            return [pscustomobject]@{
+                ExitCode         = [int]$depRes.ExitCode
+                Error            = "DEPLOY_MOD_FAIL exit=$($depRes.ExitCode)"
+                Deployed         = $false
+                DeployOutput     = $deployOutput
+                AudioPreFlightOk = $false
+                CetHarnessStaged = $false
+            }
+        }
+        $deployed = $true
+    }
+
+    $afArgs = @{ TargetGameDir = $TargetGameDir }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedCodewareSha256)) {
+        $afArgs['ExpectedCodewareSha256'] = $ExpectedCodewareSha256
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedAudiowareSha256)) {
+        $afArgs['ExpectedAudiowareSha256'] = $ExpectedAudiowareSha256
+    }
+    $null = Assert-Cb2079AudioPluginPreFlight @afArgs
+
+    $null = Sync-CpExclusiveCetHarness -GameDir $TargetGameDir -SourceHarnessDir $SourceHarnessDir -ActiveCetModName $ActiveCetModName
+
+    return [pscustomobject]@{
+        ExitCode         = 0
+        Error            = ''
+        Deployed         = $deployed
+        DeployOutput     = $deployOutput
+        AudioPreFlightOk = $true
+        CetHarnessStaged = $true
+    }
 }
 
 if ($SelfTest) {    $stRoot = Join-Path $env:TEMP ("cb2079_gitl_selftest_{0}_{1}" -f $PID, ([Guid]::NewGuid().ToString('N').Substring(0, 8)))
@@ -1265,10 +1462,199 @@ if ($SelfTest) {    $stRoot = Join-Path $env:TEMP ("cb2079_gitl_selftest_{0}_{1}
             [void]$stFailures.Add("ST14 exception: $($_.Exception.Message)")
         }
 
-        if ($stFailures.Count -gt 0) {            foreach ($f in $stFailures) { [Console]::Error.WriteLine("SELFTEST_FAIL: $f") }
+        # ST15. Lock-safe -DeployMod mode validation, running-game exit 21 guard, and sandbox deploy/pre-launch wiring (zero real GameDir/broker I/O)
+        try {
+            $st15Src = Join-Path $stRoot 'st15_src'
+            $st15Gd = Join-Path $stRoot 'st15_gd'
+            $st15PipeGd = Join-Path $stRoot 'st15_pipe_gd'
+            $st15Broker = Join-Path $stRoot 'st15_broker'
+            $st15Broker2 = Join-Path $stRoot 'st15_broker2'
+            $st15Saves = Join-Path $stRoot 'st15_saves'
+            foreach ($d in @(
+                (Join-Path $st15Src 'r6\scripts\Edgerunners2079'),
+                (Join-Path $st15Src 'r6\tweaks\Edgerunners2079'),
+                (Join-Path $st15Src 'r6\audioware\Edgerunners2079'),
+                (Join-Path $st15Src 'archive\pc\mod'),
+                $st15Gd,
+                $st15PipeGd,
+                $st15Broker,
+                $st15Broker2,
+                $st15Saves
+            )) {
+                [System.IO.Directory]::CreateDirectory($d) | Out-Null
+            }
+            [System.IO.File]::WriteAllText((Join-Path $st15Src 'r6\scripts\Edgerunners2079\TestSt15.reds'), '// st15 script')
+            [System.IO.File]::WriteAllText((Join-Path $st15Src 'r6\tweaks\Edgerunners2079\st15_tweak.yaml'), 'Test.St15: 1')
+            [System.IO.File]::WriteAllText((Join-Path $st15Src 'r6\audioware\Edgerunners2079\audios.yml'), 'sfx: {}')
+            [System.IO.File]::WriteAllText((Join-Path $st15Src 'archive\pc\mod\Edgerunners2079_St15.archive'), 'ST15_ARCHIVE')
+
+            # ST15.1: Mode validation helper + real CLI fail-closed rejection (exit 2) for -WarmSend/-WarmStatus/-StopWarm/Attach
+            if (-not (Assert-Cb2079DeployModMode -DeployModFlag $false -LaunchGameFlag $false -WarmServeFlag $false -WarmSendFlag $true -WarmStatusFlag $false -StopWarmFlag $false)) {
+                [void]$stFailures.Add('ST15.1a DeployMod=false should always succeed')
+            }
+            if (-not (Assert-Cb2079DeployModMode -DeployModFlag $true -LaunchGameFlag $true -WarmServeFlag $false -WarmSendFlag $false -WarmStatusFlag $false -StopWarmFlag $false)) {
+                [void]$stFailures.Add('ST15.1b DeployMod+LaunchGame should be accepted')
+            }
+            if (-not (Assert-Cb2079DeployModMode -DeployModFlag $true -LaunchGameFlag $false -WarmServeFlag $true -WarmSendFlag $false -WarmStatusFlag $false -StopWarmFlag $false)) {
+                [void]$stFailures.Add('ST15.1c DeployMod+WarmServe should be accepted')
+            }
+            foreach ($badCase in @(
+                @{ Name = 'WarmSend';   Lg = $false; Ws = $false; Send = $true;  Stat = $false; Stop = $false },
+                @{ Name = 'WarmStatus'; Lg = $false; Ws = $false; Send = $false; Stat = $true;  Stop = $false },
+                @{ Name = 'StopWarm';   Lg = $false; Ws = $false; Send = $false; Stat = $false; Stop = $true  },
+                @{ Name = 'Attach';     Lg = $false; Ws = $false; Send = $false; Stat = $false; Stop = $false },
+                @{ Name = 'Launch+Send';Lg = $true;  Ws = $false; Send = $true;  Stat = $false; Stop = $false }
+            )) {
+                $threwMode = $false
+                try {
+                    $null = Assert-Cb2079DeployModMode -DeployModFlag $true -LaunchGameFlag $badCase.Lg -WarmServeFlag $badCase.Ws -WarmSendFlag $badCase.Send -WarmStatusFlag $badCase.Stat -StopWarmFlag $badCase.Stop
+                } catch {
+                    $threwMode = $true
+                }
+                if (-not $threwMode) { [void]$stFailures.Add("ST15.1d Assert-Cb2079DeployModMode did not reject $($badCase.Name)") }
+            }
+            $prevEap15 = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = 'Continue'
+                foreach ($cliCase in @(
+                    @{ Label = '-WarmSend -DeployMod';   Args = @('-WarmSend', '-DeployMod') },
+                    @{ Label = '-WarmStatus -DeployMod'; Args = @('-WarmStatus', '-DeployMod') },
+                    @{ Label = '-StopWarm -DeployMod';   Args = @('-StopWarm', '-DeployMod') },
+                    @{ Label = 'Attach -DeployMod';      Args = @('-GameDir', $st15Gd, '-DeployMod') }
+                )) {
+                    $cliOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @($cliCase.Args) 2>&1 | Out-String)
+                    $cliCode = $LASTEXITCODE
+                    if ($cliCode -ne 2 -or $cliOut -notmatch 'Refusing -DeployMod') {
+                        [void]$stFailures.Add("ST15.1e CLI $($cliCase.Label) expected exit=2 + Refusing -DeployMod, got exit=$cliCode out=$($cliOut.Trim())")
+                    }
+                }
+            } finally {
+                $ErrorActionPreference = $prevEap15
+            }
+
+            # ST15.2: Pre-launch running-game guard (sandboxed managed/activity paths)
+            $st15Mg = Join-Path $st15Broker 'state\managed_game.json'
+            $st15Ha = Join-Path $st15Broker 'state\human_activity.json'
+            $chkIdle = Test-Cb2079NoRunningGamePreLaunch -GameProcessName 'NoSuchProc_Cb2079_ST15' -ManagedJsonPath $st15Mg -ActivityJsonPath $st15Ha
+            if (-not $chkIdle.Ok -or $chkIdle.Pid -ne 0) {
+                [void]$stFailures.Add('ST15.2a Non-existent game process should pass pre-launch check')
+            }
+            $chkBusy = Test-Cb2079NoRunningGamePreLaunch -GameProcessName $selfProc.ProcessName -ManagedJsonPath $st15Mg -ActivityJsonPath $st15Ha
+            if ($chkBusy.Ok -or $chkBusy.Pid -le 0 -or -not [System.IO.File]::Exists($st15Ha)) {
+                [void]$stFailures.Add('ST15.2b Running unmanaged process must fail pre-launch check and write sandbox human_activity.json')
+            } else {
+                $haObj15 = Get-Content -LiteralPath $st15Ha -Raw | ConvertFrom-Json
+                if ([int]$haObj15.schemaVersion -ne 1 -or [string]$haObj15.last_source -ne 'process') {
+                    [void]$stFailures.Add('ST15.2c Sandbox human_activity.json missing schemaVersion=1 / last_source=process')
+                }
+                [System.IO.File]::Delete($st15Ha)
+            }
+
+            # ST15.3: Real tools/deploy_to_gamedir.ps1 invocation against sandbox %TEMP% dirs (never touches real GameDir)
+            $dep15a = Invoke-Cb2079PreLaunchDeployMod -TargetGameDir $st15Gd -SourceDir $st15Src -ActiveCetModName 'Edgerunners2079Dev' -TargetBrokerRoot $st15Broker -TargetSavedGamesDir $st15Saves -GameProcessName 'NoSuchProc_Cb2079_ST15' -CooldownSeconds 0
+            if ($dep15a.ExitCode -ne 0 -or $dep15a.Output -notmatch 'DEPLOY_OK') {
+                [void]$stFailures.Add("ST15.3a Sandbox deploy failed (exit=$($dep15a.ExitCode), out=$($dep15a.Output))")
+            }
+            foreach ($expectedRel in @(
+                'r6\scripts\Edgerunners2079\TestSt15.reds',
+                'r6\tweaks\Edgerunners2079\st15_tweak.yaml',
+                'r6\audioware\Edgerunners2079\audios.yml',
+                'archive\pc\mod\Edgerunners2079_St15.archive',
+                '.cp_deployed_marker_Edgerunners2079.json'
+            )) {
+                if (-not [System.IO.File]::Exists((Join-Path $st15Gd $expectedRel))) {
+                    [void]$stFailures.Add("ST15.3a Missing deployed sandbox artifact: $expectedRel")
+                }
+            }
+            if ([System.IO.Directory]::Exists((Join-Path $st15Gd 'bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2079Dev'))) {
+                [void]$stFailures.Add('ST15.3a Pre-launch deploy must omit CET dev harness (left to Sync-CpExclusiveCetHarness)')
+            }
+
+            $dep15b = Invoke-Cb2079PreLaunchDeployMod -TargetGameDir $st15Gd -SourceDir $st15Src -ActiveCetModName 'Edgerunners2079Dev' -TargetBrokerRoot $st15Broker -TargetSavedGamesDir $st15Saves -GameProcessName 'NoSuchProc_Cb2079_ST15' -CooldownSeconds 0
+            if ($dep15b.ExitCode -ne 0 -or $dep15b.Output -notmatch 'DEPLOY_SKIPPED') {
+                [void]$stFailures.Add("ST15.3b Second identical sandbox deploy expected DEPLOY_SKIPPED (exit=$($dep15b.ExitCode), out=$($dep15b.Output))")
+            }
+
+            $st15Pause = Join-Path $st15Broker 'HUMAN_PAUSE'
+            [System.IO.File]::WriteAllText($st15Pause, 'pause')
+            $dep15c = Invoke-Cb2079PreLaunchDeployMod -TargetGameDir $st15Gd -SourceDir $st15Src -ActiveCetModName 'Edgerunners2079Dev' -TargetBrokerRoot $st15Broker -TargetSavedGamesDir $st15Saves -GameProcessName 'NoSuchProc_Cb2079_ST15' -CooldownSeconds 0
+            [System.IO.File]::Delete($st15Pause)
+            if ($dep15c.ExitCode -ne 20) {
+                [void]$stFailures.Add("ST15.3c HUMAN_PAUSE expected exit=20, got $($dep15c.ExitCode)")
+            }
+
+            $dep15d = Invoke-Cb2079PreLaunchDeployMod -TargetGameDir $st15Gd -SourceDir $st15Src -ActiveCetModName 'Edgerunners2079Dev' -TargetBrokerRoot $st15Broker -TargetSavedGamesDir $st15Saves -GameProcessName $selfProc.ProcessName -CooldownSeconds 0
+            if ($dep15d.ExitCode -ne 21) {
+                [void]$stFailures.Add("ST15.3d Running game process during deploy expected exit=21, got $($dep15d.ExitCode)")
+            }
+
+            # ST15.4: Full Invoke-Cb2079PreLaunchPrep wiring (running-game exit 21 before deploy, then deploy -> audio pre-flight -> Sync-CpExclusiveCetHarness)
+            $st15Mg2 = Join-Path $st15Broker2 'state\managed_game.json'
+            $st15Ha2 = Join-Path $st15Broker2 'state\human_activity.json'
+            $prepBusy = Invoke-Cb2079PreLaunchPrep -TargetGameDir $st15PipeGd -DeployModFlag $true -SourceDir $st15Src -SourceHarnessDir $harnessRoot2079 -ActiveCetModName 'Edgerunners2079Dev' -TargetBrokerRoot $st15Broker2 -TargetSavedGamesDir $st15Saves -ManagedJsonPath $st15Mg2 -ActivityJsonPath $st15Ha2 -GameProcessName $selfProc.ProcessName -CooldownSeconds 0
+            if ($prepBusy.ExitCode -ne 21 -or $prepBusy.Deployed -or [System.IO.File]::Exists((Join-Path $st15PipeGd 'r6\scripts\Edgerunners2079\TestSt15.reds')) -or [System.IO.Directory]::Exists((Join-Path $st15PipeGd 'bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2079Dev'))) {
+                [void]$stFailures.Add("ST15.4a Running game must block exit=21 BEFORE deploy and BEFORE CET sync (exit=$($prepBusy.ExitCode), deployed=$($prepBusy.Deployed))")
+            }
+            if ([System.IO.File]::Exists($st15Ha2)) { [System.IO.File]::Delete($st15Ha2) }
+
+            $pCwDll = Join-Path $st15PipeGd 'red4ext\plugins\Codeware\Codeware.dll'
+            $pAwDll = Join-Path $st15PipeGd 'red4ext\plugins\audioware\audioware.dll'
+            $pCwScr = Join-Path $st15PipeGd 'red4ext\plugins\Codeware\Scripts\Codeware.Global.reds'
+            $pAwScr = Join-Path $st15PipeGd 'r6\scripts\Audioware\Natives.reds'
+            foreach ($d in @((Split-Path $pCwDll -Parent), (Split-Path $pAwDll -Parent), (Split-Path $pCwScr -Parent), (Split-Path $pAwScr -Parent))) {
+                [System.IO.Directory]::CreateDirectory($d) | Out-Null
+            }
+            [System.IO.File]::WriteAllText($pCwDll, 'ST15_CW_BYTES')
+            [System.IO.File]::WriteAllText($pAwDll, 'ST15_AW_BYTES')
+            [System.IO.File]::WriteAllText($pCwScr, '// cw')
+            [System.IO.File]::WriteAllText($pAwScr, '// aw')
+            $pCwHash = (Get-FileHash -LiteralPath $pCwDll -Algorithm SHA256).Hash
+            $pAwHash = (Get-FileHash -LiteralPath $pAwDll -Algorithm SHA256).Hash
+
+            $prepOk = Invoke-Cb2079PreLaunchPrep -TargetGameDir $st15PipeGd -DeployModFlag $true -SourceDir $st15Src -SourceHarnessDir $harnessRoot2079 -ActiveCetModName 'Edgerunners2079Dev' -TargetBrokerRoot $st15Broker2 -TargetSavedGamesDir $st15Saves -ManagedJsonPath $st15Mg2 -ActivityJsonPath $st15Ha2 -GameProcessName 'NoSuchProc_Cb2079_ST15' -CooldownSeconds 0 -ExpectedCodewareSha256 $pCwHash -ExpectedAudiowareSha256 $pAwHash
+            $pipeCetDir = Join-Path $st15PipeGd 'bin\x64\plugins\cyber_engine_tweaks\mods\Edgerunners2079Dev'
+            $pipeCetSubs = @(Get-ChildItem -LiteralPath (Join-Path $pipeCetDir 'scenarios') -Filter '*.lua' -File -ErrorAction SilentlyContinue)
+            if ($prepOk.ExitCode -ne 0 -or (-not $prepOk.Deployed) -or (-not $prepOk.AudioPreFlightOk) -or (-not $prepOk.CetHarnessStaged) -or (-not [System.IO.File]::Exists((Join-Path $st15PipeGd 'r6\scripts\Edgerunners2079\TestSt15.reds'))) -or (-not [System.IO.File]::Exists((Join-Path $pipeCetDir 'init.lua'))) -or ($pipeCetSubs.Count -lt 9)) {
+                [void]$stFailures.Add("ST15.4b Pre-launch deploy+preflight+CET wiring failed (exit=$($prepOk.ExitCode), deployed=$($prepOk.Deployed), cetSubs=$($pipeCetSubs.Count))")
+            }
+
+            [System.IO.File]::Delete($pAwScr)
+            $threwPrepDep = $false
+            try {
+                $null = Invoke-Cb2079PreLaunchPrep -TargetGameDir $st15PipeGd -DeployModFlag $true -SourceDir $st15Src -SourceHarnessDir $harnessRoot2079 -ActiveCetModName 'Edgerunners2079Dev' -TargetBrokerRoot $st15Broker2 -TargetSavedGamesDir $st15Saves -ManagedJsonPath $st15Mg2 -ActivityJsonPath $st15Ha2 -GameProcessName 'NoSuchProc_Cb2079_ST15' -CooldownSeconds 0 -ExpectedCodewareSha256 $pCwHash -ExpectedAudiowareSha256 $pAwHash
+            } catch {
+                if ($_.Exception.Message -match 'PRE_FLIGHT_DEP_FAIL') { $threwPrepDep = $true }
+            }
+            if (-not $threwPrepDep) {
+                [void]$stFailures.Add('ST15.4c Missing Audioware script after -DeployMod must fail closed at Assert-Cb2079AudioPluginPreFlight')
+            }
+
+            # ST15.5: CLI -WarmServe -DeployMod without gitl_live_test lease fails closed before touching sandbox GameDir
+            $st15LeaseGd = Join-Path $stRoot 'st15_lease_gd'
+            [System.IO.Directory]::CreateDirectory($st15LeaseGd) | Out-Null
+            $savedHeld15 = $env:CP_LOCK_HELD_RESOURCES
+            $prevEap15b = $ErrorActionPreference
+            try {
+                $env:CP_LOCK_HELD_RESOURCES = ''
+                $ErrorActionPreference = 'Continue'
+                $wsDepOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -WarmServe -DeployMod -GameDir $st15LeaseGd 2>&1 | Out-String)
+                $wsDepCode = $LASTEXITCODE
+                if ($wsDepCode -eq 0 -or $wsDepOut -notmatch 'CP_LOCK_HELD_RESOURCES' -or [System.IO.Directory]::Exists((Join-Path $st15LeaseGd 'r6'))) {
+                    [void]$stFailures.Add("ST15.5 -WarmServe -DeployMod without gitl_live_test lease must fail closed before touching GameDir (exit=$wsDepCode)")
+                }
+            } finally {
+                $env:CP_LOCK_HELD_RESOURCES = $savedHeld15
+                $ErrorActionPreference = $prevEap15b
+            }
+        } catch {
+            [void]$stFailures.Add("ST15 exception: $($_.Exception.Message)")
+        }
+
+        if ($stFailures.Count -gt 0) {
+            foreach ($f in $stFailures) { [Console]::Error.WriteLine("SELFTEST_FAIL: $f") }
             exit 1
         }
-        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11,12,13,14 failures=0'
+        Write-Output 'GITL_SELFTEST_PASS checks=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 failures=0'
         exit 0
     } finally {
         if ([System.IO.Directory]::Exists($stRoot)) {
@@ -1280,6 +1666,15 @@ if ($SelfTest) {    $stRoot = Join-Path $env:TEMP ("cb2079_gitl_selftest_{0}_{1}
 # ===========================================================================
 # Warm Client Modes (-WarmStatus / -StopWarm / -WarmSend) - Zero <GameDir>/<SavedGames> I/O
 # ===========================================================================
+if ($DeployMod -and ($WarmStatus -or $StopWarm -or $WarmSend)) {
+    try {
+        $null = Assert-Cb2079DeployModMode -DeployModFlag $true -LaunchGameFlag ([bool]$LaunchGame) -WarmServeFlag ([bool]$WarmServe) -WarmSendFlag ([bool]$WarmSend) -WarmStatusFlag ([bool]$WarmStatus) -StopWarmFlag ([bool]$StopWarm)
+    } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 2
+    }
+}
+
 if ($WarmStatus) {
     $ws = Get-CpWarmSessionStatus -BrokerRoot $BrokerRoot -RepoName 'cb2079'
     Write-Output ($ws | ConvertTo-Json -Depth 8)
@@ -1331,6 +1726,15 @@ if ($WarmSend) {
 # ===========================================================================
 # Live GITL Orchestration Path (Requires Explicit -GameDir & External cp_lock.ps1)
 # ===========================================================================
+if ($DeployMod) {
+    try {
+        $null = Assert-Cb2079DeployModMode -DeployModFlag $true -LaunchGameFlag ([bool]$LaunchGame) -WarmServeFlag ([bool]$WarmServe) -WarmSendFlag ([bool]$WarmSend) -WarmStatusFlag ([bool]$WarmStatus) -StopWarmFlag ([bool]$StopWarm)
+    } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 2
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($GameDir)) {
     [Console]::Error.WriteLine('Live mode requires -GameDir "<GameDir>" (or run -SelfTest / -WarmStatus / -WarmSend / -StopWarm).')
     exit 2
@@ -1343,13 +1747,36 @@ if ($WarmServe) {
 }
 
 $GameFull = Normalize-FullDir $GameDir
-if ($LaunchGame -or $WarmServe) {
-    $null = Assert-Cb2079AudioPluginPreFlight -TargetGameDir $GameFull
-    Write-Output 'PRE_FLIGHT_DEPS_OK codeware=1.23.1 audioware=1.12.3'
+if ([string]::IsNullOrWhiteSpace($SavedGamesDir)) {
+    $SavedGamesDir = Join-Path (Join-Path (Join-Path $env:USERPROFILE 'Saved Games') 'CD Projekt Red') 'Cyberpunk 2077'
 }
 $CetModsRoot = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $GameFull 'bin') 'x64') 'plugins') 'cyber_engine_tweaks') 'mods'
 if ($LaunchGame -or $WarmServe) {
-    $null = Sync-CpExclusiveCetHarness -GameDir $GameFull -SourceHarnessDir (Join-Path $PSScriptRoot 'cet_dev_harness') -ActiveCetModName $CetModName
+    $prepRes = Invoke-Cb2079PreLaunchPrep `
+        -TargetGameDir $GameFull `
+        -DeployModFlag ([bool]$DeployMod) `
+        -SourceDir $RepoRoot `
+        -SourceHarnessDir (Join-Path $PSScriptRoot 'cet_dev_harness') `
+        -ActiveCetModName $CetModName `
+        -TargetBrokerRoot $BrokerRoot `
+        -TargetSavedGamesDir $SavedGamesDir `
+        -ManagedJsonPath $ManagedGamePath `
+        -ActivityJsonPath $HumanActivityPath
+    if (-not [string]::IsNullOrWhiteSpace($prepRes.DeployOutput)) {
+        if ($prepRes.ExitCode -eq 0) {
+            Write-Output $prepRes.DeployOutput
+        } else {
+            [Console]::Error.WriteLine($prepRes.DeployOutput)
+        }
+    }
+    if ($prepRes.ExitCode -ne 0) {
+        [Console]::Error.WriteLine($prepRes.Error)
+        exit $prepRes.ExitCode
+    }
+    if ($prepRes.Deployed) {
+        Write-Output 'PRE_FLIGHT_DEPLOY_MOD_OK'
+    }
+    Write-Output 'PRE_FLIGHT_DEPS_OK codeware=1.23.1 audioware=1.12.3'
 }
 $CetModDir = Resolve-CetHarnessModDir -CetModsRoot $CetModsRoot -ExplicitModName $CetModName
 if (-not $LaunchGame -and -not $WarmServe -and -not [System.IO.File]::Exists((Join-Path $CetModDir 'init.lua'))) {
@@ -1404,35 +1831,13 @@ if ($WarmServe) {
 }
 
 try {
-    # Pre-launch guard: refuse -LaunchGame (exit 21) if any Cyberpunk2077 process is already running
+    # Pre-launch guard re-check: refuse -LaunchGame (exit 21) if any Cyberpunk2077 process started before launch
     $existingGameProcs = @(Get-Process -Name 'Cyberpunk2077' -ErrorAction SilentlyContinue)
     if ($LaunchGame -and $existingGameProcs.Count -gt 0) {
-        $unmProc = $existingGameProcs[0]
-        $unmTicks = Get-CpProcessCreationTicks -TargetPid $unmProc.Id
-        if ($unmTicks -le 0) {
-            try { $unmTicks = $unmProc.StartTime.ToUniversalTime().ToFileTimeUtc() } catch {}
-        }
-        if (-not (Test-ManagedGameOwnership -TargetPid $unmProc.Id -TargetStartUtcTicks $unmTicks -ManagedJsonPath $ManagedGamePath)) {
-            $nowUtc = [DateTime]::UtcNow
-            try {
-                Write-JsonAtomicHost -DstPath $HumanActivityPath -Obj ([ordered]@{
-                    schemaVersion                   = 1
-                    last_seen_unmanaged_pid         = [int]$unmProc.Id
-                    last_seen_unmanaged_start_ticks = $unmTicks
-                    last_seen_unmanaged_utc_ticks   = $nowUtc.Ticks
-                    last_seen_unmanaged_utc         = $nowUtc.ToString('o')
-                    cooldown_until_utc_ticks        = ($nowUtc.Ticks + 300000000L)
-                    last_source                     = 'process'
-                })
-            } catch {}
-        }
-        [Console]::Error.WriteLine("Refusing -LaunchGame: Cyberpunk2077.exe is already running (PID $($unmProc.Id)).")
+        $reChk = Test-Cb2079NoRunningGamePreLaunch -GameProcessName 'Cyberpunk2077' -ManagedJsonPath $ManagedGamePath -ActivityJsonPath $HumanActivityPath
+        [Console]::Error.WriteLine("Refusing -LaunchGame: Cyberpunk2077.exe is already running (PID $($reChk.Pid)).")
         $liveExitCode = 21
         exit 21
-    }
-
-    if ([string]::IsNullOrWhiteSpace($SavedGamesDir)) {
-        $SavedGamesDir = Join-Path (Join-Path (Join-Path $env:USERPROFILE 'Saved Games') 'CD Projekt Red') 'Cyberpunk 2077'
     }
 
     # Startup stale-journal recovery (only when no game is running; enforces Human-Save Guard)

@@ -37,6 +37,7 @@ from _car_mod_common import (
     make_pbr_mat,
     add_box,
     add_cyl,
+    build_bvh_from_objects,
     finalize_mesh_object,
     export_glb_object,
 )
@@ -53,6 +54,7 @@ from build_aero_styling_pack import (
     add_wrinkly_duct_tape_strip,
     add_inner_telescoping_mast,
     _place_string_bulbs,
+    _nearest_wavy_pt_and_dir,
     _ensure_all_mats_present,
     render_combo_grid,
 )
@@ -539,49 +541,53 @@ def build_weld_plow(weld_mat):
     return finalize_pbr_weld_object("cb2079_weld_plow", bm, weld_mat)
 
 
-def build_xmas_plow(mats_a, mats_b):
+def build_xmas_plow(mats_a, mats_b, ref_obj=None):
     """
     Dedicated Full-Face V-Plow Xmas Lights:
-    2 sloppy wavy strands strictly on the convex W-beam crests (Z ~ 0.135 & Z ~ 0.285),
-    pinned with 6 wrinkly silver-gray duct-tape strips seated STRICTLY ON TOP OF an actual green wire
-    crossing a solid vertical steel support (X=-0.56, 0.0, +0.56) or convex W-beam crest (clamped Z in [0.08, 0.33])!
+    2 sloppy wavy strands strictly on the convex W-beam crests (Z ~ 0.132 & Z ~ 0.278),
+    bulbs attached directly to p_wavy, pinned with 6 conformal flush duct-tape strips
+    seated directly onto the W-beam/vertical-support BVH at X=-0.56, 0.0, +0.56 (Z in [0.07, 0.34])!
     """
     bm_a = bmesh.new()
     bm_b = bmesh.new()
     rng = random.Random(207978)
     v_tan = math.tan(math.radians(16.0))
+    ref_bvh = build_bvh_from_objects([ref_obj]) if ref_obj is not None else None
 
-    strand_paths = []
+    strand_wavy_paths = []
     # 2 sloppy wavy strands hugging BOTH splitter_6's carbon wing noses AND splitter_7's double W-beam crests
-    for s_idx, (z_base, amp_z) in enumerate(((0.132, 0.010), (0.278, 0.010))):
+    for s_idx, (z_base, amp_z) in enumerate(((0.132, 0.008), (0.278, 0.008))):
         pts = []
         norms = []
         n_p = 44
         for i in range(n_p):
             u = -1.0 + 2.0 * (i / (n_p - 1))
-            x = u * 0.91
+            x = u * 0.90
             z = max(0.095, min(0.320, z_base + amp_z * math.sin(u * math.pi * 4.0 + s_idx * 1.5)))
-            y = 0.380 - abs(x) * v_tan
+            y = 0.388 - abs(x) * v_tan
             pts.append(Vector((x, y, z)))
             norms.append((0.28 * (1.0 if x >= 0 else -1.0), 0.94, 0.12))
-        add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0, messiness=0.75)
-        _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
-        strand_paths.append(pts)
+        wavy_pts, wavy_norms = add_twisted_green_wire(
+            bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.028, mat_idx=0,
+            messiness=0.52, normals=norms, target_bvh=ref_bvh, min_clear=0.0055, max_clear=0.015
+        )
+        _place_string_bulbs(bm_a, bm_b, wavy_pts, wavy_norms, rng, bulb_spacing=0.095)
+        strand_wavy_paths.append(wavy_pts)
 
-    # 6 wrinkly duct-tape strips placed STRICTLY ON TOP OF an actual green wire at the 3 solid vertical supports (X=-0.56, 0.0, +0.56)
-    # and clamped cleanly inside Z in [0.08, 0.33] so ZERO tape floats or sticks above the top edge!
+    # 6 conformal flush duct-tape strips projected onto W-beam/vertical supports (X=-0.56, 0.0, +0.56) over actual wavy wire!
     tape_xs = (-0.56, 0.0, 0.56)
-    for s_idx, pts in enumerate(strand_paths):
+    for s_idx, w_pts in enumerate(strand_wavy_paths):
         for tx in tape_xs:
-            # Find exact wire point closest to support X = tx
-            best_p = min(pts, key=lambda p: abs(p.x - tx))
-            tc = Vector((best_p.x, best_p.y + 0.002, max(0.115, min(0.295, best_p.z))))
+            wp, wdir = _nearest_wavy_pt_and_dir(w_pts, lambda p: abs(p.x - tx))
+            tc = Vector((wp.x, wp.y, max(0.115, min(0.292, wp.z))))
             nx = 0.27 * (1.0 if tx > 0.01 else (-1.0 if tx < -0.01 else 0.0))
             add_wrinkly_duct_tape_strip(
                 bm_a, tc,
-                tangent_vec=(rng.uniform(-0.18, 0.18), 0.0, 1.0),
+                tangent_vec=(rng.uniform(-0.14, 0.14), 0.0, 1.0),
                 normal_vec=(nx, 0.96, 0.0),
-                length=0.072, width=0.038, mat_idx=1, rng=rng, curl=0.0025
+                length=0.068, width=0.036, mat_idx=1, rng=rng, curl=0.0005,
+                target_bvh=ref_bvh, wire_pt=wp, wire_dir=wdir, wire_radius=0.0048,
+                skin_clearance=0.0013
             )
     # Hard assertion: every tape face vertex stays cleanly within Z in [0.07, 0.34]!
     for f in bm_a.faces:
@@ -629,41 +635,47 @@ def build_weld_rail_front(weld_mat):
     return finalize_pbr_weld_object("cb2079_weld_rail_f", bm, weld_mat)
 
 
-def build_xmas_rail_front(mats_a, mats_b):
+def build_xmas_rail_front(mats_a, mats_b, ref_obj=None):
     """TIER-1o Dedicated Front Guardrail (#5) Xmas Lights hugging the pitched -52 deg W-beam convex crests."""
     bm_a = bmesh.new()
     bm_b = bmesh.new()
     rng = random.Random(207982)
     prad = math.radians(-52.0)
     cp, sp = math.cos(prad), math.sin(prad)
+    ref_bvh = build_bvh_from_objects([ref_obj]) if ref_obj is not None else None
 
     # 2 wavy strands along lower & upper convex crests of splitter_5 (y=0.14, z=0.048, wave_depth=0.083)
-    strand_paths = []
+    strand_wavy_paths = []
     for s_idx, v_off in enumerate((-0.050, +0.050)):
         pts = []
         norms = []
         n_p = 46
         for i in range(n_p):
             u = -1.0 + 2.0 * (i / (n_p - 1))
-            x = u * 0.94
-            dv = v_off + 0.012 * math.sin(u * math.pi * 5.0 + s_idx * 1.4)
+            x = u * 0.93
+            dv = v_off + 0.010 * math.sin(u * math.pi * 5.0 + s_idx * 1.4)
             ly = 0.046  # 4.5 mm proud of W-beam crest (+0.0415)
             ry = ly * cp - dv * sp
             rz = ly * sp + dv * cp
             pts.append(Vector((x, 0.14 + ry, 0.048 + rz)))
             # Outward crest normal rotated by -52 deg around X
             norms.append((0.0, cp, sp))
-        add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0, messiness=0.72)
-        _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
-        strand_paths.append(pts)
+        wavy_pts, wavy_norms = add_twisted_green_wire(
+            bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0,
+            messiness=0.52, normals=norms, target_bvh=ref_bvh, min_clear=0.0055, max_clear=0.015
+        )
+        _place_string_bulbs(bm_a, bm_b, wavy_pts, wavy_norms, rng, bulb_spacing=0.095)
+        strand_wavy_paths.append(wavy_pts)
 
     for tx in (-0.72, -0.42, 0.0, 0.42, 0.72):
-        best_p = min(strand_paths[1], key=lambda p: abs(p.x - tx))
+        wp, wdir = _nearest_wavy_pt_and_dir(strand_wavy_paths[1], lambda p: abs(p.x - tx))
         add_wrinkly_duct_tape_strip(
-            bm_a, best_p + Vector((0.0, cp * 0.003, sp * 0.003)),
-            tangent_vec=(rng.uniform(-0.2, 0.2), -sp, cp),
+            bm_a, wp,
+            tangent_vec=(rng.uniform(-0.14, 0.14), -sp, cp),
             normal_vec=(0.0, cp, sp),
-            length=0.078, width=0.040, mat_idx=1, rng=rng, curl=0.0025
+            length=0.072, width=0.038, mat_idx=1, rng=rng, curl=0.0005,
+            target_bvh=ref_bvh, wire_pt=wp, wire_dir=wdir, wire_radius=0.0048,
+            skin_clearance=0.0013
         )
 
     _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, 0.14, 0.08))
@@ -719,7 +731,7 @@ def build_weld_rail_rear(weld_mat):
     return finalize_pbr_weld_object("cb2079_weld_rail_r", bm, weld_mat)
 
 
-def build_xmas_rail_rear(mats_a, mats_b):
+def build_xmas_rail_rear(mats_a, mats_b, ref_sl8=None):
     """
     TIER-1o Shared Rear Guardrail Xmas Lights authored in UN-PITCHED W-beam local space
     (centered at Y=0, Z=0, pitch=0 deg, flip_depth=True). Runtime SetLocalTransform positions & pitches
@@ -729,33 +741,66 @@ def build_xmas_rail_rear(mats_a, mats_b):
     bm_b = bmesh.new()
     rng = random.Random(207984)
 
-    strand_paths = []
-    # 2 sloppy wavy strands hugging lower & upper convex crests of the rear W-beam (-Y face, y=-0.046)
-    for s_idx, z_crest in enumerate((-0.050, +0.050)):
+    # Build exact un-pitched BVH from spoiler_8 (inverse of pos=(0,-0.10,0.290), pitch=-74 deg)
+    if ref_sl8 is not None:
+        q_inv = Euler((math.radians(74.0), 0.0, 0.0), "XYZ").to_matrix()
+        shift_v = Vector((0.0, -0.10, 0.290))
+        me_sl8 = ref_sl8.data
+        me_sl8.calc_loop_triangles()
+        vs_u = [q_inv @ (v.co - shift_v) for v in me_sl8.vertices]
+        ts_u = [tuple(lt.vertices) for lt in me_sl8.loop_triangles]
+        from mathutils.bvhtree import BVHTree as _BVHTree
+        ref_bvh = _BVHTree.FromPolygons(vs_u, ts_u, all_triangles=True)
+    else:
+        bm_ref = bmesh.new()
+        add_w_beam_profile(
+            bm_ref, span_half=0.945, face_height=0.295, wave_depth=0.083,
+            y_center=0.0, z_center=0.0, pitch_deg=0.0, v_angle_deg=0.0,
+            n_span=34, mat_steel=0, mat_rust=0, add_end_bolts=False, flip_depth=True
+        )
+        me_ref = bpy.data.meshes.new("tmp_rear_wbeam_ref")
+        bm_ref.to_mesh(me_ref)
+        bm_ref.free()
+        obj_ref = bpy.data.objects.new("tmp_rear_wbeam_ref_obj", me_ref)
+        bpy.context.scene.collection.objects.link(obj_ref)
+        bpy.context.view_layer.update()
+        ref_bvh = build_bvh_from_objects([obj_ref])
+        bpy.data.objects.remove(obj_ref, do_unlink=True)
+        bpy.data.meshes.remove(me_ref)
+
+    strand_wavy_paths = []
+    # 2 sloppy wavy strands hugging lower & upper convex crests of the rear W-beam (-Y face, y=-0.048)
+    for s_idx, z_crest in enumerate((-0.068, +0.068)):
         pts = []
         norms = []
         n_p = 46
         for i in range(n_p):
             u = -1.0 + 2.0 * (i / (n_p - 1))
-            x = u * 0.932
-            z = z_crest + 0.011 * math.sin(u * math.pi * 5.0 + s_idx * 1.6)
-            y = -0.046  # 4.5 mm proud of -0.0415 rear crest
+            x = u * 0.925
+            z = z_crest + 0.009 * math.sin(u * math.pi * 5.0 + s_idx * 1.6)
+            y = -0.048  # ~5.5 mm proud of -0.0415 rear crest
             pts.append(Vector((x, y, z)))
             norms.append((0.0, -0.96, 0.25 if s_idx == 1 else -0.25))
-        add_twisted_green_wire(bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0, messiness=0.72)
-        _place_string_bulbs(bm_a, bm_b, pts, norms, rng, bulb_stride=2)
-        strand_paths.append(pts)
+        wavy_pts, wavy_norms = add_twisted_green_wire(
+            bm_a, pts, rng, strand_r=0.0022, twist_r=0.0025, pitch=0.030, mat_idx=0,
+            messiness=0.52, normals=norms, target_bvh=ref_bvh, min_clear=0.0055, max_clear=0.015
+        )
+        _place_string_bulbs(bm_a, bm_b, wavy_pts, wavy_norms, rng, bulb_spacing=0.095)
+        strand_wavy_paths.append(wavy_pts)
 
-    for tx in (-0.76, -0.42, 0.0, 0.42, 0.76):
+    # Place tape strips clear of spoiler_8's +-0.41 steel uprights so strips sit 100% flush on galvanized W-beam face
+    for tx in (-0.74, -0.26, 0.0, 0.26, 0.74):
         for s_i in (0, 1):
             if abs(tx) > 0.5 and s_i == 0:
                 continue
-            best_p = min(strand_paths[s_i], key=lambda p: abs(p.x - tx))
+            wp, wdir = _nearest_wavy_pt_and_dir(strand_wavy_paths[s_i], lambda p: abs(p.x - tx))
             add_wrinkly_duct_tape_strip(
-                bm_a, best_p + Vector((0.0, -0.003, 0.0)),
-                tangent_vec=(rng.uniform(-0.18, 0.18), 0.0, 1.0),
+                bm_a, wp,
+                tangent_vec=(rng.uniform(-0.14, 0.14), 0.0, 1.0),
                 normal_vec=(0.0, -1.0, 0.0),
-                length=0.072, width=0.038, mat_idx=1, rng=rng, curl=0.0025
+                length=0.068, width=0.036, mat_idx=1, rng=rng, curl=0.0005,
+                target_bvh=ref_bvh, wire_pt=wp, wire_dir=wdir, wire_radius=0.0048,
+                skin_clearance=0.0014
             )
 
     _ensure_all_mats_present(bm_a, len(mats_a), anchor=(0.0, -0.046, 0.0))
@@ -808,11 +853,11 @@ def main():
     sl9 = build_spoiler_9(rail_mats)
     sw5 = build_stack_wing_5(rail_mats)
     w_plow = build_weld_plow(mat_weld_pbr)
-    x_plow_a, x_plow_b = build_xmas_plow(xmas_mats_a, xmas_mats_b)
+    x_plow_a, x_plow_b = build_xmas_plow(xmas_mats_a, xmas_mats_b, ref_obj=sp7)
     w_rail_f = build_weld_rail_front(mat_weld_pbr)
-    x_rail_f_a, x_rail_f_b = build_xmas_rail_front(xmas_mats_a, xmas_mats_b)
+    x_rail_f_a, x_rail_f_b = build_xmas_rail_front(xmas_mats_a, xmas_mats_b, ref_obj=sp5)
     w_rail_r = build_weld_rail_rear(mat_weld_pbr)
-    x_rail_r_a, x_rail_r_b = build_xmas_rail_rear(xmas_mats_a, xmas_mats_b)
+    x_rail_r_a, x_rail_r_b = build_xmas_rail_rear(xmas_mats_a, xmas_mats_b, ref_sl8=sl8)
 
     # Programmatic width & telescoping assertions
     for obj, expected_w in ((sp5, 1.934), (sl8, 1.934), (sl9, 1.934), (sw5, 1.934), (sp6, 1.920), (sp7, 1.920)):

@@ -1265,11 +1265,11 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
     public func GetRecordStringForSlotTierStanceAndWheelSize(slot: Int32, tier: Int32, stance: Int32, wheelSize: Int32) -> String {
         let baseRec: String = this.GetRecordStringForSlotTierAndStance(slot, tier, stance);
         if slot >= 1 && slot <= 4 && NotEquals(baseRec, "") {
-            let clampedWs: Int32 = Clamp(wheelSize, 0, 2);
-            if clampedWs == 1 {
+            let clampedWs: Int32 = Clamp(wheelSize, 0, 4);
+            if clampedWs == 1 || clampedWs == 3 {
                 return baseRec + "_wsm";
             }
-            if clampedWs == 2 {
+            if clampedWs == 2 || clampedWs == 4 {
                 return baseRec + "_wlg";
             }
         }
@@ -1714,15 +1714,15 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return 0; }
         if !this.GetSlotAxlesUnlinked(slot) { return this.GetSlotWheelOffset(slot); }
         let raw: Int32 = this.GetFact(Cb2079Facts.SlotRearWheelOffsetMm5(slot));
-        if raw >= 1 && raw <= 31 {
-            return Clamp(raw - 11, -10, 20);
+        if raw >= 1 && raw <= 51 {
+            return Clamp(raw - 11, -10, 40);
         }
         return this.GetSlotWheelOffset(slot);
     }
 
     public func SetSlotRearWheelOffset(slot: Int32, offsetStep: Int32) -> Void {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return; }
-        this.SetFact(Cb2079Facts.SlotRearWheelOffsetMm5(slot), Clamp(offsetStep, -10, 20) + 11);
+        this.SetFact(Cb2079Facts.SlotRearWheelOffsetMm5(slot), Clamp(offsetStep, -10, 40) + 11);
     }
 
     public func GetSlotRearRideHeightMm5(slot: Int32) -> Int32 {
@@ -1963,34 +1963,34 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         this.SetFact(Cb2079Facts.SlotTuneAero(slot), 0);
     }
 
-    // Per-slot Wheel Size (0=STOCK 1.00x, 1=SMALL 0.85x, 2=LARGE 1.12x; ALL player slots 0..127)
+    // Per-slot Wheel Size (0=STOCK 1.00x, 1=SMALL 0.85x, 2=BIG 1.10x, 3=TINY 0.65x, 4=XL 1.25x; ALL player slots 0..127)
     public func GetSlotWheelSize(slot: Int32) -> Int32 {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return 0; }
-        return Clamp(this.GetFact(Cb2079Facts.SlotWheelSize(slot)), 0, 2);
+        return Clamp(this.GetFact(Cb2079Facts.SlotWheelSize(slot)), 0, 4);
     }
 
     public func SetSlotWheelSize(slot: Int32, wheelSize: Int32) -> Void {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return; }
-        this.SetFact(Cb2079Facts.SlotWheelSize(slot), Clamp(wheelSize, 0, 2));
+        this.SetFact(Cb2079Facts.SlotWheelSize(slot), Clamp(wheelSize, 0, 4));
     }
 
-    // Per-slot Wheel Offset (-10..+20 at 5mm/step -> -50..+100mm; biased +11 -> 1..31; ALL slots 0..127)
+    // Per-slot Wheel Offset (-10..+40 at 5mm/step -> -50..+200mm; biased +11 -> 1..51; ALL slots 0..127)
     public func GetSlotWheelOffset(slot: Int32) -> Int32 {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return 0; }
         let raw: Int32 = this.GetFact(Cb2079Facts.SlotWheelOffsetMm5(slot));
-        if raw >= 1 && raw <= 31 {
-            return Clamp(raw - 11, -10, 20);
+        if raw >= 1 && raw <= 51 {
+            return Clamp(raw - 11, -10, 40);
         }
         let legacy: Int32 = this.GetFact(Cb2079Facts.SlotWheelOffset(slot));
         if legacy != 0 {
-            return Clamp(legacy * 2, -10, 20);
+            return Clamp(legacy * 2, -10, 40);
         }
         return 0;
     }
 
     public func SetSlotWheelOffset(slot: Int32, offsetStep: Int32) -> Void {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return; }
-        let clamped: Int32 = Clamp(offsetStep, -10, 20);
+        let clamped: Int32 = Clamp(offsetStep, -10, 40);
         this.SetFact(Cb2079Facts.SlotWheelOffsetMm5(slot), clamped + 11);
         this.SetFact(Cb2079Facts.SlotWheelOffset(slot), 0);
     }
@@ -2076,13 +2076,13 @@ public class Edgerunners2079StateSystem extends ScriptableSystem {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return 0; }
         if !this.GetSlotAxlesUnlinked(slot) { return this.GetSlotWheelSize(slot); }
         let raw: Int32 = this.GetFact(Cb2079Facts.SlotRearWheelSize(slot));
-        if raw >= 1 && raw <= 3 { return Clamp(raw - 1, 0, 2); }
+        if raw >= 1 && raw <= 5 { return Clamp(raw - 1, 0, 4); }
         return this.GetSlotWheelSize(slot);
     }
 
     public func SetSlotRearWheelSize(slot: Int32, wheelSize: Int32) -> Void {
         if slot < 0 || slot > Cb2079Facts.MaxSlot() { return; }
-        this.SetFact(Cb2079Facts.SlotRearWheelSize(slot), Clamp(wheelSize, 0, 2) + 1);
+        this.SetFact(Cb2079Facts.SlotRearWheelSize(slot), Clamp(wheelSize, 0, 4) + 1);
     }
 
     public func GetSlotRearTireSidewall(slot: Int32) -> Int32 {
