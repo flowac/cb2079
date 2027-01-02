@@ -29,6 +29,7 @@ Read only the doc(s) relevant to your task before planning, auditing, or editing
 
 ## 4. Git Identity & Privacy Hygiene
 - Commit as `Alan <6239170+flowac@users.noreply.github.com>`, audit author+committer before push, never force-push (`sha256` repo), and commit zero local usernames, `C:\Users\<name>\` paths, Steam userdata IDs, or personal emails (use `<GameDir>`, `<SavedGames>`, `<Worktree>`, `%LOCALAPPDATA%\cp_broker`).
+- **Pre-Commit & Offline Hygiene Gate**: Run `.\tools\check_repo_hygiene.ps1` alongside `.\tools\verify_2079.ps1 -RunNegativeCompileTest` before committing or pushing (also enforced automatically inside Check 0 and by the managed `.git/hooks/pre-commit` hook via `-Staged`).
 
 ## 5. Parallel Antigravity and Kimi Code Layout
 - **Runtime split:** Antigravity uses `~/.gemini/config`, `/pi`, `../cp-devkit/{skills,agents,rules}`, and Swarm board tags. Kimi uses `~/.kimi-code`, `/skill:pi`, the installed `pi-*` agents, and canonical Kimi domain skills under `../cp-devkit/.kimi/skills/`. Both layouts coexist; use only the paths for your current runtime.

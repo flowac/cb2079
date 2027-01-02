@@ -14,6 +14,7 @@ assets/car_mods/_tmp/
 # Secrets & credentials
 .env
 .env.*
+.env*
 *.pem
 *.key
 *.pfx
@@ -30,3 +31,13 @@ __pycache__/
 *.bak
 Thumbs.db
 .DS_Store
+
+# Parallel agent/Kimi runtime scratch, stray saves, and CET harness logs
+.claude/
+.gemini/
+.cursor/
+.kimi/
+.kimi-code/
+*.sav
+b2_save_slot.txt
+tools/cet_dev_harness/*.log

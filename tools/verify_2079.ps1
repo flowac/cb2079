@@ -229,6 +229,26 @@ foreach ($st in $scanTargets) {
     }
 }
 
+$hygieneScript = Join-Path $ToolsDir 'check_repo_hygiene.ps1'
+if (-not [System.IO.File]::Exists($hygieneScript)) {
+    Add-Failure 'Check0' "Missing repo hygiene shim: $hygieneScript"
+} else {
+    $prevEapH = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $hygieneOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $hygieneScript -RepoRoot $RepoRoot 2>&1 | Out-String
+        $hygieneCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEapH
+    }
+    if ($hygieneCode -ne 0) {
+        Add-Failure 'Check0' ("Shared repo hygiene gate failed (exit {0}): {1}" -f $hygieneCode, $hygieneOut.Trim())
+    } else {
+        $summaryLine = ($hygieneOut -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Last 1)
+        Write-CheckOk 'Check0' ("Shared repo hygiene gate passed ({0})." -f $summaryLine)
+    }
+}
+
 if ($failures.Count -eq 0) {
     Write-CheckOk 'Check0' "All static Patch 2.51, PS 5.1 ASCII, and privacy checks passed ($($redsFiles.Count) .reds, $($ps1Files.Count) .ps1)."
 }
